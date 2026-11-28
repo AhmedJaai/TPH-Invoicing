@@ -44,15 +44,21 @@ export function RecipeEditor({
   ingredients,
   defaultFrom,
   variant = "primary",
+  productId,
+  label,
 }: {
   menuProducts: { id: string; name: string }[];
   ingredients: IngredientOption[];
   defaultFrom: string;
   variant?: "primary" | "secondary";
+  /** يُفتح على منتجٍ بعينه — «اكتب وصفته» بجانب ما بيع بلا وصفة */
+  productId?: string;
+  /** نصُّ الزرّ بدل «وصفة جديدة» */
+  label?: string;
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
-  const [menuProductId, setMenuProductId] = useState(menuProducts[0]?.id ?? "");
+  const [menuProductId, setMenuProductId] = useState(productId ?? menuProducts[0]?.id ?? "");
   const [effectiveFrom, setEffectiveFrom] = useState(defaultFrom);
   const [lines, setLines] = useState<Line[]>([{ productId: "", quantity: "", unit: "G", prepLossPercent: "" }]);
   const [busy, setBusy] = useState(false);
@@ -102,7 +108,8 @@ export function RecipeEditor({
   return (
     <>
       <button type="button" onClick={() => setOpen(true)} className={buttonClass(variant, "sm")}>
-        <T s="{0}وصفة جديدة" a={[<Plus key="0" className="h-4 w-4" strokeWidth={2} aria-hidden />]} /></button>
+        <Plus className="h-4 w-4" strokeWidth={2} aria-hidden />{label ?? "وصفة جديدة"}
+      </button>
       <Sheet
         open={open}
         onClose={() => setOpen(false)}

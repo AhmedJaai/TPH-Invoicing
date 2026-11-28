@@ -534,7 +534,7 @@ function CoverageBanner({
         <dl className="mt-4 grid grid-cols-2 gap-x-5 gap-y-4 lg:grid-cols-4">
           {meters.map((m) => (
             <div key={m.label} className="min-w-0">
-              <dt className="truncate text-[11px] font-medium text-muted">{m.label}</dt>
+              <dt className="text-[11px] font-medium leading-snug text-muted">{m.label}</dt>
               <dd className="mt-1">
                 {m.max === 0 ? (
                   <span className="text-[13px] font-bold text-muted">{m.empty ?? "لا شيء بعد"}</span>
@@ -593,10 +593,12 @@ function CoverageBanner({
 
       {!locked && (
         <div className="flex flex-wrap items-center gap-2 border-t border-line px-4 py-3 sm:px-5">
-          {noSales ? (
+          {/*
+            المبيعاتُ تصل من واجهة فودكس كلَّ ساعة؛ فـ«استورد مبيعات أحدث» بجانب أسبوعٍ
+            وصلت مبيعاتُه كانت تدعو إلى رفع ملفٍّ لا حاجة إليه. يبقى الزرُّ حين لا مبيعات.
+          */}
+          {noSales && (
             <LinkButton href="/inventory/import#sales" variant="primary" size="sm" icon={FileSpreadsheet}>استورد مبيعات الأسبوع</LinkButton>
-          ) : (
-            <LinkButton href="/inventory/import#sales" size="sm" icon={FileSpreadsheet}>استورد مبيعات أحدث</LinkButton>
           )}
           {coverage.gaps.some((g) => g.reason === "UNMAPPED_POS_PRODUCT") && (
             <LinkButton href="/inventory/mapping" size="sm" icon={Link2}>اربط منتجات فودكس</LinkButton>

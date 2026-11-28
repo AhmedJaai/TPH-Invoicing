@@ -1,7 +1,7 @@
 import { Fragment } from "react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { CircleCheck, CopyX, FileQuestion, FileX2, Link2, PackageSearch, Scale, Undo2, X } from "lucide-react";
+import { ArrowLeft, CircleCheck, CopyX, TriangleAlert, FileQuestion, FileX2, Link2, PackageSearch, Scale, Undo2, X } from "lucide-react";
 import { currentUser } from "@/lib/session";
 import { can } from "@/lib/permissions";
 import { PageShell } from "@/components/page-shell";
@@ -10,7 +10,7 @@ import { FoodicsStatusBar } from "@/components/foodics-status";
 import { FoodicsSupplierLink } from "@/components/foodics-supplier-link";
 import { SignalControls } from "@/components/signal-controls";
 import { Badge, Callout, DataTable, EmptyState, KeyFigure, LinkButton, NoAccess, Section } from "@/components/ui";
-import { DAY, INVOICE, TRANSACTION, countNoun } from "@/lib/arabic";
+import { DAY, INVOICE, SUPPLIER, TRANSACTION, countNoun, countNounGen } from "@/lib/arabic";
 import { formatDay } from "@/lib/riyadh-time";
 import { invoiceHref } from "@/lib/invoice-profile";
 import { decimalToMilli, milliToDecimal } from "@/lib/inventory/units";
@@ -101,6 +101,21 @@ export default async function FoodicsPurchasesPage({ searchParams }: { searchPar
   const lines = openPurchase ? await loadPairLines(openPurchase.id, openPair?.invoice.id ?? null) : null;
 
   const sum = (rows: readonly { totalMinor: number }[]) => rows.reduce((s, r) => s + r.totalMinor, 0);
+  const openRepeats = repeats.filter((r) => !r.silenced).length;
+  /*
+    ── الجوابُ أوّلاً: أيتّفق الشاهدان؟ وما الذي ينتظرك؟ ──
+
+    كانت الصفحةُ ثلاثةَ أرقامٍ ثمّ ستّة أقسام، ويُستنتج الحكمُ منها. فصار
+    سطراً واحداً بالحكم، وتحته ما ينتظر بفعله ووجهته — ما فيه دليلٌ أوّلاً.
+  */
+  const todo: { key: string; text: string; href: string }[] = [
+    ...(openRepeats > 0 ? [{ key: "repeat", text: `توريد يبدو مسجّلاً مرتين: ${countNoun(openRepeats, INVOICE)}`, href: "#repeat" }] : []),
+    ...(differs.length > 0 ? [{ key: "differs", text: `راجع ${countNounGen(differs.length, INVOICE)} برقمها نفسه ومبلغ مختلف`, href: "#differs" }] : []),
+    ...(unlinked.length > 0 ? [{ key: "link", text: `اربط ${countNounGen(unlinked.length, SUPPLIER)} من فودكس بمن يقابلهم عندنا`, href: "#suppliers" }] : []),
+    ...(onlyFoodics.length > 0 ? [{ key: "only-foodics", text: `ابحث عن فاتورة ${countNounGen(onlyFoodics.length, TRANSACTION)} في فودكس بلا فاتورة عندنا`, href: "#only-foodics" }] : []),
+    ...(onlyOurs.length > 0 ? [{ key: "only-ours", text: `${countNoun(onlyOurs.length, INVOICE)} عندنا لم تدخل مخزون فودكس`, href: "#only-ours" }] : []),
+  ];
+  const compared = agreed.length + differs.length + onlyFoodics.length;
 
   return (
     <PageShell
@@ -112,6 +127,34 @@ export default async function FoodicsPurchasesPage({ searchParams }: { searchPar
     >
       <FoodicsStatusBar status={status} canSync={canSync} />
 
+      <section aria-labelledby="witness-answer" className={`mt-5 rounded-2xl border p-5 sm:p-6 ${todo.length === 0 ? "border-ok/25 bg-ok-bg" : "border-line bg-raised shadow-raised"}`}>
+        <h2 id="witness-answer" className="flex items-start gap-2 text-lg font-bold leading-snug sm:text-xl">
+          {todo.length === 0
+            ? <CircleCheck className="mt-1 h-5 w-5 shrink-0 text-ok" strokeWidth={2} aria-hidden />
+            : <TriangleAlert className="mt-1 h-5 w-5 shrink-0 text-warn" strokeWidth={2} aria-hidden />}
+          <span>
+            {todo.length === 0
+              ? "الشاهدان متفقان: كل حركة شراء في فودكس لها فاتورة عندنا بمبلغها."
+              : agreed.length === compared
+                ? <T s="كل حركات الشراء في فودكس ({0}) تقابلها فواتيرنا بمبلغها. وبقي ما يحتاج نظرك:" a={[<span key="0" className="nums">{compared}</span>]} />
+                : <T s="اتفق فودكس وفواتيرنا في {0} من {1} حركة، وبقي ما يحتاج نظرك:" a={[<span key="0" className="nums">{agreed.length}</span>, <span key="1" className="nums">{compared}</span>]} />}
+          </span>
+        </h2>
+        {todo.length > 0 && (
+          <ul className="mt-3 grid grid-cols-[minmax(0,1fr)] gap-2 sm:grid-cols-2">
+            {todo.map((t) => (
+              <li key={t.key}>
+                <a href={t.href} className="flex min-h-11 items-center gap-2 rounded-xl bg-sunken/70 px-3.5 py-2.5 text-sm font-bold transition-colors hover:bg-hover">
+                  <span className="min-w-0 flex-1">{t.text}</span>
+                  <ArrowLeft className="h-4 w-4 shrink-0 text-muted" strokeWidth={2} aria-hidden />
+                </a>
+              </li>
+            ))}
+          </ul>
+        )}
+        <p className="mt-3 text-[11px] leading-relaxed text-muted">فودكس شاهد لا دفتر: يُقارن هنا ولا يُنشأ منه مال ولا فاتورة ولا يُصحَّح به مبلغ. الحكم لك أمام المستند.</p>
+      </section>
+
       <div className="mt-5 grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-3">
         <KeyFigure
           icon={FileQuestion}
@@ -119,7 +162,7 @@ export default async function FoodicsPurchasesPage({ searchParams }: { searchPar
           tone={onlyFoodics.length > 0 ? "warn" : "ok"}
           value={<span className="nums">{onlyFoodics.length}</span>}
           sub={onlyFoodics.length > 0 ? <><T s="بمجموع {0}. ربما لم يصل المستند إلى الدرايف، أو لم يُربط المورّد بعد." a={[<Money key="0" minor={sum(onlyFoodics)} />]} /></> : "لكل حركة شراء فاتورة عندنا."}
-          href="#only-foodics"
+          href={onlyFoodics.length > 0 ? "#only-foodics" : undefined}
         />
         <KeyFigure
           icon={FileX2}
@@ -268,7 +311,8 @@ export default async function FoodicsPurchasesPage({ searchParams }: { searchPar
         </Section>
       )}
 
-      {/* ── في فودكس ولا فاتورة ── */}
+      {/* ── في فودكس ولا فاتورة — والفراغُ يقوله الرقمُ أعلاه، فلا قسمَ فارغاً ── */}
+      {onlyFoodics.length > 0 && (
       <Section
         id="only-foodics"
         title="في فودكس وليست لها فاتورة عندنا"
@@ -320,6 +364,7 @@ export default async function FoodicsPurchasesPage({ searchParams }: { searchPar
           ]}
         />
       </Section>
+      )}
 
       {/* ── عندنا وليست في فودكس ── */}
       <Section

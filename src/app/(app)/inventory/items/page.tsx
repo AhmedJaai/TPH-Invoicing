@@ -31,7 +31,7 @@ interface ItemRow {
   countedTimes: number;
 }
 
-type Show = "all" | "norecipe" | "uncounted";
+type Show = "all" | "norecipe" | "uncounted" | "short";
 
 /**
  * الأصناف — ما يُعَدّ على الرفّ.
@@ -43,7 +43,7 @@ type Show = "all" | "norecipe" | "uncounted";
 export default async function InventoryItemsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ show?: string }>;
+  searchParams: Promise<{ show?: string; sort?: string }>;
 }) {
   const user = await currentUser();
   if (!user) redirect("/login?from=/inventory/items");
@@ -54,8 +54,8 @@ export default async function InventoryItemsPage({
       </PageShell>
     );
   }
-  const { show: showParam } = await searchParams;
-  const show: Show = showParam === "norecipe" || showParam === "uncounted" ? showParam : "all";
+  const { show: showParam, sort } = await searchParams;
+  const show: Show = showParam === "norecipe" || showParam === "uncounted" || showParam === "short" ? showParam : "all";
 
   const rows = await db.execute<Record<string, unknown>>(sql`
     select p.id, p.name_ar, p.category, p.base_unit,
@@ -101,7 +101,11 @@ export default async function InventoryItemsPage({
 
   const noRecipe = all.filter((r) => r.inRecipes === 0);
   const uncounted = all.filter((r) => r.countedTimes === 0);
-  const items = show === "norecipe" ? noRecipe : show === "uncounted" ? uncounted : all;
+  /* نقصٌ في آخر جردٍ مقفل — الأكبرُ أوّلاً حين لا يُختار ترتيب */
+  const short = all
+    .filter((r) => r.lastVarianceMilli !== null && r.lastVarianceMilli < 0)
+    .sort((a, b) => (a.lastVarianceBp ?? 0) - (b.lastVarianceBp ?? 0));
+  const items = show === "norecipe" ? noRecipe : show === "uncounted" ? uncounted : show === "short" ? short : all;
 
   /* من لا يرى المبالغ لا يُعرَض له عمودُ الكلفة — و`inventory:view` ليست `amounts:view` */
   const showAmounts = can(user.role, "amounts:view");
@@ -111,27 +115,29 @@ export default async function InventoryItemsPage({
 
   let columns: readonly Column<ItemRow>[] = [
     {
-      key: "name", header: "الصنف", primary: true,
+      key: "name", header: "الصنف", primary: true, sortBy: (r) => r.name,
       cell: (r) => (
         <span className="block min-w-0">
-          <Link href={`/inventory/items/${r.id}`} className="font-bold hover:text-accent" dir="auto">{r.name}</Link>
+          <Link href={`/inventory/items/${r.id}`} className="break-words font-bold hover:text-accent">{r.name}</Link>
           <span className="mt-0.5 block text-[11px] font-normal text-muted"><T s="{0} · يُعدّ بوحدة {1}" a={[r.categoryLabel, r.unitLabel]} /></span>
         </span>
       ),
     },
     {
-      key: "recipes", header: "في الوصفات",
+      key: "recipes", header: "في الوصفات", sortBy: (r) => r.inRecipes, sortFirst: "asc",
       cell: (r) => (
         r.inRecipes === 0
           /* الشارةُ بابٌ إلى علاجها — الوصفات، لا خبرٌ يقف */
           ? canRecipes
-            ? <Link href="/inventory/recipes" className="relative z-10 inline-flex"><Badge tone="warn" dot>لا توجد وصفة تستخدمه، أضف وصفة</Badge></Link>
-            : <Badge tone="warn" dot>لا توجد وصفة تستخدمه</Badge>
+            ? <Link href="/inventory/recipes" className="relative z-10 inline-flex"><Badge tone="warn" dot>بلا وصفة، أضفها</Badge></Link>
+            : <Badge tone="warn" dot>بلا وصفة</Badge>
           : <span className="text-ink-soft">{countNoun(r.inRecipes, RECIPE)}</span>
       ),
     },
     {
       key: "last", header: "آخر فرق",
+      /* النقصُ الأكبر أوّلاً: نسبتُه سالبة، فتُعكس */
+      sortBy: (r) => (r.lastVarianceBp === null ? null : -r.lastVarianceBp), sortFirst: "desc",
       cell: (r) => (
         r.lastVarianceBp === null && r.lastVarianceMilli === null
           ? <span className="text-muted">{r.countedTimes === 0 ? "لم يُعدّ بعد" : "لم يُحسب"}</span>
@@ -145,7 +151,7 @@ export default async function InventoryItemsPage({
       ),
     },
     {
-      key: "times", header: "العدّ", secondary: true,
+      key: "times", header: "العدّ", secondary: true, sortBy: (r) => r.countedTimes, sortFirst: "asc",
       cell: (r) => r.countedTimes === 0 ? <span className="text-muted">لم يُعدّ بعد</span> : <span className="text-ink-soft">{countNoun(r.countedTimes, TIME)}</span>,
     },
   ];
@@ -171,7 +177,7 @@ export default async function InventoryItemsPage({
       user={user}
       width="wide"
       title="الأصناف"
-      intro="الأصناف التي تُعدّ على الرف ووحدة قياس كل منها. الصنف الذي ليست له وصفة لا يُحسب له استهلاك متوقع، فيظهر كل ما اشتريته منه فرقاً."
+      intro="ما يُعدّ على الرف، ووحدة قياس كل صنف، وآخر فرق ظهر فيه."
     >
       {all.length > 0 && noRecipe.length === all.length && (
         <Callout
@@ -185,6 +191,22 @@ export default async function InventoryItemsPage({
         </Callout>
       )}
 
+      {all.length > 0 && noRecipe.length < all.length && (
+        /*
+          ── الجوابُ قبل الجدول ──
+
+          «ما الذي يفسد جردي من هذه الأصناف؟» صنفٌ بلا وصفة يظهر فرقاً كلَّ
+          أسبوع بحجم ما اشتُري منه، وصنفٌ لم يُعدّ لا فرقَ له أصلاً.
+        */
+        <p className="mb-4 text-sm leading-relaxed text-ink-soft">
+          <strong className="text-ink">{countNoun(all.length, PRODUCT)}</strong> على الرف.
+          {noRecipe.length > 0
+            ? <> <Link href="/inventory/items?show=norecipe" className="font-bold text-warn underline-offset-4 hover:underline">{countNoun(noRecipe.length, PRODUCT)} بلا وصفة</Link> تستخدمها، فكل ما اشتريته منها يظهر فرقاً؛ أضف وصفتها أو أخرجها من الجرد إن كانت لا تُستهلك (كالمعدّات).</>
+            : " ولكل صنف وصفة تستخدمه."}
+          {short.length > 0 && <> و<Link href="/inventory/items?show=short" className="font-bold text-danger underline-offset-4 hover:underline">{countNoun(short.length, PRODUCT)} نقصت في آخر جرد</Link>.</>}
+        </p>
+      )}
+
       {all.length > 0 && (
         <div className="mb-4">
           <LinkTabs
@@ -193,6 +215,7 @@ export default async function InventoryItemsPage({
               { href: "/inventory/items", label: "الكل", count: all.length, active: show === "all" },
               { href: "/inventory/items?show=norecipe", label: "بلا وصفة", count: noRecipe.length, active: show === "norecipe" },
               { href: "/inventory/items?show=uncounted", label: "لم تُعدّ بعد", count: uncounted.length, active: show === "uncounted" },
+              { href: "/inventory/items?show=short", label: "نقص في آخر جرد", count: short.length, active: show === "short" },
             ]}
           />
         </div>
@@ -205,6 +228,8 @@ export default async function InventoryItemsPage({
         hrefOf={(r) => `/inventory/items/${r.id}`}
         searchOf={(r) => `${r.name} ${r.categoryLabel} ${r.unitLabel}`}
         searchLabel="ابحث باسم الصنف أو تصنيفه"
+        sort={sort ?? null}
+        naturalOrder={show === "short" ? "الأكبر نقصاً أولاً" : "بالتصنيف ثم الاسم"}
         empty={
           all.length === 0 ? (
             <EmptyState
@@ -217,7 +242,7 @@ export default async function InventoryItemsPage({
             <EmptyState
               compact
               icon={Package}
-              title={show === "norecipe" ? "كل صنف له وصفة." : "عُدّ كل صنف مرة واحدة على الأقل."}
+              title={show === "norecipe" ? "كل صنف له وصفة." : show === "short" ? "لم ينقص أي صنف في آخر جرد مقفل." : "عُدّ كل صنف مرة واحدة على الأقل."}
               hint={`عدد الأصناف ${countNoun(all.length, PRODUCT)}، وتجدها كلها في تبويب «الكل».`}
             />
           )

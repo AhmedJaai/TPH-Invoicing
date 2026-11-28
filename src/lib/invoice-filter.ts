@@ -9,6 +9,7 @@
  * يُكتب اسم مُرشِّح في مكانين ويُنسى أحدهما.
  */
 import { DAY, countNoun } from "./arabic";
+import { formatRiyals, parseRiyals } from "./money";
 
 export type TaxFilter = "VALID" | "INVALID" | "UNKNOWN" | "NOT_APPLICABLE";
 /**
@@ -33,8 +34,26 @@ export interface InvoiceFilters {
   withVat?: boolean;
   /** فوق حدّ الرسملة — «أصلٌ ثابت» كما وسمها الفحصُ عند القيد */
   fixedAsset?: boolean;
+  /**
+   * بحثٌ في **كلّ** الفواتير لا في الصفحة المعروضة: اسمُ المورّد، ورقمُ
+   * الفاتورة، والمبلغ. كان البحثُ يرشّح الأربعين المعروضة وحدها، فمن كتب
+   * مبلغَ فاتورةٍ في الصفحة الخامسة قيل له «لا نتيجة».
+   */
+  q?: string;
+  /** الترتيب — الأحدثُ افتراضاً */
+  sort?: InvoiceSort;
   page: number;
 }
+
+export type InvoiceSort = "oldest" | "amount" | "remaining";
+const SORT_VALUES: readonly string[] = ["oldest", "amount", "remaining"];
+export const SORT_LABEL: Record<InvoiceSort | "newest", string> = {
+  newest: "الأحدث أولاً",
+  oldest: "الأقدم أولاً",
+  amount: "الأكبر مبلغاً",
+  remaining: "الأكبر متبقياً",
+};
+const MAX_QUERY = 80;
 
 export const OVERDUE_DAYS = 60;
 export const PAGE_SIZE = 40;
@@ -55,6 +74,8 @@ export function parseFilters(raw: Record<string, string | undefined>): InvoiceFi
     overdue: raw.overdue === "1",
     withVat: raw.withVat === "1",
     fixedAsset: raw.asset === "1",
+    q: raw.q?.trim().slice(0, MAX_QUERY) || undefined,
+    sort: SORT_VALUES.includes(raw.sort ?? "") ? (raw.sort as InvoiceSort) : undefined,
     page: Number.isFinite(page) && page > 0 ? Math.floor(page) : 1,
   };
 }
@@ -77,6 +98,8 @@ export function linkTo(
   if (next.overdue) params.set("overdue", "1");
   if (next.withVat) params.set("withVat", "1");
   if (next.fixedAsset) params.set("asset", "1");
+  if (next.q) params.set("q", next.q);
+  if (next.sort) params.set("sort", next.sort);
 
   const page = patch.page ?? 1;
   if (page > 1) params.set("page", String(page));
@@ -87,7 +110,7 @@ export function linkTo(
 
 /** هل من مُرشِّح فعّال؟ يُستعمل لعرض زرّ «امسح الترشيح». */
 export function hasFilters(f: InvoiceFilters): boolean {
-  return Boolean(f.month || f.supplier || f.tax || f.paid || f.noLines || f.noFile || f.overdue || f.withVat || f.fixedAsset);
+  return Boolean(f.month || f.supplier || f.tax || f.paid || f.noLines || f.noFile || f.overdue || f.withVat || f.fixedAsset || f.q);
 }
 
 export const TAX_LABEL: Record<TaxFilter, string> = {
@@ -109,7 +132,7 @@ export const PAID_LABEL: Record<PaidFilter, string> = {
  *
  * العنوان «الفواتير» فوق قائمةٍ مُرشَّحة يخدع — فيقال ما الذي يُعرض.
  */
-export function describe(f: InvoiceFilters, supplierName?: string | null): string {
+export function describe(f: InvoiceFilters, supplierName?: string | null, monthLabel?: (m: string) => string): string {
   const parts: string[] = [];
   /* قائمةٌ مرشَّحةٌ بمورّد كانت تقول «كل الفواتير» فوق فواتير مورّدٍ واحد */
   if (f.supplier) parts.push(`من ${supplierName ?? f.supplier}`);
@@ -120,6 +143,54 @@ export function describe(f: InvoiceFilters, supplierName?: string | null): strin
   if (f.noFile) parts.push("من كشف المورّد بلا ملف");
   if (f.withVat) parts.push("فيها ضريبة");
   if (f.fixedAsset) parts.push("أصول ثابتة (فوق حد الرسملة)");
-  if (f.month) parts.push(`في ${f.month}`);
+  if (f.month) parts.push(`في ${monthLabel ? monthLabel(f.month) : f.month}`);
+  if (f.q) parts.push(`تطابق «${f.q}»`);
   return parts.length === 0 ? "كل الفواتير" : parts.join(" · ");
+}
+
+/**
+ * المبلغُ في نصّ البحث — «303.6» و«1,500.75» و«١٥٠٠» تُقرأ هللات،
+ * فيُطابَق الإجماليّ أو المتبقّي **بالضبط**. وما ليس مبلغاً يُردّ `null`
+ * فيُبحث به في الاسم والرقم وحدهما.
+ */
+export function queryAmountMinor(q: string | undefined): number | null {
+  if (!q) return null;
+  const minor = parseRiyals(q);
+  return minor !== null && minor > 0 ? minor : null;
+}
+
+export interface FilterChip {
+  key: string;
+  label: string;
+  /** الرابطُ نفسُه بلا هذا المرشِّح */
+  removeHref: string;
+}
+
+/**
+ * المرشِّحاتُ الفعّالة رقاقاتٍ تُزال كلٌّ بضغطة — كما في سجلّ البنك.
+ * كان الإلغاءُ «أزل التصفية» كلَّها، فمن أراد أن يرفع الشهرَ ويبقي
+ * المورّدَ بدأ من جديد.
+ */
+export function filterChips(
+  f: InvoiceFilters,
+  supplierName?: string | null,
+  monthLabel?: (m: string) => string,
+): FilterChip[] {
+  const chips: FilterChip[] = [];
+  const add = (key: string, label: string, patch: Partial<InvoiceFilters>) =>
+    chips.push({ key, label, removeHref: linkTo(f, patch) });
+  if (f.q) {
+    const minor = queryAmountMinor(f.q);
+    add("q", minor !== null ? `المبلغ ${formatRiyals(minor)}` : `«${f.q}»`, { q: undefined });
+  }
+  if (f.supplier) add("supplier", supplierName ?? f.supplier, { supplier: undefined });
+  if (f.month) add("month", monthLabel ? monthLabel(f.month) : f.month, { month: undefined });
+  if (f.paid) add("paid", PAID_LABEL[f.paid], { paid: undefined });
+  if (f.tax) add("tax", TAX_LABEL[f.tax], { tax: undefined });
+  if (f.overdue) add("overdue", `متأخرة أكثر من ${OVERDUE_DAYS} يوماً`, { overdue: false });
+  if (f.noLines) add("noLines", "بلا بنود", { noLines: false });
+  if (f.noFile) add("noFile", "من الكشف بلا ملف", { noFile: false });
+  if (f.withVat) add("withVat", "فيها ضريبة", { withVat: false });
+  if (f.fixedAsset) add("asset", "أصول ثابتة", { fixedAsset: false });
+  return chips;
 }

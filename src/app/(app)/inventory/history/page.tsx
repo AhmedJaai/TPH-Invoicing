@@ -15,6 +15,7 @@ import { listCounts, type CountSummary } from "@/services/inventory.service";
 import { formatBp } from "@/lib/inventory/equation";
 import { READINESS_LABEL } from "@/lib/inventory/coverage";
 import { T } from "@/components/i18n/t";
+import { share } from "@/components/loss-trend";
 
 export const dynamic = "force-dynamic";
 
@@ -36,7 +37,15 @@ export default async function InventoryHistoryPage() {
   }
 
   const [rows, setup] = await Promise.all([listCounts(), loadInventorySetup()]);
-  const latest = rows.find((r) => r.status === "FINALISED") ?? null;
+  const finalised = rows.filter((r) => r.status === "FINALISED");
+  const latest = finalised[0] ?? null;
+  /* الجردُ الذي قبله — ليُقال «أكثر أم أقلّ من الأسبوع الماضي» بجانب الرقم */
+  const previous = finalised[1] ?? null;
+  const drafts = rows.filter((r) => r.status !== "FINALISED");
+  const comparable = latest && previous
+    && latest.summary.linesMeasured > 0 && previous.summary.linesMeasured > 0;
+  const rateNow = latest?.summary.shortageRateBp ?? null;
+  const ratePrev = previous?.summary.shortageRateBp ?? null;
   const progress = setupProgress(setup);
 
   const columns: readonly Column<CountSummary>[] = [
@@ -120,8 +129,36 @@ export default async function InventoryHistoryPage() {
       intro="يبقى كل جرد مقفل كما أُقفل، فلا تغيّره وصفة عُدّلت بعده ولا فاتورة وصلت لاحقاً."
       actions={setup.finalised > 0 ? <LinkButton href="/inventory/trend" size="sm" icon={TrendingUp}>الاتجاه</LinkButton> : undefined}
     >
+      {drafts.length > 0 && (
+        <div className="mb-6 flex flex-wrap items-center gap-3 rounded-xl border border-accent-line bg-accent-soft/60 px-4 py-3">
+          <p className="min-w-0 flex-1 basis-60 text-sm">
+            <strong>{drafts.length === 1 ? "جرد لم يُقفل بعد:" : "جرود لم تُقفل بعد:"}</strong>{" "}
+            {drafts.map((d) => `أسبوع ${formatWeek(d.periodStart, d.periodEnd)}`).join("، ")}. لا يدخل في السجل ولا في الاتجاه حتى يُقفل.
+          </p>
+          <LinkButton href={drafts.length === 1 ? `/inventory/counts/${drafts[0].id}` : "/inventory"} variant="primary" size="sm">أكمله</LinkButton>
+        </div>
+      )}
+
       {latest && (
         <Section title={`آخر جرد مقفل — أسبوع ${formatWeek(latest.periodStart, latest.periodEnd)}`} className="mb-10 mt-0!">
+          {comparable && (
+            /* الرقمُ وحده لا يقول «أهذا كثير؟» — فيُقابَل بالأسبوع الذي قبله، بالنسبة لا بالمبلغ وحده (المبيعاتُ تتغيّر) */
+            <p className="mb-3 text-sm leading-relaxed text-ink-soft">
+              {rateNow !== null && ratePrev !== null ? (
+                <>
+                  نقص هذا الجرد <strong className="nums text-ink">{share(rateNow)}</strong> من الاستهلاك المتوقع،{" "}
+                  {Math.abs(rateNow - ratePrev) < 50
+                    ? <>مثل الجرد الذي قبله تقريباً (<span className="nums">{share(ratePrev)}</span>).</>
+                    : rateNow > ratePrev
+                      ? <>وكان <span className="nums">{share(ratePrev)}</span> في الجرد الذي قبله، <strong className="text-danger">فزاد الفاقد</strong>.</>
+                      : <>وكان <span className="nums">{share(ratePrev)}</span> في الجرد الذي قبله، <strong className="text-ok">فقلّ الفاقد</strong>.</>}
+                </>
+              ) : (
+                <>النقص <Money minor={latest.summary.shortageCostMinor} /> مقابل <Money minor={previous.summary.shortageCostMinor} /> في الجرد الذي قبله، ونسبته من الاستهلاك غير محسوبة في أحدهما.</>
+              )}
+              {" "}<Link href="/inventory/trend" className="font-bold text-accent underline-offset-4 hover:underline">الاتجاه عبر كل الجرود</Link>
+            </p>
+          )}
           <VarianceSplit
             shortage={latest.summary.shortageCostMinor}
             overage={latest.summary.overageCostMinor}

@@ -4,11 +4,11 @@ import Link from "next/link";
 import { currentUser } from "@/lib/session";
 import { can } from "@/lib/permissions";
 import { PageShell } from "@/components/page-shell";
-import { History, Repeat, TrendingUp } from "lucide-react";
+import { ArrowLeft, History, Repeat, TrendingDown, TrendingUp } from "lucide-react";
 import { DataTable, EmptyState, LinkButton, LinkTabs, NoAccess, Section, Stat, StatGrid, type Column } from "@/components/ui";
 import { COUNT, DIRECTION, MagnitudeBar, VarianceSplit, formatWeek } from "@/components/inventory-ui";
 import { READINESS_LABEL } from "@/lib/inventory/coverage";
-import { countNoun } from "@/lib/arabic";
+import { PRODUCT, countNoun } from "@/lib/arabic";
 import { Money } from "@/components/money";
 import { listCounts, recurringVariances, type RecurringItem } from "@/services/inventory.service";
 import { loadProductTrends } from "@/services/inventory-trend.service";
@@ -96,6 +96,11 @@ export default async function InventoryTrendPage({
   const shown = show === "all" ? productTrends : productTrends.filter((t) => t.judgement.verdict === show);
   const countOf = (v: string) => (v === "all" ? productTrends.length : productTrends.filter((t) => t.judgement.verdict === v).length);
   const tabHref = (w: string, sh: string) => `/inventory/trend?window=${w}${sh === "all" ? "" : `&show=${sh}`}`;
+  /* ما يسوء بالاسم، الأغلى نقصاً أوّلاً — «يسوء» بلا أسماء لا يُعمَل به */
+  const worsening = productTrends
+    .filter((t) => t.judgement.verdict === "WORSENING")
+    .sort((a, b) => (b.totalShortageCostMinor ?? -1) - (a.totalShortageCostMinor ?? -1));
+  const improving = productTrends.filter((t) => t.judgement.verdict === "IMPROVING");
 
   return (
     <PageShell
@@ -128,7 +133,79 @@ export default async function InventoryTrendPage({
         </div>
       ) : (
         <>
-          <div className="mt-6">
+          {/*
+            ── الجوابُ أوّلاً: أيتحسّن أم يسوء، وما الذي يسوء بأسمائه ──
+
+            كان الحكمُ في القسم الثاني تحت ستّة أرقام، وأسماءُ ما يسوء في
+            جدولٍ بعده. فصار رأسَ الصفحة: الحكمُ بجملته، ثمّ أغلى ما يسوء
+            وكلٌّ يفتح صنفه.
+          */}
+          <section aria-labelledby="verdict-title" className="mt-6 rounded-2xl border border-line bg-raised p-5 shadow-raised sm:p-6">
+            <div className="flex flex-wrap items-center gap-2">
+              <TrendBadge verdict={overall.verdict} />
+              <span className="text-xs text-muted">
+                <T s="{0} في {1}" a={[countNoun(counted, COUNT), formatWeek(chrono[0].periodStart, chrono[chrono.length - 1].periodEnd)]} />
+              </span>
+            </div>
+            <h2 id="verdict-title" className="mt-2 text-lg font-bold leading-relaxed sm:text-xl">
+              <TrendSentence j={overall} subject="الفاقد في المقهى" />
+            </h2>
+            <PartialNote points={overallPoints} />
+            {(worsening.length > 0 || improving.length > 0) && (
+              <div className="mt-5 grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+                {worsening.length > 0 && (
+                  <div className="min-w-0">
+                    <h3 className="flex items-center gap-1.5 text-[13px] font-bold text-danger">
+                      <TrendingUp className="h-4 w-4" strokeWidth={2} aria-hidden />
+                      <T s="يسوء في {0}، أغلاها نقصاً أولاً" a={[countNoun(worsening.length, PRODUCT)]} />
+                    </h3>
+                    <ul className="mt-2 divide-y divide-line-soft rounded-xl border border-line">
+                      {worsening.slice(0, 4).map((t) => (
+                        <li key={t.productId}>
+                          <Link href={`/inventory/items/${t.productId}`} className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 px-3.5 py-2.5 transition-colors hover:bg-hover">
+                            <span className="min-w-0 flex-1 basis-full break-words text-sm font-bold sm:basis-0">{t.productName}</span>
+                            <span className="nums text-xs text-ink-soft">
+                              {t.judgement.earlierBp !== null && t.judgement.recentBp !== null
+                                ? `${share(t.judgement.earlierBp)} ← ${share(t.judgement.recentBp)}`
+                                : "—"}
+                            </span>
+                            <span className="ms-auto w-24 text-end text-xs sm:ms-0">
+                              {t.totalShortageCostMinor === null
+                                ? <span className="text-muted">كلفة غير معروفة</span>
+                                : <Money minor={t.totalShortageCostMinor} tone="danger" />}
+                            </span>
+                            <ArrowLeft className="h-4 w-4 shrink-0 text-muted" strokeWidth={2} aria-hidden />
+                          </Link>
+                        </li>
+                      ))}
+                    </ul>
+                    {worsening.length > 4 && (
+                      <Link href={`${tabHref(chosen.key, "WORSENING")}#products`} className="mt-2 inline-flex min-h-11 items-center text-xs font-bold text-accent hover:underline sm:min-h-0">
+                        <T s="كل ما يسوء ({0})" a={[<span key="0" className="nums">{worsening.length}</span>]} />
+                      </Link>
+                    )}
+                  </div>
+                )}
+                {improving.length > 0 && (
+                  <div className="min-w-0">
+                    <h3 className="flex items-center gap-1.5 text-[13px] font-bold text-ok">
+                      <TrendingDown className="h-4 w-4" strokeWidth={2} aria-hidden />
+                      <T s="يتحسّن في {0}" a={[countNoun(improving.length, PRODUCT)]} />
+                    </h3>
+                    <p className="mt-2 text-sm leading-relaxed text-ink-soft">
+                      {improving.slice(0, 6).map((t) => t.productName).join(" · ")}
+                      {improving.length > 6 ? "…" : ""}
+                    </p>
+                    <Link href={`${tabHref(chosen.key, "IMPROVING")}#products`} className="mt-1 inline-flex min-h-11 items-center text-xs font-bold text-accent hover:underline sm:min-h-0">
+                      اعرضها
+                    </Link>
+                  </div>
+                )}
+              </div>
+            )}
+          </section>
+
+          <div className="mt-8">
             <VarianceSplit
               shortage={total.shortageCostMinor}
               overage={total.overageCostMinor}
@@ -160,16 +237,12 @@ export default async function InventoryTrendPage({
             />
           </div>
 
-          <Section title="هل يتحسّن الفاقد؟" hint="نقصُ كلّ جردٍ من استهلاكه المتوقَّع، جرداً جرداً، والحكمُ بمقارنة نصف الجرود الأوّل بنصفها الأخير.">
-            <div className="mb-3 flex flex-wrap items-center gap-3 rounded-xl border border-line bg-raised px-4 py-3 shadow-raised">
-              <TrendBadge verdict={overall.verdict} />
-              <p className="min-w-0 flex-1 basis-64 text-[13px] leading-relaxed"><TrendSentence j={overall} subject="الفاقد في المقهى" /></p>
-            </div>
+          <Section title="نقص المقهى جرداً جرداً" hint="نقصُ كلّ جردٍ من استهلاكه المتوقَّع، والحكمُ أعلاه بمقارنة نصف الجرود الأوّل بنصفها الأخير.">
             <LossBars points={overallPoints} label="نقص المقهى من استهلاكه المتوقع، جرداً جرداً" />
-            <PartialNote points={overallPoints} />
           </Section>
 
           <Section
+            id="products"
             title="فاقد كل صنف عبر الجرود"
             count={shown.length}
             hint="كلُّ صنفٍ قيس فرقُه في جردٍ مقفل، ويسوء أوّلاً. الهدرُ المسجَّل مخصومٌ من المتوقَّع أصلاً فيُعرض بجانب النقص ولا يُجمع إليه. افتح صنفاً ليظهر رسمُه جرداً جرداً."
@@ -265,7 +338,7 @@ const recurringColumns: readonly Column<RecurringItem>[] = [
 ];
 
 const productColumns: readonly Column<ProductTrend>[] = [
-  { key: "name", header: "الصنف", primary: true, cell: (r) => <span className="font-bold">{r.productName}</span> },
+  { key: "name", header: "الصنف", primary: true, cell: (r) => <span className="break-words font-bold">{r.productName}</span> },
   { key: "verdict", header: "الاتجاه", cell: (r) => <TrendBadge verdict={r.judgement.verdict} /> },
   { key: "spark", header: "جرداً جرداً", secondary: true, cell: (r) => <TrendSpark points={r.points} verdict={r.judgement.verdict} /> },
   {
