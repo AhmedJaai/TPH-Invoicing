@@ -37,7 +37,7 @@
 
 ## البنية التقنية
 
-Next.js **16.4.3** (App Router — **ليس ما تعرفه**، انظر `AGENTS.md`) · React 19.2.8 · TypeScript 5 صارم · Tailwind v4
+Next.js **16.4.6** (App Router — **ليس ما تعرفه**، انظر `AGENTS.md`) · React 19.2.8 · TypeScript 5 صارم · Tailwind v4
 Drizzle ORM 0.45.2 + `pg` 8.23 على **Neon Postgres** · Auth.js v5 (`next-auth@5.0.0-beta.32`) + جوجل، جلسات في القاعدة
 Vitest 4.1.12 · zod 4.6.7 · googleapis 178 (الدرايف وحده) · `@anthropic-ai/sdk` 0.123 (مزوّدٌ بديلٌ خامل)
 
