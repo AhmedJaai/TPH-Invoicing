@@ -129,7 +129,7 @@ export default async function InventoryItemsPage({
         r.inRecipes === 0
           /* الشارةُ بابٌ إلى علاجها — الوصفات، لا خبرٌ يقف */
           ? canRecipes
-            ? <Link href="/inventory/recipes" className="relative z-10 inline-flex"><Badge tone="warn" dot>بلا وصفة، أضفها</Badge></Link>
+            ? <Link href="/inventory/recipes" className="relative z-10 inline-flex min-h-11 items-center sm:min-h-0"><Badge tone="warn" dot>بلا وصفة، أضفها</Badge></Link>
             : <Badge tone="warn" dot>بلا وصفة</Badge>
           : <span className="text-ink-soft">{countNoun(r.inRecipes, RECIPE)}</span>
       ),

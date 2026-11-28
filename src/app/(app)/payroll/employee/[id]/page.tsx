@@ -138,7 +138,7 @@ export default async function EmployeePage({ params, searchParams }: { params: P
       <nav aria-label="أقسام الصفحة" className="sticky top-(--app-header) z-10 -mx-1 mt-3 flex gap-1 overflow-x-auto bg-surface/90 px-1 py-2 backdrop-blur">
         {[["#month", "الشهر"], ["#deductions", "التأخير"], ["#overtime", "الإضافي"], ["#violations", "المخالفات"], ["#transfers", "الحوالات"], ["#salary", "الراتب"], ["#checkin", "TPH Team"], ["#docs", "الوثائق"], ["#history", "السجل"], ["#edit", "البيانات"]]
           .filter(([href]) => (employee.kind === "MONTHLY" || href !== "#violations") && (href !== "#deductions" || deductions.length > 0) && (href !== "#overtime" || otDays.length > 0))
-          .map(([href, label]) => <a key={href} href={href} className="shrink-0 rounded-full border border-line bg-raised px-3 py-1.5 text-xs font-bold text-ink-soft hover:bg-hover">{label}</a>)}
+          .map(([href, label]) => <a key={href} href={href} className="inline-flex min-h-11 shrink-0 items-center rounded-full border border-line bg-raised px-3 text-xs font-bold text-ink-soft hover:bg-hover sm:min-h-8">{label}</a>)}
       </nav>
       {/* الجوابُ أوّلاً: حالُه هذا الشهر، والباقي له، وما نقص راتبَه بكلمات، والخطوةُ التالية */}
       {row && (

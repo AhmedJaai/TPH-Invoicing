@@ -284,7 +284,7 @@ export default async function SettingsPage() {
               title="المصروفات المتكررة"
               icon={Repeat}
               hint="مصروفات تتكرر بلا فاتورة: الإيجار والاشتراكات والخدمات. يعتمد عليها «النقد القادم»، ويقارن بها المتوقع بالفعلي. والرواتب يحملها مسيّر الرواتب."
-              action={can(user.role, "bank:view") ? <Link href="/cash" className="text-xs font-bold text-accent hover:underline">النقد القادم</Link> : undefined}
+              action={can(user.role, "bank:view") ? <Link href="/cash" className="inline-flex min-h-11 items-center text-xs font-bold text-accent hover:underline sm:min-h-0">النقد القادم</Link> : undefined}
             >
               <RecurringExpenses rows={all.filter((r) => r.isActive).map(toRow)} inactive={all.filter((r) => !r.isActive).map(toRow)} canEdit={can(user.role, "expense:edit")} suggestions={recurringSuggestions.flatMap((s) => (isTxCategory(s.category) ? [{ ...s, category: s.category }] : []))} />
             </Section>

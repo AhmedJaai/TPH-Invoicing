@@ -143,7 +143,7 @@ describe("الزرُّ لا يُخفى بـ`hidden` على صنفه", () => {
 export function shortTouchTargets(source: string): string[] {
   return source.split("\n")
     .map((line, i) => [line, i + 1] as const)
-    .filter(([line]) => /(^|[" `{])min-h-(8|9|10)(?=[ "`])/.test(line) && !/<div|<li |const cls/.test(line))
+    .filter(([line]) => /(^|[" `{])min-h-(8|9|10)(?=[ "`])/.test(line) && !/<div|<li /.test(line))
     .map(([line, n]) => `${n}: ${line.trim().slice(0, 80)}`);
 }
 
@@ -151,6 +151,8 @@ describe("هدفُ اللمس على الجوّال", () => {
   it("يمسك الزرَّ المنخفض بلا ارتفاعِ لمس، ويترك ما بعد sm:", () => {
     expect(shortTouchTargets(`<button className="min-h-8 px-2">x</button>`)).toHaveLength(1);
     expect(shortTouchTargets(`<button className="min-h-11 sm:min-h-8 px-2">x</button>`)).toHaveLength(0);
+    /* صنفٌ في ثابتٍ يُعطى لرابط: صفوفُ `BarList` في «أين ذهب المال» كانت ٤٠ بكسلاً وفاتت الحارس */
+    expect(shortTouchTargets(`const cls = "relative flex min-h-10 items-center";`)).toHaveLength(1);
   });
 
   it("لا زرَّ ولا رابطَ ولا حقلَ دون ٤٤ بكسلاً على الجوّال", () => {
