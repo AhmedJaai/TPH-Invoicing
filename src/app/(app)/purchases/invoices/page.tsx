@@ -450,7 +450,7 @@ export default async function InvoicesPage({
                     return (
                       <Link
                         href={invoiceHref(r.id, "tax")}
-                        className="relative inline-flex items-center gap-1.5 underline-offset-4 hover:underline"
+                        className="relative inline-flex min-h-11 flex-wrap items-center gap-1.5 underline-offset-4 hover:underline sm:min-h-0"
                         title="لماذا؟ وكيف تصلحها؟"
                       >
                         {badge}

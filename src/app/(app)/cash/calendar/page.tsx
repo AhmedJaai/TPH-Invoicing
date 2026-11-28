@@ -152,8 +152,8 @@ function Entry({ item, href }: { item: Commitment; href: string | null }) {
         <Icon className="h-3.5 w-3.5" strokeWidth={2} aria-hidden />
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-[13px]">{item.label}</span>
-        <span className="block truncate text-[11px] text-muted">{COMMITMENT_LABEL[item.kind]}{item.sub && <> · {item.sub}</>}</span>
+        <span className="block text-[13px] leading-snug [overflow-wrap:anywhere]">{item.label}</span>
+        <span className="block text-[11px] text-muted">{COMMITMENT_LABEL[item.kind]}{item.sub && <> · {item.sub}</>}</span>
       </span>
       {item.amountMinor !== null
         ? <span className="shrink-0 text-[13px] font-bold"><Money minor={item.amountMinor} /></span>

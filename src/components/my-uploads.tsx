@@ -55,7 +55,7 @@ export async function MyUploads({ userId, canOpen }: {
               <Row href={canOpen ? `/documents/file/${r.id}` : null}>
                 <Icon className={`h-4 w-4 shrink-0 ${s.tone}`} strokeWidth={2} aria-hidden />
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-[13px] font-bold" dir="auto">{r.fileName}</span>
+                  <span className="block text-[13px] font-bold leading-snug [overflow-wrap:anywhere]" dir="auto">{r.fileName}</span>
                   <span className={`block text-[11px] ${s.tone}`}>{s.label}</span>
                 </span>
                 <span className="shrink-0 text-[11px] text-muted">{formatMoment(r.at)}</span>

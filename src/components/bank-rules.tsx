@@ -88,8 +88,8 @@ export function BankRules({ rows, canEdit }: { rows: BankRuleRow[]; canEdit: boo
           {shown.map((r) => (
             <li key={r.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5">
               <span className="min-w-0 flex-1">
-                <bdi className="block truncate text-[13px] font-bold" dir="auto">{r.pattern}</bdi>
-                <span className="block truncate text-[11px] text-muted">
+                <bdi className="block text-[13px] font-bold [overflow-wrap:anywhere]" dir="auto">{r.pattern}</bdi>
+                <span className="block text-[11px] text-muted">
                   {r.categoryLabel}{r.supplier ? ` · ${r.supplier}` : ""}{r.note ? ` · ${r.note}` : ""}
                 </span>
               </span>

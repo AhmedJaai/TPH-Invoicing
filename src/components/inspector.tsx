@@ -35,6 +35,11 @@ let primedOpener: Element | null = null;
 let lastUnmountAt = 0;
 /** الهيكلُ الفوريّ دخل بحركته — فاللوحُ الذي يخلفه لا يدخل ثانيةً. */
 let primed = false;
+/**
+ * هيكلُ `loading.tsx` معروضٌ الآن. اللوحُ الحقيقيّ يُرسَم قبل أن يُنزَع الهيكل
+ * (فلا يكون `lastUnmountAt` قد تغيّر بعد) — فكان يدخل ثانيةً من أسفل الشاشة.
+ */
+let skeletonsShown = 0;
 const SWAP_WINDOW_MS = 500;
 const EXIT_MS = 220;
 
@@ -66,7 +71,7 @@ export function InspectorPanel({
   const router = useRouter();
   const titleId = useId();
   const [state, setState] = useState<"entering" | "open" | "closing">("entering");
-  const [instant] = useState(() => primed || performance.now() - lastUnmountAt < SWAP_WINDOW_MS);
+  const [instant] = useState(() => primed || skeletonsShown > 0 || performance.now() - lastUnmountAt < SWAP_WINDOW_MS);
   const [desktop, setDesktop] = useState(() => typeof window === "undefined" || window.matchMedia(DESKTOP).matches);
   const opener = useRef<Element | null>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -112,6 +117,11 @@ export function InspectorPanel({
 
   useEffect(() => {
     if (!busy) headingRef.current?.focus({ preventScroll: true });
+  }, [busy]);
+  useLayoutEffect(() => {
+    if (!busy) return;
+    skeletonsShown++;
+    return () => { skeletonsShown--; };
   }, [busy]);
 
   /* ── الخروج: التركيزُ يعود إلى ما فتحه ── */
@@ -255,7 +265,9 @@ export function InspectorPanel({
         aria-busy={busy || undefined}
         data-state={data}
         data-instant={instant || undefined}
-        className="inspector no-print fixed inset-x-0 bottom-0 z-40 flex max-h-[92dvh] flex-col overflow-clip rounded-t-2xl border border-line bg-surface text-ink shadow-overlay lg:inset-y-0 lg:end-0 lg:start-auto lg:max-h-none lg:w-[min(46rem,calc(100vw-256px-3rem))] lg:rounded-none lg:border-y-0 lg:border-e-0"
+        /* الهيكلُ بطول الإطار الفوريّ (`h-[92dvh]`) — كان بطول محتواه (٦٦٨ بكسلاً على 375×812)
+           بين إطارٍ ولوحٍ بـ٧٤٧، فتنكمش الورقةُ ثمّ تطول */
+        className={`inspector no-print fixed inset-x-0 bottom-0 z-40 flex max-h-[92dvh] flex-col overflow-clip rounded-t-2xl border border-line bg-surface text-ink shadow-overlay lg:inset-y-0 lg:end-0 lg:start-auto lg:max-h-none lg:w-[min(46rem,calc(100vw-256px-3rem))] lg:rounded-none lg:border-y-0 lg:border-e-0 ${busy ? "h-[92dvh] lg:h-auto" : ""}`}
       >
         <div className="grabber lg:hidden" aria-hidden {...handle} />
         <header

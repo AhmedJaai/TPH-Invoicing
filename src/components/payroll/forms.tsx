@@ -258,7 +258,7 @@ function ShiftLine({ row }: { row: ShiftRow }) {
                   <span key={i}><strong className="text-ink">{WEEKDAY_LABEL[Number(i)]}</strong> <span className="nums">{shiftRange(v.start, shiftLength(v.start, v.end) ?? 0)}</span></span>
                 ))}
                 {weekKey(week) === "[]" && <span className="text-muted">كل الأيام بالوقت المعتاد</span>}
-                <button type="button" className="font-bold text-accent hover:underline" onClick={() => setEditingWeek(true)}>عدّل الأيام</button>
+                <button type="button" className="inline-flex min-h-11 items-center font-bold text-accent hover:underline sm:min-h-0" onClick={() => setEditingWeek(true)}>عدّل الأيام</button>
               </div>
             )}
             {custom && editingWeek && (

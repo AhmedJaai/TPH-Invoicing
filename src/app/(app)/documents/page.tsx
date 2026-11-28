@@ -477,8 +477,8 @@ export default async function DocumentsPage({
                             className="flex min-h-12 items-center gap-3 px-4 py-2.5 transition-colors hover:bg-hover"
                           >
                             <span className="min-w-0 flex-1">
-                              <span className="block truncate text-[13px] font-bold" dir="auto">{d.supplier ?? d.fileName}</span>
-                              <span className="block truncate text-[11px] text-muted" dir="auto">{d.fileName}</span>
+                              <span className="block text-[13px] font-bold leading-snug [overflow-wrap:anywhere]" dir="auto">{d.supplier ?? d.fileName}</span>
+                              <span className="block text-[11px] text-muted [overflow-wrap:anywhere]" dir="auto">{d.fileName}</span>
                             </span>
                             <Badge tone={STATUS_BADGE[d.status]?.tone} dot>{STATUS_BADGE[d.status]?.text ?? d.status}</Badge>
                             <span className="hidden shrink-0 text-[11px] text-muted sm:block">{formatDay(d.at)}</span>

@@ -44,7 +44,9 @@ export function CashNeedPanel({ need }: { need: CashNeed }) {
     { key: "total", header: "الثلاثة أشهر", numeric: true, cell: (r) => <span className="font-bold"><Money minor={r.totalMinor} /></span> },
   ];
   /* الرواتب كاملةً من المسيّر؛ وما وزّعه المالكُ من حوالاته الشخصية على موظّفيه راتبٌ خرج من البنك فعلاً — يُقال كي يُفهم الفرقُ بين المسيّر وباب «راتب» في الكشف */
-  const payrollMonth = plan.rows.find((r) => r.key === "PAYROLL")?.cells[0].minor ?? null;
+  /* «شهرياً» = شهرٌ كامل بالراتب المكتوب (الشهرُ التالي) — خانةُ الشهر الجاري ما *بقي* منه،
+     فكانت تقول «محسوبة كاملةً من المسيّر (0.00 شهرياً)» بعد صرف رواتب الشهر */
+  const payrollMonth = plan.rows.find((r) => r.key === "PAYROLL")?.cells.slice(1).find((c) => c.minor !== null)?.minor ?? null;
   const viaOwner = averages.payrollViaOwnerPerMonthMinor;
   const withDraws = averages.ownerDrawsPerMonthMinor === null ? null : plan.totalMinor + averages.ownerDrawsPerMonthMinor * plan.months.length;
 

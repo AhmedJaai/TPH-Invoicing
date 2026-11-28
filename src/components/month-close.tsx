@@ -205,7 +205,7 @@ export function MonthClose({
                           <li key={i.id} className="flex items-center gap-2 rounded-lg bg-raised/70 py-1 ps-3 pe-1 ring-1 ring-line-soft">
                             <a href={`#check-${i.id}`} className="min-w-0 flex-1 py-1.5 text-[13px] font-bold leading-snug hover:underline">
                               {i.label}
-                              <span className="block truncate text-[11px] font-normal text-muted">{i.detail}</span>
+                              <span className="block text-[11px] font-normal text-muted">{i.detail}</span>
                             </a>
                             {i.href && (
                               <Link href={i.href} className={buttonClass(state === "BLOCK" ? "primary" : "secondary", "sm")}>

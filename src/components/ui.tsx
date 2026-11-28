@@ -460,7 +460,7 @@ export function BarList({
         const pct = Math.max(2, (i.minor / max) * 100);
         const inner = (
           <>
-            <span className="relative z-10 min-w-0 flex-1 truncate text-[13px]">
+            <span className="relative z-10 min-w-0 flex-1 py-1.5 text-[13px] leading-snug [overflow-wrap:anywhere]">
               {i.label}
               {i.sub && <span className="ms-2 text-[11px] text-muted">{i.sub}</span>}
             </span>
@@ -468,7 +468,7 @@ export function BarList({
             <span aria-hidden className={`absolute inset-y-1 start-0 rounded-md opacity-[0.14] ${TONE_DOT[tone]}`} style={{ width: `${pct}%` }} />
           </>
         );
-        const cls = "relative flex min-h-10 items-center gap-3 overflow-hidden rounded-lg px-2.5";
+        const cls = "relative flex min-h-11 items-center gap-3 overflow-hidden rounded-lg px-2.5 sm:min-h-10";
         return (
           <li key={i.key}>
             {i.href ? (
@@ -791,8 +791,10 @@ export interface Column<T> {
    */
   meta?: boolean;
   /**
-   * خليّةٌ لا تُقصّ على الجوّال — ما كانت خليّتُه فعلاً لا نصّاً
-   * (لوحُ إقرارٍ يُفتح داخلها) لا يُبتلَع بـ`overflow: hidden`.
+   * خليّةٌ لا تُقصّ في سطر `meta` على الجوّال، ولا تُعدّ مبلغَ البطاقة — ما
+   * كانت خليّتُه فعلاً لا نصّاً (لوحُ إقرارٍ يُفتح داخلها) لا يُبتلَع بـ`overflow: hidden`.
+   * وخاناتُ شبكة البطاقة تلتفّ كلُّها ولا تُقصّ: عمودُها ~١٥٠ بكسلاً، فكان
+   * «ينقصها: …» و«رقم البائع … يختلف» يُقطعان بنقاطٍ لا تُفتح باللمس.
    */
   wrap?: boolean;
   /**
@@ -1035,7 +1037,7 @@ export function DataTable<T>({
                       {main.map((c) => (
                         <div key={c.key} className="min-w-0">
                           <dt className="text-[11px] text-muted">{c.header}</dt>
-                          <dd className={c.wrap ? "text-xs" : "truncate text-xs"}>{c.cell(row)}</dd>
+                          <dd className="text-xs [overflow-wrap:anywhere]">{c.cell(row)}</dd>
                         </div>
                       ))}
                     </dl>
@@ -1050,7 +1052,7 @@ export function DataTable<T>({
                         {extra.map((c) => (
                           <div key={c.key} className="min-w-0">
                             <dt className="text-[11px] text-muted">{c.header}</dt>
-                            <dd className={c.wrap ? "text-xs" : "truncate text-xs"}>{c.cell(row)}</dd>
+                            <dd className="text-xs [overflow-wrap:anywhere]">{c.cell(row)}</dd>
                           </div>
                         ))}
                       </dl>
