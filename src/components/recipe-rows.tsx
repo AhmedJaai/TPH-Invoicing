@@ -154,7 +154,7 @@ export function RecipeRows({
                 >
                   <ChevronLeft aria-hidden className={`h-4 w-4 text-muted transition-transform ${expanded ? "-rotate-90" : ""}`} strokeWidth={2} />
                   <span className="min-w-0">
-                    <span className="block break-words text-sm font-bold" dir="auto">{row.menuProductName}</span>
+                    <span className="block break-words text-sm font-bold">{row.menuProductName}</span>
                     {row.activeVersion === null && <span className="text-[11px] font-bold text-warn">مسودة لا تدخل في الحساب</span>}
                     {row.unknownCost.length > 0 && row.activeVersion !== null && <span className="text-[11px] text-warn">تكلفة مكوّن غير معروفة</span>}
                   </span>

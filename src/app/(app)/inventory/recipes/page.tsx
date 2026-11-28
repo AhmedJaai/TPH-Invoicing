@@ -309,7 +309,7 @@ function GapRow({ gap, action }: { gap: RecipeGap; action: React.ReactNode }) {
   return (
     <li className="flex flex-wrap items-center gap-x-4 gap-y-2.5 px-4 py-3.5">
       <div className="min-w-0 flex-1 basis-56">
-        <p className="break-words text-sm font-bold" dir="auto">{gap.name}</p>
+        <p className="break-words text-sm font-bold">{gap.name}</p>
         <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-muted">
           <Badge tone={GAP_TONE[gap.kind]}>{GAP_LABEL[gap.kind]}</Badge>
           {gap.soldMinor === null
