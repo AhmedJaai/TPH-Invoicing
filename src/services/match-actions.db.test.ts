@@ -161,6 +161,57 @@ describe("confirmMatchesBulk", () => {
       expect((await read(tx, p.txId)).matchedPaymentId).toBeNull();
     }));
 
+  /*
+    حركةٌ مقترَحة تتبنّى إيصالاً سبقها: الردُّ والأثرُ بما كتبه `allocate` لا بما خُطّط،
+    ورسمُ البنك يصل إلى الدفعة المتبنّاة.
+  */
+  async function suggested(tx: Tx, amountMinor: number) {
+    const p = await setup(tx, { amountMinor });
+    const [s] = (await tx.execute<{ name: string }>(sql`select name_ar as name from suppliers where id = ${p.supplierId}`)).rows;
+    await tx.update(bankTransactions)
+      .set({ matchDisposition: "SUGGEST", beneficiaryRaw: s.name, description: s.name })
+      .where(eq(bankTransactions.id, p.txId));
+    return p;
+  }
+  const sumOf = async (tx: Tx, q: ReturnType<typeof sql>) =>
+    Number((await tx.execute<{ s: string | null }>(q)).rows[0]?.s ?? 0);
+
+  it("يتبنّى إيصالاً مخصَّصاً بعضُه: يقول ما كُتب بالهللة لا ما خُطّط", () =>
+    withRollback(async (tx) => {
+      const p = await suggested(tx, 1000_00);
+      /* إيصالُ الحوالة نفسها سبقها، وخُصّص منه ٤٠٠ لفاتورةٍ أخرى سُدّدت به كاملة */
+      const paid = await makeInvoice(tx, p.supplierId, 400_00, "2099-06-20");
+      const receipt = await createPayment(tx, { supplierId: p.supplierId, paidAt: day("2099-07-10"), amountMinor: 1000_00, method: "BANK_TRANSFER" });
+      await allocate(tx, receipt, [{ invoiceId: paid, amountMinor: 400_00 }]);
+
+      const r = await confirmMatchesBulk(p.userId, { transactionIds: [p.txId] }, tx);
+      expect(r.outcomes).toMatchObject([{ ok: true, paymentId: receipt }]);
+
+      const onInvoice = await sumOf(tx, sql`select sum(amount_minor)::text as s from payment_allocations where payment_id = ${receipt} and invoice_id = ${p.invoiceId}`);
+      expect(onInvoice).toBe(600_00);
+
+      const [audit] = (await tx.execute<{ after: Record<string, unknown> }>(sql`
+        select after from audit_logs where entity_id = ${p.txId} and action = 'MATCH_CONFIRMED' order by at desc limit 1`)).rows;
+      expect(audit.after["التخصيصات"]).toEqual([{ invoiceId: p.invoiceId, amountMinor: 600_00 }]);
+      expect(audit.after["بقي غير مخصّص"]).toBe(0);
+      /* والخبرُ يقول إنّ بعضها كان مخصَّصاً من قبل */
+      expect(r.outcomes[0].reason).toContain("مخصّصاً من قبل");
+    }));
+
+  it("رسمُ البنك يصل إلى الإيصال المتبنّى فلا يُنسَب إلى المورّد", () =>
+    withRollback(async (tx) => {
+      const p = await suggested(tx, 1005_00);
+      const receipt = await createPayment(tx, { supplierId: p.supplierId, paidAt: day("2099-07-10"), amountMinor: 1005_00, method: "BANK_TRANSFER" });
+
+      const r = await confirmMatchesBulk(p.userId, { transactionIds: [p.txId] }, tx);
+      expect(r.confirmed).toBe(1);
+      expect(r.outcomes[0].paymentId).toBe(receipt);
+      const [pay] = await tx.select({ fee: payments.feeMinor }).from(payments).where(eq(payments.id, receipt));
+      expect(pay.fee).toBe(5_00);
+      const allocated = await sumOf(tx, sql`select sum(amount_minor)::text as s from payment_allocations where payment_id = ${receipt}`);
+      expect(allocated).toBe(1000_00);
+    }));
+
   it("فوق الحدّ ٤٠٠ بنصّه", () =>
     withRollback(async (tx) => {
       const p = await setup(tx);

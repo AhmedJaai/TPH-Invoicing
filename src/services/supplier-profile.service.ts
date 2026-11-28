@@ -9,6 +9,7 @@
  */
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
+import type { Conn } from "./types";
 import {
   MIN_HISTORY, buildProfile, type PaymentObservation, type SupplierProfile,
 } from "@/lib/bank/supplier-profile";
@@ -16,9 +17,9 @@ import {
 /** أبعدُ ماضٍ يُبنى عليه: سنةٌ — والعادة تتغيّر. */
 export const HISTORY_DAYS = 365;
 
-export async function loadSupplierProfiles(): Promise<Map<string, SupplierProfile>> {
+export async function loadSupplierProfiles(conn: Conn = db): Promise<Map<string, SupplierProfile>> {
   const rows = (
-    await db.execute<{
+    await conn.execute<{
       supplier_id: string; lag_days: number; invoice_count: number; amount_minor: number;
     }>(sql`
       select p.supplier_id,

@@ -38,11 +38,11 @@ const MAX_SHOWN_CANDIDATES = 3;
  * تخصيصاتها ثمّ يرمي المسدَّد. و`totalMinor` هنا **الإجماليّ** لا المتبقّي:
  * كان يُكتب فيه المتبقّي فتُحسَب نسبةُ القسط من رقمٍ خاطئ.
  */
-export async function loadOpenInvoices(supplierIds?: readonly string[]): Promise<OpenInvoice[]> {
+export async function loadOpenInvoices(supplierIds?: readonly string[], conn: Conn = db): Promise<OpenInvoice[]> {
   if (supplierIds && supplierIds.length === 0) return [];
   const allocated = sql<number>`coalesce((select sum(pa.amount_minor)::bigint
     from payment_allocations pa where pa.invoice_id = ${invoices}.id), 0)`;
-  const rows = await db
+  const rows = await conn
     .select({
       id: invoices.id, supplierId: invoices.supplierId,
       invoiceNumber: invoices.invoiceNumber, invoiceDate: invoices.invoiceDate,
@@ -63,8 +63,8 @@ export async function loadOpenInvoices(supplierIds?: readonly string[]): Promise
   }));
 }
 
-async function loadSupplierIdentities(): Promise<SupplierIdentity[]> {
-  const rows = await db
+async function loadSupplierIdentities(conn: Conn = db): Promise<SupplierIdentity[]> {
+  const rows = await conn
     .select({
       id: suppliers.id, nameAr: suppliers.nameAr, slug: suppliers.slug,
       nameEn: suppliers.nameEn, driveFolderName: suppliers.driveFolderName,
@@ -92,16 +92,18 @@ async function loadSupplierIdentities(): Promise<SupplierIdentity[]> {
 export async function recomputeMatches(
   rows: readonly BankTxRow[],
   options: { supplierIds?: readonly string[] } = {},
+  /* مقبضُ المستدعي: إعادةُ الحساب ترى ما تراه المعاملةُ التي ستكتب، لا لقطةً غيرها */
+  conn: Conn = db,
 ): Promise<Recomputed> {
   const [identities, open, memory, profiles] = await Promise.all([
-    loadSupplierIdentities(),
-    loadOpenInvoices(options.supplierIds),
-    loadMerchantMemory(),
+    loadSupplierIdentities(conn),
+    loadOpenInvoices(options.supplierIds, conn),
+    loadMerchantMemory(conn),
     /*
       ملامح السداد: كيف يُسدَّد كل مورّد عادةً. ترجّح بين متقاربَين ولا
       تُنشئ مطابقةً بلا دليل.
     */
-    loadSupplierProfiles(),
+    loadSupplierProfiles(conn),
   ]);
 
   const engine = runReconciliation({
@@ -141,7 +143,7 @@ export async function matchCandidates(transactionId: string, conn: Conn = db) {
   if (!tx) throw new NotFound("هذه الحركة غير موجودة");
   if (tx.matchedPaymentId) throw new Conflict("سُجّل لهذه الحركة سداد من قبل");
 
-  const { engine, invoiceById } = await recomputeMatches([tx]);
+  const { engine, invoiceById } = await recomputeMatches([tx], {}, conn);
   const result = engine.results.find((r) => r.key === tx.id);
   const settled = result?.candidate ? candidateKey(result.candidate.invoiceIds) : null;
   const top = (engine.candidatesByKey.get(tx.id) ?? []).slice(0, MAX_SHOWN_CANDIDATES);

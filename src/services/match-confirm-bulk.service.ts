@@ -137,7 +137,7 @@ export async function confirmMatchesBulk(
   }
 
   /* ── الحقائق كما هي الآن، لا كما كانت لحظة الاستيراد ── */
-  const { engine, invoiceById } = await recomputeMatches(eligible);
+  const { engine, invoiceById } = await recomputeMatches(eligible, {}, conn);
 
   const plannedByKey = new Map(engine.planned.map((p) => [p.transactionKey, p]));
   const resultByKey = new Map(engine.results.map((r) => [r.key, r]));
@@ -217,8 +217,6 @@ export async function confirmMatchesBulk(
       درجةالمستفيد: Math.round((result?.supplierScore ?? 0) * 100),
       فواتير: plan.allocations.map((a) => a.invoiceId),
     };
-    const unallocated = plan.amountMinor - plan.feeMinor
-      - plan.allocations.reduce((n, a) => n + a.amountMinor, 0);
     const decided = plan;
 
     /*
@@ -234,9 +232,14 @@ export async function confirmMatchesBulk(
       تسعٌ في القاعدة ولا يعلم بها أحد — لا الشاشة ولا السجلّ. فصار كلُّ
       سقوطٍ يُقيَّد نتيجةً لصاحبه، ويمضي الباقي.
     */
+    /*
+      الخبرُ والأثرُ بما كتبه `allocate` لا بما خُطّط: الدفعةُ المتبنّاة من إيصالها
+      قد تكون مخصَّصةً بعضُها، فكان الردُّ يقول «خُصّص ١٠٠٠» والقاعدةُ كتبت ٦٠٠.
+    */
+    let written: Awaited<ReturnType<typeof allocate>>;
     let paymentId: string;
     try {
-      paymentId = await conn.transaction(async (t) => {
+      ({ paymentId, written } = await conn.transaction(async (t) => {
         const { id } = await recordBankPayment(t, {
           supplierId: decided.supplierId,
           paidAt: decided.paidAt,
@@ -247,7 +250,7 @@ export async function confirmMatchesBulk(
           feeMinor: decided.feeMinor,
         });
 
-        await allocate(t, id, decided.amountMinor, decided.allocations);
+        const outcome = await allocate(t, id, decided.allocations);
 
         /*
           شرطُ السباق، ويُفحَص أثرُه: كان الشرط في `where` ولا يُعدّ ما
@@ -278,12 +281,13 @@ export async function confirmMatchesBulk(
           event: "MATCH_CONFIRMED",
           actor: "HUMAN",
           actorId: userId,
-          detail: `${byHand ? "إقرار اقتراح بيد" : "إقرار"} بعد إعادة الحساب — ${countNoun(decided.allocations.length, INVOICE)}`,
+          detail: `${byHand ? "إقرار اقتراح بيد" : "إقرار"} بعد إعادة الحساب — ${countNoun(outcome.allocations.length, INVOICE)}`,
           payload: {
             الدفعة: id,
-            الفواتير: decided.allocations.map((a) => a.invoiceId),
-            الرسم: decided.feeMinor,
-            "بقي غير مخصّص": unallocated,
+            الفواتير: outcome.allocations.map((a) => a.invoiceId),
+            الرسم: outcome.feeMinor,
+            "خصّص من قبل": outcome.previouslyAllocatedMinor,
+            "بقي غير مخصّص": outcome.remainingMinor,
             "أعيد الحساب": true,
             "اختيار بيد": byHand,
             النتيجة: candidate?.outcome ?? null,
@@ -304,14 +308,15 @@ export async function confirmMatchesBulk(
             الفعل: byHand ? "إقرار اقتراح بيد بعد إعادة الحساب" : "إقرار اقتراح بعد إعادة الحساب",
             الدفعة: id,
             المبلغ_بالهللات: decided.amountMinor,
-            الرسم_بالهللات: decided.feeMinor,
-            التخصيصات: decided.allocations,
-            "بقي غير مخصّص": unallocated,
+            الرسم_بالهللات: outcome.feeMinor,
+            التخصيصات: outcome.allocations,
+            "خصّص من قبل": outcome.previouslyAllocatedMinor,
+            "بقي غير مخصّص": outcome.remainingMinor,
           },
         }, t);
 
-        return id;
-      });
+        return { paymentId: id, written: outcome };
+      }));
     } catch (e) {
       outcomes.push({
         transactionId: tx.id,
@@ -327,10 +332,13 @@ export async function confirmMatchesBulk(
     outcomes.push({
       transactionId: tx.id,
       ok: true,
-      reason: `أُكّد على ${countNounGen(decided.allocations.length, INVOICE)}`
-        + (unallocated > 0 ? ` · ويبقى ${formatRiyalsDisplay(unallocated)} غير مخصّص في حساب المورّد` : ""),
+      reason: `أُكّد على ${countNounGen(written.allocations.length, INVOICE)}`
+        + (written.previouslyAllocatedMinor > 0
+          ? ` · وكان ${formatRiyalsDisplay(written.previouslyAllocatedMinor)} منها مخصّصاً من قبل من إيصالها`
+          : "")
+        + (written.remainingMinor > 0 ? ` · ويبقى ${formatRiyalsDisplay(written.remainingMinor)} غير مخصّص في حساب المورّد` : ""),
       paymentId,
-      invoiceIds: decided.allocations.map((a) => a.invoiceId),
+      invoiceIds: written.allocations.map((a) => a.invoiceId),
     });
   }
 
