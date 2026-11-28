@@ -103,7 +103,7 @@ export default async function TeamPage({ params, searchParams }: { params: Promi
         decisionNote: r.decisionNote, createdAt: r.createdAt.toISOString(), permanent: r.permanent,
       }))}
       inbox={inbox ? inbox.map((i) => ({
-        id: i.id, sender: i.sender, createdAt: i.createdAt.toISOString(), note: i.note, isPdf: i.mimeType === "application/pdf", viewable: i.viewable,
+        id: i.id, sender: i.sender, createdAt: i.createdAt.toISOString(), note: i.note, isPdf: i.mimeType === "application/pdf", viewable: i.viewable, status: i.status,
         read: i.read, enteredAt: i.enteredAt?.toISOString() ?? null, enteredBy: i.enteredBy,
       })) : null}
       pushOn={pushOn}

@@ -15,7 +15,8 @@
 import { and, desc, eq, inArray, isNotNull, ne, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { auditLogs, documents, invoices, statements, suppliers, users } from "@/db/schema";
-import { canonicalName, type NamedDocument } from "@/lib/canonical-name";
+import { type NamedDocument } from "@/lib/canonical-name";
+import { auditField, renamePreview, type RenamePreview } from "@/lib/drive-page";
 import { driveWritesAllowed } from "@/lib/drive-readonly";
 import { previewAllowed } from "@/lib/preview-mode";
 import { inboxCount } from "@/lib/work";
@@ -114,6 +115,20 @@ export interface DriveActivity {
   count: number;
   /** الأسماء: «القديم ← الجديد» للتسمية، ولا شيء للمزامنة. */
   lines: string[];
+  /** ما سجّلته المزامنةُ بأسمائه — يُفتح كلٌّ منها. */
+  documents: { id: string; name: string }[];
+}
+
+/** مستندٌ لم يُبَتّ فيه — بما يكفي ليُعرف ويُفتح من صفحة الدرايف. */
+export interface WaitingDocument {
+  id: string;
+  fileName: string;
+  supplier: string | null;
+  status: "PENDING" | "NEEDS_REVIEW";
+  /** سببُ آخر قراءةٍ تعثّرت — `null`: قُرئ وينتظر نظرَ إنسان. */
+  readError: string | null;
+  at: Date;
+  fromDrive: boolean;
 }
 
 export interface DriveStatus extends DriveHeartbeat {
@@ -139,6 +154,10 @@ export interface DriveStatus extends DriveHeartbeat {
     cannot: number;
   };
   recent: DriveActivity[];
+  /** أوّلُ ما ينتظر المراجعة (الأقدمُ أوّلاً) — والعددُ كلُّه في `waitingReview`. */
+  waiting: WaitingDocument[];
+  /** معاينةُ التسمية بالاسمين — ما تعرضه الصفحةُ بلا ضغطة «افحص». */
+  rename: RenamePreview;
   /** آخرُ تشغيلٍ مجدول (`/api/cron/drive`) — `null`: لم يجرِ قطّ. */
   scheduled: CronRun | null;
 }
@@ -151,17 +170,21 @@ function linesOf(v: unknown): string[] {
   return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
 }
 
-/** حقلٌ من أثر التدقيق (`jsonb`) — بلا افتراضٍ عن شكله. */
-function field(after: unknown, key: string): unknown {
-  return typeof after === "object" && after !== null && Object.hasOwn(after, key) ? Reflect.get(after, key) : undefined;
-}
-
-function toActivity(r: { id: string; at: Date; action: string; actor: string | null; after: unknown }): DriveActivity {
+function toActivity(
+  r: { id: string; at: Date; action: string; actor: string | null; after: unknown },
+  names: ReadonlyMap<string, string>,
+): DriveActivity {
   if (r.action === "DRIVE_FILE_RENAMED") {
-    const lines = linesOf(field(r.after, "الملفات"));
-    return { id: r.id, at: r.at, kind: "RENAMED", actor: r.actor, count: countOf(field(r.after, "عدد")) || lines.length, lines };
+    const lines = linesOf(auditField(r.after, "الملفّات"));
+    return { id: r.id, at: r.at, kind: "RENAMED", actor: r.actor, count: countOf(auditField(r.after, "عدد")) || lines.length, lines, documents: [] };
   }
-  return { id: r.id, at: r.at, kind: "SYNCED", actor: r.actor, count: countOf(field(r.after, "سجّلت")), lines: [] };
+  const ids = linesOf(auditField(r.after, "المستندات"));
+  return {
+    id: r.id, at: r.at, kind: "SYNCED", actor: r.actor,
+    count: countOf(auditField(r.after, "سُجّلت")) || ids.length,
+    lines: [],
+    documents: ids.flatMap((id) => { const name = names.get(id); return name ? [{ id, name }] : []; }),
+  };
 }
 
 /**
@@ -201,7 +224,7 @@ export async function loadDriveHeartbeat(userId: string): Promise<DriveHeartbeat
 export async function loadDriveStatus(userId: string): Promise<DriveStatus> {
   const weekAgo = new Date(Date.now() - 7 * 24 * 3600 * 1000);
 
-  const [beat, arrivals, waiting, named, recentRows, lastActs, scheduled] = await Promise.all([
+  const [beat, arrivals, waiting, named, recentRows, lastActs, scheduled, waitingRows] = await Promise.all([
     loadDriveHeartbeat(userId),
     db
       .select({
@@ -227,20 +250,39 @@ export async function loadDriveStatus(userId: string): Promise<DriveStatus> {
       .where(inArray(auditLogs.action, ["DRIVE_SYNCED", "DRIVE_FILE_RENAMED"]))
       .groupBy(auditLogs.action),
     loadCronRun("drive").catch(() => null),
+    /* الأقدمُ أوّلاً: ما طال انتظارُه يُرى قبل ما وصل للتوّ */
+    db
+      .select({
+        id: documents.id, fileName: documents.fileName, supplier: suppliers.nameAr, status: documents.status,
+        readError: documents.lastReadError, at: documents.uploadedAt, driveFileId: documents.driveFileId,
+      })
+      .from(documents)
+      .leftJoin(suppliers, eq(suppliers.id, documents.supplierId))
+      .where(inArray(documents.status, ["PENDING", "NEEDS_REVIEW"]))
+      .orderBy(documents.uploadedAt)
+      .limit(6),
   ]);
+
+  /* أسماءُ ما سجّلته المزامناتُ الأخيرة — استعلامٌ واحد لكلّ الأسطر */
+  const syncedIds = [...new Set(recentRows.flatMap((r) => (r.action === "DRIVE_SYNCED" ? linesOf(auditField(r.after, "المستندات")) : [])))];
+  const nameRows = syncedIds.length > 0
+    ? await db.select({ id: documents.id, name: documents.fileName }).from(documents).where(inArray(documents.id, syncedIds))
+    : [];
+  const names = new Map(nameRows.map((r) => [r.id, r.name]));
   const lastOf = (action: string) => {
     const at = lastActs.find((r) => r.action === action)?.at;
     return at ? new Date(at) : null;
   };
 
-  const naming = { known: named.length, onStandard: 0, toRenameArchived: 0, toRenamePending: 0, cannot: 0 };
-  for (const d of named) {
-    const v = canonicalName(d);
-    if (v.status === "OK") naming.onStandard++;
-    else if (v.status === "CANNOT") naming.cannot++;
-    else if (d.pending) naming.toRenamePending++;
-    else naming.toRenameArchived++;
-  }
+  const rename = renamePreview(named);
+  const pendingRenames = rename.proposals.filter((p) => p.pending).length;
+  const naming = {
+    known: named.length,
+    onStandard: rename.summary.onStandard,
+    toRenameArchived: rename.proposals.length - pendingRenames,
+    toRenamePending: pendingRenames,
+    cannot: rename.summary.cannot,
+  };
 
   const a = arrivals[0];
   return {
@@ -253,7 +295,13 @@ export async function loadDriveStatus(userId: string): Promise<DriveStatus> {
     arrivedLast7Days: a?.week ?? 0,
     waitingReview: waiting,
     naming,
-    recent: recentRows.map(toActivity),
+    recent: recentRows.map((r) => toActivity(r, names)),
+    waiting: waitingRows.map((w) => ({
+      id: w.id, fileName: w.fileName, supplier: w.supplier ?? null,
+      status: w.status === "PENDING" ? "PENDING" as const : "NEEDS_REVIEW" as const,
+      readError: w.readError, at: w.at, fromDrive: Boolean(w.driveFileId),
+    })),
+    rename,
     scheduled,
   };
 }

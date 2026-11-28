@@ -384,30 +384,48 @@ export interface SentCapture {
   status: "PENDING" | "ARCHIVED" | "REJECTED";
   note: string | null;
   decisionNote: string | null;
+  /** ما قُرئ منها — ليعرف المصوِّرُ أيَّ ورقةٍ هي. `null`: لم تُقرأ. */
+  read: { supplier: string | null; total: string | null } | null;
 }
 
 const asStatus = (s: string): SentCapture["status"] => (s === "ARCHIVED" || s === "REJECTED" ? s : "PENDING");
 
+const sentColumns = {
+  id: captures.id, createdAt: captures.createdAt, status: captures.status, note: captures.note,
+  decisionNote: captures.decisionNote, extraction: extractionCache.extraction,
+};
+
+function toSent(r: { id: string; createdAt: Date; status: string; note: string | null; decisionNote: string | null; extraction: unknown }): SentCapture {
+  const parsed = r.extraction ? extractionSchema.safeParse(r.extraction) : null;
+  const verdict = parsed?.success ? judgeClarity(parsed.data) : null;
+  return {
+    id: r.id, createdAt: r.createdAt, status: asStatus(r.status), note: r.note, decisionNote: r.decisionNote,
+    read: verdict && (verdict.read.supplier || verdict.read.total) ? { supplier: verdict.read.supplier, total: verdict.read.total } : null,
+  };
+}
+
 export async function recentForLink(linkId: string, limit = 15): Promise<SentCapture[]> {
   const rows = await db
-    .select({ id: captures.id, createdAt: captures.createdAt, status: captures.status, note: captures.note, decisionNote: captures.decisionNote })
+    .select(sentColumns)
     .from(captures)
+    .leftJoin(extractionCache, eq(extractionCache.sha256, captures.sha256))
     .where(and(eq(captures.linkId, linkId), ne(captures.status, "DRAFT")))
     .orderBy(desc(captures.createdAt))
     .limit(limit);
-  return rows.map((r) => ({ ...r, status: asStatus(r.status) }));
+  return rows.map(toSent);
 }
 
 /** صورُ الموظّف من «TPH Team» — بلا إنشاء رابطٍ له إن لم يصوّر بعد (قراءةُ الصفحة لا تكتب). */
 export async function recentForEmployee(employeeId: string, limit = 15): Promise<SentCapture[]> {
   const rows = await db
-    .select({ id: captures.id, createdAt: captures.createdAt, status: captures.status, note: captures.note, decisionNote: captures.decisionNote })
+    .select(sentColumns)
     .from(captures)
     .innerJoin(captureLinks, eq(captureLinks.id, captures.linkId))
+    .leftJoin(extractionCache, eq(extractionCache.sha256, captures.sha256))
     .where(and(eq(captureLinks.employeeId, employeeId), ne(captures.status, "DRAFT")))
     .orderBy(desc(captures.createdAt))
     .limit(limit);
-  return rows.map((r) => ({ ...r, status: asStatus(r.status) }));
+  return rows.map(toSent);
 }
 
 /* ───────────────────────── ما يراه صاحبُ العمل ───────────────────────── */

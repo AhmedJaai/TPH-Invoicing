@@ -47,6 +47,8 @@ export interface SentItem {
   status: "PENDING" | "ARCHIVED" | "REJECTED";
   note: string | null;
   decisionNote: string | null;
+  /** ما قُرئ منها — ليعرف المصوِّرُ أيَّ ورقةٍ هي. */
+  read?: { supplier: string | null; total: string | null } | null;
 }
 
 interface ScanPage {
@@ -70,7 +72,8 @@ type Check =
   | { kind: "duplicate"; where: "DOCUMENT" | "CAPTURE" };
 
 type Stage =
-  | { kind: "home" }
+  /** `sent`: أُرسلت للتوّ — يُقال ذلك فوق «ما أرسلته» */
+  | { kind: "home"; sent?: { duplicate: boolean } }
   | { kind: "preparing" }
   /** الماسحُ الحيّ مفتوح */
   | { kind: "live" }
@@ -78,10 +81,7 @@ type Stage =
   | { kind: "ready"; name: string; pdf: boolean; url: string | null }
   | { kind: "adjust"; source: Raster; url: string; quad: Quad; detected: boolean; replaceId?: string }
   | { kind: "pages" }
-  | { kind: "checking"; startedAt: number }
-  | { kind: "checked"; result: Check }
-  | { kind: "sending" }
-  | { kind: "sent"; duplicate: boolean };
+  | { kind: "sending" };
 
 /* ─────────────────────── المعالجة على الجهاز ─────────────────────── */
 
@@ -184,6 +184,7 @@ export function Scanner({ token, label, recent, embedded = false }: { token: str
   /* والقارئُ في الخادم يُسخَّن كذلك — يبدأ بارداً فيضيف ثوانيَ إلى أوّل فحص */
   useEffect(() => { void fetch("/api/capture/scan/check", { cache: "no-store" }).catch(() => undefined); }, []);
 
+  const acceptRef = useRef<((source: Raster, url: string, quad: Quad, replaceId?: string) => Promise<void>) | null>(null);
   const onPicked = useCallback(async (list: FileList | null) => {
     const file = list?.[0];
     if (!file) return;
@@ -193,6 +194,8 @@ export function Scanner({ token, label, recent, embedded = false }: { token: str
     try {
       const { raster, url } = await loadRaster(file);
       const found = await detect(raster).catch(() => null);
+      /* حوافُّ الورقة وُجدت: تُقصّ مباشرةً — كانت شاشةُ «تم» تُسأل في كلّ صورة، و«اقصص» تحت الصفحة لمن أراد */
+      if (found && acceptRef.current) { await acceptRef.current(raster, url, found); return; }
       setStage({ kind: "adjust", source: raster, url, quad: found ?? insetQuad(raster.width, raster.height), detected: Boolean(found) });
     } catch {
       setError("لم يستطع الجوال فتح هذه الصورة. صوّرها مرة أخرى بالكاميرا.");
@@ -251,6 +254,8 @@ export function Scanner({ token, label, recent, embedded = false }: { token: str
       setStage({ kind: pagesRef.current.length ? "pages" : "home" });
     }
   }, [makePage]);
+
+  useEffect(() => { acceptRef.current = acceptCrop; }, [acceptCrop]);
 
   /* ── الماسحُ الحيّ ── */
   const onLiveCapture = useCallback(async (frame: Raster, quad: Quad | null) => {
@@ -346,7 +351,7 @@ export function Scanner({ token, label, recent, embedded = false }: { token: str
   */
   /** `draftId`: الصورةُ محفوظةٌ في الخادم من الفحص، فيرسلها «أرسل» بمعرّفها لا بملفّها */
   const reading = useRef<{ file: File; startedAt: number; result: Promise<Check>; draftId: string | null } | null>(null);
-  const [background, setBackground] = useState<{ key: object; done: boolean } | null>(null);
+  const [background, setBackground] = useState<{ key: object; result: Check | null } | null>(null);
 
   const startReading = useCallback((file: File, key: object) => {
     if (reading.current?.file === file) return reading.current;
@@ -368,14 +373,14 @@ export function Scanner({ token, label, recent, embedded = false }: { token: str
         if (d.outage) return { kind: "outage", message: d.message ?? "" };
         return { kind: "failed", message: d.message ?? "تعذّرت قراءة الصورة." };
       } catch {
-        return { kind: "failed", message: "لا يوجد اتصال بالإنترنت. تأكد من الشبكة ثم أعد الفحص." };
+        return { kind: "failed", message: "لم يصل الفحص: الشبكة ضعيفة أو مقطوعة. يمكنك الإرسال، وتُقرأ عند المدير." };
       }
     })();
     const result = entry.result;
     reading.current = entry;
-    setBackground({ key, done: false });
-    void result.then(() => {
-      if (reading.current === entry) setBackground({ key, done: true });
+    setBackground({ key, result: null });
+    void result.then((r) => {
+      if (reading.current === entry) setBackground({ key, result: r });
     });
     return entry;
   }, [token]);
@@ -383,6 +388,12 @@ export function Scanner({ token, label, recent, embedded = false }: { token: str
   /* ما يميّز ما على الشاشة: مصفوفةُ الصفحات، أو المسحُ الجاهز نفسُه */
   const readingKey: object | null = stage.kind === "pages" ? pages : stage.kind === "ready" ? stage : null;
 
+  /*
+    القراءةُ تبدأ وحدها حين تجهز الصفحات — لا زرَّ «افحص الوضوح» قبلها.
+
+    كان المصوِّرُ يضغط «افحص» ثمّ ينتظر ثمّ يضغط «أرسل»: ثلاثُ شاشاتٍ لورقةٍ واحدة.
+    والآن يرى الحكمَ يصل تحت صفحته وهو ينظر إليها، و«أرسل» في مكانها من أوّل لحظة.
+  */
   useEffect(() => {
     if (!readingKey) return;
     /* مهلةٌ قصيرة: من يضيف صفحةً أو يبدّل النمط فوراً لا تُدفع له قراءةٌ تُرمى */
@@ -393,62 +404,128 @@ export function Scanner({ token, label, recent, embedded = false }: { token: str
     return () => clearTimeout(timer);
   }, [readingKey, fileForSending, startReading]);
 
-  const check = useCallback(async () => {
-    setError(null);
+  const result = background && background.key === readingKey ? background.result : null;
+  const readingNow = Boolean(background && background.key === readingKey && background.result === null);
+
+  const recheck = useCallback(() => {
     const file = fileForSending();
-    if (!file) return;
-    const prefetched = reading.current?.file === file;
-    let entry = startReading(file, readingKey ?? file);
-    setStage({ kind: "checking", startedAt: entry.startedAt });
-    let result = await entry.result;
-    /* ما تعثّر في الخلفية (انقطاعٌ لحظيّ) يُعاد مرّةً الآن — لا يُعرض فشلٌ قديم */
-    if (result.kind === "failed" && prefetched && reading.current === entry) {
-      reading.current = null;
-      entry = startReading(file, readingKey ?? file);
-      setStage({ kind: "checking", startedAt: entry.startedAt });
-      result = await entry.result;
-    }
-    /* تُرك الفحصُ (ألغى أو بدأ من جديد) — لا يُقفَز به إلى نتيجةٍ لم يعد ينتظرها */
-    if (built.current !== file) return;
-    setStage({ kind: "checked", result });
+    if (!file || !readingKey) return;
+    reading.current = null;
+    startReading(file, readingKey);
   }, [fileForSending, readingKey, startReading]);
 
+  /*
+    «أرسل» لا يُرسل مرّتين، ويصبر على الشبكة البطيئة.
+
+    ضغطتان سريعتان كانتا تطلقان طلبين قبل أن تُرسم «يرسل…» — والخادمُ يردّ الثانيةَ بالبصمة،
+    لكنّ جوال المقهى يرفع الصورةَ مرّتين على شبكةٍ ضعيفة. فالقفلُ هنا قبل أيّ رسم. وإن كانت
+    القراءةُ جاريةً انتُظرت: معها معرّفُ المسودّة، فلا تُرفع الصورةُ ثانية. وانقطاعُ الشبكة
+    يُعاد وحده مرّتين بمهلةٍ تطول، ثمّ يُقال بزرٍّ يعيده — والصورةُ باقيةٌ على الجوال.
+  */
+  const [noteOpen, setNoteOpen] = useState(false);
+  const sendingLock = useRef(false);
+  const [sendState, setSendState] = useState<{ attempt: number; slow: boolean } | null>(null);
+  const [sendFailed, setSendFailed] = useState(false);
+
   const send = useCallback(async () => {
-    setError(null);
+    if (sendingLock.current) return;
     const file = fileForSending();
     if (!file) return;
+    sendingLock.current = true;
+    setError(null);
+    setSendFailed(false);
     const before = stage;
     setStage({ kind: "sending" });
-    const post = (part: { draftId: string } | { file: File }) => {
+    setSendState({ attempt: 1, slow: false });
+    const slowTimer = setTimeout(() => setSendState((s) => (s ? { ...s, slow: true } : s)), 8000);
+
+    const post = async (part: { draftId: string } | { file: File }) => {
       const body = new FormData();
       body.append("token", token);
       if ("draftId" in part) body.append("draftId", part.draftId);
       else body.append("file", part.file);
       if (note.trim()) body.append("note", note.trim());
-      return fetch("/api/capture/scan/submit", { method: "POST", body })
-        .then((res) => readResponse<{ id?: string; duplicate?: string; missing?: boolean }>(res));
-    };
-    try {
-      /* الصورةُ رُفعت في الفحص: يُرسَل معرّفُها وحده — وإن لم تُوجد مسودّتُها رُفع الملفّ */
-      const draftId = reading.current?.file === file ? reading.current.draftId : null;
-      let read = draftId ? await post({ draftId }) : null;
-      if (!read || (read.ok && read.data.missing)) read = await post({ file });
-      if (!read.ok) {
-        setError(read.error);
-        setStage(before);
-        return;
+      const abort = new AbortController();
+      const cut = setTimeout(() => abort.abort(), SEND_TIMEOUT_MS);
+      try {
+        const res = await fetch("/api/capture/scan/submit", { method: "POST", body, signal: abort.signal });
+        return await readResponse<{ id?: string; duplicate?: string; missing?: boolean }>(res);
+      } finally {
+        clearTimeout(cut);
       }
-      pagesRef.current.forEach((p) => URL.revokeObjectURL(p.url));
-      built.current = null;
-      setPages([]);
-      setNote("");
-      setStage({ kind: "sent", duplicate: Boolean(read.data.duplicate) });
-      router.refresh();
-    } catch {
-      setError("لم تُرسَل: لا يوجد اتصال بالإنترنت. صورتك ما زالت هنا، فأعد الإرسال حين يعود الاتصال.");
-      setStage(before);
+    };
+
+    try {
+      /* القراءةُ الجارية لهذا الملفّ تُنتظر — فيها معرّفُ المسودّة */
+      if (reading.current?.file === file) await reading.current.result;
+      let lastNetwork = false;
+      for (let attempt = 1; attempt <= SEND_ATTEMPTS; attempt++) {
+        setSendState((s) => ({ attempt, slow: s?.slow ?? false }));
+        try {
+          const draftId = reading.current?.file === file ? reading.current.draftId : null;
+          let read = draftId ? await post({ draftId }) : null;
+          if (!read || (read.ok && read.data.missing)) read = await post({ file });
+          if (!read.ok) {
+            /* ردٌّ من الخادم بسببه — لا يُعاد وحده */
+            setError(read.error);
+            setStage(before);
+            return;
+          }
+          pagesRef.current.forEach((p) => URL.revokeObjectURL(p.url));
+          built.current = null;
+          reading.current = null;
+          setPages([]);
+          setNote("");
+          setNoteOpen(false);
+          setStage({ kind: "home", sent: { duplicate: Boolean(read.data.duplicate) } });
+          router.refresh();
+          return;
+        } catch {
+          lastNetwork = true;
+          if (attempt < SEND_ATTEMPTS) await new Promise((r) => setTimeout(r, RETRY_DELAYS_MS[attempt - 1] ?? 4000));
+        }
+      }
+      if (lastNetwork) {
+        setSendFailed(true);
+        setError("لم تُرسَل: الشبكة مقطوعة أو ضعيفة جداً. صورتك ما زالت هنا، وتُرسل وحدها حين يعود الاتصال، أو اضغط «أعد الإرسال».");
+        setStage(before);
+      }
+    } finally {
+      clearTimeout(slowTimer);
+      setSendState(null);
+      sendingLock.current = false;
     }
   }, [fileForSending, note, router, stage, token]);
+
+  /* عاد الاتصالُ بعد إرسالٍ تعثّر: يُعاد مرّةً وحده */
+  useEffect(() => {
+    if (!sendFailed) return;
+    const again = () => { setSendFailed(false); void send(); };
+    window.addEventListener("online", again, { once: true });
+    return () => window.removeEventListener("online", again);
+  }, [sendFailed, send]);
+
+  const retakeLast = useCallback(() => {
+    /* مسحٌ جاهز: يُعاد من البداية (ماسحُ الجوال أو ملفٌّ آخر) */
+    if (pagesRef.current.length === 0) { startOver(); return; }
+    const last = pagesRef.current[pagesRef.current.length - 1];
+    if (last) removePage(last.id);
+    openCamera();
+  }, [openCamera, removePage, startOver]);
+
+  const actions = (stage.kind === "pages" || stage.kind === "ready") && (
+    <ActionBar embedded={embedded}>
+      <Decision
+        result={result}
+        reading={readingNow}
+        pages={pages.length}
+        onSend={() => void send()}
+        onRetake={retakeLast}
+        onRecheck={recheck}
+        onDone={startOver}
+      />
+    </ActionBar>
+  );
 
   return (
     <Shell embedded={embedded}>
@@ -464,7 +541,7 @@ export function Scanner({ token, label, recent, embedded = false }: { token: str
             </div>
           </>
         )}
-        {pages.length > 0 && stage.kind !== "sending" && stage.kind !== "checking" && stage.kind !== "preparing" && (
+        {(pages.length > 0 || stage.kind === "ready") && stage.kind !== "sending" && stage.kind !== "preparing" && (
           <button type="button" onClick={startOver} className={`${buttonClass("quiet", "sm")} ms-auto shrink-0`}>
             <X className="h-4 w-4" aria-hidden /> ألغِ
           </button>
@@ -480,13 +557,26 @@ export function Scanner({ token, label, recent, embedded = false }: { token: str
         onChange={(e) => { onReady(e.target.files); e.target.value = ""; }} />
 
       {error && (
-        <p role="alert" className="mt-3 flex items-start gap-2 rounded-xl border border-danger/30 bg-danger-bg px-3 py-2.5 text-sm text-danger">
-          <CircleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden /> {error}
-        </p>
+        <div role="alert" className="mt-3 flex flex-wrap items-start gap-2 rounded-xl border border-danger/30 bg-danger-bg px-3 py-2.5 text-sm text-danger">
+          <CircleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+          <span className="min-w-0 flex-1 basis-48">{error}</span>
+          {sendFailed && (
+            <button type="button" onClick={() => void send()} className={`${buttonClass("secondary", "sm")} shrink-0`}>
+              <RotateCcw className="h-3.5 w-3.5" aria-hidden /> أعد الإرسال
+            </button>
+          )}
+        </div>
       )}
 
       {stage.kind === "home" && (
-        <Home onCamera={openCamera} onLive={ios && !liveUnavailable ? openLive : undefined} onGallery={() => galleryInput.current?.click()} onReady={() => readyInput.current?.click()} recent={recent} />
+        <Home
+          sent={stage.sent ?? null}
+          onCamera={openCamera}
+          onLive={ios && !liveUnavailable ? openLive : undefined}
+          onGallery={() => galleryInput.current?.click()}
+          onReady={() => readyInput.current?.click()}
+          recent={recent}
+        />
       )}
 
       {stage.kind === "preparing" && <Busy text="يجهّز الصورة…" />}
@@ -501,20 +591,20 @@ export function Scanner({ token, label, recent, embedded = false }: { token: str
               <span className="grid h-20 w-16 place-items-center rounded-md border border-line bg-sunken"><FileText className="h-6 w-6 text-muted" aria-hidden /></span>
             )}
             <div className="min-w-0">
-              <p className="truncate text-sm font-bold" dir="auto">{stage.name}</p>
+              <p className="break-all text-sm font-bold" dir="auto">{stage.name}</p>
               <p className="text-xs text-muted">مسحٌ جاهز من ماسح الجوال، يُرسل كما هو.</p>
             </div>
           </div>
-          <div className="mt-4">
-            <CheckButton onClick={() => void check()} reading={background?.key === stage ? (background.done ? "done" : "running") : null} />
-          </div>
-          <button type="button" onClick={startOver} className={`${buttonClass("quiet", "md")} mt-2 w-full`}>اختر ملفاً آخر</button>
+          <ReadingCard result={result} reading={readingNow} />
+          <NoteField open={noteOpen} onOpen={() => setNoteOpen(true)} value={note} onChange={setNote} />
+          {actions}
         </section>
       )}
 
       {stage.kind === "adjust" && (
         <Adjust
           stage={stage}
+          embedded={embedded}
           onChange={(quad) => setStage({ ...stage, quad })}
           onDone={() => void acceptCrop(stage.source, stage.url, stage.quad, stage.replaceId)}
           onRetake={() => { URL.revokeObjectURL(stage.url); setStage({ kind: pages.length ? "pages" : "home" }); openCamera(); }}
@@ -535,63 +625,35 @@ export function Scanner({ token, label, recent, embedded = false }: { token: str
       )}
 
       {stage.kind === "pages" && (
-        <Pages
-          pages={pages}
-          mode={mode}
-          onMode={(m) => void switchMode(m)}
-          onRemove={removePage}
-          onAdjust={(id) => void adjustPage(id)}
-          onAdd={openCamera}
-          onCheck={() => void check()}
-          reading={background?.key === pages ? (background.done ? "done" : "running") : null}
-        />
+        <>
+          <Pages
+            pages={pages}
+            mode={mode}
+            onMode={(m) => void switchMode(m)}
+            onRemove={removePage}
+            onAdjust={(id) => void adjustPage(id)}
+            onAdd={openCamera}
+          />
+          <ReadingCard result={result} reading={readingNow} />
+          <NoteField open={noteOpen} onOpen={() => setNoteOpen(true)} value={note} onChange={setNote} />
+          {actions}
+        </>
       )}
 
-      {stage.kind === "checking" && <Busy text="يقرأ النظام الفاتورة ليتأكد أنها واضحة…" startedAt={stage.startedAt} />}
-
-      {stage.kind === "checked" && (
-        <Checked
-          result={stage.result}
-          pages={pages}
-          note={note}
-          onNote={setNote}
-          onSend={() => void send()}
-          onRetake={() => {
-            /* مسحٌ جاهز: يُعاد من البداية (ماسحُ الجوال أو ملفٌّ آخر) */
-            if (pages.length === 0) { startOver(); return; }
-            /* الحكمُ القديم لا يبقى على صفحاتٍ تغيّرت — يعود إلى الصفحات أو البداية */
-            const last = pages[pages.length - 1];
-            if (last) removePage(last.id);
-            setStage({ kind: pages.length > 1 ? "pages" : "home" });
-            openCamera();
-          }}
-          onRecheck={() => { reading.current = null; void check(); }}
-          onDone={startOver}
+      {stage.kind === "sending" && (
+        <Busy
+          text={sendState && sendState.attempt > 1 ? `الشبكة ضعيفة، يعيد المحاولة (${sendState.attempt} من ${SEND_ATTEMPTS})…` : "يرسل…"}
+          hint={sendState?.slow ? "الشبكة بطيئة. لا تغلق الصفحة، وستصل." : undefined}
         />
-      )}
-
-      {stage.kind === "sending" && <Busy text="يرسل…" />}
-
-      {stage.kind === "sent" && (
-        <section className="mt-10 flex flex-col items-center text-center">
-          <span className="grid h-16 w-16 place-items-center rounded-full bg-ok-bg text-ok">
-            <CircleCheck className="h-9 w-9" aria-hidden />
-          </span>
-          <h1 className="mt-4 text-xl font-bold">{stage.duplicate ? "وصلت هذه الفاتورة من قبل" : "وصلت الفاتورة"}</h1>
-          <p className="mt-1.5 max-w-xs text-sm leading-relaxed text-ink-soft">
-            {stage.duplicate ? "لا حاجة لإرسالها مرة أخرى." : "سيراجعها المدير ويعتمدها. احتفظ بالورقة في مكانها المعتاد."}
-          </p>
-          <button type="button" onClick={() => { setStage({ kind: "home" }); openCamera(); }} className={`${buttonClass("primary", "lg")} mt-8 w-full`}>
-            <Camera className="h-5 w-5" aria-hidden /> صوّر فاتورة أخرى
-          </button>
-          <button type="button" onClick={() => setStage({ kind: "home" })} className={`${buttonClass("quiet", "md")} mt-2`}>
-            ما أرسلته
-          </button>
-        </section>
       )}
     </Shell>
   );
 }
+
+/** محاولاتُ الإرسال عند انقطاع الشبكة، ومهلةُ كلّ محاولة. */
+const SEND_ATTEMPTS = 3;
+const RETRY_DELAYS_MS = [1500, 4000];
+const SEND_TIMEOUT_MS = 60_000;
 
 /* ─────────────────────── الأجزاء ─────────────────────── */
 
@@ -602,7 +664,19 @@ function Shell({ embedded, children }: { embedded: boolean; children: React.Reac
     : <main className="mx-auto flex min-h-dvh w-full max-w-lg flex-col bg-surface px-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-[max(1rem,env(safe-area-inset-top))]">{children}</main>;
 }
 
-function Busy({ text, startedAt }: { text: string; startedAt?: number }) {
+/**
+ * شريطُ الفعل تحت الإبهام — ثابتٌ أسفل الشاشة فوق شريط التطبيق، فيُرسل باليد التي تمسك
+ * الجوال ولو طالت الصفحاتُ فوقه.
+ */
+function ActionBar({ embedded, children }: { embedded: boolean; children: React.ReactNode }) {
+  return (
+    <div className={`sticky z-20 -mx-4 mt-4 border-t border-line bg-surface/95 px-4 pb-3 pt-3 backdrop-blur ${embedded ? "bottom-[calc(4rem+env(safe-area-inset-bottom))]" : "bottom-0 pb-[max(0.75rem,env(safe-area-inset-bottom))]"}`}>
+      {children}
+    </div>
+  );
+}
+
+function Busy({ text, hint, startedAt }: { text: string; hint?: string; startedAt?: number }) {
   const [seconds, setSeconds] = useState(0);
   useEffect(() => {
     if (!startedAt) return;
@@ -613,69 +687,92 @@ function Busy({ text, startedAt }: { text: string; startedAt?: number }) {
     <section className="mt-16 flex flex-col items-center text-center" aria-live="polite">
       <ScanLine className="h-10 w-10 animate-pulse text-accent motion-reduce:animate-none" aria-hidden />
       <p className="mt-4 text-sm font-bold">{text}</p>
+      {hint && <p className="mt-1 max-w-xs text-xs leading-relaxed text-muted">{hint}</p>}
       {startedAt && (
-        <p className="mt-1 text-xs text-muted">
-          <span className="nums">{countNoun(seconds, SECOND)}</span>{seconds > 20 ? " — قد تأخذ نصف دقيقة" : ""}
-        </p>
+        <p className="mt-1 text-xs text-muted"><span className="nums">{countNoun(seconds, SECOND)}</span></p>
       )}
     </section>
   );
 }
 
 const STATUS: Record<SentItem["status"], { text: string; tone: string; Icon: typeof Clock }> = {
-  PENDING: { text: "تنتظر المراجعة", tone: "text-muted", Icon: Clock },
-  ARCHIVED: { text: "اعتُمدت", tone: "text-ok", Icon: CircleCheck },
-  REJECTED: { text: "رُفضت", tone: "text-danger", Icon: CircleAlert },
+  PENDING: { text: "وصلت، وتنتظر المراجعة", tone: "text-muted", Icon: Clock },
+  ARCHIVED: { text: "قُبلت وسُجّلت", tone: "text-ok", Icon: CircleCheck },
+  REJECTED: { text: "لم تُقبل", tone: "text-danger", Icon: CircleAlert },
 };
 
-function Home({ onCamera, onLive, onGallery, onReady, recent }: { onCamera: () => void; onLive?: () => void; onGallery: () => void; onReady: () => void; recent: SentItem[] }) {
+function Home({ sent, onCamera, onLive, onGallery, onReady, recent }: {
+  sent: { duplicate: boolean } | null;
+  onCamera: () => void;
+  onLive?: () => void;
+  onGallery: () => void;
+  onReady: () => void;
+  recent: SentItem[];
+}) {
+  const rejected = recent.filter((r) => r.status === "REJECTED").length;
+  const waiting = recent.filter((r) => r.status === "PENDING").length;
   return (
     <>
-      <section className="mt-6 rounded-2xl border border-line bg-raised p-5 shadow-raised">
-        <button type="button" onClick={onCamera} className={`${buttonClass("primary", "lg")} min-h-16 w-full text-base`}>
-          <Camera className="h-6 w-6" aria-hidden /> صوّر الفاتورة
+      {sent && (
+        <div role="status" className="mt-4 flex items-start gap-3 rounded-2xl border border-ok/30 bg-ok-bg px-4 py-3">
+          <CircleCheck className="mt-0.5 h-6 w-6 shrink-0 text-ok" aria-hidden />
+          <div className="min-w-0">
+            <p className="text-base font-bold text-ok">{sent.duplicate ? "وصلت هذه الفاتورة من قبل" : "وصلت الفاتورة"}</p>
+            <p className="mt-0.5 text-xs leading-relaxed text-ink-soft">
+              {sent.duplicate ? "لا حاجة لإرسالها مرة أخرى." : "تراها في «ما أرسلته» أدناه، ويظهر هناك إن قُبلت أو لماذا لم تُقبل. احتفظ بالورقة في مكانها المعتاد."}
+            </p>
+          </div>
+        </div>
+      )}
+
+      <section className="mt-4">
+        <button type="button" onClick={onCamera} className={`${buttonClass("primary", "lg")} min-h-20 w-full text-lg`}>
+          <Camera className="h-7 w-7" aria-hidden /> {sent ? "صوّر فاتورة أخرى" : "صوّر الفاتورة"}
         </button>
-        <ul className="mt-4 space-y-1.5 text-xs leading-relaxed text-ink-soft">
-          <li>• صوّرها من فوقها مباشرة، والورقة كلها في الإطار بلا ظل يدك عليها.</li>
-          <li>• يحدّد النظام حدودها ويقوّمها وحده، وتعدّل الزوايا بإصبعك إن لزم.</li>
-          <li>• إن كانت أكثر من صفحة فأضف التالية بعدها، ثم افحص الوضوح وأرسل.</li>
-        </ul>
-        <div className="mt-3 grid gap-1">
-          {onLive && (
-            <button type="button" onClick={onLive} className={`${buttonClass("quiet", "sm")} w-full`}>
-              <ScanLine className="h-4 w-4" aria-hidden /> أو الماسح الحيّ (الكاميرا داخل الصفحة)
-            </button>
-          )}
-          <button type="button" onClick={onGallery} className={`${buttonClass("quiet", "sm")} w-full`}>
-            <ImagePlus className="h-4 w-4" aria-hidden /> أو اختر صورة من الجوال
+        <p className="mt-2 text-center text-xs leading-relaxed text-muted">من فوقها مباشرة، والورقة كلها في الإطار. يقصّها النظام ويقوّمها وحده.</p>
+        <div className="mt-3 grid grid-cols-2 gap-2">
+          <button type="button" onClick={onGallery} className={`${buttonClass("secondary", "md")} w-full`}>
+            <ImagePlus className="h-4 w-4" aria-hidden /> من الصور
+          </button>
+          <button type="button" onClick={onReady} className={`${buttonClass("secondary", "md")} w-full`}>
+            <FileText className="h-4 w-4" aria-hidden /> ملف ممسوح
           </button>
         </div>
+        {onLive && (
+          <button type="button" onClick={onLive} className={`${buttonClass("quiet", "sm")} mt-1 w-full`}>
+            <ScanLine className="h-4 w-4" aria-hidden /> الماسح الحيّ داخل الصفحة
+          </button>
+        )}
+        {/*
+          ماسحُ الجوال نفسه أوضحُ ما يكون (أبل تعالج الصورةَ بما لا تصله صفحةُ ويب). فطريقٌ
+          ثانٍ: يمسح بماسح الآيفون ثمّ يختار الملفّ هنا — ويُرسل كما هو. مطويٌّ لمن يريده.
+        */}
+        <details className="mt-1 text-xs text-ink-soft">
+          <summary className="flex min-h-11 cursor-pointer items-center justify-center font-bold text-muted">أوضح صورة: ماسح الآيفون نفسه</summary>
+          <ol className="list-inside list-decimal space-y-1 rounded-xl border border-line bg-raised p-3 leading-relaxed">
+            <li>افتح تطبيق «الملفات»، ثم «تصفح»، ثم النقاط الثلاث أعلى الشاشة، ثم «مسح المستندات».</li>
+            <li>امسح الفاتورة (يلتقطها وحده)، ثم «حفظ» واحفظها في الملفات.</li>
+            <li>ارجع هنا واضغط «ملف ممسوح»، ثم اختر الملف.</li>
+          </ol>
+        </details>
       </section>
 
-      {/*
-        ماسحُ الجوال نفسه أوضحُ ما يكون (أبل تعالج الصورةَ بما لا تصله صفحةُ ويب). فطريقٌ
-        ثانٍ: يمسح بماسح الآيفون ثمّ يختار الملفّ هنا — ويُرسل كما هو.
-      */}
-      <section className="mt-4 rounded-2xl border border-line bg-raised p-5 shadow-raised">
-        <p className="text-sm font-bold">أوضح صورة: ماسح الآيفون نفسه</p>
-        <ol className="mt-2 list-inside list-decimal space-y-1 text-xs leading-relaxed text-ink-soft">
-          <li>افتح تطبيق «الملفات»، ثم «تصفح»، ثم النقاط الثلاث أعلى الشاشة، ثم «مسح المستندات».</li>
-          <li>امسح الفاتورة (يلتقطها وحده)، ثم «حفظ» واحفظها في الملفات.</li>
-          <li>ارجع هنا واضغط الزر، ثم اختر الملف.</li>
-        </ol>
-        <button type="button" onClick={onReady} className={`${buttonClass("secondary", "md")} mt-3 w-full`}>
-          <FileText className="h-4 w-4" aria-hidden /> ارفع ملفاً ممسوحاً
-        </button>
-      </section>
-
-      <section className="mt-8">
-        <h2 className="text-sm font-bold">ما أرسلته</h2>
+      <section className="mt-6" aria-labelledby="sent-title">
+        <div className="flex items-baseline justify-between gap-3">
+          <h2 id="sent-title" className="text-sm font-bold">ما أرسلته</h2>
+          {recent.length > 0 && (
+            <p className="text-[11px] text-muted">
+              {[waiting > 0 ? `${waiting} تنتظر` : null, rejected > 0 ? `${rejected} لم تُقبل` : null].filter(Boolean).join(" · ") || "كلها قُبلت"}
+            </p>
+          )}
+        </div>
         {recent.length === 0 ? (
-          <p className="mt-2 text-xs text-muted">لم ترسل شيئاً بعد.</p>
+          <p className="mt-2 rounded-xl border border-dashed border-line px-3 py-4 text-center text-xs text-muted">لم ترسل شيئاً بعد. ما ترسله يظهر هنا مع حاله.</p>
         ) : (
           <ul className="mt-2 divide-y divide-line-soft overflow-hidden rounded-xl border border-line bg-raised">
             {recent.map((r) => {
               const s = STATUS[r.status];
+              const what = [r.read?.supplier, r.read?.total ? `${r.read.total} ريال` : null].filter(Boolean).join(" · ");
               return (
                 <li key={r.id} className="flex items-start gap-3 px-3 py-2.5">
                   <s.Icon className={`mt-0.5 h-4 w-4 shrink-0 ${s.tone}`} aria-hidden />
@@ -684,10 +781,11 @@ function Home({ onCamera, onLive, onGallery, onReady, recent }: { onCamera: () =
                       <span className={`font-bold ${s.tone}`}>{s.text}</span>
                       <span className="text-muted"> · {timeAgo(r.createdAt)}</span>
                     </p>
-                    {r.status === "REJECTED" && r.decisionNote && (
-                      <p className="mt-0.5 text-xs leading-relaxed text-ink-soft">السبب: {r.decisionNote}</p>
+                    {what && <p className="mt-0.5 line-clamp-2 text-xs text-ink-soft">{what}</p>}
+                    {r.status === "REJECTED" && (
+                      <p className="mt-0.5 text-xs leading-relaxed text-danger">السبب: {r.decisionNote ?? "لم يُذكر. اسأل المدير."}</p>
                     )}
-                    {r.note && <p className="mt-0.5 truncate text-xs text-muted">ملاحظتك: {r.note}</p>}
+                    {r.note && <p className="mt-0.5 line-clamp-2 text-xs text-muted">ملاحظتك: {r.note}</p>}
                   </div>
                 </li>
               );
@@ -699,14 +797,11 @@ function Home({ onCamera, onLive, onGallery, onReady, recent }: { onCamera: () =
   );
 }
 
-/**
- * زوايا الورقة الأربع — تُسحب بالإصبع. المقبضُ واسعٌ للّمس (٤٤ بكسلاً)
- * ونقطتُه في وسطه، والأضلاعُ ترسم الورقة كما ستُقصّ.
- */
 function Adjust({
-  stage, onChange, onDone, onRetake, onFull,
+  stage, embedded, onChange, onDone, onRetake, onFull,
 }: {
   stage: Extract<Stage, { kind: "adjust" }>;
+  embedded: boolean;
   onChange: (q: Quad) => void;
   onDone: () => void;
   onRetake: () => void;
@@ -754,7 +849,7 @@ function Adjust({
         <div
           ref={box}
           className="relative mx-auto mt-3 w-full touch-none select-none rounded-xl bg-sunken"
-          style={{ aspectRatio: `${source.width} / ${source.height}`, maxHeight: "62dvh", maxWidth: `calc(62dvh * ${source.width / source.height})` }}
+          style={{ aspectRatio: `${source.width} / ${source.height}`, maxHeight: "52dvh", maxWidth: `calc(52dvh * ${source.width / source.height})` }}
           onPointerMove={move}
           onPointerUp={end}
           onPointerCancel={end}
@@ -778,21 +873,24 @@ function Adjust({
           ))}
         </div>
       </div>
-      <div className="mt-4 grid grid-cols-2 gap-2">
-        <button type="button" onClick={onRetake} className={buttonClass("secondary", "md")}>
-          <RotateCcw className="h-4 w-4" aria-hidden /> أعد التصوير
+      <ActionBar embedded={embedded}>
+        <button type="button" onClick={onDone} className={`${buttonClass("primary", "lg")} w-full`}>
+          <Check className="h-5 w-5" aria-hidden /> الحدود صحيحة
         </button>
-        <button type="button" onClick={onFull} className={buttonClass("quiet", "md")}>الصورة كلها</button>
-      </div>
-      <button type="button" onClick={onDone} className={`${buttonClass("primary", "lg")} mt-2 w-full`}>
-        <Check className="h-5 w-5" aria-hidden /> تم
-      </button>
+        <div className="mt-2 grid grid-cols-2 gap-2">
+          <button type="button" onClick={onRetake} className={buttonClass("secondary", "md")}>
+            <RotateCcw className="h-4 w-4" aria-hidden /> أعد التصوير
+          </button>
+          <button type="button" onClick={onFull} className={buttonClass("quiet", "md")}>الصورة كلها</button>
+        </div>
+      </ActionBar>
     </section>
   );
 }
 
+
 function Pages({
-  pages, mode, onMode, onRemove, onAdjust, onAdd, onCheck, reading,
+  pages, mode, onMode, onRemove, onAdjust, onAdd,
 }: {
   pages: ScanPage[];
   mode: ScanMode;
@@ -800,9 +898,6 @@ function Pages({
   onRemove: (id: string) => void;
   onAdjust: (id: string) => void;
   onAdd: () => void;
-  onCheck: () => void;
-  /** القراءةُ في الخلفية لهذه الصفحات: جارية · انتهت · لم تبدأ */
-  reading: "running" | "done" | null;
 }) {
   const issues = [...new Set(pages.flatMap((p) => p.issues))];
   return (
@@ -817,7 +912,7 @@ function Pages({
               role="radio"
               aria-checked={mode === m}
               onClick={() => onMode(m)}
-              className={`inline-flex min-h-11 sm:min-h-9 items-center gap-1 rounded-md px-3 font-bold ${mode === m ? "bg-accent text-accent-ink" : "text-ink-soft"}`}
+              className={`inline-flex min-h-11 items-center gap-1 rounded-md px-3 font-bold ${mode === m ? "bg-accent text-accent-ink" : "text-ink-soft"}`}
             >
               <Icon className="h-3.5 w-3.5" aria-hidden /> {text}
             </button>
@@ -829,16 +924,16 @@ function Pages({
         {pages.map((p, i) => (
           <li key={p.id} className="overflow-hidden rounded-xl border border-line bg-raised shadow-raised">
             {/* eslint-disable-next-line @next/next/no-img-element -- رابطٌ محلّيّ للصفحة الممسوحة */}
-            <img src={p.url} alt={`الصفحة ${i + 1}`} className="block max-h-[55dvh] w-full bg-white object-contain" />
+            <img src={p.url} alt={`الصفحة ${i + 1}`} className="block max-h-[45dvh] w-full bg-white object-contain" />
             {/* الحذفُ تحت الصفحة لا فوقها — كان يغطّي أوّلَ سطرٍ منها */}
-            <div className="flex items-center justify-between border-t border-line-soft px-3 py-1">
-              <span className="text-xs text-muted">الصفحة {(i + 1).toLocaleString("ar-SA-u-nu-latn")}</span>
+            <div className="flex flex-wrap items-center justify-between gap-1 border-t border-line-soft px-2 py-1">
+              <span className="px-1 text-xs text-muted">الصفحة {(i + 1).toLocaleString("ar-SA-u-nu-latn")}</span>
               <span className="flex gap-1">
                 <button type="button" onClick={() => onAdjust(p.id)} className={buttonClass("quiet", "sm")}>
-                  <Crop className="h-3.5 w-3.5" aria-hidden /> عدّل الحدود
+                  <Crop className="h-3.5 w-3.5" aria-hidden /> اقصص
                 </button>
                 <button type="button" onClick={() => onRemove(p.id)} className={buttonClass("quiet", "sm")}>
-                  <Trash2 className="h-3.5 w-3.5" aria-hidden /> احذفها
+                  <Trash2 className="h-3.5 w-3.5" aria-hidden /> احذف
                 </button>
               </span>
             </div>
@@ -857,29 +952,9 @@ function Pages({
       )}
 
       <button type="button" onClick={onAdd} className={`${buttonClass("secondary", "md")} mt-3 w-full`}>
-        <Plus className="h-4 w-4" aria-hidden /> أضف صفحة أخرى من الفاتورة نفسها
+        <Plus className="h-4 w-4" aria-hidden /> أضف صفحة من الفاتورة نفسها
       </button>
-      <div className="mt-2">
-        <CheckButton onClick={onCheck} reading={reading} />
-      </div>
     </section>
-  );
-}
-
-/** «افحص الوضوح» — ويقول إن كانت القراءةُ قد بدأت في الخلفية أو انتهت. */
-function CheckButton({ onClick, reading }: { onClick: () => void; reading: "running" | "done" | null }) {
-  return (
-    <>
-      <button type="button" onClick={onClick} className={`${buttonClass("primary", "lg")} w-full`}>
-        {reading === "done"
-          ? <><CircleCheck className="h-5 w-5" aria-hidden /> اعرض ما قرأه النظام</>
-          : <><ScanLine className="h-5 w-5" aria-hidden /> افحص الوضوح</>}
-      </button>
-      <p className="mt-2 flex min-h-5 items-center justify-center gap-1.5 text-xs text-muted" aria-live="polite">
-        {reading === "running" && <><Clock className="h-3.5 w-3.5" aria-hidden /> بدأ النظام يقرأ الفاتورة…</>}
-        {reading === "done" && <><Check className="h-3.5 w-3.5" aria-hidden /> قُرئت الفاتورة، والنتيجة جاهزة</>}
-      </p>
-    </>
   );
 }
 
@@ -894,105 +969,137 @@ function ReadRow({ label, value }: { label: string; value: string | null }) {
   );
 }
 
-function Checked({
-  result, pages, note, onNote, onSend, onRetake, onRecheck, onDone,
+/**
+ * ما قرأه النظام — يصل تحت الصفحات وحده وهي على الشاشة. لا حكمَ قبل أن يصل، ولا
+ * يُمنع الإرسالُ لأجله: الفحصُ يحمي من صورةٍ لا تُقرأ، لا من الإرسال.
+ */
+function ReadingCard({ result, reading }: { result: Check | null; reading: boolean }) {
+  if (!result) {
+    return (
+      <p className="mt-3 flex min-h-12 items-center gap-2 rounded-xl border border-line bg-raised px-4 text-xs text-ink-soft" aria-live="polite">
+        <Clock className={`h-4 w-4 shrink-0 text-accent ${reading ? "animate-pulse motion-reduce:animate-none" : ""}`} aria-hidden />
+        {reading ? "يقرأ النظام الفاتورة ليتأكد أنها واضحة…" : "تُقرأ الفاتورة بعد لحظة…"}
+      </p>
+    );
+  }
+  if (result.kind === "duplicate") {
+    return (
+      <div role="status" className="mt-3 rounded-xl border border-ok/30 bg-ok-bg px-4 py-3">
+        <p className="flex items-center gap-2 text-base font-bold text-ok"><CircleCheck className="h-5 w-5" aria-hidden /> وصلت هذه الفاتورة من قبل</p>
+        <p className="mt-1 text-xs text-ink-soft">{result.where === "DOCUMENT" ? "وهي مسجّلة في النظام." : "وهي تنتظر المراجعة."} لا حاجة لإرسالها.</p>
+      </div>
+    );
+  }
+  if (result.kind === "verdict" && result.recorded) {
+    return (
+      <div role="status" className="mt-3 rounded-xl border border-ok/30 bg-ok-bg px-4 py-3">
+        <p className="flex items-center gap-2 text-base font-bold text-ok"><CircleCheck className="h-5 w-5" aria-hidden /> هذه الفاتورة مسجّلة من قبل</p>
+        <p className="mt-1 text-xs leading-relaxed text-ink-soft">
+          {result.recorded.supplierName ?? "المورّد"} · رقم <bdi dir="ltr">{result.recorded.invoiceNumber}</bdi>. لا حاجة لإرسالها.
+        </p>
+      </div>
+    );
+  }
+  const v = result.kind === "verdict" ? result.verdict : null;
+  const clear = v?.level === "CLEAR";
+  return (
+    <div aria-live="polite" className={`mt-3 rounded-xl border px-4 py-3 ${clear ? "border-ok/30 bg-ok-bg" : "border-warn/30 bg-warn-bg"}`}>
+      <p className={`flex items-center gap-2 text-base font-bold ${clear ? "text-ok" : "text-warn"}`}>
+        {clear ? <CircleCheck className="h-5 w-5" aria-hidden /> : <CircleAlert className="h-5 w-5" aria-hidden />}
+        {clear ? "واضحة، وقُرئت" : v?.level === "UNREADABLE" ? "لم تُقرأ الفاتورة" : v ? "بعضها لم يُقرأ" : result.kind === "outage" ? "لم تُفحص الآن" : "لم تُفحص"}
+      </p>
+      {v && v.missing.length > 0 && (
+        <p className="mt-1 text-xs leading-relaxed text-warn">لم يُقرأ: {v.missing.join("، ")}. صوّرها مرة أخرى أقرب وفي ضوء أفضل.</p>
+      )}
+      {(result.kind === "outage" || result.kind === "failed") && result.message && (
+        <p className="mt-1 text-xs leading-relaxed text-ink-soft">{result.message}</p>
+      )}
+      {v && (
+        <dl className="mt-2 divide-y divide-line-soft">
+          <ReadRow label="المورّد" value={v.read.supplier} />
+          <ReadRow label="رقم الفاتورة" value={v.read.invoiceNumber} />
+          <ReadRow label="التاريخ" value={v.read.invoiceDate} />
+          <ReadRow label="الإجمالي" value={v.read.total ? `${v.read.total} ريال` : null} />
+        </dl>
+      )}
+      {v && v.level !== "UNREADABLE" && <p className="mt-2 text-[11px] text-muted">قارن ما قُرئ بالورقة في يدك.</p>}
+    </div>
+  );
+}
+
+function NoteField({ open, onOpen, value, onChange }: { open: boolean; onOpen: () => void; value: string; onChange: (s: string) => void }) {
+  if (!open) {
+    return (
+      <button type="button" onClick={onOpen} className={`${buttonClass("quiet", "sm")} mt-2 self-start`}>
+        <Plus className="h-3.5 w-3.5" aria-hidden /> أضف ملاحظة للمدير
+      </button>
+    );
+  }
+  return (
+    <div className="mt-3">
+      <label className="block text-xs font-bold" htmlFor="capture-note">ملاحظة للمدير (اختياري)</label>
+      <textarea
+        id="capture-note"
+        autoFocus
+        value={value}
+        onChange={(e) => onChange(e.target.value.slice(0, 300))}
+        rows={2}
+        placeholder="مثلاً: المندوب ينتظر الدفع، أو البضاعة ناقصة كرتون"
+        className="mt-1 w-full rounded-lg border border-line-input bg-raised px-3 py-2 text-base sm:text-sm"
+      />
+    </div>
+  );
+}
+
+/**
+ * الفعلُ بحسب ما قُرئ: «أرسل» من أوّل لحظة، وإن لم تُقرأ صار «أعد التصوير» أوّلاً
+ * و«أرسلها كما هي» تحته، وما وصل من قبل «تم».
+ */
+function Decision({
+  result, reading, pages, onSend, onRetake, onRecheck, onDone,
 }: {
-  result: Check;
-  pages: ScanPage[];
-  note: string;
-  onNote: (s: string) => void;
+  result: Check | null;
+  reading: boolean;
+  pages: number;
   onSend: () => void;
   onRetake: () => void;
   onRecheck: () => void;
   onDone: () => void;
 }) {
-  if (result.kind === "duplicate") {
+  const big = `${buttonClass("primary", "lg")} min-h-14 w-full text-base`;
+  const small = `${buttonClass("quiet", "md")} mt-1 w-full`;
+  const retakeText = pages > 1 ? "أعد تصوير آخر صفحة" : "أعد التصوير";
+
+  if (result?.kind === "duplicate") {
+    return <button type="button" onClick={onDone} className={big}><Check className="h-5 w-5" aria-hidden /> تم</button>;
+  }
+  if (result?.kind === "verdict" && result.recorded) {
     return (
-      <section className="mt-10 text-center">
-        <CircleCheck className="mx-auto h-10 w-10 text-ok" aria-hidden />
-        <h1 className="mt-3 text-lg font-bold">وصلت هذه الفاتورة من قبل</h1>
-        <p className="mt-1 text-sm text-ink-soft">{result.where === "DOCUMENT" ? "وهي مسجّلة في النظام." : "وهي تنتظر المراجعة."} لا حاجة لإرسالها.</p>
-        <button type="button" onClick={onDone} className={`${buttonClass("primary", "lg")} mt-6 w-full`}>تم</button>
-      </section>
+      <>
+        <button type="button" onClick={onDone} className={big}><Check className="h-5 w-5" aria-hidden /> تم</button>
+        <button type="button" onClick={onSend} className={small}><Send className="h-4 w-4" aria-hidden /> ليست هي، أرسلها</button>
+      </>
     );
   }
-
-  const clear = result.kind === "verdict" && result.verdict.level === "CLEAR";
-  const v = result.kind === "verdict" ? result.verdict : null;
-
+  const unclear = result?.kind === "verdict" && result.verdict.level !== "CLEAR";
+  if (unclear) {
+    return (
+      <>
+        <button type="button" onClick={onRetake} className={big}><Camera className="h-5 w-5" aria-hidden /> {retakeText}</button>
+        <button type="button" onClick={onSend} className={small}><Send className="h-4 w-4" aria-hidden /> أرسلها كما هي</button>
+      </>
+    );
+  }
   return (
-    <section className="mt-3 flex flex-col">
-      {/* eslint-disable-next-line @next/next/no-img-element -- رابطٌ محلّيّ للصفحة الممسوحة */}
-      {pages[0] && <img src={pages[0].url} alt="الفاتورة الممسوحة" className="mx-auto max-h-[28dvh] rounded-lg border border-line object-contain" />}
-
-      <div className={`mt-4 rounded-xl border px-4 py-3 ${clear ? "border-ok/30 bg-ok-bg" : "border-warn/30 bg-warn-bg"}`}>
-        <p className={`flex items-center gap-2 text-base font-bold ${clear ? "text-ok" : "text-warn"}`}>
-          {clear ? <CircleCheck className="h-5 w-5" aria-hidden /> : <CircleAlert className="h-5 w-5" aria-hidden />}
-          {clear ? "واضحة، وقُرئت" : v?.level === "UNREADABLE" ? "لم تُقرأ الفاتورة" : result.kind === "verdict" ? "بعضها لم يُقرأ" : result.kind === "outage" ? "لم تُفحص الآن" : "لم تُفحص"}
-        </p>
-        {v && v.missing.length > 0 && (
-          <p className="mt-1 text-xs leading-relaxed text-warn">
-            لم يُقرأ: {v.missing.join("، ")}. صوّرها مرة أخرى أقرب وفي ضوء أفضل.
-          </p>
-        )}
-        {(result.kind === "outage" || result.kind === "failed") && (
-          <p className="mt-1 text-xs leading-relaxed text-ink-soft">{result.message}</p>
-        )}
-        {v && (
-          <dl className="mt-2 divide-y divide-line-soft">
-            <ReadRow label="المورّد" value={v.read.supplier} />
-            <ReadRow label="رقم الفاتورة" value={v.read.invoiceNumber} />
-            <ReadRow label="التاريخ" value={v.read.invoiceDate} />
-            <ReadRow label="الإجمالي" value={v.read.total ? `${v.read.total} ريال` : null} />
-          </dl>
-        )}
-        {v && v.level !== "UNREADABLE" && <p className="mt-2 text-[11px] text-muted">قارن ما قُرئ بالورقة في يدك.</p>}
-      </div>
-
-      <label className="mt-4 block text-xs font-bold" htmlFor="capture-note">ملاحظة للمدير (اختياري)</label>
-      <textarea
-        id="capture-note"
-        value={note}
-        onChange={(e) => onNote(e.target.value.slice(0, 300))}
-        rows={2}
-        placeholder="مثلاً: المندوب ينتظر الدفع، أو البضاعة ناقصة كرتون"
-        className="mt-1 w-full rounded-lg border border-line-input bg-raised px-3 py-2 text-sm"
-      />
-
-      {result.kind === "verdict" && result.recorded ? (
-        /* فاتورةٌ بالمورّد والرقم نفسيهما مقيَّدةٌ من قبل — لا تُرسل ثانيةً، إلّا إن رأى المصوِّر القراءة خاطئة */
-        <>
-          <div role="status" className="mt-4 rounded-xl border border-ok/30 bg-ok-bg px-4 py-3">
-            <p className="flex items-center gap-2 text-base font-bold text-ok"><CircleCheck className="h-5 w-5" aria-hidden /> هذه الفاتورة مسجّلة من قبل</p>
-            <p className="mt-1 text-xs leading-relaxed text-ink-soft">
-              {result.recorded.supplierName ?? "المورّد"} · رقم <bdi dir="ltr">{result.recorded.invoiceNumber}</bdi>. لا حاجة لإرسالها.
-            </p>
-          </div>
-          <button type="button" onClick={onDone} className={`${buttonClass("primary", "lg")} mt-4 w-full`}>تم</button>
-          <button type="button" onClick={onSend} className={`${buttonClass("quiet", "md")} mt-2 w-full`}>
-            <Send className="h-4 w-4" aria-hidden /> ليست هي، أرسلها
-          </button>
-        </>
-      ) : clear ? (
-        <button type="button" onClick={onSend} className={`${buttonClass("primary", "lg")} mt-4 w-full`}>
-          <Send className="h-5 w-5" aria-hidden /> أرسل
-        </button>
+    <>
+      <button type="button" onClick={onSend} className={big}><Send className="h-5 w-5" aria-hidden /> أرسل</button>
+      {result?.kind === "failed" ? (
+        <button type="button" onClick={onRecheck} className={small}><RotateCcw className="h-4 w-4" aria-hidden /> أعد الفحص</button>
       ) : (
-        <>
-          {result.kind === "failed" ? (
-            <button type="button" onClick={onRecheck} className={`${buttonClass("primary", "lg")} mt-4 w-full`}>
-              <RotateCcw className="h-5 w-5" aria-hidden /> أعد الفحص
-            </button>
-          ) : (
-            <button type="button" onClick={onRetake} className={`${buttonClass(result.kind === "outage" ? "secondary" : "primary", "lg")} mt-4 w-full`}>
-              <Camera className="h-5 w-5" aria-hidden /> أعد تصوير {pages.length > 1 ? "آخر صفحة" : "الفاتورة"}
-            </button>
-          )}
-          <button type="button" onClick={onSend} className={`${buttonClass(result.kind === "outage" ? "primary" : "quiet", "md")} mt-2 w-full`}>
-            <Send className="h-4 w-4" aria-hidden /> أرسلها كما هي
-          </button>
-        </>
+        <p className="mt-1.5 text-center text-[11px] text-muted">
+          {reading ? "يمكنك الإرسال الآن، وتكمل القراءة معه." : result?.kind === "outage" ? "تُقرأ عند المدير حين يعود القارئ." : "تصل للإدارة مباشرة."}
+        </p>
       )}
-    </section>
+    </>
   );
 }
