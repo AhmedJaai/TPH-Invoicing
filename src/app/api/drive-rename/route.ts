@@ -25,7 +25,7 @@ import { documentHref } from "@/lib/document-labels";
 import { guard, respondTo } from "@/services/guard";
 import { DriveAuthExpiredError, driveForUser } from "@/lib/drive";
 import { applyRenames } from "@/services/drive-rename.service";
-import { canonicalName } from "@/lib/canonical-name";
+import { renamePreview } from "@/lib/drive-page";
 import { loadNamedDocuments } from "@/services/drive-status.service";
 import { recordAudit } from "@/lib/audit";
 import { refreshTokenFor } from "@/services/drive.service";
@@ -65,34 +65,21 @@ async function handle(request: Request) {
   const body: Body = read.body;
   const docs = await loadNamedDocuments();
 
-  const proposals = docs
-    .map((d) => ({ doc: d, verdict: canonicalName(d) }))
-    .filter((p) => p.verdict.status !== "OK");
-
-  const renameable = proposals.flatMap((p) =>
-    p.verdict.status === "RENAME"
-      ? [{ doc: p.doc, proposed: p.verdict.proposed, reason: p.verdict.reason }]
-      : []);
+  /* المعاينةُ بالحكم الواحد الذي تعرضه صفحةُ الدرايف (`renamePreview`) — لا نسخةٌ ثانية */
+  const preview = renamePreview(docs);
   /*
     ── «لا يُبنى له اسم» كان طريقاً مسدوداً ──
 
-    كانت القائمةُ تقول «لا رقم فاتورة مقيَّد له» وتقف. وهي **ليست
-    عطباً في التسمية** — هي نقصٌ في بيانات الفاتورة نفسها، وموضعُ
-    إصلاحه شاشةُ الفواتير. فصار لكلّ سطرٍ بابُه: من ضغطه وصل إلى
-    الحقل الناقص وكتبه، ثمّ عاد فبُني الاسم.
+    كانت القائمةُ تقول «لا رقم فاتورة مقيَّد له» وتقف. وهي **ليست عطباً في التسمية** —
+    هي نقصٌ في بيانات الفاتورة نفسها، وموضعُ إصلاحه ملفُّ المستند: فيه الحقلُ الناقص
+    يُكتب ويُقيَّد، ثمّ يُبنى الاسم.
   */
-  const blocked = proposals.flatMap((p) =>
-    p.verdict.status === "CANNOT"
-      ? [{
-          current: p.doc.fileName,
-          reason: p.verdict.reason,
-          /* المسار الذي يُصلَح فيه النقص — وما لا مسار له يُقال أنّه بلا مسار */
-          /* ملفُّ المستند: فيه ما نقص بعينه، والحقلُ يُكتب في مكانه، وشرحُ ما قرّره النظام */
-          fixHref: p.doc.documentId ? documentHref(p.doc.documentId, "fix") : null,
-          /* عرضُ السعر والعقدُ لا صيغةَ لهما عمداً — لا شيء ناقصٌ فيهما */
-          byDesign: !["TAX_INVOICE", "SIMPLIFIED_INVOICE", "STATEMENT"].includes(p.doc.kind),
-        }]
-      : []);
+  const blocked = preview.cannot.map((c) => ({
+    current: c.current,
+    reason: c.reason,
+    fixHref: documentHref(c.documentId, "fix"),
+    byDesign: c.byDesign,
+  }));
 
   /* ── معاينة ── */
   /*
@@ -108,20 +95,8 @@ async function handle(request: Request) {
     return NextResponse.json({
       ok: true,
       applied: false,
-      summary: {
-        archived: docs.length,
-        onStandard: docs.length - proposals.length,
-        toRename: renameable.length,
-        cannot: blocked.length,
-      },
-      proposals: renameable.slice(0, 200).map((p) => ({
-        fileId: p.doc.driveFileId,
-        current: p.doc.fileName,
-        proposed: p.proposed,
-        reason: p.reason,
-        /* ينتظر المراجعة: اسمُه من قراءةٍ لم تُحسَم — يُسمّى آلياً حين يُعتمَد */
-        pending: p.doc.pending,
-      })),
+      summary: preview.summary,
+      proposals: preview.proposals.slice(0, 200),
       cannot: blocked.slice(0, 40),
     });
   }
@@ -152,12 +127,12 @@ async function handle(request: Request) {
     فمن أرسل معرّفاً واسماً من عنده لا يكتب في الأرشيف ما يشاء — يُكتَب
     ما تقوله بيانات المستند وحدها.
   */
-  const mine = renameable.filter((p) => chosen.has(p.doc.driveFileId));
+  const mine = preview.proposals.filter((p) => chosen.has(p.fileId));
   const targets = mine.slice(0, MAX_PER_CALL);
 
   const { done, failed, authExpired } = await applyRenames(
     drive,
-    targets.map((t) => ({ driveFileId: t.doc.driveFileId, fileName: t.doc.fileName, proposed: t.proposed })),
+    targets.map((t) => ({ driveFileId: t.fileId, fileName: t.current, proposed: t.proposed })),
     { actorId: user.id, via: "اختيارٌ بيد" },
   );
 

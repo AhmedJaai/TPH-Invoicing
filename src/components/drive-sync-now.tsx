@@ -1,19 +1,20 @@
 "use client";
 
 import { SubmitButton } from "./submit-button";
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { CircleAlert, CircleCheck, CloudOff, FolderSync, Loader2, TriangleAlert } from "lucide-react";
+import { CircleAlert, CircleCheck, CloudOff, FolderSync, Link2, Loader2, TriangleAlert } from "lucide-react";
 import { postJson } from "@/lib/http-client";
 import { DOCUMENT, FILE, countNoun } from "@/lib/arabic";
-import type { DriveState } from "@/lib/drive-state";
+import type { AnswerTone, DriveAnswer } from "@/lib/drive-page";
 import { buttonClass } from "./ui-tokens";
 import { toast } from "./ui-client";
 import { T } from "@/components/i18n/t";
 
 /**
- * «زامن الآن» — ما تفعله المزامنةُ الآليّة كلَّ ثلاث ساعات، بضغطةٍ واحدة:
+ * رأسُ صفحة الدرايف: الجوابُ بجملة («كل ما في الدرايف عندنا» · «توقفت المزامنة» · …)
+ * وفعلُه الواحد بجانبه (`driveAnswer`) — ثمّ «زامن الآن» حين يُضغط:
  *
  *   ١. يفحص الدرايف (الأشهر الثلاثة الأخيرة) ويأخذ ما لا سجلّ له.
  *   ٢. يقرأ الجديد، ويؤرشف وحده ما اجتمعت فيه الشروطُ الأربعة، ويُسمّيه.
@@ -62,24 +63,27 @@ interface Outcome {
 
 type Phase = "scan" | "read" | "tidy";
 
-const PHASE_LABEL: Record<Phase, string> = {
-  scan: "يفحص الدرايف…",
-  read: "يقرأ الملفات الجديدة ويؤرشف ما استوفى الشروط…",
-  tidy: "يكمل ما تراكم، ويعيد تسمية الملفات الخارجة عن الصيغة…",
+const PHASES: readonly { id: Phase; label: string }[] = [
+  { id: "scan", label: "يفحص الدرايف" },
+  { id: "read", label: "يقرأ الجديد ويؤرشف ما استوفى الشروط" },
+  { id: "tidy", label: "يكمل ما تراكم ويعيد التسمية" },
+];
+
+const TONE: Record<AnswerTone, { ring: string; icon: typeof CircleCheck; ink: string; chip: string }> = {
+  ok: { ring: "border-ok/30", icon: CircleCheck, ink: "text-ok", chip: "bg-ok-bg" },
+  warn: { ring: "border-warn/30", icon: CircleAlert, ink: "text-warn", chip: "bg-warn-bg" },
+  danger: { ring: "border-danger/30", icon: TriangleAlert, ink: "text-danger", chip: "bg-danger-bg" },
+  info: { ring: "border-line", icon: CloudOff, ink: "text-info", chip: "bg-info-bg" },
 };
 
 export function DriveSyncNow({
-  state,
-  headline,
-  detail,
+  answer,
   facts,
   scheduled,
   reconnect,
 }: {
-  state: DriveState;
-  headline: string;
-  detail: string;
-  /** «آخرُ مزامنة» و«آخرُ ما وجدته جديداً» و«آخرُ تسمية» — مصوغةٌ في الخادم بتوقيت الرياض. */
+  answer: DriveAnswer;
+  /** «آخرُ فحص» و«آخرُ ما وُجد جديداً» و«آخرُ تسمية» — مصوغةٌ في الخادم بتوقيت الرياض. */
   facts: readonly { label: string; value: string; hint?: string }[];
   /** «آخر تشغيل آلي» — يُرسم في الخادم (`ScheduledRunLine`). */
   scheduled?: ReactNode;
@@ -89,16 +93,15 @@ export function DriveSyncNow({
   const [phase, setPhase] = useState<Phase | null>(null);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [error, setError] = useState<{ text: string; auth: boolean } | null>(null);
+  const running = useRef(false);
 
-  const canRun = state !== "preview" && state !== "disconnected";
-  const tone =
-    state === "ok" ? { ring: "border-ok/30", icon: CircleCheck, ink: "text-ok", chip: "bg-ok-bg" }
-    : state === "failing" || state === "disconnected" ? { ring: "border-danger/30", icon: TriangleAlert, ink: "text-danger", chip: "bg-danger-bg" }
-    : state === "preview" ? { ring: "border-line", icon: CloudOff, ink: "text-info", chip: "bg-info-bg" }
-    : { ring: "border-warn/30", icon: CircleAlert, ink: "text-warn", chip: "bg-warn-bg" };
+  const tone = TONE[answer.tone];
   const Icon = tone.icon;
 
   async function run() {
+    /* ضغطتان سريعتان قبل أن يُرسم «يزامن…»: الثانيةُ لا تطلق مزامنةً ثانية */
+    if (running.current) return;
+    running.current = true;
     setError(null);
     setOutcome(null);
     const o: Outcome = { newFiles: 0, created: 0, autoArchived: 0, needsReview: 0, remaining: 0, remainingNamed: 0, approved: 0, renamed: [], failures: 0 };
@@ -116,6 +119,7 @@ export function DriveSyncNow({
     const fail = (text: string, status: number) => {
       setError({ text, auth: status === 428 });
       setPhase(null);
+      running.current = false;
     };
 
     try {
@@ -148,6 +152,7 @@ export function DriveSyncNow({
 
       setOutcome(o);
       setPhase(null);
+      running.current = false;
       toast({
         tone: "ok",
         title: "تمت المزامنة",
@@ -166,39 +171,77 @@ export function DriveSyncNow({
   }
 
   const busy = phase !== null;
+  const step = phase ? PHASES.findIndex((p) => p.id === phase) : -1;
+
+  const action =
+    answer.action === "reconnect" && reconnect ? (
+      <form action={reconnect}>
+        <SubmitButton className={`${buttonClass("primary", "lg")} w-full sm:w-auto`}>
+          <Link2 className="h-4 w-4" strokeWidth={2} aria-hidden />
+          {answer.actionLabel}
+        </SubmitButton>
+      </form>
+    ) : answer.action === "sync" ? (
+      <button
+        type="button"
+        onClick={() => void run()}
+        disabled={busy}
+        aria-busy={busy}
+        className={`${buttonClass(answer.primary ? "primary" : "secondary", "lg")} w-full sm:w-auto`}
+      >
+        {busy ? <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" strokeWidth={2} aria-hidden /> : <FolderSync className="h-4 w-4" strokeWidth={2} aria-hidden />}
+        {busy ? "يزامن…" : answer.actionLabel}
+      </button>
+    ) : null;
 
   return (
     <section aria-labelledby="sync-title" className={`rounded-2xl border bg-raised p-5 shadow-raised sm:p-6 ${tone.ring}`}>
-      <div className="flex flex-wrap items-start justify-between gap-5">
-        <div className="flex min-w-0 flex-1 basis-72 items-start gap-3">
-          <span className={`grid h-11 w-11 shrink-0 place-items-center rounded-xl ${tone.chip} ${tone.ink}`}>
-            <Icon className="h-5 w-5" strokeWidth={2} aria-hidden />
+      <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-4">
+        <div className="flex min-w-0 flex-1 basis-72 items-start gap-3.5">
+          <span className={`grid h-12 w-12 shrink-0 place-items-center rounded-2xl ${tone.chip} ${tone.ink}`}>
+            <Icon className="h-6 w-6" strokeWidth={2} aria-hidden />
           </span>
           <div className="min-w-0">
-            <p className="text-[11px] font-bold text-muted">حالة المزامنة</p>
-            <h2 id="sync-title" className={`mt-0.5 text-lg font-bold leading-snug ${tone.ink}`}>{headline}</h2>
-            <p className="mt-1 text-xs leading-relaxed text-ink-soft">{detail}</p>
+            <h2 id="sync-title" className={`font-display text-xl font-bold leading-snug sm:text-2xl ${tone.ink}`}>{answer.headline}</h2>
+            <p className="mt-1.5 max-w-2xl break-words text-[13px] leading-relaxed text-ink-soft">{answer.detail}</p>
           </div>
         </div>
+        {action && <div className="w-full shrink-0 sm:w-auto">{action}</div>}
+      </div>
 
-        <div className="flex shrink-0 flex-col items-stretch gap-2 sm:items-end">
-          {canRun ? (
-            <button type="button" onClick={() => void run()} disabled={busy} className={buttonClass("primary", "lg")}>
-              {busy ? <Loader2 className="h-4 w-4 animate-spin" strokeWidth={2} aria-hidden /> : <FolderSync className="h-4 w-4" strokeWidth={2} aria-hidden />}
-              {busy ? "يزامن…" : "زامن الآن"}
-            </button>
-          ) : state === "disconnected" && reconnect ? (
+      {busy && (
+        <div className="mt-5 rounded-xl bg-sunken/60 p-4" aria-live="polite">
+          <ol className="grid grid-cols-[minmax(0,1fr)] gap-2 sm:grid-cols-3">
+            {PHASES.map((p, i) => (
+              <li key={p.id} className={`flex items-center gap-2 text-xs ${i === step ? "font-bold text-ink" : i < step ? "text-ok" : "text-muted"}`}>
+                {i < step
+                  ? <CircleCheck className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
+                  : i === step
+                    ? <Loader2 className="h-4 w-4 shrink-0 animate-spin text-accent motion-reduce:animate-none" strokeWidth={2} aria-hidden />
+                    : <span className="grid h-4 w-4 shrink-0 place-items-center rounded-full border border-line text-[9px]">{i + 1}</span>}
+                <span className="min-w-0">{p.label}</span>
+              </li>
+            ))}
+          </ol>
+          <p className="mt-3 text-[11px] text-muted">قد يستغرق دقيقة أو أكثر إن وُجدت ملفات تُقرأ بمحتواها. ابقَ في الصفحة حتى ينتهي.</p>
+        </div>
+      )}
+
+      {error && (
+        <div role="alert" className="mt-4 flex flex-wrap items-center gap-3 rounded-xl bg-danger-bg px-4 py-3 text-xs text-danger">
+          <CircleAlert className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
+          <span className="min-w-0 flex-1 basis-56 font-bold">{error.text}</span>
+          {error.auth && reconnect ? (
             <form action={reconnect}>
-              <SubmitButton className={buttonClass("primary", "lg")}>أعد ربط الدرايف</SubmitButton>
+              <SubmitButton className={buttonClass("secondary", "sm")}>أعد ربط الدرايف</SubmitButton>
             </form>
           ) : (
-            <button type="button" disabled aria-describedby="sync-why" className={buttonClass("secondary", "lg")}>زامن الآن</button>
+            <button type="button" onClick={() => void run()} className={buttonClass("secondary", "sm")}>أعد المحاولة</button>
           )}
-          <p id="sync-why" className="text-[11px] text-muted sm:text-end">
-            {canRun ? "يفحص الدرايف ويقرأ الملفات ويؤرشفها ويعيد تسميتها، كما تفعل المزامنة التلقائية." : state === "preview" ? "الدرايف غير متاح في النسخة التجريبية." : "اسمح أولاً بالوصول من حساب جوجل."}
-          </p>
         </div>
-      </div>
+      )}
+
+      {outcome && <OutcomePanel o={outcome} />}
 
       <dl className="mt-5 grid grid-cols-[minmax(0,1fr)] gap-3 border-t border-line-soft pt-4 sm:grid-cols-3">
         {facts.map((f) => (
@@ -210,30 +253,6 @@ export function DriveSyncNow({
         ))}
       </dl>
       {scheduled && <div className="mt-3">{scheduled}</div>}
-
-      {busy && (
-        <div className="mt-4" aria-live="polite">
-          <p className="text-xs font-bold text-ink-soft">{PHASE_LABEL[phase]}</p>
-          <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-sunken">
-            <div className="upload-bar h-full w-1/3 rounded-full bg-accent" />
-          </div>
-          <p className="mt-1.5 text-[11px] text-muted">قد يستغرق دقيقة أو أكثر إن وُجدت ملفات تحتاج إلى قراءة محتواها. لا تغلق الصفحة.</p>
-        </div>
-      )}
-
-      {error && (
-        <div role="alert" className="mt-4 flex flex-wrap items-center gap-3 rounded-xl bg-danger-bg px-4 py-3 text-xs text-danger">
-          <CircleAlert className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden />
-          <span className="min-w-0 flex-1 basis-56 font-bold">{error.text}</span>
-          {error.auth && reconnect && (
-            <form action={reconnect}>
-              <SubmitButton className={buttonClass("secondary", "sm")}>أعد ربط الدرايف</SubmitButton>
-            </form>
-          )}
-        </div>
-      )}
-
-      {outcome && <OutcomePanel o={outcome} />}
     </section>
   );
 }
@@ -276,8 +295,8 @@ function OutcomePanel({ o }: { o: Outcome }) {
         <ul className="mt-3 space-y-1.5 border-t border-line-soft pt-3">
           {o.renamed.slice(0, 6).map((n) => (
             <li key={`${n.from}→${n.to}`} className="min-w-0">
-              <span dir="ltr" className="block truncate text-end text-[11px] text-muted line-through">{n.from}</span>
-              <span dir="ltr" className="block truncate text-end text-[11px] font-bold text-ink-soft">{n.to}</span>
+              <span dir="ltr" className="block break-all text-end text-[11px] text-muted line-through">{n.from}</span>
+              <span dir="ltr" className="block break-all text-end text-[11px] font-bold text-ink-soft">{n.to}</span>
             </li>
           ))}
           {o.renamed.length > 6 && <li className="text-[11px] text-muted"><T s="و{0} أخرى في سجل التدقيق." a={[countNoun(o.renamed.length - 6, FILE)]} /></li>}
