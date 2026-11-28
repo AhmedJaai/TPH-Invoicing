@@ -5,8 +5,12 @@ import { products } from "@/db/schema";
 import { currentUser } from "@/lib/session";
 import { can } from "@/lib/permissions";
 import { PageShell } from "@/components/page-shell";
-import { BookOpen, CircleCheck, Link2, TriangleAlert } from "lucide-react";
-import { Callout, EmptyState, LinkButton, NoAccess, Section } from "@/components/ui";
+import { BookOpen, CircleCheck, Link2 } from "lucide-react";
+import { EmptyState, LinkButton, NoAccess, Section } from "@/components/ui";
+import { Money } from "@/components/money";
+import { share } from "@/components/loss-trend";
+import { loadSalesImpact } from "@/services/recipe-impact.service";
+import { suggestProduct } from "@/lib/inventory/pos-suggest";
 import { loadInventorySetup } from "@/services/inventory-overview.service";
 import { PRODUCT, countNoun } from "@/lib/arabic";
 import { PosProductMapping } from "@/components/pos-product-mapping";
@@ -33,14 +37,21 @@ export default async function PosMappingPage() {
     );
   }
 
-  const [rows, menuProducts, setup] = await Promise.all([
+  const [rows, menuProducts, setup, impact] = await Promise.all([
     unmappedPosProducts(),
     db.select({ id: products.id, nameAr: products.nameAr })
       .from(products)
       .where(and(eq(products.isActive, true), eq(products.isMenuItem, true)))
       .orderBy(asc(products.nameAr)),
     loadInventorySetup(),
+    /* كلُّ ما بِيع منذ البداية — القائمةُ تجمع مبيعَ كلّ منتجٍ منذ البداية أيضاً */
+    loadSalesImpact("1900-01-01"),
   ]);
+  const unmappedMinor = rows.reduce((n, r) => n + r.soldMinor, 0);
+  const total = impact.totalMinor;
+  const unmappedBp = total && total > 0 ? Math.round((unmappedMinor * 10_000) / total) : null;
+  const options = menuProducts.map((p) => ({ id: p.id, name: p.nameAr }));
+  const suggested = rows.filter((r) => suggestProduct(r.name, options) !== null).length;
 
   return (
     <PageShell
@@ -69,14 +80,25 @@ export default async function PosMappingPage() {
         )
       ) : (
         <>
-          <Callout tone="warn" icon={TriangleAlert} className="mb-6" title={`منتجات بلا صنف مقابل: ${countNoun(rows.length, PRODUCT)}`}>
-            المنتج غير المربوط لا يدخل في حساب الاستهلاك، ويظهر في تقرير كل جرد مع نسبته من المبيعات. والربط وحده لا يكفي، فالصنف يحتاج بعده إلى وصفة سارية.
-          </Callout>
-          <Section title="غير المربوطة" className="mt-0!" hint="مرتب حسب المبيعات، فالأكثر مبيعاً أكبر أثراً في الحساب.">
+          {/* الجوابُ أوّلاً: كم بقي، وكم يمثّل من المبيعات، وكم منه يُربط بضغطة */}
+          <section aria-labelledby="unmapped-title" className="mb-8 rounded-2xl border border-warn/25 bg-warn-bg/60 p-5 sm:p-6">
+            <p className="text-xs font-bold text-warn">خارج حساب الاستهلاك</p>
+            <h2 id="unmapped-title" className="mt-1 text-xl font-bold leading-snug sm:text-2xl">
+              {countNoun(rows.length, PRODUCT)} بلا صنف مقابل
+              {unmappedMinor > 0 && <>، بيع منها <Money minor={unmappedMinor} />{unmappedBp !== null && <> (<span className="nums">{unmappedBp < 10 ? "أقل من 0.1٪" : share(unmappedBp)}</span> من كل المبيعات)</>}</>}.
+            </h2>
+            <p className="mt-2 text-sm leading-relaxed text-ink-soft">
+              {suggested > 0
+                ? `${countNoun(suggested, PRODUCT)} لها مقابل بالاسم نفسه، فتُربط بضغطة واحدة. والباقي اختر مقابله أو أنشئ له صنفاً. بعد الربط يحتاج الصنف إلى وصفة سارية ليُحسب استهلاكه.`
+                : "اختر لكل منتج الصنف المقابل عندنا، أو أنشئ له صنفاً. بعد الربط يحتاج الصنف إلى وصفة سارية ليُحسب استهلاكه."}
+            </p>
+          </section>
+          <Section title="غير المربوطة" count={rows.length} className="mt-0!" hint="مرتبة بالمبيعات، فأولها أكبرها أثراً في الحساب.">
             <PosProductMapping
               rows={rows}
-              menuProducts={menuProducts.map((p) => ({ id: p.id, name: p.nameAr }))}
+              menuProducts={options}
               canEdit={can(user.role, "recipe:edit")}
+              totalSalesMinor={total}
             />
           </Section>
         </>
