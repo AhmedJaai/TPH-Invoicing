@@ -33,7 +33,7 @@ export function CopyValue({ value, label, children, className = "" }: {
       onClick={() => void copy()}
       aria-label={`انسخ ${label}`}
       data-tip={`انسخ ${label}`}
-      className={`group inline-flex max-w-full items-center gap-1 rounded-md text-start hover:text-accent ${className}`}
+      className={`group inline-flex max-w-full shrink-0 items-center gap-1 rounded-md text-start hover:text-accent ${className}`}
     >
       <span className="min-w-0 [overflow-wrap:anywhere]">{children}</span>
       <Copy className="h-3 w-3 shrink-0 opacity-50 group-hover:opacity-100" strokeWidth={2} aria-hidden />
