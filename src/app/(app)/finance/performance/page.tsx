@@ -1,6 +1,7 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Fragment } from "react";
-import { Activity, CalendarClock, Gauge, HandCoins, Landmark, Percent, Sparkles, Timer, TrendingUp, Undo2 } from "lucide-react";
+import { Activity, Gauge, HandCoins, Percent, Sparkles, Timer, TrendingUp, Undo2 } from "lucide-react";
 import { currentUser } from "@/lib/session";
 import { can } from "@/lib/permissions";
 import { PageShell } from "@/components/page-shell";
@@ -12,7 +13,7 @@ import { ORDER, countNoun } from "@/lib/arabic";
 import { formatDay, formatMonth } from "@/lib/riyadh-time";
 import { loadPerformance } from "@/services/performance.service";
 import { loadCashCustody } from "@/services/app-settings.service";
-import { CashNeedPanel } from "@/components/cash-need";
+import { PeriodTabs, periodOf } from "@/components/finance-period";
 import { T } from "@/components/i18n/t";
 
 export const dynamic = "force-dynamic";
@@ -74,13 +75,13 @@ const monthColumns: Column<MonthKpi>[] = [
   { key: "margin", header: "الهامش", numeric: true, cell: (m) => ratio(m.netMarginBp) },
 ];
 
-function BenchmarkCard({ b, value, display, why }: { b: Benchmark; value: number | null; display: string; why: Partial<Record<Benchmark["key"], string>> }) {
+function BenchmarkCard({ b, value, display, why, href }: { b: Benchmark; value: number | null; display: string; why: Partial<Record<Benchmark["key"], string>>; href?: string }) {
   const v = verdictOf(value, b);
   /* شريطُ النطاق: المعتادُ مظلَّلٌ في وسطه، والرقمُ علامةٌ عليه — بلا رقمٍ لا علامة */
   const span = b.high * 2;
   const at = value === null ? null : Math.min(100, Math.max(0, (value / span) * 100));
   return (
-    <Card>
+    <Card href={href}>
       <div className="flex flex-wrap items-start justify-between gap-2">
         <p className="text-xs font-bold text-muted">{b.label}</p>
         {v ? <Badge tone={VERDICT[v].tone} dot>{VERDICT[v].label}</Badge> : <Badge tone="muted">لا يُحكم عليه</Badge>}
@@ -103,15 +104,17 @@ function BenchmarkCard({ b, value, display, why }: { b: Benchmark; value: number
  * وما الذي يتحرّك شهراً بعد شهر». وكلُّ رقمٍ من خدمته (`performance.service.ts`)، والمرجعُ
  * عامٌّ يُقال إنّه عامّ. ولا أسعارَ مورّدين هنا: قراءةُ بنود الفواتير لا تحتمل حكماً بعد.
  */
-export default async function PerformancePage() {
+export default async function PerformancePage({ searchParams }: { searchParams: Promise<{ month?: string }> }) {
   const user = await currentUser();
   if (!user) redirect("/login?from=/finance/performance");
   if (!can(user.role, "amounts:view")) {
     return <PageShell user={user} title="الأداء"><NoAccess what="أداء المقهى" /></PageShell>;
   }
-  const [perf, custody] = await Promise.all([loadPerformance({ canSeePayroll: can(user.role, "payroll:view") }), loadCashCustody()]);
+  const [perf, custody, q] = await Promise.all([loadPerformance({ canSeePayroll: can(user.role, "payroll:view") }), loadCashCustody(), searchParams]);
   const why = suspectWhy(custody.value === "OWNER_HOLDS");
-  const k = perf.latest;
+  /* الفترةُ كما في «الربح» و«التقرير»: الشهرُ في الرابط، والافتراضيُّ آخرُ شهرٍ انتهى */
+  const period = periodOf(perf.months.filter((m) => m.revenueMinor !== null).map((m) => m.month).reverse(), q.month);
+  const k = perf.months.find((m) => m.month === period.month && m.revenueMinor !== null) ?? perf.latest;
   const prev = k ? perf.months.filter((m) => m.month < k.month && !m.open).at(-1) ?? null : null;
   const s30 = perf.speed.last30.speed;
   const sPrev = perf.speed.previous30.speed;
@@ -130,15 +133,18 @@ export default async function PerformancePage() {
       user={user}
       width="wide"
       title="الأداء"
-      intro={`كل جانب من المقهى بنسبته من الإيراد، بجانب المعتاد في مقاهي القهوة المختصة. الأرقام لشهر ${formatMonth(k.month)}، آخر شهر انتهى.`}
+      intro={`أين أنت من المعتاد في مقاهي القهوة المختصة؟ كل جانب بنسبته من الإيراد، لشهر ${formatMonth(k.month)}${k.open ? " حتى اليوم" : ""}.`}
       actions={advisor ? <LinkButton href="/finance/advisor" icon={Sparkles} variant="primary">اسأل المستشار</LinkButton> : undefined}
     >
-      <div className="grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <PeriodTabs base="/finance/performance" period={period} />
+      <Verdicts k={k} why={why} prepSec={s30.medianSec} />
+
+      <div className="mt-5 grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <KeyFigure icon={TrendingUp} label="الإيراد بلا ضريبة" period={formatMonth(k.month)} value={<Riyals minor={k.revenueMinor} />}
           sub={prev?.revenueMinor != null && k.revenueMinor !== null ? <T s="{0} في {1}" a={[<Money key="0" minor={prev.revenueMinor} />, formatMonth(prev.month)]} /> : undefined} href={`/finance?month=${k.month}`} />
         <KeyFigure icon={HandCoins} label="متوسط الطلب" period={formatMonth(k.month)} value={<Riyals minor={k.ticketMinor} />}
           sub={k.orders !== null ? countNoun(k.orders, ORDER) : undefined} href={`/finance/sales?month=${k.month}`} />
-        <KeyFigure icon={Gauge} label="التكلفة الأساسية" period="المبيعات والرواتب" value={<span className="nums">{formatShare(k.primeBp)}</span>}
+        <KeyFigure icon={Gauge} label="التكلفة الأساسية" period="المبيعات والرواتب" href={`/finance/rows?month=${k.month}&line=cogs`} value={<span className="nums">{formatShare(k.primeBp)}</span>}
           tone={["WORSE", "SUSPECT"].includes(verdictOf(k.primeBp, BENCHMARKS.prime) ?? "") ? "warn" : undefined}
           sub={k.primeBp === null ? "تحتاج إلى تكلفة المبيعات والرواتب معاً" : "من الإيراد بلا ضريبة"} />
         <KeyFigure icon={Percent} label="هامش الربح" period={k.profitLabel} value={<span className="nums">{formatShare(k.netMarginBp)}</span>}
@@ -154,20 +160,20 @@ export default async function PerformancePage() {
 
       <Section title="أين أنت من المعتاد" icon={Gauge} hint="المعتاد نطاق عام في مقاهي القهوة المختصة يتداوله أهل الصناعة، لا رقم من دفاترك ولا معيار نظامي. يختلف كل مقهى بموقعه وحجمه.">
         <div className="grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-2 xl:grid-cols-3">
-          <BenchmarkCard why={why} b={BENCHMARKS.cogs} value={k.cogsBp} display={formatShare(k.cogsBp)} />
-          <BenchmarkCard why={why} b={BENCHMARKS.labour} value={k.labourBp} display={formatShare(k.labourBp)} />
-          <BenchmarkCard why={why} b={BENCHMARKS.prime} value={k.primeBp} display={formatShare(k.primeBp)} />
-          <BenchmarkCard why={why} b={BENCHMARKS.rent} value={k.rentBp} display={formatShare(k.rentBp)} />
-          <BenchmarkCard why={why} b={BENCHMARKS.netMargin} value={k.netMarginBp} display={formatShare(k.netMarginBp)} />
+          <BenchmarkCard href={`/finance/rows?month=${k.month}&line=cogs`} why={why} b={BENCHMARKS.cogs} value={k.cogsBp} display={formatShare(k.cogsBp)} />
+          <BenchmarkCard href={`/finance/rows?month=${k.month}&line=opex&category=SALARY`} why={why} b={BENCHMARKS.labour} value={k.labourBp} display={formatShare(k.labourBp)} />
+          <BenchmarkCard href={`/finance?month=${k.month}`} why={why} b={BENCHMARKS.prime} value={k.primeBp} display={formatShare(k.primeBp)} />
+          <BenchmarkCard href={`/finance/rows?month=${k.month}&line=opex&category=RENT`} why={why} b={BENCHMARKS.rent} value={k.rentBp} display={formatShare(k.rentBp)} />
+          <BenchmarkCard href={`/finance?month=${k.month}`} why={why} b={BENCHMARKS.netMargin} value={k.netMarginBp} display={formatShare(k.netMarginBp)} />
           <BenchmarkCard why={why} b={BENCHMARKS.prepMedian} value={s30.medianSec} display={s30.medianSec === null ? "غير معروف" : formatDuration(s30.medianSec)} />
         </div>
       </Section>
 
       <Section title="شهراً بشهر" icon={Activity} count={perf.months.length} hint="كل نسبة من الإيراد بلا ضريبة. وما لم يُسجَّل من بابه «غير معروف» لا صفر.">
-        <DataTable rows={[...perf.months].reverse()} columns={monthColumns} keyOf={(m) => m.month} />
+        <DataTable rows={[...perf.months].reverse()} columns={monthColumns} keyOf={(m) => m.month} hrefOf={(m) => (m.revenueMinor === null ? undefined : `/finance/performance?month=${m.month}`)} />
       </Section>
 
-      <Section title="سرعة الخدمة" icon={Timer} hint={`من شاشة التحضير في فودكس: من وصول الطلب إلى الشاشة حتى إنهائه، آخر ثلاثين يوماً.${perf.speed.since ? ` تُعرف الأوقات منذ ${formatDay(perf.speed.since)}.` : ""}`}>
+      <Section id="speed" title="سرعة الخدمة" icon={Timer} hint={`من شاشة التحضير في فودكس: من وصول الطلب إلى الشاشة حتى إنهائه، آخر ثلاثين يوماً.${perf.speed.since ? ` تُعرف الأوقات منذ ${formatDay(perf.speed.since)}.` : ""}`}>
         {s30.medianSec === null ? (
           perf.speed.last30.unread > 0
             ? <EmptyState compact icon={Timer} title="أوقات التحضير لم تُقرأ من فودكس بعد." hint="الطلبات التي قُرئت قبل إضافة هذه الأوقات تحتاج تعبئة واحدة، وما يصل بعدها يُقرأ مع كل مزامنة. النقص في القراءة لا في المقهى." />
@@ -230,18 +236,46 @@ export default async function PerformancePage() {
         </div>
       </Section>
 
-      <Section title="النقد وما عليك" icon={Landmark} hint="من آخر كشف بنك مسوّى، ومن جدول النقد القادم.">
-        <div className="grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-3">
-          <KeyFigure icon={Landmark} label="رصيد البنك" value={<Riyals minor={perf.cash.balanceMinor} />} sub={perf.cash.balanceAsOf ? `حسب كشف ${formatDay(perf.cash.balanceAsOf)}` : "لا كشف مسوّى برصيد"} href="/bank" />
-          <KeyFigure icon={HandCoins} label="المستحق للمورّدين" value={<Money minor={perf.owedMinor} currency />} href="/suppliers?view=owed" />
-          <KeyFigure icon={Activity} label="ما يُدفع حتى آخر الشهر القادم" tone={perf.cash.shortfallAt ? "warn" : undefined} value={<Money minor={perf.cash.dueNext60Minor} currency />}
-            sub={perf.cash.shortfallAt ? `يقصر الرصيد عنه في ${formatDay(perf.cash.shortfallAt)}` : "الرصيد يكفيه حسب الجدول"} href="/cash" />
-        </div>
-      </Section>
-
-      <Section id="cash-need" title="النقد المطلوب للأشهر الثلاثة القادمة" icon={CalendarClock} hint="كل ما سيخرج من الحساب: المورّدون والرواتب والإيجار والمصروفات المسجّلة والضريبة. ما لم يصل بعد يُقدَّر بمتوسط الأشهر الماضية ويُسمّى تقديراً.">
-        <CashNeedPanel need={perf.cashNeed} />
-      </Section>
     </PageShell>
+  );
+}
+
+/**
+ * الجوابُ أوّلاً: ما خرج عن المعتاد، وما يُشكّ فيه — جملةٌ واحدة فوق الأرقام، وكلُّ بابٍ
+ * يفتح صفوفه. الحكمُ من `verdictOf` نفسِه الذي يلوّن البطاقات، لا قاعدةٌ ثانية.
+ */
+function Verdicts({ k, why, prepSec }: { k: MonthKpi; why: Partial<Record<Benchmark["key"], string>>; prepSec: number | null }) {
+  const items: { b: Benchmark; value: number | null; href: string }[] = [
+    { b: BENCHMARKS.cogs, value: k.cogsBp, href: `/finance/rows?month=${k.month}&line=cogs` },
+    { b: BENCHMARKS.labour, value: k.labourBp, href: `/finance/rows?month=${k.month}&line=opex&category=SALARY` },
+    { b: BENCHMARKS.rent, value: k.rentBp, href: `/finance/rows?month=${k.month}&line=opex&category=RENT` },
+    { b: BENCHMARKS.netMargin, value: k.netMarginBp, href: `/finance?month=${k.month}` },
+    { b: BENCHMARKS.prepMedian, value: prepSec, href: "#speed" },
+  ];
+  const judged = items.map((i) => ({ ...i, v: verdictOf(i.value, i.b) }));
+  const off = judged.filter((i) => i.v === "WORSE" || i.v === "SUSPECT");
+  const unknown = judged.filter((i) => i.v === null);
+  const show = (i: (typeof judged)[number]) => (i.b.key === "prepMedian" ? (i.value === null ? "غير معروف" : formatDuration(i.value)) : formatShare(i.value));
+  return (
+    <div className={`mt-5 rounded-2xl border px-4 py-4 sm:px-5 ${off.length > 0 ? "border-warn/30 bg-warn-bg" : "border-line bg-raised shadow-raised"}`}>
+      <p className="text-sm font-bold">
+        {off.length === 0
+          ? unknown.length === items.length ? "لا يُحكم على هذا الشهر بعد: أبوابه غير معروفة." : "كل ما يُعرف من هذا الشهر ضمن المعتاد أو أفضل منه."
+          : <T s="{0} خارج المعتاد هذا الشهر." a={[countNoun(off.length, { one: "باب واحد", two: "بابان", few: "أبواب", many: "باباً" })]} />}
+      </p>
+      {off.length > 0 && (
+        <ul className="mt-2 space-y-1.5 text-xs leading-relaxed">
+          {off.map((i) => (
+            <li key={i.b.key}>
+              <Link href={i.href} className="font-bold text-ink hover:underline">{i.b.label}: <span className="nums">{show(i)}</span></Link>
+              <span className="text-ink-soft"> · {i.v === "SUSPECT" && why[i.b.key] ? `أبعد من المعتاد بكثير. ${why[i.b.key]}` : VERDICT[i.v!].label}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {unknown.length > 0 && unknown.length < items.length && (
+        <p className="mt-2 text-[11px] text-muted"><T s="لا يُحكم على: {0}، لأن أرقامها غير معروفة." a={[unknown.map((i) => i.b.label).join("، ")]} /></p>
+      )}
+    </div>
   );
 }

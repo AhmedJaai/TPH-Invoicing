@@ -1,7 +1,8 @@
 import { Fragment } from "react";
 import { TOTAL_ROUNDING_TOLERANCE_MINOR } from "@/lib/money";
+import Link from "next/link";
 import { redirect } from "next/navigation";
-import { Banknote, CalendarClock, HandCoins, Info, Landmark, Receipt } from "lucide-react";
+import { Banknote, CalendarClock, ChevronLeft, HandCoins, Info, Landmark, Receipt } from "lucide-react";
 import { currentUser } from "@/lib/session";
 import { can } from "@/lib/permissions";
 import { PageShell } from "@/components/page-shell";
@@ -17,6 +18,9 @@ import { SignalControls } from "@/components/signal-controls";
 import { T } from "@/components/i18n/t";
 import { CashCustodyChoice } from "@/components/cash-custody";
 import { loadCashCustody } from "@/services/app-settings.service";
+import { loadCashOutlook } from "@/services/cash-outlook.service";
+import { loadCashNeed } from "@/services/cash-need.service";
+import { CashNeedPanel } from "@/components/cash-need";
 
 export const dynamic = "force-dynamic";
 
@@ -49,7 +53,13 @@ export default async function FinancePositionPage() {
   if (!can(user.role, "amounts:view")) {
     return <PageShell user={user} title="الوضع الآن"><NoAccess what="الوضع المالي" /></PageShell>;
   }
-  const [pos, attention, start, custody] = await Promise.all([loadFinancePosition(), loadFinanceAttentionFacts(), loadStartState(), loadCashCustody()]);
+  const [pos, attention, start, custody, outlook] = await Promise.all([
+    loadFinancePosition(), loadFinanceAttentionFacts(), loadStartState(), loadCashCustody(),
+    loadCashOutlook({ canSeePayroll: can(user.role, "payroll:view") }),
+  ]);
+  /* النقدُ المطلوب من جدول النقد القادم نفسِه — لا حسابٌ ثانٍ لما يحلّ */
+  const need = await loadCashNeed(outlook);
+  const slugOf = new Map(pos.suppliers.top.map((s) => [s.supplierId, s.slug]));
   const holds = custody.value === "OWNER_HOLDS";
   const unknown = <span className="text-xl text-muted">غير معروف</span>;
   const flagged = attention.tillGaps;
@@ -61,15 +71,23 @@ export default async function FinancePositionPage() {
   const last = pos.cash.lastTill;
 
   return (
-    <PageShell user={user} width="wide" title="الوضع الآن" intro="رصيد البنك، والمستحق للمورّدين، وضريبة الإقرار القادم، والنقد الذي لا يظهر في كشف البنك.">
-      <div className="grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-2 xl:grid-cols-4">
+    <PageShell user={user} width="wide" title="الوضع الآن" intro="كم عندك، وكم عليك، وما الذي يحلّ؟ كل رقم يفتح صفحته.">
+      {/* الجوابُ أوّلاً: كم في البنك، وهل يكفي ما يحلّ حتى آخر الشهر القادم — من «النقد القادم» نفسِه */}
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-2 xl:grid-cols-[minmax(0,1.5fr)_repeat(3,minmax(0,1fr))]">
         <KeyFigure
           icon={Landmark}
           label="رصيد البنك"
-          tone={bankAge !== null && bankAge > 7 ? "warn" : undefined}
+          period={pos.bank.asOf ? `حسب آخر كشف مسوّى، ${formatDay(pos.bank.asOf)}` : undefined}
+          tone={outlook.shortfallAt ? "danger" : bankAge !== null && bankAge > 7 ? "warn" : undefined}
           value={pos.bank.balanceMinor === null ? <span className="text-xl text-muted">غير معروف</span> : <Money minor={pos.bank.balanceMinor} currency />}
-          sub={pos.bank.asOf ? <><T s="حسب آخر كشف تمت تسويته، {0}{1}" a={[<bdi key="0">{formatDay(pos.bank.asOf)}</bdi>, bankAge !== null && bankAge > 7 && <Fragment key="1"><T s=". مرّ عليه {0}، فاستورد كشفاً أحدث." a={[countNoun(bankAge, DAY)]} /></Fragment>]} /></> : "لا يوجد بعد كشف مسوّى برصيد ختامي."}
-          href="/bank"
+          sub={pos.bank.balanceMinor === null ? "لا يوجد بعد كشف مسوّى برصيد ختامي، فلا يُعرف هل يكفي ما يحلّ."
+            : <><T s="يُدفع حتى آخر الشهر القادم {0}. {1}{2}" a={[
+                <strong key="0" className="text-ink"><Money minor={outlook.totalMinor} currency /></strong>,
+                outlook.shortfallAt ? <strong key="1" className="text-danger"><T s="يقصر الرصيد عنه في {0}." a={[<bdi key="0">{formatDay(outlook.shortfallAt)}</bdi>]} /></strong> : "الرصيد يكفيه حسب الجدول.",
+                bankAge !== null && bankAge > 7 && <Fragment key="2"> <T s="مرّ على الكشف {0}، فاستورد أحدث." a={[countNoun(bankAge, DAY)]} /></Fragment>,
+              ]} /></>}
+          href="/cash"
+          className="sm:col-span-2 xl:col-span-1"
         />
         <KeyFigure
           icon={HandCoins}
@@ -116,23 +134,30 @@ export default async function FinancePositionPage() {
         <Section title="المستحقات القادمة" icon={CalendarClock} action={<LinkButton href="/cash/calendar" size="sm" variant="quiet">تقويم الالتزامات</LinkButton>}>
           <ul className="space-y-2">
             {pos.vat.map((v) => (
-              <li key={v.periodKey} className="flex flex-wrap items-baseline justify-between gap-2 rounded-xl border border-line bg-raised px-4 py-3 text-sm shadow-raised">
-                <span><T s="ضريبة {0}{1}، حتى {2}" a={[v.label, v.accruing && <span key="1" className="text-[11px] text-muted"> (تتراكم)</span>, <bdi key="2">{formatDay(v.deadline)}</bdi>]} /></span>
-                <span className="font-bold"><MaybeMoney minor={v.amountMinor} why="أيام بلا كشف" /></span>
+              <li key={v.periodKey}>
+                <Link href={`/close/vat?period=${v.periodKey}`} className="flex min-h-11 flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-raised px-4 py-3 text-sm shadow-raised hover:border-accent-line">
+                  <span><T s="ضريبة {0}{1}، حتى {2}" a={[v.label, v.accruing && <span key="1" className="text-[11px] text-muted"> (تتراكم)</span>, <bdi key="2">{formatDay(v.deadline)}</bdi>]} /></span>
+                  <span className="flex items-center gap-1 font-bold"><MaybeMoney minor={v.amountMinor} why="أيام بلا كشف" /><ChevronLeft className="h-4 w-4 text-muted" aria-hidden /></span>
+                </Link>
               </li>
             ))}
             {pos.upcoming.map((p) => (
-              <li key={`${p.category}:${p.dueMonth}`} className="flex flex-wrap items-baseline justify-between gap-2 rounded-xl border border-line bg-raised px-4 py-3 text-sm shadow-raised">
-                <span>
-                  <T s="{0}، {1}{2}" a={[p.label, <bdi key="1">{p.dueDay ? formatDay(p.dueDay) : formatMonth(p.dueMonth)}</bdi>, <span key="2" className="text-[11px] text-muted">{p.scheduled ? " (مسجّل في المصروفات المتكررة)" : " (تقدير بمبلغ آخر دفعة)"}</span>]} />
-                </span>
-                <span className="font-bold"><Money minor={p.estimateMinor} /></span>
+              <li key={`${p.category}:${p.dueMonth}`}>
+                <Link href="/cash/calendar" className="flex min-h-11 flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-raised px-4 py-3 text-sm shadow-raised hover:border-accent-line">
+                  <span>
+                    <T s="{0}، {1}{2}" a={[p.label, <bdi key="1">{p.dueDay ? formatDay(p.dueDay) : formatMonth(p.dueMonth)}</bdi>, <span key="2" className="text-[11px] text-muted">{p.scheduled ? " (مسجّل في المصروفات المتكررة)" : " (تقدير بمبلغ آخر دفعة)"}</span>]} />
+                  </span>
+                  <span className="flex items-center gap-1 font-bold"><Money minor={p.estimateMinor} /><ChevronLeft className="h-4 w-4 text-muted" aria-hidden /></span>
+                </Link>
               </li>
             ))}
             {pos.suppliers.overdue.slice(0, 5).map((o) => (
-              <li key={o.supplierId} className="flex flex-wrap items-baseline justify-between gap-2 rounded-xl border border-warn/30 bg-warn-bg px-4 py-3 text-sm">
-                <span><T s="{0}: أقدم فاتورة منذ {1}" a={[o.nameAr, countNoun(o.oldestDays, DAY)]} /></span>
-                <span className="font-bold"><Money minor={o.owedMinor} /></span>
+              <li key={o.supplierId}>
+                <Link href={slugOf.get(o.supplierId) ? `/suppliers/${encodeURIComponent(slugOf.get(o.supplierId)!)}` : "/suppliers?view=owed"}
+                  className="flex min-h-11 flex-wrap items-center justify-between gap-2 rounded-xl border border-warn/30 bg-warn-bg px-4 py-3 text-sm hover:border-warn/60">
+                  <span><T s="{0}: أقدم فاتورة منذ {1}" a={[<bdi key="0" dir="auto">{o.nameAr}</bdi>, countNoun(o.oldestDays, DAY)]} /></span>
+                  <span className="flex items-center gap-1 font-bold"><Money minor={o.owedMinor} /><ChevronLeft className="h-4 w-4 text-muted" aria-hidden /></span>
+                </Link>
               </li>
             ))}
             {pos.vat.length === 0 && pos.upcoming.length === 0 && pos.suppliers.overdue.length === 0 && start.has.documents && (
@@ -144,6 +169,10 @@ export default async function FinancePositionPage() {
           </ul>
         </Section>
       </div>
+
+      <Section id="cash-need" title="النقد المطلوب للأشهر الثلاثة القادمة" icon={CalendarClock} hint="كل ما سيخرج من الحساب: المورّدون والرواتب والإيجار والمصروفات المسجّلة والضريبة. ما لم يصل بعد يُقدَّر بمتوسط الأشهر الماضية ويُسمّى تقديراً.">
+        <CashNeedPanel need={need} />
+      </Section>
 
       <Section id="cash" title="النقد والصندوق" icon={Banknote} hint="كل نقد المقهى خارج البنك: ما سجّله فودكس نقداً، وما عُدّ في الدرج عند الإقفال.">
         <Callout tone="info" icon={Info} title={holds ? "النقد عندك ولم يُصرف" : "ما نعرفه وما لا نعرفه"}>
@@ -187,8 +216,14 @@ export default async function FinancePositionPage() {
           النقص والزيادة لا يُلغي أحدهما الآخر: إذا زاد درج عشرين ونقص آخر عشرين فهما مشكلتان لا صفر. والصندوق الذي أُقفل ومبلغه المعدود صفر يعني أنه «لم يُعدّ»، وليس بالضرورة أن المال ضاع.
         </p>
 
-        <h3 className="mb-2 mt-6 text-sm font-bold">آخر الصناديق</h3>
-        <DataTable columns={tillColumns} rows={pos.cash.recent} keyOf={(t) => t.id} />
+        {/* ثلاثون صندوقاً جدولٌ يُفحص حين يُطلب لا يُمرَّر فوقه كلَّ صباح — ما يحتاجك منها فوقه */}
+        <details className="group mt-6">
+          <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 text-sm font-bold">
+            <ChevronLeft className="h-4 w-4 text-muted transition-transform duration-200 group-open:-rotate-90 motion-reduce:transition-none" aria-hidden />
+            <T s="آخر الصناديق ({0})" a={[pos.cash.recent.length]} />
+          </summary>
+          <div className="mt-2"><DataTable columns={tillColumns} rows={pos.cash.recent} keyOf={(t) => t.id} /></div>
+        </details>
       </Section>
     </PageShell>
   );

@@ -5,18 +5,19 @@ import { currentUser } from "@/lib/session";
 import { can } from "@/lib/permissions";
 import { PageShell } from "@/components/page-shell";
 import { Money } from "@/components/money";
-import { Badge, Callout, DataTable, EmptyState, LinkButton, NoAccess, Section, type Column } from "@/components/ui";
+import { Badge, Callout, DataTable, EmptyState, LinkButton, LinkTabs, NoAccess, Section, type Column } from "@/components/ui";
+import { PeriodTabs, loadFinancePeriod } from "@/components/finance-period";
 import { CATEGORY_LABEL, isTxCategory } from "@/lib/bank/rules";
 import { OPEX_SOURCE_LABEL } from "@/lib/finance/pnl";
 import { formatRiyalsDisplay } from "@/lib/money";
 import { formatDay, formatMonth, monthEndDay } from "@/lib/riyadh-time";
-import { LINE, countNoun } from "@/lib/arabic";
+import { INVOICE, LINE, countNoun } from "@/lib/arabic";
+import { formatShare } from "@/lib/finance/format";
 import { loadPnl, loadPurchaseInvoices, visibleOpexRows, type ExpenseRowView, type PurchaseInvoiceRow } from "@/services/profit.service";
 import { T } from "@/components/i18n/t";
 
 export const dynamic = "force-dynamic";
 
-const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
 const LINES = ["cogs", "purchases", "opex", "excluded"] as const;
 type Line = (typeof LINES)[number];
 const TITLE: Record<Line, string> = {
@@ -52,24 +53,54 @@ export default async function FinanceRowsPage({ searchParams }: { searchParams: 
     return <PageShell user={user} title="تفصيل الرقم"><NoAccess what="تفصيل قائمة الدخل" /></PageShell>;
   }
   const q = await searchParams;
-  if (!q.month || !MONTH_RE.test(q.month)) redirect("/finance");
-  const month = q.month;
+  /* بلا شهرٍ في الرابط: آخرُ شهرٍ انتهى — كان يُحوَّل إلى «الربح» فيضيع ما طُلب */
+  const period = await loadFinancePeriod(q.month);
+  const month = period.month;
   const line: Line = LINES.find((l) => l === q.line) ?? "opex";
   const category = q.category && isTxCategory(q.category) ? q.category : null;
-  const view = await loadPnl(month);
+  const [view, invoices] = await Promise.all([loadPnl(month), loadPurchaseInvoices(`${month}-01`, monthEndDay(month))]);
   /* الرواتبُ سطراً واحداً لمن لا يملك `payroll:view` */
   const opexShown = visibleOpexRows(view.opexRows, user.role);
+  const p = view.pnl;
   const back = <LinkButton href={`/finance?month=${month}`} variant="quiet" size="sm" icon={ArrowRight}><T s="قائمة دخل {0}" a={[formatMonth(month)]} /></LinkButton>;
+  const purchasesTotal = invoices.reduce((s, r) => s + r.netMinor, 0);
+  const excludedTotal = view.excludedRows.reduce((s, r) => s + r.amountMinor, 0);
+  /* الشهرُ يتبدّل والسطرُ يبقى، والسطرُ يتبدّل والشهرُ يبقى — الرابطُ يحمل الاثنين */
+  const keep = `&line=${line}${category ? `&category=${category}` : ""}`;
+  const head = (
+    <>
+      <PeriodTabs base="/finance/rows" period={period} extra={keep} />
+      <div className="no-print mt-3">
+        <LinkTabs label="الرقم" items={[
+          { href: `/finance/rows?month=${month}&line=cogs`, label: "تكلفة المبيعات", active: line === "cogs" },
+          { href: `/finance/rows?month=${month}&line=purchases`, label: "المشتريات", count: invoices.length, active: line === "purchases" },
+          { href: `/finance/rows?month=${month}&line=opex`, label: "المصروفات", count: opexShown.length, active: line === "opex" },
+          { href: `/finance/rows?month=${month}&line=excluded`, label: "المستبعد", count: view.excludedRows.length, active: line === "excluded" },
+        ]} />
+      </div>
+    </>
+  );
 
   if (line === "opex" || line === "excluded") {
     const rows = line === "opex" ? opexShown.filter((r) => category === null || r.category === category) : [];
     const total = rows.reduce((s, r) => s + r.amountMinor, 0);
+    const share = p.revenueMinor && p.revenueMinor > 0 ? formatShare(Math.round((total * 10_000) / p.revenueMinor)) : null;
     return (
       <PageShell user={user} width="wide" title={category ? `${CATEGORY_LABEL[category]} — ${formatMonth(month)}` : `${TITLE[line]} — ${formatMonth(month)}`} actions={back}
         intro={line === "opex" ? "كل بند دخل في مصروفات الشهر ومصدره. سداد المورّدين ليس هنا، لأنه محسوب في المشتريات." : "مبالغ خرجت في الكشف وليست مصروفات تشغيلية."}>
+        {head}
         {line === "opex" ? (
           <>
-            <p className="mb-3 text-sm"><T s="المجموع: {0} في {1}." a={[<strong key="0"><Money minor={total} currency /></strong>, countNoun(rows.length, LINE)]} /></p>
+            <Answer label={category ? CATEGORY_LABEL[category] : "المصروفات التشغيلية"} minor={total}
+              sub={<T s="{0}{1}. سداد المورّدين ليس هنا، لأنه محسوب في المشتريات." a={[countNoun(rows.length, LINE), share ? ` · ${share} من الإيراد` : ""]} />} />
+            {p.opexByCategory.length > 1 && (
+              <div className="no-print mb-4">
+                <LinkTabs label="التصنيف" items={[
+                  { href: `/finance/rows?month=${month}&line=opex`, label: "الكل", active: category === null },
+                  ...p.opexByCategory.map((o) => ({ href: `/finance/rows?month=${month}&line=opex&category=${o.category}`, label: `${o.label} · ${formatRiyalsDisplay(o.amountMinor)}`, active: category === o.category })),
+                ]} />
+              </div>
+            )}
             <DataTable
               columns={opexColumns} rows={rows} keyOf={(r) => r.id} sort={q.sort ?? null}
               hrefOf={(r) => (r.declarationId ? `/finance/inputs?month=${month}` : r.bankTransactionId ? `/bank/tx/${r.bankTransactionId}` : undefined)}
@@ -79,6 +110,8 @@ export default async function FinanceRowsPage({ searchParams }: { searchParams: 
             <div className="mt-4"><LinkButton href={`/finance/inputs?month=${month}${category ? `&category=${category}` : ""}`} size="sm">أضف ما لا يظهر في الكشف</LinkButton></div>
           </>
         ) : (
+          <>
+          <Answer label="ما استُبعد من المصروفات" minor={excludedTotal} sub="مبالغ خرجت في الكشف وليست مصروفات تشغيلية: ضريبة تُخصم في الإقرار، أو مال محسوب في المشتريات." />
           <DataTable
             columns={[
               { key: "label", header: "الوصف", primary: true, cell: (r) => r.label },
@@ -88,20 +121,22 @@ export default async function FinanceRowsPage({ searchParams }: { searchParams: 
             rows={view.excludedRows} keyOf={(r) => r.id}
             empty={<EmptyState icon={Info} title="لا توجد مبالغ مستبعدة هذا الشهر." />}
           />
+          </>
         )}
       </PageShell>
     );
   }
 
-  const from = `${month}-01`;
-  const to = monthEndDay(month);
-  const invoices = await loadPurchaseInvoices(from, to);
-  const purchasesTotal = invoices.reduce((s, r) => s + r.netMinor, 0);
   const stock = view.stock;
 
   return (
     <PageShell user={user} width="wide" title={`${TITLE[line]} — ${formatMonth(month)}`} actions={back}
       intro={line === "cogs" ? "تكلفة المبيعات بالجرد = مشتريات الشهر + مخزون أول الشهر − مخزون آخره. وهذه مكوّناتها." : "الفواتير التي دخلت بضاعتها في هذا الشهر، بدون ضريبتها وبدون الأصول الثابتة."}>
+      {head}
+      {line === "cogs"
+        ? <Answer label={p.cogsMethod === "STOCK" ? "تكلفة المبيعات بالجرد" : "تكلفة المبيعات (بالمشتريات، لا جرد)"} minor={p.cogsMinor}
+            sub={p.revenueMinor && p.cogsMinor !== null ? <T s="{0} من الإيراد." a={[formatShare(Math.round((p.cogsMinor * 10_000) / p.revenueMinor))]} /> : undefined} />
+        : <Answer label="مشتريات الشهر بلا ضريبة" minor={purchasesTotal} sub={countNoun(invoices.length, INVOICE)} />}
       {line === "cogs" && (
         stock ? (
           <>
@@ -128,7 +163,7 @@ export default async function FinanceRowsPage({ searchParams }: { searchParams: 
             <T s="{0}. لذلك تُعتمد مشتريات الشهر أدناه، وما بقي منها على الرف يُحسب كأنه بيع.{1}" a={[view.input.cogs.stockMissing ?? "لا يوجد جرد يفصل المخزون", <div key="1" className="mt-3"><LinkButton href="/inventory" size="sm">أدخل الجرد</LinkButton></div>]} /></Callout>
         )
       )}
-      <Section title="فواتير الشهر" count={invoices.length} hint={`مجموعها بدون ضريبة ${formatRiyalsDisplay(purchasesTotal)} ريال.`}>
+      <Section title="فواتير الشهر" count={invoices.length} hint={line === "cogs" ? `مشتريات الشهر في المعادلة: مجموعها بدون ضريبة ${formatRiyalsDisplay(purchasesTotal)} ريال.` : undefined}>
         <DataTable
           columns={invoiceColumns} rows={invoices} keyOf={(r) => r.id} sort={q.sort ?? null}
           hrefOf={(r) => `/purchases/invoices/${r.id}`}
@@ -137,5 +172,20 @@ export default async function FinanceRowsPage({ searchParams }: { searchParams: 
         />
       </Section>
     </PageShell>
+  );
+}
+
+/** جوابُ الصفحة: الرقمُ الذي فُتحت لأجله باسمه، فوق صفوفه — ومجهولُه «غير معروف». */
+function Answer({ label, minor, sub }: { label: string; minor: number | null; sub?: React.ReactNode }) {
+  return (
+    <div className="mb-5 mt-5 flex flex-wrap items-end justify-between gap-x-6 gap-y-1 rounded-2xl border border-line bg-raised px-4 py-4 shadow-raised sm:px-5">
+      <div className="min-w-0">
+        <p className="text-xs font-bold text-muted">{label}</p>
+        <p className="mt-1 text-[1.6rem] font-semibold leading-tight tracking-tight sm:text-[2rem]">
+          {minor === null ? <span className="text-xl text-muted">غير معروف</span> : <Money minor={minor} currency />}
+        </p>
+      </div>
+      {sub && <p className="min-w-0 max-w-md flex-1 basis-56 text-xs leading-relaxed text-muted sm:text-end">{sub}</p>}
+    </div>
   );
 }

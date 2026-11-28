@@ -16,27 +16,33 @@ const KINDS = [
   { value: "NONE", label: "لا يوجد في هذه الأشهر", hint: "لم يكن على المقهى هذا المصروف في تلك الأشهر، فلا يُعدّ ناقصاً." },
   { value: "MEMO", label: "رقم للعلم لا يُطرح من الربح", hint: "كإهلاك جهاز أو أصل اشتُري قبل الافتتاح. يظهر تحت الربح ومعه «الربح بعد الإهلاك»، ولا يُنقص الربح. اكتب مبلغ الشهر الواحد." },
 ] as const;
-type Kind = (typeof KINDS)[number]["value"];
+export type Kind = (typeof KINDS)[number]["value"];
 
 /**
  * ما لا يراه الكشف — يقوله صاحبُ المقهى مرّةً فيدخل قائمةَ الدخل باسمه «بإقرار المالك».
  * لا يُنشئ مصروفاً ولا دفعة: طبقةُ قراءةٍ تُسحَب متى شاء. ومبلغُ التوزيع يُؤخَذ من حركة
  * البنك في الخادم لا من هذا النموذج.
  */
-export function DeclarationForm({ categories, candidates, defaults }: {
+export function DeclarationForm({ categories, candidates, defaults, kinds: only, bare = false }: {
   categories: readonly { value: string; label: string }[];
   /** حركاتُ البنك لكلّ فئة — مرشّحاتُ التوزيع. */
   candidates: Readonly<Record<string, readonly SpreadCandidate[]>>;
-  defaults: { category: string; month: string; kind: Kind };
+  /** ما يُملأ سلفاً من البند الذي فُتح لأجله: الفئةُ والمدى والحركة. */
+  defaults: { category: string; month: string; toMonth?: string; kind: Kind; txId?: string };
+  /** الأنواعُ المعروضة — بندُ «الرواتب ناقصة» لا يسأل عن «رقمٍ للعلم». */
+  kinds?: readonly Kind[];
+  /** بلا إطار البطاقة — حين يُفتح داخل بندٍ له إطارُه. */
+  bare?: boolean;
 }) {
+  const shown = only ? KINDS.filter((k) => only.includes(k.value)) : KINDS;
   const router = useRouter();
   const [kind, setKind] = useState<Kind>(defaults.kind);
   const [category, setCategory] = useState(defaults.category);
   const [label, setLabel] = useState("");
   const [amount, setAmount] = useState("");
   const [fromMonth, setFromMonth] = useState(defaults.month);
-  const [toMonth, setToMonth] = useState(defaults.month);
-  const [txId, setTxId] = useState("");
+  const [toMonth, setToMonth] = useState(defaults.toMonth ?? defaults.month);
+  const [txId, setTxId] = useState(defaults.txId ?? "");
   /* توزيعٌ بالأيّام: دفعةٌ تغطّي من يومٍ إلى يوم (إيجار ١٠ أغسطس – ٩ فبراير) — كلُّ شهرٍ بأيّامه */
   const [byDays, setByDays] = useState(false);
   const [fromDay, setFromDay] = useState("");
@@ -94,10 +100,10 @@ export function DeclarationForm({ categories, candidates, defaults }: {
 
   const field = "mt-1 block min-h-11 w-full rounded-lg border border-line-input bg-raised px-3 text-sm";
   return (
-    <form onSubmit={(e) => { e.preventDefault(); void save(); }} className="rounded-2xl border border-line bg-raised p-4 shadow-raised sm:p-5">
+    <form onSubmit={(e) => { e.preventDefault(); void save(); }} className={bare ? "" : "rounded-2xl border border-line bg-raised p-4 shadow-raised sm:p-5"}>
       <fieldset className="space-y-2">
         <legend className="text-sm font-bold">ماذا تريد أن تضيف؟</legend>
-        {KINDS.map((k) => (
+        {shown.map((k) => (
           <label key={k.value} className={`flex cursor-pointer items-start gap-3 rounded-xl border px-3 py-2.5 ${kind === k.value ? "border-accent-line bg-accent-soft/50" : "border-line"}`}>
             <input type="radio" name="kind" value={k.value} checked={kind === k.value} onChange={() => setKind(k.value)} className="mt-1" />
             <span className="min-w-0">
