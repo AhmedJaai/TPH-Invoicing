@@ -42,12 +42,23 @@ export function RecipeRows({
   rows,
   choices,
   defaultChangeFrom,
+  soldMinor,
+  initialOpen = null,
 }: {
   rows: readonly RecipeRow[];
   choices: readonly IngredientChoice[];
   defaultChangeFrom: string;
+  /**
+   * مبيعاتُ كلّ منتجٍ في المدّة (بمعرّف المنتج المباع)، و`null` حين لا
+   * مبيعاتَ مستوردة — فلا يُكتب «0» بجانب ما لا نعرف مبيعه.
+   */
+  soldMinor?: Readonly<Record<string, number>> | null;
+  /** وصفةٌ تُفتح عند الوصول — «افتح الوصفة» من قائمة النواقص */
+  initialOpen?: string | null;
 }) {
-  const [open, setOpen] = useState<string | null>(null);
+  const [open, setOpen] = useState<string | null>(initialOpen);
+  /* الأكثرُ مبيعاً أوّلاً حين تُعرف المبيعات: تصحيحُه يغيّر الجردَ أكثر */
+  const [order, setOrder] = useState<"sales" | "name">(soldMinor ? "sales" : "name");
   const [query, setQuery] = useState("");
   /*
     ── بم تُحسَب الكلفةُ المعروضة — يختاره صاحبُها ──
@@ -62,14 +73,17 @@ export function RecipeRows({
   const basisOf = (r: RecipeRow) => (byCatalog ? (r.catalogCostMinor === null ? null : "CATALOG" as const) : r.costBasis);
 
   const q = query.trim().toLowerCase();
-  const visible = q === "" ? rows : rows.filter((r) =>
+  const filtered = q === "" ? rows : rows.filter((r) =>
     r.menuProductName.toLowerCase().includes(q) || r.ingredients.some((i) => i.name.toLowerCase().includes(q)));
+  const visible = order === "sales" && soldMinor
+    ? [...filtered].sort((a, b) => (soldMinor[b.menuProductId] ?? 0) - (soldMinor[a.menuProductId] ?? 0))
+    : filtered;
 
   return (
     <div>
       {rows.length > 8 && (
         <div className="mb-3 flex flex-wrap items-center gap-3">
-          <label className="relative flex min-w-0 flex-1 items-center sm:max-w-sm">
+          <label className="relative flex min-w-0 flex-1 basis-full items-center sm:basis-auto sm:max-w-sm">
             <span className="sr-only">ابحث في الوصفات</span>
             <Search className="pointer-events-none absolute start-3 h-4 w-4 text-muted" strokeWidth={2} aria-hidden />
             <input
@@ -81,6 +95,19 @@ export function RecipeRows({
               className="min-h-11 w-full rounded-lg border border-line-input bg-raised ps-9 pe-3 text-sm sm:min-h-9"
             />
           </label>
+          {soldMinor && (
+            <label className="flex items-center gap-2 text-xs text-muted">
+              رتّب
+              <select
+                value={order}
+                onChange={(e) => setOrder(e.target.value === "name" ? "name" : "sales")}
+                className="min-h-11 rounded-lg border border-line-input bg-raised px-2 text-sm text-ink sm:min-h-9"
+              >
+                <option value="sales">الأكثر مبيعاً أولاً</option>
+                <option value="name">بالاسم</option>
+              </select>
+            </label>
+          )}
           <p className="text-xs text-muted" aria-live="polite">
             {q ? <><T s="{0} من {1}" a={[<span key="0" className="nums">{visible.length}</span>, <span key="1" className="nums">{rows.length}</span>]} /></> : <><T s="{0} وصفة" a={[<span key="0" className="nums">{rows.length}</span>]} /></>}
           </p>
@@ -102,9 +129,10 @@ export function RecipeRows({
 
       <div className="overflow-hidden rounded-xl border border-line bg-raised shadow-raised">
         {/* رأسُ الأعمدة على الحاسوب — وعلى الجوّال تحمل كلُّ قيمةٍ اسمَها */}
-        <div aria-hidden className="hidden grid-cols-[1.25rem_minmax(0,1fr)_6rem_6.5rem_5.5rem_5.5rem] items-center gap-3 border-b border-line bg-sunken/80 px-4 py-2.5 text-[11px] font-bold text-muted md:grid">
+        <div aria-hidden className="hidden grid-cols-[1.25rem_minmax(0,1fr)_6.5rem_6rem_6.5rem_5.5rem_5.5rem] items-center gap-3 border-b border-line bg-sunken/80 px-4 py-2.5 text-[11px] font-bold text-muted md:grid">
           <span />
           <span>الصنف المباع</span>
+          <span className="text-end">{soldMinor ? "مبيعات 30 يوماً" : ""}</span>
           <span>المكوّنات</span>
           <span className="text-end">التكلفة</span>
           <span className="text-end">السعر</span>
@@ -117,18 +145,28 @@ export function RecipeRows({
           {visible.map((row) => {
             const expanded = open === row.recipeId;
             return (
-              <li key={row.recipeId}>
+              <li key={row.recipeId} id={`recipe-${row.recipeId}`} className="scroll-mt-28">
                 <button
                   type="button"
                   onClick={() => setOpen((o) => (o === row.recipeId ? null : row.recipeId))}
                   aria-expanded={expanded}
-                  className={`grid min-h-12 w-full grid-cols-[1.25rem_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 px-4 py-3 text-start transition-colors hover:bg-hover md:grid-cols-[1.25rem_minmax(0,1fr)_6rem_6.5rem_5.5rem_5.5rem] ${expanded ? "bg-accent-soft/40" : ""}`}
+                  className={`grid min-h-12 w-full grid-cols-[1.25rem_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 px-4 py-3 text-start transition-colors hover:bg-hover md:grid-cols-[1.25rem_minmax(0,1fr)_6.5rem_6rem_6.5rem_5.5rem_5.5rem] ${expanded ? "bg-accent-soft/40" : ""}`}
                 >
                   <ChevronLeft aria-hidden className={`h-4 w-4 text-muted transition-transform ${expanded ? "-rotate-90" : ""}`} strokeWidth={2} />
                   <span className="min-w-0">
-                    <span className="block truncate text-sm font-bold">{row.menuProductName}</span>
+                    <span className="block break-words text-sm font-bold" dir="auto">{row.menuProductName}</span>
                     {row.activeVersion === null && <span className="text-[11px] font-bold text-warn">مسودة لا تدخل في الحساب</span>}
                     {row.unknownCost.length > 0 && row.activeVersion !== null && <span className="text-[11px] text-warn">تكلفة مكوّن غير معروفة</span>}
+                  </span>
+                  <span className="col-start-2 text-xs md:col-start-auto md:text-end">
+                    {soldMinor && (
+                      <>
+                        <span className="text-[11px] text-muted md:hidden">بيع في 30 يوماً </span>
+                        {soldMinor[row.menuProductId]
+                          ? <Money minor={soldMinor[row.menuProductId]} />
+                          : <span className="text-[11px] text-muted">لم يُبع</span>}
+                      </>
+                    )}
                   </span>
                   <span className="nums text-xs text-muted md:text-ink-soft"><T s="{0} مكوّن" a={[row.ingredientCount]} /></span>
                   <span className="col-start-2 text-xs md:col-start-auto md:text-end">

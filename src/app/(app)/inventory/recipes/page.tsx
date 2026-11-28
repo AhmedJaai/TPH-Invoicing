@@ -1,13 +1,13 @@
 import { redirect } from "next/navigation";
-import { and, asc, eq, sql } from "drizzle-orm";
+import Link from "next/link";
+import { and, asc, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { products } from "@/db/schema";
 import { currentUser } from "@/lib/session";
 import { can } from "@/lib/permissions";
 import { PageShell } from "@/components/page-shell";
-import { BookOpen, Scale, TriangleAlert, Upload } from "lucide-react";
-import { Callout, LinkButton, NoAccess, Section } from "@/components/ui";
-import { RECIPE } from "@/components/inventory-ui";
+import { ArrowLeft, BookOpen, CircleCheck, Link2, Upload } from "lucide-react";
+import { Badge, LinkButton, LinkTabs, Meter, NoAccess, Section } from "@/components/ui";
 import { PRODUCT, countNoun } from "@/lib/arabic";
 import { RecipeEditor } from "@/components/recipe-editor";
 import { RecipeRows } from "@/components/recipe-rows";
@@ -15,8 +15,22 @@ import { listRecipes } from "@/services/recipe.service";
 import { storedUnitLabel } from "@/lib/unit-conversion";
 import { Money } from "@/components/money";
 import { declaredCostDisagrees } from "@/lib/inventory/recipe-cost";
-import { todayInRiyadh } from "@/lib/riyadh-time";
-import { T } from "@/components/i18n/t";
+import { addDays, formatDay, todayInRiyadh } from "@/lib/riyadh-time";
+import { GAP_LABEL, recipeCoverage, type RecipeGap, type RecipeGapKind } from "@/lib/inventory/recipe-gaps";
+import { loadSalesImpact } from "@/services/recipe-impact.service";
+import { share } from "@/components/loss-trend";
+
+/** النقصُ بفئته — الفئةُ في العنوان فتُحفظ وتُشارك */
+const GAP_FILTERS: { key: string; label: string; kinds: readonly RecipeGapKind[] }[] = [
+  { key: "all", label: "كل ما ينقص", kinds: ["NO_RECIPE", "DRAFT", "UNKNOWN_COST", "COST_DISAGREES", "CATALOG_ONLY"] },
+  { key: "missing", label: "بلا وصفة", kinds: ["NO_RECIPE", "DRAFT"] },
+  { key: "cost", label: "تكلفة لا يُوثق بها", kinds: ["UNKNOWN_COST", "COST_DISAGREES"] },
+  { key: "catalog", label: "تكلفة من الكتالوج", kinds: ["CATALOG_ONLY"] },
+];
+const GAP_TONE: Record<RecipeGapKind, "danger" | "warn" | "muted"> = {
+  NO_RECIPE: "danger", DRAFT: "danger", UNKNOWN_COST: "warn", COST_DISAGREES: "warn", CATALOG_ONLY: "muted",
+};
+const IMPACT_DAYS = 30;
 
 export const dynamic = "force-dynamic";
 
@@ -26,7 +40,12 @@ export const dynamic = "force-dynamic";
  * فالسؤالُ الذي يُفتَح له هذا اللسان ليس «ما وصفاتي؟» بل «**ما الذي
  * ينقص كي يُحسَب جردي؟**». وقائمةُ الموجود وحدها لا تجيبه.
  */
-export default async function RecipesPage() {
+export default async function RecipesPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ gap?: string; open?: string }>;
+}) {
+  const params = await searchParams;
   const user = await currentUser();
   if (!user) redirect("/login?from=/inventory/recipes");
   if (!can(user.role, "recipe:edit")) {
@@ -38,7 +57,7 @@ export default async function RecipesPage() {
   }
 
   /* أربعةُ استعلاماتٍ مستقلّة — تُطلَب معاً لا واحداً بعد واحد */
-  const [rows, menuProducts, ingredients, missing] = await Promise.all([
+  const [rows, menuProducts, ingredients, impact] = await Promise.all([
     listRecipes(),
     db
       .select({ id: products.id, nameAr: products.nameAr })
@@ -50,20 +69,8 @@ export default async function RecipesPage() {
       .from(products)
       .where(and(eq(products.isActive, true), eq(products.isStockItem, true)))
       .orderBy(asc(products.nameAr)),
-    /* ما بِيع هذا الشهر ولا وصفةَ له — السؤالُ الحقيقيّ في هذه الشاشة */
-    db.execute<Record<string, unknown>>(sql`
-      select p.id, p.name_ar,
-             coalesce(sum(sl.line_total_minor), 0)::bigint as sold_minor
-        from sale_lines sl
-        join pos_products pp on pp.id = sl.pos_product_id
-        join products p on p.id = pp.product_id
-        left join recipes r on r.product_id = p.id
-       where r.id is null
-         and not sl.is_void
-       group by p.id
-       order by sold_minor desc
-       limit 20
-    `),
+    /* مبيعاتُ ثلاثين يوماً بالصنف — بها يُوزن كلُّ نقص */
+    loadSalesImpact(addDays(todayInRiyadh(), -IMPACT_DAYS)),
   ]);
 
   /*
@@ -76,7 +83,25 @@ export default async function RecipesPage() {
     كلُّه «فرقاً» في آخر الأسبوع.
   */
   /* المعلَنةُ تُقابَل بكلفة الكتالوج — كلاهما معياريّ؛ وكلفةُ الفاتورة تتحرّك مع السوق */
-  const suspicious = rows.filter((r) => declaredCostDisagrees(r.catalogCostMinor, r.declaredCostMinor));
+  const coverage = recipeCoverage(
+    rows.map((r) => ({
+      recipeId: r.recipeId, menuProductId: r.menuProductId, menuProductName: r.menuProductName,
+      activeVersion: r.activeVersion, costMinor: r.costMinor, costBasis: r.costBasis,
+      costDisagrees: declaredCostDisagrees(r.catalogCostMinor, r.declaredCostMinor),
+    })),
+    impact.byProduct,
+    impact.totalMinor,
+    impact.unmappedMinor,
+  );
+  const filter = GAP_FILTERS.find((g) => g.key === params.gap) ?? GAP_FILTERS[0];
+  const shownGaps = coverage.gaps.filter((g) => filter.kinds.includes(g.kind));
+  const countIn = (kinds: readonly RecipeGapKind[]) => coverage.gaps.filter((g) => kinds.includes(g.kind)).length;
+  const soldMap = impact.totalMinor === null ? null : Object.fromEntries(impact.byProduct.map((b) => [b.productId, b.soldMinor]));
+  const missingCount = countIn(["NO_RECIPE", "DRAFT"]);
+  const editorProducts = menuProducts.map((p) => ({ id: p.id, name: p.nameAr }));
+  const editorIngredients = ingredients.map((p) => ({
+    id: p.id, name: p.nameAr, baseUnit: p.baseUnit, unitLabel: storedUnitLabel(p.baseUnit),
+  }));
 
   const canWriteManually = menuProducts.length > 0 && ingredients.length > 0;
 
@@ -135,57 +160,166 @@ export default async function RecipesPage() {
         </section>
       ) : (
         <>
-          {(missing.rows.length > 0 || suspicious.length > 0) && (
-            <div className="mb-8 grid grid-cols-[minmax(0,1fr)] gap-3 lg:grid-cols-2">
-              {missing.rows.length > 0 && (
-                <Callout tone="warn" icon={TriangleAlert} title={`منتجات مباعة بلا وصفة: ${countNoun(missing.rows.length, PRODUCT)}`}>
-                  <p>استهلاكها لا يدخل في الحساب، وكل تقرير يذكر ذلك. أكثرها مبيعاً:</p>
-                  <ul className="mt-2 flex flex-wrap gap-1.5">
-                    {missing.rows.map((r) => (
-                      <li key={String(r.id)} className="rounded-md bg-raised/80 px-2 py-0.5 font-medium text-ink">{String(r.name_ar)}</li>
-                    ))}
-                  </ul>
-                </Callout>
-              )}
+          <CoverageAnswer
+            coverage={coverage}
+            since={impact.since}
+            missingCount={missingCount}
+          />
 
-              {/*
-                ── وصفةٌ فيها التغليفُ وحدَه ──
-
-                الكلفةُ المعلَنة عند المصدر تخالف مجموعَ الوصفة مخالفةً كبيرة.
-                وذلك يقع حين يسقط **جوهرُ الصنف** من وصفته: «تشيز مدريد» وصفتُه
-                شوكةٌ وعلبةٌ بـ٠٫٧٦ ريالاً والمعلَنة ٩٫١٧ — والكعكةُ ليست فيها.
-              */}
-              {suspicious.length > 0 && (
-                <Callout tone="warn" icon={Scale} title={`وصفات تكلفتها بعيدة عن تكلفتها في فودكس: ${countNoun(suspicious.length, RECIPE)}`}>
-                  <p>السبب الأشيع أن المكوّن الأساسي للمنتج ناقص من وصفته، فتُحسب العلبة والشوكة دون الكعكة.</p>
-                  <ul className="mt-2 space-y-1">
-                    {suspicious.map((r) => (
-                      <li key={r.recipeId} className="flex flex-wrap items-baseline gap-x-2">
-                        <span className="font-bold text-ink">{r.menuProductName}</span>
-                        <span><T s="تكلفة وصفته {0} وفي فودكس {1}" a={[<Money key="0" minor={r.catalogCostMinor!} />, <Money key="1" minor={r.declaredCostMinor!} />]} /></span>
-                      </li>
-                    ))}
-                  </ul>
-                </Callout>
+          {coverage.gaps.length > 0 && (
+            <Section
+              title="ما ينقص، بأثره في المبيعات"
+              count={coverage.gaps.length}
+              className="mt-8!"
+              hint={`مرتب بمبيعات آخر ${IMPACT_DAYS} يوماً، فأول ما تصلحه أكبرها أثراً في الجرد والهامش.`}
+            >
+              <LinkTabs
+                label="تصفية ما ينقص"
+                items={GAP_FILTERS.map((g) => ({
+                  href: g.key === "all" ? "/inventory/recipes" : `/inventory/recipes?gap=${g.key}`,
+                  label: g.label,
+                  count: countIn(g.kinds),
+                  active: g.key === filter.key,
+                }))}
+              />
+              {shownGaps.length === 0 ? (
+                <p className="mt-3 flex items-center gap-2 rounded-xl border border-ok/25 bg-ok-bg px-4 py-4 text-sm font-bold text-ok">
+                  <CircleCheck className="h-5 w-5 shrink-0" strokeWidth={2} aria-hidden />
+                  لا شيء في هذه الفئة.
+                </p>
+              ) : (
+                <ul className="mt-3 divide-y divide-line-soft overflow-hidden rounded-xl border border-line bg-raised shadow-raised">
+                  {shownGaps.map((g) => (
+                    <GapRow
+                      key={`${g.kind}:${g.productId}`}
+                      gap={g}
+                      action={g.recipeId
+                        ? <LinkButton href={`/inventory/recipes?open=${g.recipeId}${filter.key === "all" ? "" : `&gap=${filter.key}`}#recipe-${g.recipeId}`} size="sm" icon={ArrowLeft}>افتح الوصفة</LinkButton>
+                        : canWriteManually
+                          ? <RecipeEditor variant="secondary" label="اكتب وصفته" productId={g.productId} menuProducts={editorProducts} ingredients={editorIngredients} defaultFrom={todayInRiyadh()} />
+                          : null}
+                    />
+                  ))}
+                </ul>
               )}
-            </div>
+            </Section>
           )}
 
           <Section
             title="الوصفات المسجّلة"
             icon={BookOpen}
             count={rows.length}
-            className="mt-0!"
             hint="افتح الوصفة لتصحيحها في مكانها أو لتغييرها ابتداءً من تاريخ معيّن. يتوسع الصف في مكانه، فلا تفقد موضعك في القائمة."
           >
             <RecipeRows
               rows={rows}
               choices={ingredients.map((p) => ({ id: p.id, name: p.nameAr, baseUnit: p.baseUnit }))}
               defaultChangeFrom={todayInRiyadh()}
+              soldMinor={soldMap}
+              initialOpen={params.open && rows.some((r) => r.recipeId === params.open) ? params.open : null}
             />
           </Section>
         </>
       )}
     </PageShell>
+  );
+}
+
+/**
+ * الجوابُ أوّلاً: كم من مبيعات الشهر يُحسب استهلاكُه بوصفة، وما الباقي.
+ * بلا مبيعاتٍ مستوردة يقال ذلك — لا «٠٪».
+ */
+function CoverageAnswer({
+  coverage, since, missingCount,
+}: {
+  coverage: ReturnType<typeof recipeCoverage>;
+  since: string;
+  missingCount: number;
+}) {
+  if (coverage.totalMinor === null) {
+    return (
+      <section className="rounded-2xl border border-line bg-raised p-5 shadow-raised">
+        <p className="text-xs font-bold text-muted">مبيعات آخر {IMPACT_DAYS} يوماً</p>
+        <h2 className="mt-1 text-lg font-bold">لم تصل مبيعات في هذه المدة، فلا يُعرف أثر ما ينقص.</h2>
+        <p className="mt-1 text-sm text-ink-soft">
+          {missingCount > 0 || coverage.gaps.length > 0
+            ? `في الوصفات ${countNoun(coverage.gaps.length, PRODUCT)} تحتاج نظرة، مرتبة بشدتها لا بأثرها.`
+            : "الوصفات المسجلة لا ينقصها شيء ظاهر."}
+        </p>
+        <div className="mt-4"><LinkButton href="/inventory/import#sales" variant="primary" size="sm" icon={Upload}>ارفع ملف المبيعات</LinkButton></div>
+      </section>
+    );
+  }
+  const total = coverage.totalMinor;
+  const outBp = 10_000 - (coverage.coveredBp ?? 0);
+  return (
+    <section aria-labelledby="coverage-title" className="rounded-2xl border border-line bg-raised p-5 shadow-raised sm:p-6">
+      <p className="text-xs font-bold text-muted">مبيعات {formatDay(since)} حتى اليوم: <Money minor={total} /></p>
+      <h2 id="coverage-title" className="mt-1 text-xl font-bold leading-snug sm:text-2xl">
+        {outBp <= 0
+          ? "كل ما بيع يُحسب استهلاكه بوصفة سارية."
+          : <><span className="nums">{share(coverage.coveredBp ?? 0)}</span> من المبيعات يُحسب استهلاكه بوصفة، و<span className="nums text-warn">{share(outBp)}</span> خارج الحساب.</>}
+      </h2>
+      <div className="mt-4"><Meter value={coverage.coveredMinor} max={total} label="المبيعات المحسوبة بوصفة" /></div>
+      <dl className="mt-4 grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-3">
+        <Fact label="بوصفة سارية" value={<Money minor={coverage.coveredMinor} />} />
+        <Fact
+          label="بيعت بلا وصفة"
+          value={coverage.uncoveredMinor > 0 ? <Money minor={coverage.uncoveredMinor} tone="danger" /> : "لا شيء"}
+          sub={missingCount > 0 ? countNoun(missingCount, PRODUCT) : undefined}
+          href={missingCount > 0 ? "/inventory/recipes?gap=missing" : undefined}
+        />
+        <Fact
+          label="بيعت بلا صنف مربوط"
+          value={coverage.unmappedMinor > 0 ? <Money minor={coverage.unmappedMinor} tone="warn" /> : "لا شيء"}
+          sub={coverage.unmappedMinor > 0 ? "تُربط أولاً، ثم تُكتب وصفتها" : undefined}
+          href={coverage.unmappedMinor > 0 ? "/inventory/mapping" : undefined}
+          icon={coverage.unmappedMinor > 0 ? Link2 : undefined}
+        />
+      </dl>
+    </section>
+  );
+}
+
+function Fact({
+  label, value, sub, href, icon: Icon,
+}: {
+  label: string;
+  value: React.ReactNode;
+  sub?: string;
+  href?: string;
+  icon?: typeof Link2;
+}) {
+  const body = (
+    <>
+      <dt className="text-[11px] font-bold text-muted">{label}</dt>
+      <dd className="mt-1 text-base font-bold">{value}</dd>
+      {sub && <dd className="mt-0.5 flex items-center gap-1 text-[11px] text-ink-soft">{Icon && <Icon className="h-3 w-3" strokeWidth={2} aria-hidden />}{sub}</dd>}
+    </>
+  );
+  return href ? (
+    <Link href={href} className="block min-h-11 rounded-xl bg-sunken/70 px-3.5 py-3 transition-colors hover:bg-hover">{body}</Link>
+  ) : (
+    <div className="rounded-xl bg-sunken/70 px-3.5 py-3">{body}</div>
+  );
+}
+
+/** سطرُ نقص: الاسمُ كاملاً، وعلّتُه، ونصيبُه، والفعلُ بجانبه. */
+function GapRow({ gap, action }: { gap: RecipeGap; action: React.ReactNode }) {
+  return (
+    <li className="flex flex-wrap items-center gap-x-4 gap-y-2.5 px-4 py-3.5">
+      <div className="min-w-0 flex-1 basis-56">
+        <p className="break-words text-sm font-bold" dir="auto">{gap.name}</p>
+        <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-muted">
+          <Badge tone={GAP_TONE[gap.kind]}>{GAP_LABEL[gap.kind]}</Badge>
+          {gap.soldMinor === null
+            ? <span>مبيعاته غير معروفة</span>
+            : gap.soldMinor === 0
+              ? <span>لم يُبع في {IMPACT_DAYS} يوماً</span>
+              : <span><Money minor={gap.soldMinor} /> · <span className="nums">{(gap.shareBp ?? 0) < 10 ? "أقل من 0.1٪" : share(gap.shareBp ?? 0)}</span> من المبيعات</span>}
+        </p>
+      </div>
+      {action && <div className="flex w-full justify-end sm:w-auto">{action}</div>}
+    </li>
   );
 }
