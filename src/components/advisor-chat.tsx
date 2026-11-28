@@ -130,6 +130,12 @@ export function AdvisorWorkspace({
 
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-5 lg:grid-cols-[minmax(0,1fr)_18rem]">
+      {/* على الجوّال تقع الخطّةُ والمحادثاتُ بعد المحادثة كلّها — رابطان إليهما فوقها */}
+      <nav aria-label="انتقل إلى" className="-mb-2 flex flex-wrap gap-2 lg:hidden">
+        <a href="#advisor-plan" className={buttonClass("secondary", "sm")}><Target className="h-3.5 w-3.5" aria-hidden />الخطة{open.length > 0 ? ` (${open.length})` : ""}</a>
+        <a href="#advisor-threads" className={buttonClass("secondary", "sm")}>المحادثات</a>
+        <Link href="/finance/advisor?new=1" className={buttonClass("quiet", "sm")}><MessageSquarePlus className="h-3.5 w-3.5" aria-hidden />جديدة</Link>
+      </nav>
       <section aria-label="المحادثة" className="flex min-h-[60vh] min-w-0 flex-col rounded-2xl border border-line bg-raised shadow-raised">
         <div className="flex-1 space-y-6 p-4 sm:p-6">
           {messages.length === 0 && !busy && (
@@ -212,7 +218,8 @@ export function AdvisorWorkspace({
         </div>
 
         <form
-          className="sticky bottom-0 border-t border-line bg-raised p-3 sm:p-4"
+          /* فوق شريط الجوّال وزرِّ الكاميرا لا تحتهما (`--above-tabbar`) — كان الحقلُ يختفي خلفهما */
+          className="sticky bottom-(--above-tabbar) z-10 rounded-b-2xl border-t border-line bg-raised p-3 shadow-[0_-8px_16px_-12px_rgb(0_0_0/0.18)] sm:p-4"
           onSubmit={(e) => { e.preventDefault(); void send(input); }}
         >
           {error && (
@@ -238,14 +245,14 @@ export function AdvisorWorkspace({
               <Send className="h-4 w-4" aria-hidden /><span className="sr-only sm:not-sr-only">أرسل</span>
             </ReadySubmit>
           </div>
-          <p className="mt-2 text-[11px] leading-relaxed text-muted">
+          <p className="mt-2 hidden text-[11px] leading-relaxed text-muted sm:block">
             الرقم تحته خط متصل من دفاترك (قف عليه لترى مصدره)، والمتقطع مرجع عام للصناعة، والمنقّط معرفة عامة أو تقدير. مشورة تحليلية لا تغني عن محاسب مرخّص في الإقرار والزكاة.
           </p>
         </form>
       </section>
 
-      <aside className="space-y-5" aria-label="المحادثات والخطة">
-        <div className="rounded-2xl border border-line bg-raised p-4 shadow-raised">
+      <aside className="space-y-5 lg:sticky lg:top-[calc(var(--app-header)+1rem)] lg:max-h-[calc(100dvh-var(--app-header)-2rem)] lg:self-start lg:overflow-y-auto" aria-label="المحادثات والخطة">
+        <div id="advisor-plan" className="scroll-mt-24 rounded-2xl border border-line bg-raised p-4 shadow-raised">
           <div className="flex items-center justify-between gap-2">
             <h2 className="flex items-center gap-1.5 text-sm font-bold"><Target className="h-4 w-4 text-accent" aria-hidden />الخطة</h2>
             <span className="text-[11px] text-muted">{open.length === 0 ? "لا بنود مفتوحة" : `مفتوح: ${open.length}`}</span>
@@ -275,7 +282,7 @@ export function AdvisorWorkspace({
           )}
         </div>
 
-        <div className="rounded-2xl border border-line bg-raised p-4 shadow-raised">
+        <div id="advisor-threads" className="scroll-mt-24 rounded-2xl border border-line bg-raised p-4 shadow-raised">
           <div className="flex items-center justify-between gap-2">
             <h2 className="text-sm font-bold">المحادثات</h2>
             <Link href="/finance/advisor?new=1" className={buttonClass("secondary", "sm")}><MessageSquarePlus className="h-3.5 w-3.5" aria-hidden />جديدة</Link>
