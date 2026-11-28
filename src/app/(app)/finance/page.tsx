@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { pnlLineHref } from "@/components/finance-period";
 import { SectionBoundary } from "@/components/ui-client";
 import { Fragment } from "react";
 import { loadUnitCostFindings } from "@/services/daily-checks.service";
@@ -29,17 +30,6 @@ import { profitBridge } from "@/lib/finance/bridge";
 export const dynamic = "force-dynamic";
 
 const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
-
-/** كلُّ سطرٍ يفتح الصفوفَ التي كوّنته — الرقمُ بلا وجهةٍ لا يُفحَص. */
-function hrefOf(id: string, month: string): string | null {
-  if (id === "revenue") return `/finance/sales?month=${month}`;
-  if (id === "cogs" || id === "gross") return `/finance/rows?month=${month}&line=cogs`;
-  if (id === "cogs-theoretical" || id === "cogs-unexplained" || id === "cogs-waste" || id === "staff-drinks") return `/finance/stock?month=${month}`;
-  if (id === "opex") return `/finance/rows?month=${month}&line=opex`;
-  if (id.startsWith("op-")) return `/finance/rows?month=${month}&line=opex&category=${id.slice(3)}`;
-  if (id === "excluded" || id === "excluded-purchases") return `/finance/rows?month=${month}&line=excluded`;
-  return null;
-}
 
 function trendOf(v: PnlView): TrendMonth {
   const p = v.pnl;
@@ -171,7 +161,7 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
           </KeyFigure>
 
           {bridge && previous ? (
-            <ProfitBridgeCard bridge={bridge} month={month} previous={previous.month} profitLabel={p.profitLabel} hrefOf={(id) => hrefOf(id, month)} />
+            <ProfitBridgeCard bridge={bridge} month={month} previous={previous.month} profitLabel={p.profitLabel} hrefOf={(id) => pnlLineHref(id, month)} />
           ) : (
             <div className="grid grid-cols-2 gap-3">
               <Card href={`/finance/sales?month=${month}`}>
@@ -195,7 +185,7 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
         <Card padded={false}>
           <ul className="divide-y divide-line-soft">
             {p.lines.map((l) => {
-              const href = hrefOf(l.id, month);
+              const href = pnlLineHref(l.id, month);
               const strong = l.kind === "total";
               return (
                 <li key={l.id} className={`flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 px-4 py-2.5 ${l.id === "profit" ? "bg-sunken/60" : ""} ${l.kind === "memo" ? "text-ink-soft" : ""}`}>
