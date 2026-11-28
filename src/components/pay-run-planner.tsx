@@ -408,7 +408,8 @@ export function PayRunPlanner({ month, suppliers, only = null, cash = null }: { 
                   {s.account && (
                     <p className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-muted">
                       <CopyValue value={s.account} label="الحساب" className="min-h-11 sm:min-h-8">
-                        <bdi dir="ltr" className="font-mono">{s.account}</bdi>
+                        {/* يُعرض أربعاً أربعاً كما يطبعه البنك — فينكسر على الجوّال بين المجموعات لا وسط الرقم؛ والمنسوخُ الرقمُ بلا فراغات */}
+                        <bdi dir="ltr" className="font-mono">{s.account.replace(/\s+/g, "").replace(/(.{4})(?=.)/g, "$1 ")}</bdi>
                       </CopyValue>
                       {plan.on && (
                         <CopyValue value={formatRiyals(plan.payingMinor)} label="المبلغ" className="min-h-11 sm:min-h-8">
