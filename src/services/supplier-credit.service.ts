@@ -201,12 +201,13 @@ async function reclaimForwardCredit(tx: Tx, supplierId: string): Promise<number>
      where p.supplier_id = ${supplierId}
        and p.status not in ('REVERSED', 'VOID')
        and p.method::text not in ('OWNER_ACCOUNT', 'CASH', 'CREDIT_NOTE')
-       and j.invoice_date::date > p.paid_at::date
+       /* اليومُ يومُ الرياض: جلسةُ القاعدة GMT، و«::date» وحده يعدّ حوالةَ ٢٢:٠٠Z يوماً قبل يومها */
+       and (j.invoice_date at time zone 'Asia/Riyadh')::date > (p.paid_at at time zone 'Asia/Riyadh')::date
        and not exists (select 1 from month_closes mc where mc.month = j.period_month and mc.status = 'CLOSED')
        and exists (
          select 1 from invoices i
           where i.supplier_id = ${supplierId}
-            and i.invoice_date::date <= p.paid_at::date
+            and (i.invoice_date at time zone 'Asia/Riyadh')::date <= (p.paid_at at time zone 'Asia/Riyadh')::date
             and not exists (select 1 from month_closes mc where mc.month = i.period_month and mc.status = 'CLOSED')
             and not exists (select 1 from documents d where d.id = i.document_id and d.status <> 'ARCHIVED')
             and i.total_minor - coalesce((select sum(x.amount_minor) from payment_allocations x where x.invoice_id = i.id), 0) > ${SETTLED_TOLERANCE_MINOR}
@@ -427,7 +428,7 @@ export async function drawBankCredit(
 ): Promise<{ drawn: { paymentId: string; invoiceId: string; amountMinor: number; paidOn: string }[]; restMinor: number }> {
   const rows = (
     await tx.execute<{ id: string; amount_minor: number; day: string; available: string | number }>(sql`
-      select p.id, p.amount_minor, to_char(p.paid_at, 'YYYY-MM-DD') as day,
+      select p.id, p.amount_minor, to_char(p.paid_at at time zone 'Asia/Riyadh', 'YYYY-MM-DD') as day,
              (p.amount_minor - p.fee_minor - coalesce((
                select sum(pa.amount_minor) from payment_allocations pa where pa.payment_id = p.id
              ), 0))::bigint as available
@@ -435,8 +436,10 @@ export async function drawBankCredit(
        where p.supplier_id = ${input.supplierId}
          and p.status not in ('REVERSED', 'VOID')
          and exists (select 1 from bank_transactions bt where bt.matched_payment_id = p.id)
-         and p.paid_at::date between ${input.paidOn}::date - ${DRAW_LOOKBACK_DAYS}::int and ${input.paidOn}::date + 3
-       order by abs(p.paid_at::date - ${input.paidOn}::date), p.paid_at
+         /* أيّامُ الرياض لا أيّامُ الجلسة (GMT): حوالةُ ٢١:٣٠Z فجرُ اليوم التالي */
+         and (p.paid_at at time zone 'Asia/Riyadh')::date
+             between ${input.paidOn}::date - ${DRAW_LOOKBACK_DAYS}::int and ${input.paidOn}::date + 3
+       order by abs((p.paid_at at time zone 'Asia/Riyadh')::date - ${input.paidOn}::date), p.paid_at
        for update of p
     `)
   ).rows;
