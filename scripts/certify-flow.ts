@@ -34,8 +34,16 @@ import { confirmCounterparty, loadMerchantMemory } from "@/services/counterparty
 import { classify } from "@/lib/bank/classification";
 import { toCanonical } from "@/lib/bank/canonical";
 import { derivePaymentStatus } from "@/lib/payment-state";
+import { currentMonthRiyadh } from "@/lib/riyadh-time";
 
 interface Result { name: string; pass: boolean; detail: string }
+
+/**
+ * الشهرُ الذي تجري فيه السيناريوهات: الشهرُ الجاري بتوقيت الرياض، وهو مفتوحٌ عادةً.
+ * كانت التواريخ ثابتةً في أغسطس ٢٠٢٦ — فلمّا أُقفل أغسطس رفضت المؤثِّراتُ كلَّ سيناريو،
+ * وسقط الثامن (الذي يكتب فعلاً ثمّ ينظّف) قبل تنظيفه فبقي مورّدُه ومستندُه في الإنتاج.
+ */
+const M = currentMonthRiyadh();
 
 const results: Result[] = [];
 const day = (d: string) => new Date(`${d}T00:00:00Z`);
@@ -81,7 +89,7 @@ async function seed(
 
   const invoiceIds: string[] = [];
   for (const [i, total] of amounts.entries()) {
-    invoiceIds.push(await makeInvoice(tx, supplierId, `CERT-${i + 1}`, total, "2026-08-10"));
+    invoiceIds.push(await makeInvoice(tx, supplierId, `CERT-${i + 1}`, total, `${M}-10`));
   }
   return { supplierId, invoiceIds };
 }
@@ -151,13 +159,19 @@ async function main() {
   console.log("\n═══════════ شهادة الدورة المالية ═══════════");
   console.log("  (كلّ سيناريو يُلغى أثرُه — لا يُكتَب شيء)\n");
 
+  /* شهرٌ مقفل يرفض كلَّ سيناريو — فلا يُبدأ أصلاً، ولا يُترَك نصفُ أثر */
+  const [closed] = (await db.execute<{ n: number }>(sql`
+    select count(*)::int as n from month_closes where month = ${M} and status = 'CLOSED'
+  `)).rows;
+  if (Number(closed?.n ?? 0) > 0) throw new Error(`شهر ${M} مقفل — لا تجري الشهادة على شهرٍ مقفل`);
+
   /* ── ١ · فاتورةٌ وسدادٌ مطابق ── */
   await scenario("١ · فاتورة ١٬١٥٠ ← سداد ١٬١٥٠ ← مطابقة تامّة ← تُقفَل", async (tx) => {
     const { supplierId, invoiceIds } = await seed(tx, [1_150_00]);
 
     const paymentId = await createPayment(tx, {
-      supplierId, paidAt: day("2026-08-12"), amountMinor: 1_150_00,
-      method: "BANK_TRANSFER", appliesToMonth: "2026-08",
+      supplierId, paidAt: day(`${M}-12`), amountMinor: 1_150_00,
+      method: "BANK_TRANSFER", appliesToMonth: M,
     });
     await allocate(tx, paymentId, 1_150_00, [{ invoiceId: invoiceIds[0], amountMinor: 1_150_00 }]);
 
@@ -175,13 +189,13 @@ async function main() {
     /* المحرّك يوزّعها — لا توزيعٌ يدويّ في الشهادة */
     const engine = runReconciliation({
       rows: [{
-        key: "t1", valueDate: day("2026-08-12"), amountMinor: 10_000_00,
+        key: "t1", valueDate: day(`${M}-12`), amountMinor: 10_000_00,
         direction: "DEBIT", description: "شراء بضاعة",
         beneficiaryRaw: `مورّد اختبار ${supplierId.slice(0, 6)}`,
       }],
       invoices: invoiceIds.map((id, i) => ({
         id, supplierId, invoiceNumber: `CERT-${i + 1}`,
-        invoiceDate: day("2026-08-10"), periodMonth: "2026-08",
+        invoiceDate: day(`${M}-10`), periodMonth: M,
         totalMinor: i === 0 ? 4_000_00 : 6_000_00,
         outstandingMinor: i === 0 ? 4_000_00 : 6_000_00,
       })),
@@ -211,8 +225,8 @@ async function main() {
     const { supplierId, invoiceIds } = await seed(tx, [10_000_00]);
 
     const paymentId = await createPayment(tx, {
-      supplierId, paidAt: day("2026-08-12"), amountMinor: 6_000_00,
-      method: "BANK_TRANSFER", appliesToMonth: "2026-08",
+      supplierId, paidAt: day(`${M}-12`), amountMinor: 6_000_00,
+      method: "BANK_TRANSFER", appliesToMonth: M,
     });
     await allocate(tx, paymentId, 6_000_00, [{ invoiceId: invoiceIds[0], amountMinor: 6_000_00 }]);
 
@@ -237,7 +251,7 @@ async function main() {
     const { supplierId } = await seed(tx, []);
 
     const paymentId = await createPayment(tx, {
-      supplierId, paidAt: day("2026-08-12"), amountMinor: 5_000_00,
+      supplierId, paidAt: day(`${M}-12`), amountMinor: 5_000_00,
       method: "BANK_TRANSFER", isAdvance: true,
     });
 
@@ -245,7 +259,7 @@ async function main() {
     if (status !== "ADVANCE") throw new Error(`الحال ${status} لا ADVANCE`);
 
     /* ويُخصَّص على فاتورةٍ تصل لاحقاً */
-    const later = await makeInvoice(tx, supplierId, "CERT-LATE", 5_000_00, "2026-08-20");
+    const later = await makeInvoice(tx, supplierId, "CERT-LATE", 5_000_00, `${M}-20`);
     await allocate(tx, paymentId, 5_000_00, [{ invoiceId: later, amountMinor: 5_000_00 }]);
 
     const after = await statusOf(tx, paymentId);
@@ -258,8 +272,8 @@ async function main() {
     const { supplierId, invoiceIds } = await seed(tx, [3_000_00]);
 
     const paymentId = await createPayment(tx, {
-      supplierId, paidAt: day("2026-08-12"), amountMinor: 3_000_00,
-      method: "BANK_TRANSFER", appliesToMonth: "2026-08",
+      supplierId, paidAt: day(`${M}-12`), amountMinor: 3_000_00,
+      method: "BANK_TRANSFER", appliesToMonth: M,
     });
     await allocate(tx, paymentId, 3_000_00, [{ invoiceId: invoiceIds[0], amountMinor: 3_000_00 }]);
 
@@ -296,12 +310,12 @@ async function main() {
     */
     const engine = runReconciliation({
       rows: [{
-        key: "t1", valueDate: day("2026-08-12"), amountMinor: 1_150_00,
+        key: "t1", valueDate: day(`${M}-12`), amountMinor: 1_150_00,
         direction: "CREDIT", description: `تحويل وارد ${name}`, beneficiaryRaw: name,
       }],
       invoices: [{
         id: invoiceIds[0], supplierId, invoiceNumber: "CERT-1",
-        invoiceDate: day("2026-08-10"), periodMonth: "2026-08",
+        invoiceDate: day(`${M}-10`), periodMonth: M,
         totalMinor: 1_150_00, outstandingMinor: 1_150_00,
       }],
       suppliers: [{ supplierId, nameAr: name, slug: `certify-${supplierId.slice(0, 8)}`, aliases: [] }],
@@ -316,7 +330,7 @@ async function main() {
   await scenario("٧ · حالُ الدفعة المشتقّ يوافق ما تكتبه القاعدة", async (tx) => {
     const { supplierId, invoiceIds } = await seed(tx, [1_000_00]);
     const paymentId = await createPayment(tx, {
-      supplierId, paidAt: day("2026-08-12"), amountMinor: 1_000_00, method: "BANK_TRANSFER",
+      supplierId, paidAt: day(`${M}-12`), amountMinor: 1_000_00, method: "BANK_TRANSFER",
     });
     await allocate(tx, paymentId, 1_000_00, [{ invoiceId: invoiceIds[0], amountMinor: 400_00 }]);
     await refreshPaymentStatus(tx, paymentId);
@@ -405,22 +419,24 @@ async function main() {
   {
     const name = "٨ · سدادان متزامنان على رصيدٍ واحد ← واحدٌ يمرّ";
     const tag = `certify-race-${createId().slice(0, 8)}`;
+    const supplierId = createId();
+    let invoiceId: string | null = null;
     try {
-      const supplierId = createId();
       await db.insert(suppliers).values({
         id: supplierId, nameAr: `مورّد تزاحم ${tag.slice(-6)}`,
         slug: tag, driveFolderName: tag, isActive: true,
       });
-      const invoiceId = await makeInvoice(db, supplierId, `RACE-${tag.slice(-4)}`, 3_000_00, "2026-08-10");
+      invoiceId = await makeInvoice(db, supplierId, `RACE-${tag.slice(-4)}`, 3_000_00, `${M}-10`);
+      const target = invoiceId;
 
       const pay = async () =>
         db.transaction(async (t) => {
           const id = await createPayment(t, {
-            supplierId, paidAt: day("2026-08-12"),
+            supplierId, paidAt: day(`${M}-12`),
             amountMinor: 3_000_00, method: "BANK_TRANSFER",
           });
           await t.insert(paymentAllocations)
-            .values({ paymentId: id, invoiceId, amountMinor: 3_000_00 });
+            .values({ paymentId: id, invoiceId: target, amountMinor: 3_000_00 });
           return id;
         });
 
@@ -430,17 +446,10 @@ async function main() {
       const [row] = (
         await db.execute<{ total: number }>(sql`
           select coalesce(sum(amount_minor), 0)::int as total
-          from payment_allocations where invoice_id = ${invoiceId}
+          from payment_allocations where invoice_id = ${target}
         `)
       ).rows;
       const allocated = Number(row?.total ?? 0);
-
-      /* التنظيف قبل الحكم — كي لا يبقى أثرٌ إن فشل */
-      await db.execute(sql`delete from payment_allocations where invoice_id = ${invoiceId}`);
-      await db.execute(sql`delete from payments where supplier_id = ${supplierId}`);
-      await db.execute(sql`delete from invoices where id = ${invoiceId}`);
-      await db.execute(sql`delete from documents where supplier_id = ${supplierId}`);
-      await db.execute(sql`delete from suppliers where id = ${supplierId}`);
 
       if (allocated > 3_000_00) {
         results.push({
@@ -455,6 +464,17 @@ async function main() {
       }
     } catch (e) {
       results.push({ name, pass: false, detail: (e as Error).message.slice(0, 200) });
+    } finally {
+      /*
+        التنظيفُ في finally لا قبل الحكم وحده: كان يقع بعد إنشاء الفاتورة، فلمّا رفضت
+        القاعدةُ الفاتورةَ (شهرٌ مقفل) بقي المورّدُ ومستندُه في الإنتاج. والترتيبُ من
+        الأبناء إلى الآباء، وكلُّ سطرٍ يُحذَف بمعرّفه أو بمورّد الاختبار وحده.
+      */
+      if (invoiceId) await db.execute(sql`delete from payment_allocations where invoice_id = ${invoiceId}`);
+      await db.execute(sql`delete from payments where supplier_id = ${supplierId}`);
+      if (invoiceId) await db.execute(sql`delete from invoices where id = ${invoiceId}`);
+      await db.execute(sql`delete from documents where supplier_id = ${supplierId}`);
+      await db.execute(sql`delete from suppliers where id = ${supplierId}`);
     }
   }
 
@@ -464,13 +484,13 @@ async function main() {
 
     /* أوّلاً: إيصالُ الدرايف يُنشئ دفعةً معلَّقة بلا حركةِ بنك */
     const fromReceipt = await createPayment(tx, {
-      supplierId, paidAt: day("2026-08-25"), amountMinor: 900_00,
-      method: "BANK_TRANSFER", appliesToMonth: "2026-08",
+      supplierId, paidAt: day(`${M}-25`), amountMinor: 900_00,
+      method: "BANK_TRANSFER", appliesToMonth: M,
     });
 
     /* ثمّ يأتي الكشف بالواقعة نفسها — فيجب أن تُعرَف لا أن تُنسَخ */
     const twin = await findPaymentTwin(tx, {
-      supplierId, paidAt: day("2026-08-25"), amountMinor: 900_00,
+      supplierId, paidAt: day(`${M}-25`), amountMinor: 900_00,
     });
     if (twin === null) throw new Error("لم تُعرَف الدفعة القائمة — فسيصير الريالُ ريالين");
     if (twin.id !== fromReceipt) throw new Error("عُرفت دفعةٌ أخرى غير التي كُتبت");
@@ -501,7 +521,7 @@ async function main() {
     const { supplierId, invoiceIds } = await seed(tx, [150_00, 150_00]);
 
     const first = await createPayment(tx, {
-      supplierId, paidAt: day("2026-08-25"), amountMinor: 150_00, method: "BANK_TRANSFER",
+      supplierId, paidAt: day(`${M}-25`), amountMinor: 150_00, method: "BANK_TRANSFER",
     });
     await allocate(tx, first, 150_00, [{ invoiceId: invoiceIds[0], amountMinor: 150_00 }]);
 
@@ -511,7 +531,7 @@ async function main() {
       كشفٍ يُنشئ لأنّ الأولى صار لها تخصيصُها.
     */
     const twin = await findPaymentTwin(tx, {
-      supplierId, paidAt: day("2026-08-25"), amountMinor: 150_00,
+      supplierId, paidAt: day(`${M}-25`), amountMinor: 150_00,
     });
     if (twin === null) throw new Error("لم تُرَدّ الأولى — والكشفُ لا يميّز");
     if (twin.allocatedMinor !== 150_00) {
@@ -519,7 +539,7 @@ async function main() {
     }
 
     const second = await createPayment(tx, {
-      supplierId, paidAt: day("2026-08-25"), amountMinor: 150_00, method: "BANK_TRANSFER",
+      supplierId, paidAt: day(`${M}-25`), amountMinor: 150_00, method: "BANK_TRANSFER",
       acknowledgeTwin: true,
     });
     await allocate(tx, second, 150_00, [{ invoiceId: invoiceIds[1], amountMinor: 150_00 }]);
