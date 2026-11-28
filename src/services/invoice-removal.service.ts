@@ -37,6 +37,7 @@ import { refreshStatementFindings } from "./statement-reconcile.service";
 import { STATEMENT_LINE_ORIGIN } from "./invoice.service";
 import { handPaymentRows, handPaymentsOnlyFor, voidHandPayment } from "./hand-duplicate.service";
 import { findTwin } from "@/lib/hand-duplicate";
+import { filedVatPeriod } from "./vat-return.service";
 import type { Conn, Tx } from "./types";
 
 export type RemovalChoice =
@@ -120,19 +121,6 @@ export class InvoiceRemovalRefused extends Conflict {
 async function balanceOf(conn: Conn, supplierId: string): Promise<BalanceView> {
   const [b] = await loadSupplierBalances(conn, supplierId);
   return { owedMinor: b?.owedMinor ?? 0, creditLeftMinor: b?.creditLeftMinor ?? 0 };
-}
-
-/**
- * ضريبتُها دخلت إقراراً قُدِّم (`vat_filings.snapshot.invoices`) — والفاتورةُ دليلُ ذلك الخصم.
- * يُقرأ من اللقطة نفسها لا من شهر الفاتورة: ما لم يُخصم في الإقرار لا يمنع.
- */
-async function filedVatPeriod(conn: Conn, invoiceId: string): Promise<string | null> {
-  const { rows } = await conn.execute<{ period_key: string }>(sql`
-    select f.period_key from vat_filings f, jsonb_array_elements(coalesce(f.snapshot -> 'invoices', '[]'::jsonb)) e
-     where f.voided_at is null and e ->> 'id' = ${invoiceId}
-       and coalesce((e ->> 'vatMinor')::bigint, 0) > 0
-     limit 1`);
-  return rows[0]?.period_key ?? null;
 }
 
 /** كلُّ ما يُعرض قبل القرار — قراءةٌ بلا كتابة. */

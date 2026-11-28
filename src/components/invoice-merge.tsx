@@ -28,6 +28,8 @@ interface MergePreviewView {
   duplicates: { paymentId: string; amountMinor: number; method: string; day: string }[];
   closedMonths: string[];
   canVoid: boolean;
+  /** إقرارٌ قُدّم وفيه ضريبةُ الساقطة — فلا تُدمج */
+  filedVatPeriod: string | null;
 }
 
 /**
@@ -171,9 +173,14 @@ export function InvoiceMerge({ current, twin }: { current: Side; twin: Side }) {
         </div>
       </fieldset>
       <p className="mt-3 text-[11px] leading-relaxed text-muted">الورقة الأخرى ترفض وتبقى في الدرايف كما هي، وكل ذلك في سجل التدقيق.</p>
+      {preview?.filedVatPeriod && (
+        <p role="status" className="mt-3 rounded-lg border border-warn/30 bg-warn-bg px-3 py-2.5 leading-relaxed text-warn">
+          <T s="ضريبة {0} خُصمت في إقرار {1} الذي قُدّم، وهي دليل ذلك الخصم، فلا تُدمج. إن كان الإقرار خطأً فتراجع عن تسجيل تقديمه أولاً." a={[<bdi key="0" className="nums font-bold">{dropped.number}</bdi>, <bdi key="1" className="nums">{preview.filedVatPeriod}</bdi>]} />
+        </p>
+      )}
       <div className="mt-3 flex flex-wrap items-center gap-2">
         {/* معاينةٌ فشلت لا تبقى «يحسب…» كأنّها تعمل — الزرُّ يعيدها */}
-        {!preview && error ? (
+        {preview?.filedVatPeriod ? null : !preview && error ? (
           <button type="button" onClick={() => void openPanel()} className={buttonClass("primary", "sm")}>أعد المحاولة</button>
         ) : (
           <button type="button" onClick={run} disabled={busy || !preview} aria-busy={busy || !preview} className={buttonClass("primary", "sm")}>
