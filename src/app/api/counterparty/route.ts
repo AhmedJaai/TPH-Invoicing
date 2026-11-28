@@ -48,7 +48,7 @@ export const MAX_GROUP = 100;
 
 const KINDS: readonly TxCategory[] = [
   "SUPPLIER", "SALARY", "RENT", "ZAKAT", "UTILITY", "GOVERNMENT",
-  "PERSONAL", "INTERNAL", "OTHER", "BANK_FEE", "OTHER_SALES",
+  "PERSONAL", "INTERNAL", "OTHER", "BANK_FEE", "OTHER_SALES", "CUSTOMER_REFUND",
 ];
 
 const Body = z.object({
@@ -128,6 +128,10 @@ export async function POST(request: Request) {
   /* ثمنُ البيع مالٌ داخل — حوالةٌ صادرة لا تكون مبيعاً (خطأٌ يقينيّ لا اختيار) */
   if (kind === "OTHER_SALES" && rows.some((r) => r.direction !== "CREDIT")) {
     return NextResponse.json({ error: "«مبيعات خارج فودكس» للحوالات الواردة وحدها، وفي المختار حوالة صادرة." }, { status: 400 });
+  }
+  /* والردُّ مالٌ خارجٌ إلى العميل — حوالةٌ واردة لا تكون ردّاً منّا */
+  if (kind === "CUSTOMER_REFUND" && rows.some((r) => r.direction !== "DEBIT")) {
+    return NextResponse.json({ error: "«ردّ مبلغ لعميل» للحوالات الصادرة وحدها، وفي المختار حوالة واردة." }, { status: 400 });
   }
 
   /*

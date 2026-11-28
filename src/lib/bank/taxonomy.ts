@@ -26,6 +26,7 @@ export type TxKind =
   | "ZAKAT"
   | "EXPENSE"
   | "OTHER_SALES"        // ثمنُ بيعٍ وارد لم يمرّ بفودكس
+  | "CUSTOMER_REFUND"    // ردُّ ما أُخذ من عميلٍ خطأً — صادر
   | "UNKNOWN";
 
 export const KIND_LABEL: Record<TxKind, string> = {
@@ -44,6 +45,7 @@ export const KIND_LABEL: Record<TxKind, string> = {
   ZAKAT: "زكاة أو صدقة",
   EXPENSE: "مصروف",
   OTHER_SALES: "مبيعات خارج فودكس",
+  CUSTOMER_REFUND: "ردّ مبلغ لعميل",
   UNKNOWN: "غير معروفة",
 };
 

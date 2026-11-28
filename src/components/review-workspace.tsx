@@ -106,7 +106,7 @@ function RejectedList({ rejected, items }: { rejected: { transactionId: string; 
 }
 
 /** أبواب الحركة — هي نفسها المعروضة في «حلّ المعلّقات» بصفحة البنك. */
-const KINDS: { value: string; label: string }[] = [
+const KINDS: { value: string; label: string; only?: "DEBIT" | "CREDIT" }[] = [
   { value: "SUPPLIER", label: "سداد مورّد" },
   { value: "SALARY", label: "راتب أو أجر" },
   { value: "RENT", label: "إيجار" },
@@ -116,7 +116,8 @@ const KINDS: { value: string; label: string }[] = [
   { value: "PERSONAL", label: "تحويل شخصي" },
   { value: "INTERNAL", label: "تحويل داخلي" },
   { value: "BANK_FEE", label: "رسوم بنكية" },
-  { value: "OTHER_SALES", label: "مبيعات خارج فودكس (حوالة واردة)" },
+  { value: "OTHER_SALES", label: "مبيعات خارج فودكس", only: "CREDIT" },
+  { value: "CUSTOMER_REFUND", label: "ردّ مبلغ لعميل", only: "DEBIT" },
   { value: "OTHER", label: "أخرى" },
 ];
 
@@ -130,6 +131,7 @@ const NOT_PAYMENT: { value: string; label: string }[] = [
   { value: "INTERNAL", label: "تحويل داخلي" },
   { value: "PERSONAL", label: "تحويل شخصي" },
   { value: "BANK_FEE", label: "رسم بنكي" },
+  { value: "CUSTOMER_REFUND", label: "ردّ مبلغ لعميل" },
 ];
 
 /**
@@ -715,7 +717,8 @@ function Row({
         <div className="mt-2 rounded-xl border border-line bg-sunken px-3 py-2.5">
           <p className="text-xs font-bold">ما تصنيف هذه الحركة؟</p>
           <div className="mt-2 flex flex-wrap gap-1.5">
-            {KINDS.map((k) => (
+            {/* بابٌ لاتّجاهٍ واحد لا يُعرض لغيره — والخادمُ يرفضه أيضاً */}
+            {KINDS.filter((k) => !k.only || k.only === i.direction).map((k) => (
               <button
                 key={k.value}
                 type="button"
@@ -758,7 +761,9 @@ function Row({
               {ACT.saveIdentity}
             </button>
             <span className="text-xs leading-relaxed text-muted">
-              ما تؤكده يحفظه النظام: يُطبَّق الآن على ما اخترته، ويتعرّف على ما يشبهه في الكشوف القادمة دون أن يسألك.
+              {kind === "CUSTOMER_REFUND"
+                ? "يُحفظ ردّاً لهذا المبلغ وحده: لا سداد ولا مصروف. والحوالة القادمة للشخص نفسه يُسأل عنها، فالردّ لا يعمّ."
+                : "ما تؤكده يحفظه النظام: يُطبَّق الآن على ما اخترته، ويتعرّف على ما يشبهه في الكشوف القادمة دون أن يسألك."}
             </span>
           </div>
         </div>

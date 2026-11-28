@@ -165,7 +165,7 @@ async function main() {
         (select count(*)::int from expenses e join bank_transactions t on t.id = e.bank_transaction_id
           where e.source = 'BANK'
             and (t.matched_payment_id is not null or t.direction = 'CREDIT'
-                 or t.category::text in ('SUPPLIER','INTERNAL','PERSONAL','UNKNOWN','OTHER_SALES'))) as expenses,
+                 or t.category::text in ('SUPPLIER','INTERNAL','PERSONAL','UNKNOWN','OTHER_SALES','CUSTOMER_REFUND'))) as expenses,
         (select count(*)::int from payment_allocations a join payments p on p.id = a.payment_id
           where p.status in ('REVERSED','VOID')) as reversed
     `)

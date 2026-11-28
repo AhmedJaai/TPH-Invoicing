@@ -102,7 +102,7 @@ export interface SupplierOption {
   البابان منفصلان في العرض: «سدادُ مورّد» يبدأ عملاً (أيّ فاتورة؟)،
   وما عداه يُنهي أمرَ الحركة. فخلطُهما في صفٍّ واحد يُخفي الفرق.
 */
-const NOT_SUPPLIER: { value: string; label: string }[] = [
+const NOT_SUPPLIER: { value: string; label: string; only?: "DEBIT" | "CREDIT" }[] = [
   { value: "SALARY", label: "راتب أو أجر" },
   { value: "RENT", label: "إيجار" },
   { value: "UTILITY", label: "كهرباء · مياه · اتصالات" },
@@ -111,7 +111,8 @@ const NOT_SUPPLIER: { value: string; label: string }[] = [
   { value: "PERSONAL", label: "تحويل شخصي" },
   { value: "INTERNAL", label: "تحويل داخلي" },
   { value: "BANK_FEE", label: "رسوم بنكية" },
-  { value: "OTHER_SALES", label: "مبيعات خارج فودكس (حوالة واردة)" },
+  { value: "OTHER_SALES", label: "مبيعات خارج فودكس", only: "CREDIT" },
+  { value: "CUSTOMER_REFUND", label: "ردّ مبلغ لعميل", only: "DEBIT" },
   { value: "OTHER", label: "أخرى" },
 ];
 
@@ -370,7 +371,8 @@ export function ReconcileQueue({
               <div className="mt-2 flex flex-wrap gap-1.5" role="radiogroup" aria-label="نوع الحركة">
                 <Chip value="SUPPLIER" label="سداد مورّد" kind={kind} setKind={setKind} disabled={busy !== null} strong />
                 <span aria-hidden className="mx-1 hidden w-px self-stretch bg-line sm:block" />
-                {NOT_SUPPLIER.map((k) => (
+                {/* بابٌ لاتّجاهٍ واحد لا يُعرض لغيره — والخادمُ يرفضه أيضاً */}
+                {NOT_SUPPLIER.filter((k) => !k.only || group.items.every((i) => i.direction === k.only)).map((k) => (
                   <Chip key={k.value} value={k.value} label={k.label} kind={kind} setKind={setKind} disabled={busy !== null} />
                 ))}
               </div>

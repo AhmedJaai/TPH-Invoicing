@@ -46,7 +46,7 @@ async function loadDebits(months: number): Promise<{ rows: DebitTx[]; lastBankDa
              amount_minor, category::text as category, description, beneficiary_raw
         from bank_transactions
        where direction = 'DEBIT'
-         and category not in ('SUPPLIER', 'INTERNAL', 'PERSONAL', 'UNKNOWN', 'BANK_FEE', 'BANK_VAT', 'POS_FEE', 'POS_VAT', 'POS_SETTLEMENT')
+         and category not in ('SUPPLIER', 'INTERNAL', 'PERSONAL', 'UNKNOWN', 'BANK_FEE', 'BANK_VAT', 'POS_FEE', 'POS_VAT', 'POS_SETTLEMENT', 'OTHER_SALES', 'CUSTOMER_REFUND')
          and value_date >= (now() - make_interval(months => ${months}))
        order by value_date
     `),

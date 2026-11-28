@@ -63,6 +63,20 @@ describe("confirmMatch", () => {
       expect((again as Conflict).message).toBe("هذه الحركة غير مطابقة أصلاً");
     }));
 
+  it("«ردّ مبلغ لعميل» يُقرّ الصادرَ بلا سدادٍ ولا مصروف، ويُرفض للوارد", () =>
+    withRollback(async (tx) => {
+      const p = await setup(tx);
+      const r = await confirmMatch(p.userId, { transactionId: p.txId, notAPayment: "CUSTOMER_REFUND" }, tx);
+      expect(r).toEqual({ ok: true, message: "حُفظ: ردّ مبلغ لعميل" });
+      expect(await read(tx, p.txId)).toMatchObject({ category: "CUSTOMER_REFUND", matchStatus: "IGNORED", lifecycle: "CONFIRMED", matchedPaymentId: null });
+      const spent = await tx.execute<{ n: number }>(sql`select count(*)::int as n from expenses where bank_transaction_id = ${p.txId}`);
+      expect(spent.rows[0].n).toBe(0);
+
+      const inc = await setup(tx, { direction: "CREDIT", category: "UNKNOWN" });
+      const e = await caught(confirmMatch(inc.userId, { transactionId: inc.txId, notAPayment: "CUSTOMER_REFUND" }, tx));
+      expect(e).toBeInstanceOf(Refused);
+    }));
+
   it("المقدّمةُ بلا مورّد تُردّ ٤٠٠", () =>
     withRollback(async (tx) => {
       const p = await setup(tx);

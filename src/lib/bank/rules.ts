@@ -17,7 +17,9 @@ export type TxCategory =
   | "GOVERNMENT" | "PERSONAL" | "INTERNAL" | "OTHER" | "UNKNOWN"
   | "POS_SETTLEMENT" | "POS_FEE" | "POS_VAT" | "BANK_FEE" | "BANK_VAT"
   /** حوالةٌ واردة ثمنَ بيعٍ لم يمرّ بفودكس (أحمد، ٢٤ أكتوبر ٢٠٢٦: «سبعة جرة» يشتري منّا) */
-  | "OTHER_SALES";
+  | "OTHER_SALES"
+  /** حوالةٌ صادرة تُعيد لعميلٍ ما أُخذ منه خطأً (أحمد، ٢٨ نوفمبر ٢٠٢٦) — لا سداد ولا مصروف */
+  | "CUSTOMER_REFUND";
 
 export const CATEGORY_LABEL: Record<TxCategory, string> = {
   SUPPLIER: "سداد مورّد",
@@ -36,6 +38,7 @@ export const CATEGORY_LABEL: Record<TxCategory, string> = {
   BANK_FEE: "رسوم بنكية",
   BANK_VAT: "ضريبة رسوم البنك",
   OTHER_SALES: "مبيعات خارج فودكس",
+  CUSTOMER_REFUND: "ردّ مبلغ لعميل",
 };
 
 /** نصُّ الباب من القاعدة — يُفحص ولا يُفرَض بـ`as`؛ وما ليس باباً معروفاً «غير مصنَّفة». */

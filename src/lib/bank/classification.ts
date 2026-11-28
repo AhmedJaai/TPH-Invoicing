@@ -191,6 +191,11 @@ export function classify(
     if (!known) continue;
     /* ثمنُ البيع واردٌ وحده — حوالةٌ صادرة إلى من يشتري منّا (ردُّ مبلغ) لا تُصنَّف مبيعاً */
     if (known.kind === "OTHER_SALES" && tx.direction !== "CREDIT") continue;
+    /*
+      ردُّ المبلغ للعميل حدثٌ لا صفةُ جهة: من رُدّ له خطأُ يومٍ قد يُحوَّل له غداً لغرضٍ آخر.
+      فلا يعمّ — كلُّ ردٍّ يُقرّه إنسانٌ بعينه، وما بعده يُسأل عنه.
+    */
+    if (known.kind === "CUSTOMER_REFUND") continue;
     return {
       kind: known.kind,
       layer: "LEARNED",

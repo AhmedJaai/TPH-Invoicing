@@ -572,6 +572,7 @@ export const txCategoryEnum = pgEnum("tx_category", [
   "UNKNOWN",
   "POS_SETTLEMENT", "POS_FEE", "POS_VAT", "BANK_FEE",
   "OTHER_SALES", // مبيعاتٌ خارج فودكس — حوالةٌ واردة ثمنَ بيع (هجرة decisions__other_sales_category)
+  "CUSTOMER_REFUND", // ردّ مبلغ لعميل — حوالةٌ صادرة تُعيد ما أُخذ منه خطأً (هجرة 121)
 ]);
 
 export const ruleSourceEnum = pgEnum("rule_source", ["MANUAL", "SUGGESTED"]);

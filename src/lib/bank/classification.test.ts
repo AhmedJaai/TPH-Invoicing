@@ -51,6 +51,15 @@ describe("الطبقة الثانية — المتعلَّم يسبق الكلم
     expect(c.reason).toContain("أكّدتَ");
   });
 
+  it("«ردّ مبلغ لعميل» لا يعمّ: الحوالة التالية للشخص نفسه تُسأل عنها", () => {
+    const refunded = buildMemory([
+      { key: "ID:1000000001", kind: "CUSTOMER_REFUND", supplierId: null, at: new Date("2026-11-26") },
+    ]);
+    const c = classify(row({ description: "عميل تجريبي BEN ID:1000000001 شراء بضاعة 11223344" }), refunded);
+    expect(c.kind).not.toBe("CUSTOMER_REFUND");
+    expect(c.layer).not.toBe("LEARNED");
+  });
+
   it("بلا ذاكرة تعمل الكلمة", () => {
     const c = classify(row({ beneficiaryRaw: "لوريفا كيك", description: "BV:رواتب شهرية" }));
     expect(c.kind).toBe("SALARY");
