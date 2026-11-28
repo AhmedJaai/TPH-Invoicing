@@ -8,7 +8,8 @@ import { toast } from "./ui-client";
  *
  * نسخُ مبلغٍ إلى تطبيق البنك كان تحديداً دقيقاً لنصٍّ `ltr` داخل سطرٍ عربيّ،
  * وكسرُه في عنصرٍ منفصل. فالظاهرُ يبقى كما يُقرأ، والمنسوخُ `value` كما يقبله
- * حقلُ البنك: بلا فواصل آلاف ولا «ر.س».
+ * حقلُ البنك: بلا فواصل آلاف ولا «ر.س». ولا يُقصّ: رقمُ حسابٍ بنقاطٍ في آخره
+ * لا يُقرأ ولا يُطابَق بالعين، وكان كذلك في «دفعة الشهر» على الجوّال.
  */
 export function CopyValue({ value, label, children, className = "" }: {
   /** ما يُنسَخ بنصّه. */
@@ -34,7 +35,7 @@ export function CopyValue({ value, label, children, className = "" }: {
       data-tip={`انسخ ${label}`}
       className={`group inline-flex max-w-full items-center gap-1 rounded-md text-start hover:text-accent ${className}`}
     >
-      <span className="min-w-0 truncate">{children}</span>
+      <span className="min-w-0 [overflow-wrap:anywhere]">{children}</span>
       <Copy className="h-3 w-3 shrink-0 opacity-50 group-hover:opacity-100" strokeWidth={2} aria-hidden />
     </button>
   );

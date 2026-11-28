@@ -107,7 +107,7 @@ function TrendBar({ tone, width, label, minor, suffix, showLabel = false }: { to
         <span className="sr-only">{label}: </span>
         {minor === null ? <span className="text-muted">غير معروف</span> : <span className="font-bold"><Money minor={minor} signed /></span>}
         {suffix && <span className="ms-1 text-muted">{suffix}</span>}
-        {showLabel && <span className="block truncate text-[10px] text-muted">{label}</span>}
+        {showLabel && <span className="block text-[10px] text-muted">{label}</span>}
       </span>
     </span>
   );

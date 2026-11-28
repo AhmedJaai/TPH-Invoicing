@@ -1611,7 +1611,7 @@ export function Uploader({
                       />
                       {/* eslint-disable-next-line @next/next/no-img-element -- رابطٌ محلّيّ (blob:) لا يمرّ بمحسِّن الصور */}
                       <img src={it.previewUrl} alt="" className="h-12 w-12 shrink-0 rounded-md border border-line object-cover" />
-                      <bdi dir="ltr" className="min-w-0 flex-1 truncate font-mono text-xs">{it.fileName}</bdi>
+                      <bdi dir="ltr" className="min-w-0 flex-1 font-mono text-xs [overflow-wrap:anywhere]">{it.fileName}</bdi>
                       {at !== -1 && (
                         <span className="shrink-0 rounded-full bg-accent px-2 py-0.5 text-[11px] font-bold text-accent-ink">
                           <T s="صفحة {0}" a={[<span key="0" className="nums nums-count">{at + 1}</span>]} /></span>
