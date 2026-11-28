@@ -1,8 +1,8 @@
 import Link from "next/link";
 import { isUntaxedInvoice, UNTAXED_HINT, UNTAXED_LABEL } from "@/lib/invoice-tax-display";
 import { redirect } from "next/navigation";
-import { and, asc, desc, eq, sql, type SQL } from "drizzle-orm";
-import { ArrowLeft, ArrowRight, CircleCheck, FileText, Receipt, Scale, Upload, Wallet } from "lucide-react";
+import { and, asc, desc, eq, or, sql, type SQL } from "drizzle-orm";
+import { ArrowLeft, ArrowRight, CircleCheck, FileText, Receipt, Scale, Search, Upload, Wallet, X } from "lucide-react";
 import { db } from "@/db";
 import { documents, invoices, suppliers } from "@/db/schema";
 import { evaluateInvoice, missingPillars } from "@/lib/invoice-findings";
@@ -18,9 +18,10 @@ import {
   Badge, DataTable, EmptyState, LinkButton, LinkTabs, Monogram, NoAccess, Stat, buttonClass,
 } from "@/components/ui";
 import {
-  OVERDUE_DAYS, PAGE_SIZE, PAID_LABEL, TAX_LABEL,
-  describe as describeFilters, hasFilters, linkTo, parseFilters, type PaidFilter,
+  OVERDUE_DAYS, PAGE_SIZE, PAID_LABEL, SORT_LABEL, TAX_LABEL,
+  describe as describeFilters, filterChips, linkTo, parseFilters, queryAmountMinor, type PaidFilter,
 } from "@/lib/invoice-filter";
+import { escapeLike, normalizeArabic } from "@/lib/search";
 import { INVOICE, countNoun, countNounGen } from "@/lib/arabic";
 import { SETTLED_TOLERANCE_MINOR } from "@/lib/supplier-balances";
 import { formatDay, formatMonth } from "@/lib/riyadh-time";
@@ -98,6 +99,27 @@ export default async function InvoicesPage({
   if (f.noLines) others.push(sql`${lineCount} = 0 and not exists (select 1 from ${documents} where ${documents}.id = ${invoices}.document_id and ${documents}.origin is not null)`);
   if (f.withVat) others.push(sql`${invoices.vatMinor} > 0`);
   if (f.fixedAsset) others.push(sql`${invoices.isFixedAsset}`);
+  /*
+    ── البحثُ في كلّ الفواتير، لا في الصفحة المعروضة ──
+
+    الاسمُ يُطبَّع كما يُطبَّع في المتصفّح (أ/إ/آ ← ا، ى ← ي، ة ← ه) فـ«الاحمدي»
+    تجد «الأحمدي». والمبلغُ يُطابَق الإجماليَّ أو المتبقّي **بالضبط** بالهللات.
+  */
+  if (f.q) {
+    const needle = `%${escapeLike(normalizeArabic(f.q).toLowerCase())}%`;
+    const norm = (col: SQL) => sql`translate(lower(coalesce(${col}, '')), 'إأآٱىة', 'اااايه')`;
+    const amount = queryAmountMinor(f.q);
+    const any: SQL[] = [
+      sql`${norm(sql`${suppliers.nameAr}`)} like ${needle}`,
+      sql`${norm(sql`${suppliers.nameEn}`)} like ${needle}`,
+      sql`lower(coalesce(${invoices.invoiceNumber}, '')) like ${`%${escapeLike(f.q.toLowerCase())}%`}`,
+    ];
+    if (amount !== null) {
+      any.push(sql`${invoices.totalMinor} = ${amount}`);
+      any.push(sql`${remaining} = ${amount}`);
+    }
+    others.push(or(...any)!);
+  }
   if (f.overdue) {
     others.push(sql`${remaining} > 0`);
     others.push(sql`${invoices.invoiceDate} < now() - interval '${sql.raw(String(OVERDUE_DAYS))} days'`);
@@ -135,7 +157,13 @@ export default async function InvoicesPage({
       .leftJoin(suppliers, eq(invoices.supplierId, suppliers.id))
       .leftJoin(documents, eq(documents.id, invoices.documentId))
       .where(where)
-      .orderBy(desc(invoices.invoiceDate))
+      .orderBy(...(f.sort === "oldest"
+        ? [asc(invoices.invoiceDate), asc(invoices.id)]
+        : f.sort === "amount"
+          ? [desc(invoices.totalMinor), desc(invoices.invoiceDate)]
+          : f.sort === "remaining"
+            ? [desc(remaining), desc(invoices.invoiceDate)]
+            : [desc(invoices.invoiceDate), desc(invoices.id)]))
       .limit(PAGE_SIZE)
       .offset((f.page - 1) * PAGE_SIZE),
 
@@ -183,6 +211,9 @@ export default async function InvoicesPage({
   const canPay = can(user.role, "payment:approve");
   const supplierName = supplierList.find((x) => x.slug === f.supplier)?.nameAr;
   const noInvoicesAtAll = months.length === 0;
+  const chips = filterChips(f, supplierName, formatMonth);
+  /* ما يبقى من المرشِّحات حين يُرسل حقلُ البحث — الحقلُ يغيّر النصَّ وحده */
+  const keep = new URLSearchParams(linkTo({ ...f, q: undefined }, {}).split("?")[1] ?? "");
 
   const paidTabs: { v: PaidFilter | undefined; label: string; n: number }[] = [
     { v: undefined, label: "الكل", n: Number(b.all) },
@@ -199,12 +230,7 @@ export default async function InvoicesPage({
       user={user}
       width="wide"
       title="الفواتير"
-      intro={describeFilters(f, supplierName)}
-      actions={
-        hasFilters(f)
-          ? <LinkButton href="/purchases/invoices" size="sm">أزل التصفية</LinkButton>
-          : undefined
-      }
+      intro={describeFilters(f, supplierName, formatMonth)}
     >
       {noInvoicesAtAll ? (
         /* قاعدةٌ بلا فاتورة: لا «٠٫٠٠ بقي» — فالصفرُ يُقرأ «لا دَين» */
@@ -248,8 +274,57 @@ export default async function InvoicesPage({
             </div>
           </div>
 
+          {/*
+            ── ابحث في كلّ الفواتير ──
+
+            كان حقلُ البحث داخل الجدول يرشّح الأربعين المعروضة وحدها. وصار
+            طلباً إلى الخادم: الاسمُ والرقمُ والمبلغُ في كلّ الصفحات، ويبقى في
+            العنوان مع باقي المرشِّحات.
+          */}
+          <form action="/purchases/invoices" role="search" className="mt-6 flex gap-2">
+            {[...keep.entries()].map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}
+            <label className="relative min-w-0 flex-1">
+              <span className="sr-only">ابحث في كل الفواتير</span>
+              <Search className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" strokeWidth={2} aria-hidden />
+              <input
+                type="search"
+                name="q"
+                defaultValue={f.q ?? ""}
+                enterKeyHint="search"
+                placeholder="مورّد، رقم فاتورة، أو مبلغ مثل 303.60"
+                className="min-h-11 w-full rounded-lg border border-line-input bg-raised ps-9 pe-3 text-sm placeholder:text-muted focus:border-accent focus:outline-none"
+              />
+            </label>
+            <button type="submit" className={buttonClass("primary", "md")}>ابحث</button>
+          </form>
+
+          {chips.length > 0 && (
+            <ul aria-label="التصفية الحالية" className="mt-3 flex flex-wrap items-center gap-2">
+              {chips.map((c) => (
+                <li key={c.key}>
+                  <Link
+                    href={c.removeHref}
+                    scroll={false}
+                    aria-label={`أزل «${c.label}»`}
+                    className="inline-flex min-h-11 max-w-full items-center gap-1.5 rounded-full border border-accent-line bg-accent-soft px-3 text-[13px] font-bold text-accent hover:bg-accent-soft/70 sm:min-h-8"
+                  >
+                    <span className="break-words">{c.label}</span>
+                    <X className="h-3.5 w-3.5 shrink-0" strokeWidth={2.25} aria-hidden />
+                  </Link>
+                </li>
+              ))}
+              {chips.length > 1 && (
+                <li>
+                  <Link href={f.sort ? `/purchases/invoices?sort=${f.sort}` : "/purchases/invoices"} className="inline-flex min-h-11 items-center px-2 text-[13px] font-bold text-muted underline-offset-4 hover:underline sm:min-h-8">
+                    أزلها كلها
+                  </Link>
+                </li>
+              )}
+            </ul>
+          )}
+
           {/* ── السداد ألسنةٌ بأعدادها، والباقي قوائمُ منسدلة ── */}
-          <div className="mt-6 space-y-3 border-b border-line pb-3">
+          <div className="mt-4 space-y-3 border-b border-line pb-3">
             <LinkTabs
               label="حالة السداد"
               items={paidTabs.map((x) => ({
@@ -288,6 +363,16 @@ export default async function InvoicesPage({
                   ...supplierList.map((s) => ({ value: s.slug, label: s.nameAr, href: linkTo(f, { supplier: s.slug }) })),
                 ]}
               />
+              <FilterSelect
+                label="الترتيب"
+                value={f.sort ?? ""}
+                options={[
+                  { value: "", label: SORT_LABEL.newest, href: linkTo(f, { sort: undefined }) },
+                  ...(["oldest", "amount", "remaining"] as const).map((v) => ({
+                    value: v, label: SORT_LABEL[v], href: linkTo(f, { sort: v }),
+                  })),
+                ]}
+              />
               <Toggle href={linkTo(f, { overdue: !f.overdue })} on={Boolean(f.overdue)}>
                 <T s="متأخرة أكثر من {0} يوماً" a={[<span key="0" className="nums">{OVERDUE_DAYS}</span>]} /></Toggle>
               <Toggle href={linkTo(f, { noLines: !f.noLines })} on={Boolean(f.noLines)}>
@@ -307,13 +392,15 @@ export default async function InvoicesPage({
               rows={rows}
               keyOf={(r) => r.id}
               hrefOf={(r) => invoiceHref(r.id)}
-              searchOf={(r) => [r.supplier, r.number, formatRiyals(r.total)].filter(Boolean).join(" ")}
-              searchLabel="ابحث بالمورّد أو الرقم أو المبلغ"
               empty={
                 <EmptyState
                   icon={CircleCheck}
-                  title={f.paid === "OPEN" ? "لا توجد فاتورة عليها مبلغ متبقٍ في هذه التصفية." : "لا توجد فاتورة تطابق هذه التصفية."}
-                  hint="وسّع التصفية، أو أزلها لترى كل الفواتير."
+                  title={f.q
+                    ? `لا فاتورة تطابق «${f.q}»${chips.length > 1 ? " في هذه التصفية" : ""}.`
+                    : f.paid === "OPEN" ? "لا توجد فاتورة عليها مبلغ متبقٍ في هذه التصفية." : "لا توجد فاتورة تطابق هذه التصفية."}
+                  hint={f.q
+                    ? "يُبحث في اسم المورّد ورقم الفاتورة، والمبلغ يُطابق الإجمالي أو المتبقي بالضبط. أزل بعض التصفية أو جرّب جزءاً من الاسم."
+                    : "وسّع التصفية، أو أزلها لترى كل الفواتير."}
                   action={<LinkButton href="/purchases/invoices" variant="primary">أزل التصفية</LinkButton>}
                 />
               }

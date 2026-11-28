@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { describe as describeFilters, hasFilters, linkTo, parseFilters } from "./invoice-filter";
+import { describe as describeFilters, filterChips, hasFilters, linkTo, parseFilters, queryAmountMinor } from "./invoice-filter";
 
 describe("parseFilters", () => {
   it("الفراغ ينتج الصفحة الأولى بلا ترشيح", () => {
@@ -88,5 +88,35 @@ describe("من الكشف بلا ملف", () => {
     expect(hasFilters(f)).toBe(true);
     expect(linkTo(f, {})).toContain("noFile=1");
     expect(describeFilters(f, "هنقري مان")).toContain("من كشف المورّد بلا ملف");
+  });
+});
+
+describe("البحث والترتيب في كلّ الفواتير", () => {
+  it("يُقرأ النصّ ويُكتب في الرابط ويُعدّ ترشيحاً، والترتيبُ ليس ترشيحاً", () => {
+    const f = parseFilters({ q: "  Ganache ", sort: "amount" });
+    expect(f.q).toBe("Ganache");
+    expect(f.sort).toBe("amount");
+    expect(linkTo(f, {})).toBe("/purchases/invoices?q=Ganache&sort=amount");
+    expect(hasFilters(f)).toBe(true);
+    expect(hasFilters(parseFilters({ sort: "oldest" }))).toBe(false);
+    expect(parseFilters({ sort: "random" }).sort).toBeUndefined();
+    expect(describeFilters(f)).toContain("«Ganache»");
+  });
+
+  it("المبلغُ يُقرأ هللاتٍ بالضبط، وما ليس مبلغاً لا يُقرأ", () => {
+    expect(queryAmountMinor("303.6")).toBe(30360);
+    expect(queryAmountMinor("1,500.75")).toBe(150075);
+    expect(queryAmountMinor("CIV-0089")).toBeNull();
+    expect(queryAmountMinor("0")).toBeNull();
+    expect(queryAmountMinor(undefined)).toBeNull();
+  });
+
+  it("كلُّ رقاقةٍ تُزيل مرشِّحها وحده", () => {
+    const f = parseFilters({ q: "303.60", supplier: "ganache", month: "2026-11", paid: "OPEN" });
+    const chips = filterChips(f, "Ganache Co");
+    expect(chips.map((c) => c.key)).toEqual(["q", "supplier", "month", "paid"]);
+    expect(chips[0].label).toBe("المبلغ 303.60");
+    expect(chips[1].removeHref).toBe("/purchases/invoices?month=2026-11&paid=OPEN&q=303.60");
+    expect(filterChips(parseFilters({}))).toEqual([]);
   });
 });
