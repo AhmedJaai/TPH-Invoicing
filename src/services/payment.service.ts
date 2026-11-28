@@ -233,6 +233,25 @@ export async function findManualTwin(
  * التوأم مخصَّصاً، فأُنشئ لأطلس ثانٍ غير مخصَّص بجانب الأوّل المخصَّص.
  * وتوأمٌ له حركةُ بنكٍ أخرى واقعةٌ أخرى، فيُنشأ مع الإقرار.
  */
+/**
+ * رسمُ البنك على الدفعة المتبنّاة.
+ *
+ * الإيصالُ لا يعرف رسمَ التحويل، والكشفُ يعرفه. كان التبنّي يُبقي رسمَ الإيصال
+ * (صفراً) فيُوزَّع الرسمُ على المورّد أو يبقى «غيرَ مخصَّص» في حسابه — مالٌ ذهب
+ * إلى البنك يُنسَب إليه. فيُكتب رسمُ الكشف ما لم يكن للدفعة رسم، وما دام يتّسع
+ * فوق ما خُصّص منها؛ وإلّا بقي كما هو (فكُّ تخصيصٍ قائم قرارُ إنسان).
+ */
+function adoptedFee(feeMinor: number | null | undefined) {
+  const fee = Math.max(0, Math.trunc(feeMinor ?? 0));
+  if (fee === 0) return sql`${payments.feeMinor}`;
+  return sql`case
+    when ${payments.feeMinor} = 0
+     and ${payments.amountMinor} - ${fee}::int >= coalesce((
+           select sum(pa.amount_minor) from payment_allocations pa where pa.payment_id = ${payments}.id), 0)
+    then ${fee}::int
+    else ${payments.feeMinor} end`;
+}
+
 export async function recordBankPayment(
   tx: Tx,
   input: CreatePaymentInput,
@@ -265,6 +284,7 @@ export async function recordBankPayment(
           method: input.method,
           beneficiaryNameRaw: sql`coalesce(${payments.beneficiaryNameRaw}, ${input.beneficiaryNameRaw ?? null})`,
           appliesToMonth: sql`coalesce(${payments.appliesToMonth}, ${input.appliesToMonth ?? null})`,
+          feeMinor: adoptedFee(input.feeMinor),
         })
         .where(eq(payments.id, manual.id));
       return { id: manual.id, adopted: true };
@@ -278,6 +298,7 @@ export async function recordBankPayment(
       .set({
         beneficiaryNameRaw: sql`coalesce(${payments.beneficiaryNameRaw}, ${input.beneficiaryNameRaw ?? null})`,
         appliesToMonth: sql`coalesce(${payments.appliesToMonth}, ${input.appliesToMonth ?? null})`,
+        feeMinor: adoptedFee(input.feeMinor),
       })
       .where(eq(payments.id, twin.id));
     return { id: twin.id, adopted: true };
@@ -463,6 +484,14 @@ export interface AllocationOutcome {
   /** ما لم يُخصَّص لأنّ الدفعة نفدت */
   unallocatedMinor: number;
   count: number;
+  /** ما كُتب فعلاً، فاتورةً فاتورة — لا ما طُلب */
+  allocations: { invoiceId: string; amountMinor: number }[];
+  /** ما كان مخصَّصاً من الدفعة قبل هذا الاستدعاء */
+  previouslyAllocatedMinor: number;
+  /** رسمُ الدفعة كما في القاعدة */
+  feeMinor: number;
+  /** ما بقي من صافي الدفعة غيرَ مخصَّص بعد الكتابة */
+  remainingMinor: number;
 }
 
 /**
@@ -522,7 +551,8 @@ export async function allocate(
   if (!meta) throw new Error(`allocate: لا دفعة بالمعرّف ${paymentId}`);
 
   const distributable = Math.max(0, meta.amountMinor - meta.feeMinor);
-  const plan = planAllocations(distributable, Number(already[0]?.sum ?? 0), requests);
+  const previouslyAllocatedMinor = Number(already[0]?.sum ?? 0);
+  const plan = planAllocations(distributable, previouslyAllocatedMinor, requests);
 
   let count = 0;
   for (const a of plan.allocations) {
@@ -549,5 +579,9 @@ export async function allocate(
     allocatedMinor: plan.allocatedMinor,
     unallocatedMinor: plan.shortfallMinor,
     count,
+    allocations: plan.allocations,
+    previouslyAllocatedMinor,
+    feeMinor: meta.feeMinor,
+    remainingMinor: plan.remainingMinor,
   };
 }

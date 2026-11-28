@@ -2,10 +2,10 @@ import { describe, expect, it } from "vitest";
 import { eq, inArray } from "drizzle-orm";
 import { and } from "drizzle-orm";
 import { caught, day, makeDocument, makeInvoice, makeSupplier, withRollback } from "@/test/db";
-import { auditLogs, documents, invoices, paymentAllocations, payments, statementLines, statements, users } from "@/db/schema";
+import { auditLogs, documents, invoices, paymentAllocations, payments, statementLines, statements, users, vatFilings } from "@/db/schema";
 import { createInvoice, STATEMENT_LINE_ORIGIN } from "./invoice.service";
 import { loadSupplierBalances } from "./supplier-balance.service";
-import { MergeRefused, mergeDuplicateInvoice } from "./invoice-merge.service";
+import { MergeRefused, mergeDuplicateInvoice, previewMerge } from "./invoice-merge.service";
 import type { Tx } from "./types";
 
 process.env.COMPANY_VAT_NUMBER ??= "310007971600003";
@@ -38,6 +38,25 @@ async function setup(tx: Tx) {
 }
 
 describe("دمج فاتورتين مكرّرتين", () => {
+  it("الساقطةُ ضريبتُها في إقرارٍ قُدّم لا تُدمج — القاعدةُ نفسُها التي تمنع حذفها", () =>
+    withRollback(async (tx) => {
+      const { older, newer } = await setup(tx);
+      await tx.insert(vatFilings).values({
+        periodKey: "2098-Q3", filedOn: "2098-10-20", outputVatMinor: 0, inputVatMinor: 59_40, netMinor: -59_40,
+        snapshot: { invoices: [{ id: newer, vatMinor: 59_40, by: "آلة" }], txs: [] },
+      });
+      expect((await previewMerge(tx, { invoiceId: older, twinId: newer })).filedVatPeriod).toBe("2098-Q3");
+      const e = await caught(mergeDuplicateInvoice(tx, { invoiceId: older, twinId: newer, fileOf: older, actorId: await someone(tx) }));
+      expect(e).toBeInstanceOf(MergeRefused);
+      expect((e as MergeRefused).message).toContain("2098-Q3");
+      expect(await tx.select({ id: invoices.id }).from(invoices).where(eq(invoices.id, newer))).toHaveLength(1);
+
+      /* وإقرارٌ أُلغي تسجيلُه لا يمنع */
+      await tx.update(vatFilings).set({ voidedAt: new Date() }).where(eq(vatFilings.periodKey, "2098-Q3"));
+      await expect(mergeDuplicateInvoice(tx, { invoiceId: older, twinId: newer, fileOf: older, actorId: await someone(tx) }))
+        .resolves.toMatchObject({ keptId: older });
+    }));
+
   it("يبقى القيد الأقدم بسداده أيّاً كانت الصفحة، ويعود ما خُصّص للأحدث رصيداً", () =>
     withRollback(async (tx) => {
       const { older, newer, p1, p2, olderDoc, newerDoc } = await setup(tx);

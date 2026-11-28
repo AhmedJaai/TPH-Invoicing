@@ -34,6 +34,7 @@ import { refreshPaymentStatus } from "./payment.service";
 import { applySupplierCredit } from "./supplier-credit.service";
 import { STATEMENT_LINE_ORIGIN } from "./invoice.service";
 import { refreshStatementFindings } from "./statement-reconcile.service";
+import { filedVatPeriod } from "./vat-return.service";
 import type { Conn, Tx } from "./types";
 
 export class MergeRefused extends Error {
@@ -99,6 +100,13 @@ export interface MergePreview {
   duplicates: HandOnlyPayment[];
   /** أشهرٌ مقفلة تمنع إلغاءها (شهرُ الدفعة) */
   closedMonths: string[];
+  /** إقرارٌ قُدّم وفيه ضريبةُ الساقطة — يمنع الدمج كما يمنع الحذف */
+  filedVatPeriod: string | null;
+}
+
+/** الساقطةُ تُحذف بالدمج — فضريبتُها في إقرارٍ قُدّم تمنعه كما تمنع حذفها (`filedVatPeriod`). */
+function filedRefusal(period: string): string {
+  return `ضريبة الفاتورة المكرّرة خُصمت في إقرار ${period} الذي قُدّم، وهي دليل ذلك الخصم، فلا تُدمج. إن كان الإقرار خطأً فتراجع عن تسجيل تقديمه أولاً.`;
 }
 
 /** ما سيقع قبل أن يقع — قراءةٌ بلا كتابة. */
@@ -113,6 +121,7 @@ export async function previewMerge(conn: Conn, input: { invoiceId: string; twinI
   return {
     keptId: keep.id, keptNumber: keep.number, droppedNumber: drop.number,
     allocatedMinor: Number(allocated), duplicates, closedMonths: [...closed].sort(),
+    filedVatPeriod: await filedVatPeriod(conn, drop.id),
   };
 }
 
@@ -129,6 +138,8 @@ export async function mergeDuplicateInvoice(
   const fileDocumentId = input.fileOf === keep.id ? keep.documentId : drop.documentId;
   const rejectedDocumentId = fileDocumentId === keep.documentId ? drop.documentId : keep.documentId;
   await assertMonthsOpen(tx, [keep.month, drop.month]);
+  const filed = await filedVatPeriod(tx, drop.id);
+  if (filed) throw new MergeRefused(filedRefusal(filed));
 
   const docs = await tx.select({ id: documents.id, fileName: documents.fileName, origin: documents.origin }).from(documents)
     .where(inArray(documents.id, [keep.documentId, drop.documentId]));

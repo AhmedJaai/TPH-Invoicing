@@ -771,3 +771,17 @@ export async function voidVatFiling(periodKeyRaw: string, reason: string, actorI
     }, t);
   });
 }
+
+/**
+ * ضريبتُها دخلت إقراراً قُدِّم (`vat_filings.snapshot.invoices`) — والفاتورةُ دليلُ ذلك الخصم.
+ * فلا يُحذف قيدُها ولا يُدمج في غيره (`invoice-removal` · `invoice-merge`) — القاعدةُ هنا وحدها.
+ * يُقرأ من اللقطة نفسها لا من شهر الفاتورة: ما لم يُخصم في الإقرار لا يمنع.
+ */
+export async function filedVatPeriod(conn: Conn, invoiceId: string): Promise<string | null> {
+  const { rows } = await conn.execute<{ period_key: string }>(sql`
+    select f.period_key from vat_filings f, jsonb_array_elements(coalesce(f.snapshot -> 'invoices', '[]'::jsonb)) e
+     where f.voided_at is null and e ->> 'id' = ${invoiceId}
+       and coalesce((e ->> 'vatMinor')::bigint, 0) > 0
+     limit 1`);
+  return rows[0]?.period_key ?? null;
+}
