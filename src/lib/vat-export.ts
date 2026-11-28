@@ -9,7 +9,7 @@
  */
 import { formatRiyals } from "./money";
 import type { Cell, Sheet } from "./accountant-pack";
-import type { VatReturn } from "./vat-return";
+import { isCustomerRefund, type VatReturn } from "./vat-return";
 
 export interface VatExportInvoice {
   number: string; day: string; supplier: string; sellerVat: string | null; supplierVat: string | null;
@@ -58,6 +58,7 @@ export function buildVatSheets(p: VatExportInput): Sheet[] {
     ["المبيعات الخاضعة للنسبة الأساسية", riyals(r.output.netMinor), riyals(r.output.vatMinor)],
     ["  منها وارد البنك (شامل الضريبة)", riyals(r.output.grossMinor), ""],
     ["  منها نقد غير مودع أدخله صاحب المنشأة (شامل الضريبة)", riyals(r.output.cashGrossMinor), ""],
+    ...(r.output.refunds.count > 0 ? [["  بعد خصم ما رُدّ لعملاء (شامل الضريبة)", riyals(-r.output.refunds.grossMinor), ""] satisfies Cell[]] : []),
     ["المشتريات الخاضعة للنسبة الأساسية", riyals(r.input.baseMinor), riyals(r.input.totalMinor)],
     ["  ضريبة الفواتير", { count: r.input.invoices.count }, riyals(r.input.invoices.vatMinor)],
     ["  منها بإقرار صاحب المنشأة", { count: r.input.invoices.confirmed.count }, riyals(r.input.invoices.confirmed.vatMinor)],
@@ -95,15 +96,15 @@ export function buildVatSheets(p: VatExportInput): Sheet[] {
   ];
   const bankInputs: Cell[][] = [
     ["التاريخ", "إلى", "التصنيف", "المبلغ", "الضريبة المخصومة", "السند"],
-    ...p.txs.filter((t) => t.included && t.direction === "DEBIT").map(txRow),
+    ...p.txs.filter((t) => t.included && t.direction === "DEBIT" && !isCustomerRefund(t)).map(txRow),
   ];
 
   /* المخرجات يوماً بيوم — والضريبةُ لكلّ يومٍ للعرض؛ التقريبُ الملزِم على مجموع الفترة */
   const days = new Map<string, { gross: number; count: number }>();
   for (const t of p.txs) {
-    if (!t.included || t.direction !== "CREDIT") continue;
+    if (!t.included || (t.direction !== "CREDIT" && !isCustomerRefund(t))) continue;
     const d = days.get(t.day) ?? { gross: 0, count: 0 };
-    d.gross += t.amountMinor;
+    d.gross += isCustomerRefund(t) ? -t.amountMinor : t.amountMinor;
     d.count++;
     days.set(t.day, d);
   }

@@ -21,7 +21,7 @@ async function someone(tx: Tx): Promise<string> {
 }
 
 async function bankTx(tx: Tx, o: {
-  iso: string; amountMinor: number; direction?: "DEBIT" | "CREDIT"; category?: "SUPPLIER" | "SALARY" | "RENT" | "POS_SETTLEMENT";
+  iso: string; amountMinor: number; direction?: "DEBIT" | "CREDIT"; category?: "SUPPLIER" | "SALARY" | "RENT" | "POS_SETTLEMENT" | "CUSTOMER_REFUND";
   supplierId?: string; paymentId?: string; at?: Date;
 }): Promise<string> {
   const [imp] = await tx.insert(bankImports).values({ fileName: `vat-${Math.random()}.xlsx` }).returning({ id: bankImports.id });
@@ -177,5 +177,21 @@ describe("النقد ولقطة التقديم", () => {
       const live = await tx.select().from(vatFilings).where(sql`${vatFilings}.period_key = '2001-Q1' and ${vatFilings}.voided_at is null`);
       expect(live).toHaveLength(0);
       expect((await loadVatReturn(parseVatPeriod("2001-Q2")!, tx)).result.carriedInMinor).toBe(0);
+    }));
+});
+
+describe("ردّ مبلغ لعميل", () => {
+  it("لا يخصم حتى يختاره صاحبه، ثمّ ينقص المبيعات لا المشتريات، ويعود بإرجاعه", () =>
+    withRollback(async (tx) => {
+      const actor = await someone(tx);
+      await bankTx(tx, { iso: "2098-08-13", amountMinor: 1150_00, direction: "CREDIT", category: "POS_SETTLEMENT" });
+      const id = await bankTx(tx, { iso: "2098-08-12", amountMinor: 230_00, category: "CUSTOMER_REFUND" });
+      expect((await loadVatReturn(Q, tx)).result.output.vatMinor).toBe(150_00);
+      await chooseVatTxs([id], true, actor, tx);
+      const r = (await loadVatReturn(Q, tx)).result;
+      expect(r.output).toMatchObject({ grossMinor: 920_00, vatMinor: 120_00 });
+      expect(r.input.selected.count).toBe(0);
+      await chooseVatTxs([id], null, actor, tx);
+      expect((await loadVatReturn(Q, tx)).result.output.vatMinor).toBe(150_00);
     }));
 });

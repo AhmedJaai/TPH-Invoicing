@@ -21,7 +21,7 @@ import { DAY, INVOICE, TRANSACTION, countNoun, countNounGen } from "@/lib/arabic
 import { INPUT_VAT_LABEL } from "@/lib/accountant-pack";
 import { currentMonthRiyadh, daysSinceRiyadh, formatDay, formatMonth, todayInRiyadh } from "@/lib/riyadh-time";
 import {
-  filingDeadline, parseVatPeriod, periodBounds, periodKey, periodMonths, previousQuarter, quarterLabel, quarterOfMonth, untypedFoodicsCash,
+  filingDeadline, isCustomerRefund, parseVatPeriod, periodBounds, periodKey, periodMonths, previousQuarter, quarterLabel, quarterOfMonth, untypedFoodicsCash,
   type VatPeriod, type VatQuarter,
 } from "@/lib/vat-return";
 import { formatRiyals } from "@/lib/money";
@@ -93,9 +93,11 @@ export default async function VatPage({ searchParams }: { searchParams: Promise<
   const gaps = view.coverage.filter((c) => c.gapDays === null || c.gapDays > 0);
   const nothing = view.txs.length === 0 && view.invoices.length === 0;
 
-  const credits = view.txs.filter((t) => t.direction === "CREDIT");
+  /* الردُّ لعميل يُنقص المبيعات، فمكانُه بينها لا بين ما يُسترَدّ */
+  const refunds = view.txs.filter(isCustomerRefund);
+  const credits = [...refunds, ...view.txs.filter((t) => t.direction === "CREDIT")];
   const vatLines = view.txs.filter((t) => t.direction === "DEBIT" && (t.category === "POS_VAT" || t.category === "BANK_VAT"));
-  const debits = view.txs.filter((t) => t.direction === "DEBIT" && !vatLines.includes(t));
+  const debits = view.txs.filter((t) => t.direction === "DEBIT" && !vatLines.includes(t) && !isCustomerRefund(t));
   /* ما قُرئت ضريبتُه صفراً مشترياتٌ بلا ضريبة — لا «ركنٌ نقص»، فلا تزاحم ما يُنتظر فيه قرار */
   const notDeductible = view.invoices.filter((i) => !i.included && i.vatMinor !== 0);
   const confirmed = view.invoices.filter((i) => i.included && i.choice === true);
@@ -105,7 +107,7 @@ export default async function VatPage({ searchParams }: { searchParams: Promise<
   const confirmable = notDeductible.filter((i) => i.choice !== false);
   const knownFromRecord = confirmable.filter((i) => i.knownFromRecord);
   /* ما اختاره صاحبُه ومنعه الحساب — يُسمّى بسببه، فلا يختفي اختيارٌ بصمت */
-  const overridden = debits.filter((t) => t.choice === true && !t.included);
+  const overridden = [...debits, ...refunds].filter((t) => t.choice === true && !t.included);
   /* مستوفيةٌ أخرجها انتظارُ المراجعة وحده — تُسمّى بمبلغها، فلا يرتفع المستحقّ بلا تفسير */
   const awaiting = confirmable.filter((i) => i.awaitingReview && i.inputVatStatus === "ELIGIBLE" && i.vatMinor !== null);
   const derived = confirmable.filter((i) => i.vatMinor === null);
@@ -347,7 +349,7 @@ export default async function VatPage({ searchParams }: { searchParams: Promise<
               <dl className="divide-y divide-line-soft text-sm">
                 <Line
                   label={r.output.cashGrossMinor > 0 ? "ضريبة المبيعات: ما دخل البنك والنقد المُدخل" : "ضريبة المبيعات التي دخلت البنك"}
-                  hint={countNoun(r.output.count, TRANSACTION)}
+                  hint={`${countNoun(r.output.count, TRANSACTION)}${r.output.refunds.count > 0 ? ` بعد خصم ${formatRiyalsDisplay(r.output.refunds.grossMinor)} رُدّت لعملاء` : ""}`}
                   gross={r.output.count > 0 || r.output.cashGrossMinor > 0 ? r.output.grossMinor + r.output.cashGrossMinor : undefined}
                   minor={r.output.vatMinor}
                 />
@@ -473,7 +475,7 @@ export default async function VatPage({ searchParams }: { searchParams: Promise<
             id="credits"
             title="المبيعات التي دخلت البنك"
             count={credits.length}
-            hint="تُحسب تسويات الشبكة مبيعاتٍ تلقائياً. أما المبالغ الداخلة من مصادر أخرى (تطبيق توصيل أو حوالة من عميل) فاخترها لتُحسب، واستبعد ما ليس بيعاً (مثل استرداد من مورّد أو إيداع من المالك)."
+            hint="تُحسب تسويات الشبكة مبيعاتٍ تلقائياً. أما المبالغ الداخلة من مصادر أخرى (تطبيق توصيل أو حوالة من عميل) فاخترها لتُحسب، واستبعد ما ليس بيعاً (مثل استرداد من مورّد أو إيداع من المالك). وما رددته لعميل يظهر هنا بالسالب: اختره بعد أن تصل تسويته ليُخصم من المبيعات."
           >
             <DataTable
               columns={txColumns("credit", locked)}
@@ -740,19 +742,20 @@ function txColumns(kind: "debit" | "credit" | "vat", filed?: string): Column<Vat
           <span className="break-words">{t.label}</span>
           {t.coveredByInvoice && t.direction === "DEBIT" && <Badge tone="ok">فاتورتها محسوبة في الخصم</Badge>}
           {t.bounced && <Badge tone="muted">مردودة</Badge>}
-          {t.caution !== null && <Badge tone={t.included ? "warn" : "muted"}>{t.included ? "تصنيف لا ضريبة فيه غالباً، فاحتفظ بفاتورته" : "لا ضريبة فيه غالباً"}</Badge>}
+          {isCustomerRefund(t) && <Badge tone={t.included ? "ok" : "warn"}>{t.included ? "مخصوم من المبيعات" : t.caution}</Badge>}
+          {t.caution !== null && !isCustomerRefund(t) && <Badge tone={t.included ? "warn" : "muted"}>{t.included ? "تصنيف لا ضريبة فيه غالباً، فاحتفظ بفاتورته" : "لا ضريبة فيه غالباً"}</Badge>}
           {t.supplierHasInvoices && t.blocked === null && t.direction === "DEBIT" && <Badge tone="warn">لمورّدها فواتير محسوبة، فتحقق قبل أن تحسبها</Badge>}
           {t.choice !== null && <Badge tone="accent">باختيارك</Badge>}
         </span>
       ),
     },
     { key: "cat", header: "التصنيف", cell: (t) => t.categoryLabel, secondary: true },
-    { key: "amount", header: "المبلغ", numeric: true, cell: (t) => <Money minor={t.amountMinor} /> },
+    { key: "amount", header: "المبلغ", numeric: true, cell: (t) => <Money minor={isCustomerRefund(t) ? -t.amountMinor : t.amountMinor} /> },
     {
       key: "vat",
       header: "الضريبة",
       numeric: true,
-      cell: (t) => <span className={t.included ? "" : "text-muted line-through decoration-muted/60"}><Money minor={t.vatMinor} /></span>,
+      cell: (t) => <span className={t.included ? "" : "text-muted line-through decoration-muted/60"}><Money minor={isCustomerRefund(t) ? -t.vatMinor : t.vatMinor} /></span>,
     },
   ];
 }

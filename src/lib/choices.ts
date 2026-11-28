@@ -90,6 +90,8 @@ export interface VatTxChoiceInput {
   day: string;
   label: string;
   direction: "DEBIT" | "CREDIT";
+  /** ردٌّ لعميل — يُخصم من المبيعات لا من المشتريات. */
+  customerRefund?: boolean;
   choice: boolean | null;
   /** أتُحسب الآن؟ — كما حكمت `isIncluded`. */
   included: boolean;
@@ -114,12 +116,12 @@ export function vatTxChoiceRows(txs: readonly VatTxChoiceInput[], filedLabel: st
       group: "vat-tx",
       subject: t.label,
       choice: chosenIn
-        ? t.direction === "CREDIT" ? "عددتها بيعاً" : "أضفتها إلى خصم الضريبة"
+        ? t.direction === "CREDIT" ? "عددتها بيعاً" : t.customerRefund ? "خصمتها من المبيعات" : "أضفتها إلى خصم الضريبة"
         : t.direction === "CREDIT" ? "استبعدتها من المبيعات" : "استبعدتها من الخصم",
       decidedOn: t.day,
       /* المُخرَجةُ أثرُها ضريبةٌ لا تُحسب — وما لم يكن يُضمّ أصلاً فإخراجُه لا أثرَ له بالريال */
       effectMinor: notApplied ? 0 : chosenIn ? t.vatMinor : t.includedByDefault ? -t.vatMinor : null,
-      effectLabel: t.direction === "CREDIT" ? "ضريبة مبيعات" : "ضريبة تُخصم",
+      effectLabel: t.customerRefund ? "ضريبة مبيعات تُنقص" : t.direction === "CREDIT" ? "ضريبة مبيعات" : "ضريبة تُخصم",
       state: filedLabel ? "LOCKED" : notApplied ? "NOT_APPLIED" : "APPLIED",
       reason: filedLabel
         ? `${filedLabel} قُدّم${notApplied ? ` ولم تُحسب فيه: ${t.blocked ?? "تغيّرت حالتها"}` : ""}`

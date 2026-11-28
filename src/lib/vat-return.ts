@@ -174,9 +174,18 @@ export function txCaution(tx: Pick<VatTx, "direction" | "category">): string | n
   if (tx.direction === "CREDIT" && tx.category === "OTHER_SALES") {
     return "مبيعات خارج فودكس: إن أصدرت بها فاتورة ضريبية فضريبتها مستحقة. احسبها، أو اسأل محاسبك";
   }
+  if (isCustomerRefund(tx)) return "اختره بعد أن ترى مبلغه ضمن تسوية الشبكة في هذه الفترة، فيُخصم من المبيعات";
   return tx.direction === "DEBIT" && NO_VAT_DEBIT_CATEGORIES.has(tx.category)
     ? "غالباً لا ضريبة في هذا البند. احسبها إن كان شراءً بفاتورة ضريبية"
     : null;
+}
+
+/**
+ * ردُّ مبلغٍ لعميل. لا يُخصم من نفسه: خصمُه قبل وصول تسويته (أو وقد أُلغيت) يُنقص ضريبةَ بيعٍ
+ * لم يُحسب أصلاً — فيختاره صاحبُه حين يرى المبلغَ في تسويات الفترة.
+ */
+export function isCustomerRefund(tx: Pick<VatTx, "direction" | "category">): boolean {
+  return tx.direction === "DEBIT" && tx.category === "CUSTOMER_REFUND";
 }
 
 /** لماذا لا تُضمّ هذه الحركة مهما اختير — `null` تُضمّ. */
@@ -195,11 +204,14 @@ export type TxRole =
   | "OUTPUT"
   /** صادرٌ مبلغُه الضريبة نفسُها */
   | "INPUT_VAT"
+  /** صادرٌ أعاد لعميلٍ ما أُخذ منه خطأً — يُنقص المبيعات ولا يكون شراءً */
+  | "OUTPUT_REFUND"
   /** صادرٌ شاملُ الضريبة — ضريبتُه ١٥/١١٥ منه */
   | "INPUT_GROSS";
 
 export function txRole(tx: Pick<VatTx, "direction" | "category">): TxRole {
   if (tx.direction === "CREDIT") return "OUTPUT";
+  if (isCustomerRefund(tx)) return "OUTPUT_REFUND";
   return VAT_ITSELF.has(tx.category) ? "INPUT_VAT" : "INPUT_GROSS";
 }
 
@@ -222,7 +234,11 @@ export function txVat(tx: Pick<VatTx, "direction" | "category" | "amountMinor">)
 
 export interface VatReturn {
   /** `grossMinor` وارد البنك وحده؛ و`cashGrossMinor` نقدٌ لم يُودَع كتبه صاحبُه — والضريبةُ من مجموعهما. */
-  output: { grossMinor: number; vatMinor: number; count: number; cashGrossMinor: number; netMinor: number };
+  output: {
+    /** صافٍ ممّا رُدّ لعملاء */
+    grossMinor: number; vatMinor: number; count: number; cashGrossMinor: number; netMinor: number;
+    refunds: { grossMinor: number; count: number };
+  };
   input: {
     invoices: {
       vatMinor: number;
@@ -265,11 +281,13 @@ export function computeVatReturn(input: VatReturnInput): VatReturn {
 
   let outGross = 0, outCount = 0;
   let bankVat = 0, bankVatCount = 0;
+  let refundGross = 0, refundCount = 0;
   let selGross = 0, selCount = 0;
   for (const tx of input.txs) {
     if (!isIncluded(tx)) continue;
     const role = txRole(tx);
     if (role === "OUTPUT") { outGross += tx.amountMinor; outCount++; }
+    else if (role === "OUTPUT_REFUND") { outGross -= tx.amountMinor; refundGross += tx.amountMinor; refundCount++; }
     else if (role === "INPUT_VAT") { bankVat += tx.amountMinor; bankVatCount++; }
     else { selGross += tx.amountMinor; selCount++; }
   }
@@ -286,6 +304,7 @@ export function computeVatReturn(input: VatReturnInput): VatReturn {
     output: {
       grossMinor: outGross, vatMinor: outputVat, count: outCount,
       cashGrossMinor: cashGross, netMinor: outGross + cashGross - outputVat,
+      refunds: { grossMinor: refundGross, count: refundCount },
     },
     input: {
       invoices: {

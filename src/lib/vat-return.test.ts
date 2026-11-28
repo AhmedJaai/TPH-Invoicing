@@ -83,7 +83,7 @@ describe("الإقرار", () => {
         tx({ id: "u", direction: "DEBIT", category: "UTILITY", amountMinor: 50_000 }),
       ],
     });
-    expect(r.output).toEqual({ grossMinor: 1_150_000, vatMinor: 150_000, count: 4, cashGrossMinor: 0, netMinor: 1_000_000 });
+    expect(r.output).toEqual({ grossMinor: 1_150_000, vatMinor: 150_000, count: 4, cashGrossMinor: 0, netMinor: 1_000_000, refunds: { grossMinor: 0, count: 0 } });
     expect(r.input.invoices).toEqual({ vatMinor: 15_000, count: 1, confirmed: { count: 0, vatMinor: 0, derivedCount: 0 } });
     expect(r.input.bankVat).toEqual({ vatMinor: 300, count: 1 });
     expect(r.input.selected).toEqual({ grossMinor: 115_000, vatMinor: 15_000, count: 1 });
@@ -237,5 +237,26 @@ describe("نقدُ فودكس الذي لم يُكتب في الإقرار", () 
   });
   it("بلا نقدٍ في فودكس لا يُقال شيء", () => {
     expect(untypedFoodicsCash([{ month: "2026-07", grossMinor: null }], new Map())).toEqual([]);
+  });
+});
+
+describe("ردّ مبلغ لعميل", () => {
+  const sale = tx({ id: "s", amountMinor: 15_309_30 });
+  const refund = tx({ id: "r", direction: "DEBIT", category: "CUSTOMER_REFUND", amountMinor: 10_400_00 });
+
+  it("لا يخصم من نفسه — التسوية قد لا تصل", () => {
+    expect(isIncluded(refund)).toBe(false);
+    expect(computeVatReturn({ invoices: [], txs: [sale, refund] }).output.grossMinor).toBe(15_309_30);
+  });
+
+  it("باختيار صاحبه ينقص المبيعات ولا يكون شراء", () => {
+    const r = computeVatReturn({ invoices: [], txs: [sale, { ...refund, choice: true }] });
+    expect(r.output).toMatchObject({ grossMinor: 4_909_30, count: 1, vatMinor: vatInsideGross(4_909_30), refunds: { grossMinor: 10_400_00, count: 1 } });
+    expect(r.input.selected).toEqual({ grossMinor: 0, vatMinor: 0, count: 0 });
+    expect(r.input.totalMinor).toBe(0);
+  });
+
+  it("والمرتدّة لا تخصم ولو اختيرت", () => {
+    expect(isIncluded({ ...refund, choice: true, bounced: true })).toBe(false);
   });
 });

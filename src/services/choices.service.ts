@@ -24,6 +24,7 @@ import { invoiceHref } from "@/lib/invoice-profile";
 import { formatDay, formatMonth, todayInRiyadh } from "@/lib/riyadh-time";
 import {
   includedByDefault, machineEligible, periodKey, quarterLabel, quarterOfMonth, type VatQuarter,
+  isCustomerRefund,
 } from "@/lib/vat-return";
 import { snoozedAttention } from "@/lib/work";
 import { loadPayeeAccounts } from "./payee-account.service";
@@ -79,10 +80,10 @@ async function vatChoiceRows(): Promise<{ rows: ChoiceRow[]; older: ChoiceLedger
     const period = `/close/vat?period=${periodKey(quarter)}`;
     rows.push(
       ...vatTxChoiceRows(view.txs.map((t) => ({
-        id: t.id, day: t.day, label: `${t.label} — ${formatDay(t.day)}`, direction: t.direction, choice: t.choice,
+        id: t.id, day: t.day, label: `${t.label} — ${formatDay(t.day)}`, direction: t.direction, customerRefund: isCustomerRefund(t), choice: t.choice,
         included: t.included, vatMinor: t.vatMinor, blocked: t.blocked,
         includedByDefault: includedByDefault(t),
-        href: t.direction === "CREDIT" ? `${period}#credits` : `${period}#debits`,
+        href: t.direction === "CREDIT" || isCustomerRefund(t) ? `${period}#credits` : `${period}#debits`,
       })), filed).map((r) => ({ ...r, decidedOn: day(txAt.get(r.id.slice("vat-tx:".length))) ?? r.decidedOn })),
       ...vatInvoiceChoiceRows(view.invoices.map((i) => ({
         id: i.id, day: i.day, supplier: i.supplier, number: i.number, choice: i.choice, included: i.included,
