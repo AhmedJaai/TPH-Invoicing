@@ -1,18 +1,21 @@
 import { redirect } from "next/navigation";
-import { desc } from "drizzle-orm";
+import { desc, eq, ne } from "drizzle-orm";
 import { BookOpen, FileSpreadsheet, History, Link2 } from "lucide-react";
 import { db } from "@/db";
 import { salesImports } from "@/db/schema";
 import { currentUser } from "@/lib/session";
 import { can } from "@/lib/permissions";
 import { PageShell } from "@/components/page-shell";
-import { Badge, DataTable, EmptyState, LinkButton, NoAccess, Section, type Column, type Tone } from "@/components/ui";
+import { Badge, DataTable, EmptyState, LinkButton, LinkTabs, NoAccess, Section, type Column, type Tone } from "@/components/ui";
+import { FoodicsStatusBar } from "@/components/foodics-status";
+import { loadFoodicsStatus } from "@/services/foodics-sync.service";
+import { FOODICS_API_ADAPTER } from "@/lib/foodics/orders";
 import { InventoryImport } from "@/components/inventory-import";
 import { CatalogImport } from "@/components/catalog-import";
 import { RECIPE, SetupJourney, formatWeek } from "@/components/inventory-ui";
 import { loadInventorySetup, setupProgress } from "@/services/inventory-overview.service";
 import { PRODUCT, countNoun } from "@/lib/arabic";
-import { formatDay } from "@/lib/riyadh-time";
+import { addDays, formatDay, todayInRiyadh } from "@/lib/riyadh-time";
 import { lastCompleteWeek, nextWeek } from "@/lib/inventory/week";
 import { T } from "@/components/i18n/t";
 
@@ -53,7 +56,12 @@ interface ImportRow {
  * «استوردتُ الملفّ» ليست «غُطّيت الفترة». والسجلُّ يقول أيّ فتراتٍ عندنا
  * وأيُّها لم يصل.
  */
-export default async function SalesImportPage() {
+export default async function SalesImportPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ src?: string }>;
+}) {
+  const { src } = await searchParams;
   const user = await currentUser();
   if (!user) redirect("/login?from=/inventory/import");
   if (!can(user.role, "inventory:view")) {
@@ -64,7 +72,12 @@ export default async function SalesImportPage() {
     );
   }
 
-  const [rows, setup] = await Promise.all([
+  /*
+    سجلُّ الاستيراد كان ثلاثين سطراً أكثرُها «واجهة فودكس» كلَّ ساعة (٠ / ١ ، ٤ / ٨…)
+    تدفن الملفّاتِ التي رفعها إنسان. فصار لسانين: الملفّاتُ المرفوعة، وقراءاتُ الواجهة.
+  */
+  const fromApi = src === "api";
+  const [rows, setup, status, apiCount] = await Promise.all([
     db.select({
       id: salesImports.id,
       fileName: salesImports.fileName,
@@ -77,18 +90,24 @@ export default async function SalesImportPage() {
       createdAt: salesImports.createdAt,
     })
       .from(salesImports)
+      .where(fromApi ? eq(salesImports.adapter, FOODICS_API_ADAPTER) : ne(salesImports.adapter, FOODICS_API_ADAPTER))
       .orderBy(desc(salesImports.createdAt))
       .limit(30),
     loadInventorySetup(),
+    loadFoodicsStatus(),
+    db.$count(salesImports, eq(salesImports.adapter, FOODICS_API_ADAPTER)),
   ]);
+  /* الواجهةُ تعمل حين نجحت مزامنةٌ وآخرُ يومٍ قُرئ منها في اليومين الأخيرين (بتوقيت الرياض) */
+  const apiLive = status.configured && status.lastOkAt !== null && status.lastDay !== null
+    && status.lastDay >= addDays(todayInRiyadh(), -2);
 
   const progress = setupProgress(setup);
   const hasCatalog = progress.done.catalog;
 
   const columns: readonly Column<ImportRow>[] = [
     {
-      key: "file", header: "الملف", primary: true,
-      cell: (r) => <span className="font-bold" dir="auto">{r.fileName}</span>,
+      key: "file", header: fromApi ? "القراءة" : "الملف", primary: true,
+      cell: (r) => <span className="break-all font-bold">{r.fileName}</span>,
     },
     {
       key: "status", header: "الحالة",
@@ -117,11 +136,20 @@ export default async function SalesImportPage() {
       user={user}
       width="page"
       title="الاستيراد"
-      intro="من هنا ترفع ملفين من فودكس: كتالوج المقهى (مرة واحدة، ثم كلما تغيّر)، ومبيعات الأسبوع (كل يوم أحد). ارفعهما كما صدّرتهما من فودكس."
+      intro={apiLive
+        ? "المبيعات والكتالوج يُقرآن من فودكس مباشرة. الملفات هنا طريق بديل حين تتعطل الواجهة أو لفترة لم تُقرأ."
+        : "من هنا ترفع ملفين من فودكس: كتالوج المقهى (مرة واحدة، ثم كلما تغيّر)، ومبيعات الأسبوع (كل يوم أحد). ارفعهما كما صدّرتهما من فودكس."}
       actions={setup.unmapped > 0
         ? <LinkButton href="/inventory/mapping" size="sm" icon={Link2}>{`${countNoun(setup.unmapped, PRODUCT)} تحتاج إلى ربط`}</LinkButton>
         : undefined}
     >
+      {/* الجوابُ أوّلاً: هل تصل المبيعات وحدها؟ — فلا يُرفع ملفٌ لا حاجة إليه */}
+      {status.configured && (
+        <div className="mb-6">
+          <FoodicsStatusBar status={status} canSync={can(user.role, "inventory:count")} />
+        </div>
+      )}
+
       {!progress.complete ? (
         <section aria-label="خطوات البداية" className="mb-10">
           <SetupJourney facts={setup} countHref="/inventory#start" />
@@ -147,7 +175,19 @@ export default async function SalesImportPage() {
             title="مبيعات الأسبوع"
             hint="ملف Excel كما صدّرته من فودكس، من تقرير الطلبات أو تقرير مزيج الأصناف. منه يعرف النظام ما كان يُفترض أن يُصرف من المخزون."
           />
-          <InventoryImport canImport={can(user.role, "inventory:count")} hasCatalog={hasCatalog} />
+          {apiLive ? (
+            <details className="group rounded-2xl border border-line bg-raised shadow-raised">
+              <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 px-4 py-3 text-sm font-bold text-ink-soft hover:text-ink">
+                <span aria-hidden className="transition-transform group-open:-rotate-90">‹</span>
+                المبيعات تصل من فودكس كل ساعة. ارفع ملفاً فقط لفترة لم تُقرأ
+              </summary>
+              <div className="border-t border-line p-4">
+                <InventoryImport canImport={can(user.role, "inventory:count")} hasCatalog={hasCatalog} />
+              </div>
+            </details>
+          ) : (
+            <InventoryImport canImport={can(user.role, "inventory:count")} hasCatalog={hasCatalog} />
+          )}
         </section>
         <section id="catalog" aria-labelledby="catalog-title" className={`scroll-mt-24 ${hasCatalog ? "" : "order-first"}`}>
           <SectionHead
@@ -166,7 +206,18 @@ export default async function SalesImportPage() {
         </section>
       </div>
 
-      <Section title="ملفات المبيعات المستوردة" icon={History} count={rows.length > 0 ? rows.length : undefined}>
+      <Section id="history" title="سجل الاستيراد" icon={History}>
+        {apiCount > 0 && (
+          <div className="mb-3">
+            <LinkTabs
+              label="مصدر الاستيراد"
+              items={[
+                { href: "/inventory/import#history", label: "ملفات مرفوعة", active: !fromApi },
+                { href: "/inventory/import?src=api#history", label: "قراءات الواجهة", count: apiCount, active: fromApi },
+              ]}
+            />
+          </div>
+        )}
         <DataTable
           columns={columns}
           rows={rows}
@@ -177,7 +228,7 @@ export default async function SalesImportPage() {
             <EmptyState
               compact
               icon={FileSpreadsheet}
-              title="لم يُستورد أي ملف مبيعات بعد."
+              title={fromApi ? "لم تُقرأ مبيعات من واجهة فودكس بعد." : apiCount > 0 ? "لم يُرفع ملف مبيعات بيد، فكلها من واجهة فودكس." : "لم يُستورد أي ملف مبيعات بعد."}
               hint="هنا يظهر كل ملف ترفعه، والفترة التي يغطيها، وما تعذّرت قراءته منه، لتعرف أي الأسابيع وصلت وأيها لم يصل."
             />
           }
