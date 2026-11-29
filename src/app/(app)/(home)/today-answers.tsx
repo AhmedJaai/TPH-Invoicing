@@ -78,10 +78,19 @@ function SalesTile({ pulse }: { pulse: PulseView | null }) {
         {/* قبل أوّل طلبٍ «−١٠٠٪» ضجيج — يُقال أنّه لم يُطلب شيء بعد */}
         {pulse.orders === 0
           ? "لم يُسجَّل طلب بعد"
-          : pulse.vsLastWeekBp !== null
-            ? <T s="{0} عن {1} الماضي حتى الساعة نفسها" a={[<Delta key="0" pct={pulse.vsLastWeekBp / 100} favourable={pulse.vsLastWeekBp >= 0} />, lastWeekDay]} />
+          : pulse.vsLastWeekBp !== null && pulse.lastWeekToNowMinor !== null
+            ? <T s="{0} {1} عن {2} الماضي" a={[
+                <Delta key="0" pct={pulse.vsLastWeekBp / 100} favourable={pulse.vsLastWeekBp >= 0} />,
+                <SignedDiff key="1" minor={pulse.paidMinor - pulse.lastWeekToNowMinor} />,
+                lastWeekDay,
+              ]} />
             : "لا نظير قبل أسبوع للمقارنة"}
       </span>
+      {pulse.orders > 0 && pulse.vsLastWeekBp !== null && pulse.lastWeekToNowMinor !== null && (
+        <span className="mt-1 text-[11px] leading-snug text-muted sm:text-xs">
+          <T s="حتى الساعة نفسها كان {0}" a={[<span key="0" className="font-bold text-ink-soft"><Money minor={pulse.lastWeekToNowMinor} /></span>]} />
+        </span>
+      )}
       {y && y.paidMinor > 0 && (
         <span className="mt-auto flex flex-wrap items-center gap-x-1.5 gap-y-1 border-t border-line-soft pt-2 text-[11px] text-muted sm:mt-3 sm:text-xs">
           <span className="font-bold text-ink-soft">أمس <Money minor={y.paidMinor} /></span>
@@ -91,6 +100,16 @@ function SalesTile({ pulse }: { pulse: PulseView | null }) {
         </span>
       )}
     </Link>
+  );
+}
+
+/** الفرقُ ريالاتٍ بإشارته — النسبةُ وحدها لا تقول كم. الإشارةُ داخل `.nums` فتُخفى مع المبلغ. */
+function SignedDiff({ minor }: { minor: number }) {
+  return (
+    <bdi dir="ltr" className={`whitespace-nowrap font-bold ${minor > 0 ? "text-ok" : minor < 0 ? "text-warn" : "text-ink-soft"}`}>
+      {minor > 0 && <span className="nums">+</span>}
+      <Money minor={minor} />
+    </bdi>
   );
 }
 
