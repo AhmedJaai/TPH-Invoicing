@@ -18,7 +18,7 @@
  * قراءةٌ وحدها: لا يُنشئ قيداً ولا يمسّ مالاً مقيَّداً. والتجميدُ (`freezePnl`) يحفظ
  * التقريرَ نفسَه لا رقماً في دفتر.
  */
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { vatInsideGross } from "@/lib/vat";
 import { financeDeclarations, financeSnapshots, monthCloses, products } from "@/db/schema";
@@ -729,13 +729,22 @@ async function readSnapshot(month: string, conn: Conn): Promise<{ view: Frozen; 
   return { view: row.payload as Frozen, frozenAt: row.frozenAt };
 }
 
+type Snapshot = { view: Frozen; frozenAt: Date };
+
+/** لقطاتُ أشهرٍ عدّة برحلةٍ واحدة — كانت رحلةً لكلّ شهرٍ مقفل، واحدةً بعد أخرى. */
+async function readSnapshots(months: readonly string[], conn: Conn): Promise<Map<string, Snapshot>> {
+  if (months.length === 0) return new Map();
+  const rows = await conn.select().from(financeSnapshots).where(inArray(financeSnapshots.month, [...months]));
+  return new Map(rows.map((row) => [row.month, { view: row.payload as Frozen, frozenAt: row.frozenAt }]));
+}
+
 /**
  * قائمةُ دخل الشهر. الشهرُ المقفل المجمَّد يُقرأ من لقطته — **ثابتٌ لا يُعاد حسابُه** —
  * ويُقال إن خالفه الحسابُ الحيّ (فاتورةٌ متأخّرة، إقرارٌ جديد) ليُعاد تجميدُه بقرار.
  */
-export async function loadPnl(month: string, conn: Conn = db, shared?: Shared, checkStale = true): Promise<PnlView> {
+export async function loadPnl(month: string, conn: Conn = db, shared?: Shared, checkStale = true, snapshots?: Map<string, Snapshot>): Promise<PnlView> {
   const s = shared ?? await loadShared(conn);
-  const snap = s.closed.has(month) ? await readSnapshot(month, conn) : null;
+  const snap = !s.closed.has(month) ? null : snapshots ? snapshots.get(month) ?? null : await readSnapshot(month, conn);
   /* في سلسلة الأشهر يكفي المجمَّد: لا يُعاد حسابُ ما ثبت ليُعرَض رقمُه */
   if (snap && !checkStale) return { ...snap.view, closed: true, frozenAt: snap.frozenAt, stale: false };
   const live = await computePnl(month, s, conn);
@@ -759,8 +768,9 @@ export async function loadPnlSeries(conn: Conn = db): Promise<PnlView[]> {
   const all: string[] = [];
   for (let m = current; m >= first; m = previousMonth(m)) all.push(m);
   const out: PnlView[] = [];
+  const snapshots = await readSnapshots(all.filter((m) => shared.closed.has(m)), conn);
   /* متتابعةٌ: كلُّ شهرٍ يحمّل أسطرَ مبيعاته، وستّةٌ معاً تزحم التجمّع */
-  for (const m of all) out.push(await loadPnl(m, conn, shared, false));
+  for (const m of all) out.push(await loadPnl(m, conn, shared, false, snapshots));
   return out;
 }
 

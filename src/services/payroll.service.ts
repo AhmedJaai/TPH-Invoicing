@@ -11,6 +11,7 @@
  */
 import { deductionMonthOf, deductionPeriod, PAYDAY } from "@/lib/payroll/period";
 import { createHash, randomBytes } from "node:crypto";
+import { cache } from "react";
 import { and, desc, eq, gte, inArray, isNull, lte, sql } from "drizzle-orm";
 import { db } from "@/db";
 import {
@@ -117,7 +118,17 @@ async function shiftContext(t: Conn, emp: EmployeeRow): Promise<{ base: Employee
   return { base: { ...emp, plans: plans.map(toPlan) }, rules: rules.map(toRule) };
 }
 
-export async function loadEmployees(conn: Conn = db): Promise<EmployeeView[]> {
+/*
+  مرّةً في رسم الصفحة (`cache` من React، كأرصدة المورّدين): كان يُقرأ أربعَ مرّاتٍ في تحميل «اليوم»
+  (يحتاج قرارك، ومسيّرُ الشهر، ودفعةُ الشهر). والمعاملةُ (`t`) تقرأ بنفسها دائماً — لا ذاكرةَ تعبر كتابة.
+*/
+const loadEmployeesOncePerRender = cache((): Promise<EmployeeView[]> => readEmployees(db));
+
+export function loadEmployees(conn: Conn = db): Promise<EmployeeView[]> {
+  return conn === db ? loadEmployeesOncePerRender() : readEmployees(conn);
+}
+
+async function readEmployees(conn: Conn): Promise<EmployeeView[]> {
   const [rows, rates, shifts, plans] = await Promise.all([
     conn.select().from(employees).orderBy(employees.name),
     conn.select().from(employeeRates).orderBy(employeeRates.fromMonth),

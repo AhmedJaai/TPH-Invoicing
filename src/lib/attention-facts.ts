@@ -59,7 +59,110 @@ export async function gatherAttentionFacts(): Promise<AttentionFacts> {
     يقرؤها)؛ ومعاً تنتهي بزمن أبطئها. وعلى الخادم باتّصالٍ واحد يصطفّ
     الطلبُ في المجمَّع بلا انتظارٍ بين طلبٍ وآخر.
   */
-  const [q0, q1, q2, q3, q4, q5, q6, q7, q8, q9, q10, q11, q12, q13, q14, q15] = await Promise.all([
+  /*
+    وما يُقرأ بعد الدفعة الأولى مستقلٌّ عنها كذلك — يُطلَب معها لا بعدها.
+    كان أربعَ عشرةَ رحلةً متتابعة بعد أن تنتهي الأولى؛ والنتيجةُ هي هي.
+  */
+  const late = Promise.all([
+    db.execute<{ key: string; decision: string }>(sql`
+    select key, decision from alert_resolutions`),
+    db.select({ id: suppliers.id, name: suppliers.nameAr }).from(suppliers),
+    db.execute<{
+    id: string; file_name: string; supplier: string | null; twin: string | null; twin_total: number | null; total_text: string | null;
+  }>(sql`
+    select d.id, d.file_name, s.name_ar as supplier, d.extraction_json->>'totalAmount' as total_text,
+           (select i2.invoice_number from invoices i2
+             where i2.supplier_id = d.supplier_id
+               and i2.invoice_number = nullif(trim(d.extraction_json->>'invoiceNumber'), '')
+             limit 1) as twin,
+           (select i2.total_minor from invoices i2
+             where i2.supplier_id = d.supplier_id
+               and i2.invoice_number = nullif(trim(d.extraction_json->>'invoiceNumber'), '')
+             limit 1) as twin_total
+      from documents d
+      left join invoices i on i.document_id = d.id
+      left join statements st on st.document_id = d.id
+      left join suppliers s on s.id = d.supplier_id
+     where d.status = 'ARCHIVED' and d.kind in ('TAX_INVOICE', 'SIMPLIFIED_INVOICE')
+       and i.id is null and st.id is null
+     order by d.created_at desc
+     limit 20
+  `),
+    loadSettlementComparisons(),
+    vatReturnDue(),
+    latestStatementMissing(),
+    latestStatementGaps(),
+    db.execute<{ m: string }>(sql`
+      select distinct i.period_month as m from invoices i
+       where i.period_month < (select max(mc.month) from month_closes mc where mc.status = 'CLOSED')
+         and not exists (select 1 from month_closes mc where mc.month = i.period_month and mc.status = 'CLOSED')
+       order by 1`),
+    db.execute<{ id: string; invoice_id: string; invoice_number: string; supplier: string; description: string; up: number; med: number }>(sql`
+      with med as (
+        select supplier_product_id sp, percentile_cont(0.5) within group (order by unit_price_minor) m
+          from invoice_lines
+         where supplier_product_id is not null and unit_price_minor > 0
+           and coalesce(pricing_basis, '') not in ('QTY_UNREAD', 'INCONSISTENT')
+         group by 1 having count(*) >= 3)
+      select l.id, i.id as invoice_id, i.invoice_number, s.name_ar as supplier, l.description, l.unit_price_minor as up, med.m::int as med
+        from invoice_lines l
+        join med on med.sp = l.supplier_product_id
+        join invoices i on i.id = l.invoice_id
+        join suppliers s on s.id = i.supplier_id
+       where l.unit_price_minor > 0 and coalesce(l.pricing_basis, '') <> 'QTY_UNREAD'
+         and (l.unit_price_minor >= 2 * med.m or l.unit_price_minor * 2 <= med.m)
+         and not exists (select 1 from month_closes mc where mc.month = i.period_month and mc.status = 'CLOSED')
+         /* ما صحّحه إنسانٌ بالقلم لا يُسأل عنه — معتادُ نادك نفسُه قراءةٌ خاطئة في الأشهر المقفلة */
+         and not exists (select 1 from audit_logs a where a.action = 'INVOICE_LINE_CORRECTED' and a.entity_id = i.id and a.after->>'lineId' = l.id)
+       order by i.invoice_date desc
+       limit 40
+    `),
+    db.execute<{ id: string; name: string; bought: string; invoices: number }>(sql`
+      with seen as (select max(business_date) as last from foodics_item_moves where kind = 8)
+      select p.id, p.name_ar as name, sum(l.line_total_minor)::bigint as bought, count(distinct i.id)::int as invoices
+        from products p
+        join supplier_products sp on sp.product_id = p.id
+        join invoice_lines l on l.supplier_product_id = sp.id
+        join invoices i on i.id = l.invoice_id
+        cross join seen
+       where p.is_stock_item and p.is_active and p.foodics_item_sku is not null
+         and seen.last >= to_char((now() at time zone 'Asia/Riyadh') - interval '7 days', 'YYYY-MM-DD')
+         and i.invoice_date >= now() - interval '60 days'
+         and not exists (select 1 from foodics_item_moves m where m.kind = 8 and m.sku = p.foodics_item_sku
+                          and m.business_date >= to_char((now() at time zone 'Asia/Riyadh') - interval '45 days', 'YYYY-MM-DD'))
+         /* أُصلح في فودكس: صار مكوّناً في وصفةٍ ساريةٍ من كتالوجه لمنتجٍ قائم — يصرفه البيعُ القادم، فلا يُسأل عنه
+            خمسةً وأربعين يوماً بعد إصلاحه */
+         and not exists (select 1 from recipe_ingredients ri
+                           join recipe_versions v on v.id = ri.recipe_version_id and v.status = 'ACTIVE' and v.source = 'FOODICS_CATALOG'
+                           join recipes r on r.id = v.recipe_id and r.is_active
+                           join products mp on mp.id = r.product_id and mp.is_active
+                          where ri.product_id = p.id)
+       group by p.id, p.name_ar
+       order by 3 desc
+       limit 40
+    `),
+    db.execute<{ id: string; message: string; doc_id: string; file_name: string; invoice_id: string | null }>(sql`
+      select i.id, i.message, d.id as doc_id, d.file_name,
+             (select v.id from invoices v where v.document_id = d.id limit 1) as invoice_id
+        from issues i join documents d on d.id = i.entity_id
+       where i.status = 'OPEN' and i.severity = 'BLOCKER' order by d.period_month, i.created_at limit 30`),
+    db.execute<{ id: string; message: string; file_name: string }>(sql`
+      select d.id, i.message, d.file_name from issues i join documents d on d.id = i.entity_id
+       where i.code = 'FILE_IN_WRONG_MONTH' and i.status = 'OPEN' order by i.created_at desc limit 20`),
+    db.execute<{ id: string; message: string; file_name: string; invoice_id: string | null; allocated: string | number | null }>(sql`
+      select d.id, i.message, d.file_name, v.id as invoice_id,
+             (select sum(pa.amount_minor) from payment_allocations pa where pa.invoice_id = v.id)::bigint as allocated
+        from issues i join documents d on d.id = i.entity_id
+        left join invoices v on v.document_id = d.id
+       where i.code = 'FILE_MISSING_IN_DRIVE' and i.status = 'OPEN' order by i.created_at desc limit 20`),
+    db.execute<{ id: string; invoice_number: string; total_minor: number; name_ar: string; day: string }>(sql`
+      select v.id, v.invoice_number, v.total_minor, s.name_ar,
+             to_char((v.invoice_date at time zone 'Asia/Riyadh')::date, 'YYYY-MM-DD') as day
+        from invoices v join suppliers s on s.id = v.supplier_id
+       where (v.invoice_date at time zone 'Asia/Riyadh')::date > ${todayInRiyadh()}::date
+       order by v.invoice_date desc limit 20`),
+  ]);
+  const [[q0, q1, q2, q3, q4, q5, q6, q7, q8, q9, q10, q11, q12, q13, q14, q15], [silencedRows, supplierNameRows, unrecorded, settlements, vatDue, statementMissing, statementGaps, monthsLeftOpen, qtyMisreads, foodicsUnconsumed, openBlocker, misplaced, missingFiles, futureInvoices]] = await Promise.all([Promise.all([
     db.execute<Row>(sql`
         select
           (select count(*)::int from issues where status='OPEN' and severity='BLOCKER')      as open_blockers,
@@ -211,7 +314,7 @@ export async function gatherAttentionFacts(): Promise<AttentionFacts> {
               group by amount_minor having count(distinct direction) = 2
            )
       `),
-  ]);
+  ]), late]);
 
 
   const [counts] = (
@@ -279,9 +382,8 @@ export async function gatherAttentionFacts(): Promise<AttentionFacts> {
     أُسكت من «إشعارٍ دائن» أو «سدادٍ لم يقيّده» أو «كمّيّةٍ قُرئت خطأً» يُحفظ ولا يُطبَّق — عاد إشعارُ
     أفال المستردّ بعد أن أُسكت بسببه (٢٣ نوفمبر ٢٠٢٦). والجدولُ صغير: صفٌّ لكلّ قرار.
   */
-  const silenced = silencedKeys((await db.execute<{ key: string; decision: string }>(sql`
-    select key, decision from alert_resolutions`)).rows, todayInRiyadh());
-  const supplierNames = new Map((await db.select({ id: suppliers.id, name: suppliers.nameAr }).from(suppliers)).map((r) => [r.id, r.name]));
+  const silenced = silencedKeys((silencedRows).rows, todayInRiyadh());
+  const supplierNames = new Map((supplierNameRows).map((r) => [r.id, r.name]));
   const recentFrom = addDays(today, -PRICE_RISE_RECENT_DAYS);
   const rises = trackPrices(q6, today)
     .flatMap((item) => {
@@ -447,30 +549,10 @@ export async function gatherAttentionFacts(): Promise<AttentionFacts> {
     ── فواتيرُ أُرشفت ولم تُقيَّد ──
     والنسخةُ تُعرف برقمها المقروء مقيَّداً لمورّدها نفسه — فيُقال «ارفضها» لا «قيّدها».
   */
-  const unrecordedRows = (await db.execute<{
-    id: string; file_name: string; supplier: string | null; twin: string | null; twin_total: number | null; total_text: string | null;
-  }>(sql`
-    select d.id, d.file_name, s.name_ar as supplier, d.extraction_json->>'totalAmount' as total_text,
-           (select i2.invoice_number from invoices i2
-             where i2.supplier_id = d.supplier_id
-               and i2.invoice_number = nullif(trim(d.extraction_json->>'invoiceNumber'), '')
-             limit 1) as twin,
-           (select i2.total_minor from invoices i2
-             where i2.supplier_id = d.supplier_id
-               and i2.invoice_number = nullif(trim(d.extraction_json->>'invoiceNumber'), '')
-             limit 1) as twin_total
-      from documents d
-      left join invoices i on i.document_id = d.id
-      left join statements st on st.document_id = d.id
-      left join suppliers s on s.id = d.supplier_id
-     where d.status = 'ARCHIVED' and d.kind in ('TAX_INVOICE', 'SIMPLIFIED_INVOICE')
-       and i.id is null and st.id is null
-     order by d.created_at desc
-     limit 20
-  `)).rows;
+  const unrecordedRows = (unrecorded).rows;
 
   /* كشوفُ المورّدين مقابلَ سداداتنا — تُقرأ مرّةً لبندين (ما لم يقيّده هو، وما لم نقيّده نحن) */
-  const settlements = await loadSettlementComparisons();
+  
   return {
     unrecordedInvoices: unrecordedRows.map((r) => {
       const minor = r.total_text ? parseRiyals(r.total_text) : null;
@@ -515,7 +597,7 @@ export async function gatherAttentionFacts(): Promise<AttentionFacts> {
     bankBalanceDifferenceMinor: balance.differenceMinor,
     bankLastDay,
     bankStaleDays,
-    vatReturnDue: await vatReturnDue(),
+    vatReturnDue: vatDue,
     openBlockers: Number(counts?.open_blockers ?? 0),
     pendingDocuments: Number(counts?.pending_docs ?? 0),
     teamCaptures: Number(counts?.team_captures ?? 0),
@@ -542,15 +624,11 @@ export async function gatherAttentionFacts(): Promise<AttentionFacts> {
     unclassifiedBankTx: Number(counts?.unclassified ?? 0),
     heldBankRows: Number(counts?.held_rows ?? 0),
     unclassifiedBankAmountMinor: Number(counts?.unclassified_amount ?? 0),
-    statementMissing: (await latestStatementMissing())
+    statementMissing: (statementMissing)
       .map((m) => ({ ...m, key: statementMissingKey(m.slug, m.ref, m.day, m.amountMinor) }))
       .filter((m) => !silenced.has(m.key)),
     /* شهرٌ فيه فواتير قبل آخر شهرٍ مقفل وهو مفتوح — يُكتب فيه بصمتٍ وما بعده مختوم */
-    monthsLeftOpen: (await db.execute<{ m: string }>(sql`
-      select distinct i.period_month as m from invoices i
-       where i.period_month < (select max(mc.month) from month_closes mc where mc.status = 'CLOSED')
-         and not exists (select 1 from month_closes mc where mc.month = i.period_month and mc.status = 'CLOSED')
-       order by 1`)).rows.map((r) => r.m),
+    monthsLeftOpen: (monthsLeftOpen).rows.map((r) => r.m),
     /*
       ما قيّده المورّدُ في كشفه دائناً ولا نعرفه — إشعارٌ دائن (مالٌ لك عنده) أو سدادٌ لم نسجّله. وُجد
       في «أفال»: إشعارُ ١٬٩٩٨٫٧٠ «Reversal of INV/2026/00080» يظهر في صفحة المورّد وحدها.
@@ -560,26 +638,7 @@ export async function gatherAttentionFacts(): Promise<AttentionFacts> {
       على الأرجح: نادك «٦ × ٢٢٫٧٥» وهي ١٥ عبوةً بـ٩٫١٠. كان يُرى في «تحليل الأسعار» وحده. وفي
       الأشهر المفتوحة وحدها — المقفلُ لا يُصحَّح فيه شيء.
     */
-    qtyMisreads: (await db.execute<{ id: string; invoice_id: string; invoice_number: string; supplier: string; description: string; up: number; med: number }>(sql`
-      with med as (
-        select supplier_product_id sp, percentile_cont(0.5) within group (order by unit_price_minor) m
-          from invoice_lines
-         where supplier_product_id is not null and unit_price_minor > 0
-           and coalesce(pricing_basis, '') not in ('QTY_UNREAD', 'INCONSISTENT')
-         group by 1 having count(*) >= 3)
-      select l.id, i.id as invoice_id, i.invoice_number, s.name_ar as supplier, l.description, l.unit_price_minor as up, med.m::int as med
-        from invoice_lines l
-        join med on med.sp = l.supplier_product_id
-        join invoices i on i.id = l.invoice_id
-        join suppliers s on s.id = i.supplier_id
-       where l.unit_price_minor > 0 and coalesce(l.pricing_basis, '') <> 'QTY_UNREAD'
-         and (l.unit_price_minor >= 2 * med.m or l.unit_price_minor * 2 <= med.m)
-         and not exists (select 1 from month_closes mc where mc.month = i.period_month and mc.status = 'CLOSED')
-         /* ما صحّحه إنسانٌ بالقلم لا يُسأل عنه — معتادُ نادك نفسُه قراءةٌ خاطئة في الأشهر المقفلة */
-         and not exists (select 1 from audit_logs a where a.action = 'INVOICE_LINE_CORRECTED' and a.entity_id = i.id and a.after->>'lineId' = l.id)
-       order by i.invoice_date desc
-       limit 40
-    `)).rows
+    qtyMisreads: (qtyMisreads).rows
       .map((r) => ({ lineId: r.id, invoiceId: r.invoice_id, invoiceNumber: r.invoice_number, supplierName: r.supplier, description: r.description, unitMinor: Number(r.up), usualMinor: Number(r.med), key: qtyOutlierKey(r.id) }))
       .filter((r) => !silenced.has(r.key)),
     /*
@@ -587,30 +646,7 @@ export async function gatherAttentionFacts(): Promise<AttentionFacts> {
       لا ينقص أبداً ومقارنةُ الاستهلاك عمياءُ عنه. وُجد يدوياً (٢٣ نوفمبر ٢٠٢٦): الكيكُ والكوكيز والماء
       والحليبُ النباتيّ — ١٨ ألف ريال في ستّين يوماً. ولا يُقال إلّا وصرفُ فودكس حيٌّ (قرأناه هذا الأسبوع).
     */
-    foodicsUnconsumed: (await db.execute<{ id: string; name: string; bought: string; invoices: number }>(sql`
-      with seen as (select max(business_date) as last from foodics_item_moves where kind = 8)
-      select p.id, p.name_ar as name, sum(l.line_total_minor)::bigint as bought, count(distinct i.id)::int as invoices
-        from products p
-        join supplier_products sp on sp.product_id = p.id
-        join invoice_lines l on l.supplier_product_id = sp.id
-        join invoices i on i.id = l.invoice_id
-        cross join seen
-       where p.is_stock_item and p.is_active and p.foodics_item_sku is not null
-         and seen.last >= to_char((now() at time zone 'Asia/Riyadh') - interval '7 days', 'YYYY-MM-DD')
-         and i.invoice_date >= now() - interval '60 days'
-         and not exists (select 1 from foodics_item_moves m where m.kind = 8 and m.sku = p.foodics_item_sku
-                          and m.business_date >= to_char((now() at time zone 'Asia/Riyadh') - interval '45 days', 'YYYY-MM-DD'))
-         /* أُصلح في فودكس: صار مكوّناً في وصفةٍ ساريةٍ من كتالوجه لمنتجٍ قائم — يصرفه البيعُ القادم، فلا يُسأل عنه
-            خمسةً وأربعين يوماً بعد إصلاحه */
-         and not exists (select 1 from recipe_ingredients ri
-                           join recipe_versions v on v.id = ri.recipe_version_id and v.status = 'ACTIVE' and v.source = 'FOODICS_CATALOG'
-                           join recipes r on r.id = v.recipe_id and r.is_active
-                           join products mp on mp.id = r.product_id and mp.is_active
-                          where ri.product_id = p.id)
-       group by p.id, p.name_ar
-       order by 3 desc
-       limit 40
-    `)).rows
+    foodicsUnconsumed: (foodicsUnconsumed).rows
       .map((r) => ({ productId: r.id, name: r.name, boughtMinor: Number(r.bought), invoices: Number(r.invoices), key: foodicsUnsoldKey(r.id) }))
       .filter((r) => !silenced.has(r.key)),
     statementCreditUnrecorded: settlements
@@ -628,35 +664,24 @@ export async function gatherAttentionFacts(): Promise<AttentionFacts> {
       })))
       .filter((p) => !silenced.has(p.key))
       .sort((a, b) => b.amountMinor - a.amountMinor),
-    statementGaps: (await latestStatementGaps())
+    statementGaps: (statementGaps)
       .map((g) => ({ ...g, key: statementGapKey(g.slug, g.day, g.theirsMinor, g.oursMinor) }))
       .filter((g) => !silenced.has(g.key)),
     /* المانعُ المفتوح باسمه وموضعه — كان عدداً يُحيل إلى «تنتظر المراجعة» والمستندُ مؤرشف */
-    openBlockerEvidence: (await db.execute<{ id: string; message: string; doc_id: string; file_name: string; invoice_id: string | null }>(sql`
-      select i.id, i.message, d.id as doc_id, d.file_name,
-             (select v.id from invoices v where v.document_id = d.id limit 1) as invoice_id
-        from issues i join documents d on d.id = i.entity_id
-       where i.status = 'OPEN' and i.severity = 'BLOCKER' order by d.period_month, i.created_at limit 30`)).rows
+    openBlockerEvidence: (openBlocker).rows
       .map((r) => ({
         label: r.file_name.slice(0, 60),
         sub: r.message,
         href: r.invoice_id ? invoiceHref(r.invoice_id) : documentHref(r.doc_id),
         issueId: r.id,
       })),
-    misplacedFiles: (await db.execute<{ id: string; message: string; file_name: string }>(sql`
-      select d.id, i.message, d.file_name from issues i join documents d on d.id = i.entity_id
-       where i.code = 'FILE_IN_WRONG_MONTH' and i.status = 'OPEN' order by i.created_at desc limit 20`)).rows
+    misplacedFiles: (misplaced).rows
       .map((r) => ({ label: r.file_name.slice(0, 50), sub: r.message.replace(/^«[^»]*» /, ""), href: documentHref(r.id) })),
     /*
       وفاتورتُه إن كانت له — وما خُصّص لها: ملفٌّ حُذف لأنّه مكرّر أو استُبدل يبقى قيدُه بسداده
       (أحمد، ٢٥ أكتوبر)، فالسطرُ يفتح «حذف القيد» على صفحتها.
     */
-    missingFiles: (await db.execute<{ id: string; message: string; file_name: string; invoice_id: string | null; allocated: string | number | null }>(sql`
-      select d.id, i.message, d.file_name, v.id as invoice_id,
-             (select sum(pa.amount_minor) from payment_allocations pa where pa.invoice_id = v.id)::bigint as allocated
-        from issues i join documents d on d.id = i.entity_id
-        left join invoices v on v.document_id = d.id
-       where i.code = 'FILE_MISSING_IN_DRIVE' and i.status = 'OPEN' order by i.created_at desc limit 20`)).rows
+    missingFiles: (missingFiles).rows
       .map((r) => ({
         label: r.file_name.slice(0, 50),
         sub: r.message.replace(/^«[^»]*» /, "") + (Number(r.allocated ?? 0) > 0 ? " وعليها سداد مسجّل." : ""),
@@ -668,12 +693,7 @@ export async function gatherAttentionFacts(): Promise<AttentionFacts> {
       فاتورةٌ تاريخُها بعد اليوم — قراءةٌ أخطأت اليومَ والشهر (نادك «١٠ نوفمبر» في ٢٥ أكتوبر).
       كانت لا يراها شيء: تفتح شهراً قادماً للإقفال، وتقول «آخر تعامل» بيومٍ لم يأتِ.
     */
-    futureInvoices: (await db.execute<{ id: string; invoice_number: string; total_minor: number; name_ar: string; day: string }>(sql`
-      select v.id, v.invoice_number, v.total_minor, s.name_ar,
-             to_char((v.invoice_date at time zone 'Asia/Riyadh')::date, 'YYYY-MM-DD') as day
-        from invoices v join suppliers s on s.id = v.supplier_id
-       where (v.invoice_date at time zone 'Asia/Riyadh')::date > ${todayInRiyadh()}::date
-       order by v.invoice_date desc limit 20`)).rows
+    futureInvoices: (futureInvoices).rows
       .map((r) => ({
         label: `${r.name_ar} · ${r.invoice_number}`,
         sub: `بتاريخ ${formatDay(r.day)}`,

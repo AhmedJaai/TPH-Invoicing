@@ -2,6 +2,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import * as schema from "./schema";
 import { poolSize, requiresPooler } from "@/lib/ops/db-identity";
+import { backgroundLimit, createGate, isBackgroundLane } from "@/lib/db-lane";
 
 declare global {
   var __tphPool: Pool | undefined;
@@ -59,6 +60,21 @@ if (pool.listenerCount("error") === 0) {
   if (pooler.violation) {
     console.error(JSON.stringify({ kind: "db-not-pooled", message: "DATABASE_URL يشير إلى نقطة Neon غير المجمَّعة في بيئة سحابيّة" }));
   }
+}
+
+/*
+  مسارُ الخلفيّة (`lib/db-lane.ts`): عدّاداتُ القشرة لا تأخذ آخرَ اتّصالٍ حرّ — فاستعلامُ
+  الصفحة لا يصطفّ خلف مئةٍ منها. والترتيبُ وحده يتغيّر؛ الاستعلامُ ونتيجتُه كما هما.
+  ومرّةً لكلّ تجمّع: النسخةُ المحفوظة في `globalThis` لا تُلفّ مرّتين.
+*/
+if (!Reflect.get(pool, "__tphLane")) {
+  const gate = createGate(backgroundLimit(pool.options.max ?? 10));
+  const query = pool.query;
+  Reflect.set(pool, "query", (...args: unknown[]) =>
+    isBackgroundLane() && typeof args[args.length - 1] !== "function"
+      ? gate.run(() => Reflect.apply(query, pool, args))
+      : Reflect.apply(query, pool, args));
+  Reflect.set(pool, "__tphLane", true);
 }
 
 export const db = drizzle(pool, { schema, casing: "snake_case" });

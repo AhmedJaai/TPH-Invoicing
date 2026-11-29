@@ -19,6 +19,7 @@ import { ShellUserProvider } from "./shell-context";
 import { can, type Role } from "@/lib/permissions";
 import { inboxCount, workCount, workByArea, workByTab } from "@/lib/work";
 import { isAuthBypassed } from "@/lib/session";
+import { inBackgroundLane } from "@/lib/db-lane";
 
 /**
  * القشرة — الإصدار الثاني.
@@ -49,13 +50,17 @@ export function AppShell({
   /** لوحُ الفحص — مسارٌ معترِض يُفتح فوق الصفحة (`(app)/@drawer`). */
   drawer?: React.ReactNode;
 }) {
-  const counts: Promise<ShellCounts> = Promise.all([
+  /*
+    في مسار الخلفيّة (`lib/db-lane.ts`): العدّاداتُ لا تحجز اتّصالاً تنتظره الصفحة.
+    والصفحةُ التي تقرأ البنودَ نفسها (`attentionItems`) تأخذ الوعدَ المخبوء نفسَه.
+  */
+  const counts: Promise<ShellCounts> = inBackgroundLane(() => Promise.all([
     can(user.role, "reports:view") ? workCount(user.role).catch(() => null) : Promise.resolve(0),
     inboxCount().catch(() => null),
     /* من بنود الطابور نفسها (مخبّأةٌ في الطلب) — لا استعلامَ ثانٍ */
     can(user.role, "reports:view") ? workByArea(user.role).catch(() => ({})) : Promise.resolve({}),
     can(user.role, "reports:view") ? workByTab(user.role).catch(() => ({})) : Promise.resolve({}),
-  ]).then(([pending, documents, areas, tabs]) => ({ pending, documents, areas, tabs }));
+  ]).then(([pending, documents, areas, tabs]) => ({ pending, documents, areas, tabs })));
 
   return (
     <div className="min-h-screen lg:grid lg:grid-cols-[256px_minmax(0,1fr)]">

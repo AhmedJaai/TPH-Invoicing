@@ -376,12 +376,13 @@ export async function latestStatementGaps(conn: Conn = db): Promise<SupplierLedg
      where st.closing_balance_minor is not null and st.period_end is not null
        and exists (select 1 from statement_lines sl where sl.statement_id = st.id)
      order by st.supplier_id, st.period_end desc`)).rows;
-  const out: SupplierLedgerGap[] = [];
-  for (const l of latest) {
+  /* كشوفُ المورّدين مستقلّةٌ بعضُها عن بعض — معاً لا واحداً بعد واحد (كانت رحلاتٍ متتابعة لكلّ مورّد في كلّ صفحة) */
+  const found = await Promise.all(latest.map(async (l) => {
     const end = new Date(l.pe);
     const f = await storedLedgerGap(conn, l.id, l.supplier_id, end, Number(l.cb));
-    if (f) out.push({ supplierName: l.name_ar, slug: l.slug, day: isoDay(end), theirsMinor: Number(l.cb), oursMinor: f.owedMinor, gapMinor: f.gapMinor });
-  }
+    return f ? [{ supplierName: l.name_ar, slug: l.slug, day: isoDay(end), theirsMinor: Number(l.cb), oursMinor: f.owedMinor, gapMinor: f.gapMinor }] : [];
+  }));
+  const out: SupplierLedgerGap[] = found.flat();
   return out.sort((a, b) => Math.abs(b.gapMinor) - Math.abs(a.gapMinor));
 }
 
