@@ -12,6 +12,7 @@ import { can } from "@/lib/permissions";
 import { PageShell } from "@/components/page-shell";
 import { MarkInvoicePaid } from "@/components/mark-invoice-paid";
 import { FilterSelect } from "@/components/filter-select";
+import { FilterDrawer } from "@/components/filter-drawer";
 import { formatRiyals } from "@/lib/money";
 import { Money } from "@/components/money";
 import {
@@ -323,8 +324,10 @@ export default async function InvoicesPage({
             </ul>
           )}
 
-          {/* ── السداد ألسنةٌ بأعدادها، والباقي قوائمُ منسدلة ── */}
-          <div className="mt-4 space-y-3 border-b border-line pb-3">
+          {/* ── السداد ألسنةٌ بأعدادها، والباقي قوائمُ منسدلة — وعلى الجوّال مطويّةٌ خلف زرٍّ بعددها ── */}
+          <div className="mt-4 border-b border-line pb-3">
+          <FilterDrawer active={chips.filter((c) => c.key !== "q").length}>
+          <div className="space-y-3">
             <LinkTabs
               label="حالة السداد"
               items={paidTabs.map((x) => ({
@@ -385,6 +388,8 @@ export default async function InvoicesPage({
                 أصول ثابتة
               </Toggle>
             </div>
+          </div>
+          </FilterDrawer>
           </div>
 
           <div className="mt-4">
