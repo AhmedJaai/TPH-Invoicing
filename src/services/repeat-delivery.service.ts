@@ -63,6 +63,13 @@ export async function loadDeliveryInvoices(since: string): Promise<LoadedInvoice
         left join supplier_products sp on sp.supplier_id = i.supplier_id and sp.normalized_description = l.normalized_description
        where i.invoice_date >= ${since}::date
          and coalesce(sp.product_id, l.normalized_description) is not null
+         /*
+           بنودُ فاتورةٍ لا جارةَ لها عند مورّدها في النافذة لا تُقارَن بشيء (findRepeatDeliveries
+           يقف عند REPEAT_WINDOW_DAYS) — فلا تُجلب. والإيقاعُ من رؤوس الفواتير كلِّها، لا من البنود.
+         */
+         and exists (select 1 from invoices j
+                      where j.supplier_id = i.supplier_id and j.id <> i.id and j.invoice_date >= ${since}::date
+                        and abs((j.invoice_date at time zone 'UTC')::date - (i.invoice_date at time zone 'UTC')::date) <= ${REPEAT_WINDOW_DAYS})
        order by l.invoice_id
     `),
   ]);

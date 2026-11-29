@@ -37,8 +37,12 @@ export interface PurchaseWitness {
   nearMisses: Map<string, NearMiss>;
 }
 
-export async function loadPurchaseWitness(): Promise<PurchaseWitness> {
-  const [purchases, invoices, suppliers, ours, ownerPairs] = await Promise.all([
+/**
+ * الطرفان والمقارنةُ وحدها — ما يقرؤه «يحتاج قرارك» مع كلّ صفحة. التلميحاتُ واقتراحاتُ الربط
+ * و«ربما هي نفسها» لصفحة فودكس (`loadPurchaseWitness`)، فلا تُحسب ولا يُجلب لها شيءٌ في القشرة.
+ */
+async function loadSides() {
+  const [purchases, invoices, ownerPairs] = await Promise.all([
     db.execute<{
       id: string; reference: string; type: number; status: number; business_date: string; foodics_supplier_id: string | null;
       supplier_name: string | null; linked_supplier_id: string | null; invoice_number: string | null; invoice_date: string | null; total_minor: number;
@@ -54,16 +58,6 @@ export async function loadPurchaseWitness(): Promise<PurchaseWitness> {
              to_char(i.invoice_date at time zone 'Asia/Riyadh', 'YYYY-MM-DD') as day, i.total_minor
         from invoices i join suppliers s on s.id = i.supplier_id
     `),
-    db.execute<{ id: string; name: string; supplier_id: string | null; linked_name: string | null; purchases: number; total: string | null }>(sql`
-      select fs.id, fs.name, fs.supplier_id, s.name_ar as linked_name,
-             count(fp.id)::int as purchases, coalesce(sum(fp.total_minor), 0)::bigint as total
-        from foodics_suppliers fs
-        left join suppliers s on s.id = fs.supplier_id
-        left join foodics_purchases fp on fp.foodics_supplier_id = fs.id and fp.type = ${INVENTORY_TX.PURCHASING}
-       group by fs.id, fs.name, fs.supplier_id, s.name_ar
-       order by count(fp.id) desc, fs.name
-    `),
-    db.execute<{ id: string; name: string; name_en: string | null }>(sql`select id, name_ar as name, name_en from suppliers order by name_ar`),
     loadFoodicsSilenced("foodics-purchase"),
   ]);
 
@@ -83,6 +77,28 @@ export async function loadPurchaseWitness(): Promise<PurchaseWitness> {
   /* ما أقرّه صاحبُ المقهى «هي نفسها» يخرج من «بلا مقابل» في كلّ شاشة — هنا، لا في كلٍّ منها */
   const pairs = [...ownerPairs].flatMap((k) => parseOwnerPairKey(k) ?? []);
   const comparison = applyOwnerPairs(comparePurchases(side, invoiceSide), pairs);
+  return { comparison, invoiceSide, posted, drafts: purchases.rows.length - posted.length };
+}
+
+export async function loadPurchaseComparison(): Promise<PurchaseComparison> {
+  return (await loadSides()).comparison;
+}
+
+export async function loadPurchaseWitness(): Promise<PurchaseWitness> {
+  const [{ comparison, invoiceSide, posted, drafts }, suppliers, ours] = await Promise.all([
+    loadSides(),
+    db.execute<{ id: string; name: string; supplier_id: string | null; linked_name: string | null; purchases: number; total: string | null }>(sql`
+      select fs.id, fs.name, fs.supplier_id, s.name_ar as linked_name,
+             count(fp.id)::int as purchases, coalesce(sum(fp.total_minor), 0)::bigint as total
+        from foodics_suppliers fs
+        left join suppliers s on s.id = fs.supplier_id
+        left join foodics_purchases fp on fp.foodics_supplier_id = fs.id and fp.type = ${INVENTORY_TX.PURCHASING}
+       group by fs.id, fs.name, fs.supplier_id, s.name_ar
+       order by count(fp.id) desc, fs.name
+    `),
+    db.execute<{ id: string; name: string; name_en: string | null }>(sql`select id, name_ar as name, name_en from suppliers order by name_ar`),
+  ]);
+
   return {
     comparison,
     nearMisses: nearMisses(comparison.onlyFoodics, comparison.onlyOurs),
@@ -100,7 +116,7 @@ export async function loadPurchaseWitness(): Promise<PurchaseWitness> {
     returns: posted
       .filter((p) => Number(p.type) === INVENTORY_TX.RETURN_TO_SUPPLIER)
       .map((p) => ({ reference: p.reference, businessDate: p.business_date, supplierName: p.supplier_name, totalMinor: Number(p.total_minor) })),
-    drafts: purchases.rows.length - posted.length,
+    drafts,
   };
 }
 
