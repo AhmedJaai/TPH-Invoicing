@@ -6,7 +6,7 @@
  * أم كُتب رقمُها في فودكس على غير صيغته — وسؤالٌ لا جوابَ له ضجيج.
  */
 import { addDays, todayInRiyadh } from "@/lib/riyadh-time";
-import { loadPurchaseWitness } from "./foodics-compare.service";
+import { loadPurchaseComparison } from "./foodics-compare.service";
 import { cardGapKey, loadCardComparison, loadFoodicsSilenced } from "./foodics-takings.service";
 
 /** كم يوماً إلى الوراء يُنبَّه على فرق دفعة — ما قبله في صفحته، تاريخٌ لا عمل. */
@@ -28,9 +28,9 @@ export const supplierSignalKey = (supplierId: string) => `foodics-purchase:sup-$
 
 export async function loadFoodicsAttentionFacts(): Promise<FoodicsAttentionFacts> {
   const since = addDays(todayInRiyadh(), -CARD_LOOKBACK_DAYS);
-  const [{ card }, witness, cardSilenced, purchaseSilenced] = await Promise.all([
+  const [{ card }, comparison, cardSilenced, purchaseSilenced] = await Promise.all([
     loadCardComparison(since),
-    loadPurchaseWitness(),
+    loadPurchaseComparison(),
     loadFoodicsSilenced("foodics-card"),
     loadFoodicsSilenced("foodics-purchase"),
   ]);
@@ -38,10 +38,10 @@ export async function loadFoodicsAttentionFacts(): Promise<FoodicsAttentionFacts
     cardGaps: card.batches
       .filter((b) => (b.verdict === "BANK_SHORT" || b.verdict === "BANK_OVER") && !cardSilenced.has(cardGapKey(b.day)))
       .map((b) => ({ day: b.day, gapMinor: b.gapMinor })),
-    purchaseDiffers: witness.comparison.matched
+    purchaseDiffers: comparison.matched
       .filter((m) => !m.agrees && !purchaseSilenced.has(purchaseSignalKey(m.purchase.id)))
       .map((m) => ({ purchaseId: m.purchase.id, supplierName: m.invoice.supplierName, invoiceNumber: m.invoice.invoiceNumber, gapMinor: m.gapMinor })),
-    purchaseMissing: witness.comparison.onlyFoodics
+    purchaseMissing: comparison.onlyFoodics
       .filter((p) => p.linkedSupplierId !== null && !purchaseSilenced.has(purchaseSignalKey(p.id)))
       .map((p) => ({ purchaseId: p.id, supplierName: p.foodicsSupplierName ?? "مورّد بلا اسم", invoiceNumber: p.invoiceNumber, totalMinor: p.totalMinor })),
   };

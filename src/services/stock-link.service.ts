@@ -51,10 +51,8 @@ export interface StockLinks {
 /** شاهدان فأكثر — واحدٌ قد يكون مصادفةَ مبلغ. */
 export const READY_MIN_MATCHES = 2;
 
-async function loadEvidence(conn: Conn): Promise<Map<string, LinkEvidence>> {
-  const rows = await conn.execute<{ sp: string; product_id: string; base_unit: string; qty: string | null; fq: string; pack_milli: string | null }>(sql`
-    select il.supplier_product_id as sp, p.id as product_id, p.base_unit::text as base_unit,
-           il.qty::text as qty, fi.quantity_milli::text as fq, p.catalog_pack_milli::text as pack_milli
+/** شاهدُ فودكس: بندٌ لنا يقابله بندُ شراءٍ في فودكس بأيّامه ومبلغه — مصدرٌ واحد للدليل ولمن له دليل. */
+const EVIDENCE_FROM = sql`
       from invoice_lines il
       join invoices i on i.id = il.invoice_id
       join foodics_suppliers fs on fs.supplier_id = i.supplier_id
@@ -63,7 +61,13 @@ async function loadEvidence(conn: Conn): Promise<Map<string, LinkEvidence>> {
       join foodics_purchase_items fi on fi.purchase_id = fp.id
        and abs(fi.cost_minor - il.line_total_minor) <= ${EVIDENCE_AMOUNT_MINOR}
       join products p on p.foodics_item_sku = fi.sku and p.is_stock_item
-     where il.supplier_product_id is not null and il.line_total_minor > 0
+     where il.supplier_product_id is not null and il.line_total_minor > 0`;
+
+async function loadEvidence(conn: Conn): Promise<Map<string, LinkEvidence>> {
+  const rows = await conn.execute<{ sp: string; product_id: string; base_unit: string; qty: string | null; fq: string; pack_milli: string | null }>(sql`
+    select il.supplier_product_id as sp, p.id as product_id, p.base_unit::text as base_unit,
+           il.qty::text as qty, fi.quantity_milli::text as fq, p.catalog_pack_milli::text as pack_milli
+    ${EVIDENCE_FROM}
   `);
   const matches: EvidenceMatch[] = rows.rows.flatMap((r) => {
     if (!isStoredUnit(r.base_unit) || r.pack_milli === null) return [];
@@ -80,6 +84,28 @@ async function loadEvidence(conn: Conn): Promise<Map<string, LinkEvidence>> {
 const plain = (d: string) => (d.includes(".") ? d.replace(/\.?0+$/, "") : d);
 
 export async function loadStockLinks(conn: Conn = db): Promise<StockLinks> {
+  const { rows: out, options } = await loadLinkRows(conn, false);
+  const ready = out.filter(isReady);
+  return {
+    rows: out, options,
+    totalMinor: out.reduce((s, r) => s + r.valueMinor, 0),
+    measuredMinor: out.filter((r) => r.status === "LINKED" && !r.notStock).reduce((s, r) => s + r.valueMinor, 0),
+    notStockMinor: out.filter((r) => r.notStock).reduce((s, r) => s + r.valueMinor, 0),
+    readyCount: ready.length, readyMinor: ready.reduce((s, r) => s + r.valueMinor, 0),
+  };
+}
+
+/**
+ * الجاهزُ للإقرار وحده — لـ«يحتاج قرارك» الذي يُحسب مع كلّ صفحة. `isReady` لا يصدق إلّا على
+ * صنفٍ له دليلٌ من فودكس، فلا يُجلب غيرُه: كان يُجلب كلُّ ما اشتُري يوماً (٣٤٩ صفّاً، ١٣٨ ك.ب)
+ * ويُخمَّن لكلٍّ صنفُه بالاسم ليُعدّ منها ما له دليل. والصفُّ نفسُه يُبنى بالدالّة نفسها.
+ */
+export async function loadReadyLinks(conn: Conn = db): Promise<{ count: number; valueMinor: number }> {
+  const ready = (await loadLinkRows(conn, true)).rows.filter(isReady);
+  return { count: ready.length, valueMinor: ready.reduce((s, r) => s + r.valueMinor, 0) };
+}
+
+async function loadLinkRows(conn: Conn, onlyWithEvidence: boolean): Promise<{ rows: StockLinkRow[]; options: StockItemOption[] }> {
   const [options, evidence, rows, decisions] = await Promise.all([
     loadStockItemOptions(conn),
     loadEvidence(conn),
@@ -99,6 +125,7 @@ export async function loadStockLinks(conn: Conn = db): Promise<StockLinks> {
         join invoice_lines il on il.supplier_product_id = sp.id
         join invoices i on i.id = il.invoice_id and i.is_fixed_asset = false
         left join products p on p.id = sp.product_id
+       ${onlyWithEvidence ? sql`where sp.id in (select il.supplier_product_id ${EVIDENCE_FROM})` : sql.empty()}
        group by sp.id, su.name_ar, p.name_ar, p.is_stock_item
        order by value desc
     `),
@@ -144,14 +171,7 @@ export async function loadStockLinks(conn: Conn = db): Promise<StockLinks> {
     };
   });
 
-  const ready = out.filter(isReady);
-  return {
-    rows: out, options,
-    totalMinor: out.reduce((s, r) => s + r.valueMinor, 0),
-    measuredMinor: out.filter((r) => r.status === "LINKED" && !r.notStock).reduce((s, r) => s + r.valueMinor, 0),
-    notStockMinor: out.filter((r) => r.notStock).reduce((s, r) => s + r.valueMinor, 0),
-    readyCount: ready.length, readyMinor: ready.reduce((s, r) => s + r.valueMinor, 0),
-  };
+  return { rows: out, options };
 }
 
 /** يُقرّ بضغطة: لم يُربَط، ودليلُ فودكس اتّفق على صنفه وعبوته بشاهدَين فأكثر. */

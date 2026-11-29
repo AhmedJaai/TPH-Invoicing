@@ -18,7 +18,7 @@ import { recurringGaps, type MonthGap, type RecurringGap } from "@/lib/finance/s
 import { silencedKeys } from "@/lib/signal-decisions";
 import { addDays, currentMonthRiyadh, todayInRiyadh } from "@/lib/riyadh-time";
 import { foodicsConfigured } from "@/lib/foodics/client";
-import { isReady, loadStockLinks } from "./stock-link.service";
+import { loadReadyLinks } from "./stock-link.service";
 import { loadFlowMonths, loadMonthStockFlow } from "./stock-flow.service";
 
 /** فرقُ صندوقٍ فوق هذا يُسأل عنه. أكثرُ فروق المقهى دون عشرين ريالاً (فكّة). */
@@ -107,7 +107,7 @@ export async function loadFinanceAttentionFacts(): Promise<FinanceAttentionFacts
                           where pl.voided_at is null and pl.purpose in ('SALARY', 'ADVANCE', 'LOAN') and bt.category = 'PERSONAL'
                             and to_char(bt.value_date at time zone 'Asia/Riyadh', 'YYYY-MM') = ${lastMonth})) as salary
     `),
-    loadStockLinks(),
+    loadReadyLinks(),
     db.execute<{ id: string; day: string; user_name: string | null; variance_minor: number | null; closing_minor: number | null; estimated_cash_minor: number | null }>(sql`
       select id, business_date as day, user_name, variance_minor, closing_minor, estimated_cash_minor
         from foodics_tills
@@ -124,7 +124,6 @@ export async function loadFinanceAttentionFacts(): Promise<FinanceAttentionFacts
     loadStoredGaps(),
   ]);
   const silenced = silencedKeys(decisions.rows, today);
-  const ready = links.rows.filter(isReady);
   const c = covered.rows[0];
   const s = sync.rows[0];
   const lastOk = s?.last_ok ? new Date(s.last_ok) : null;
@@ -132,7 +131,7 @@ export async function loadFinanceAttentionFacts(): Promise<FinanceAttentionFacts
   return {
     rentLumps: lumps.rows.map((r) => ({ day: r.day, amountMinor: r.amount_minor })),
     lastMonthMissing: c?.has_sales && (!c.rent || !c.salary) ? { month: lastMonth, rent: !c.rent, salary: !c.salary } : null,
-    readyLinks: { count: ready.length, valueMinor: ready.reduce((sum, r) => sum + r.valueMinor, 0) },
+    readyLinks: links,
     tillGaps: tills.rows
       .filter((t) => !silenced.has(tillSignalKey(t.id)))
       .map((t) => ({ id: t.id, day: t.day, userName: t.user_name, varianceMinor: Number(t.variance_minor ?? 0), uncounted: Number(t.closing_minor ?? 0) === 0 && Number(t.estimated_cash_minor ?? 0) > 0 })),
