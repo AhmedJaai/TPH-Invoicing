@@ -8,7 +8,7 @@
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import {
-  bankTransactions, invoices as invoicesTable, vatFilings, vatInvoiceChoices, vatPeriodInputs, vatTxChoices,
+  bankTransactions, invoices as invoicesTable, vatCorrections, vatFilings, vatInvoiceChoices, vatPeriodInputs, vatTxChoices,
 } from "@/db/schema";
 import { recordAudit } from "@/lib/audit";
 import { coverageStartFor, monthGapDays } from "@/lib/bank/coverage";
@@ -188,6 +188,21 @@ export interface VatFilingView {
   creditDisposition: "CARRY" | "REFUND" | null;
 }
 
+/** سطرُ تصحيحٍ من فترةٍ سابقة — كما في `vat_corrections`، والمالُ هللاتٌ بإشارة جانبه. */
+export interface VatCorrectionRow {
+  id: string;
+  sourcePeriod: string;
+  targetPeriod: string;
+  side: "OUTPUT" | "INPUT";
+  origin: "DRIFT" | "MANUAL";
+  vatMinor: number;
+  /** `null` غير معروف — لا صفر. */
+  baseMinor: number | null;
+  reason: string;
+  evidence: unknown;
+  createdAt: string;
+}
+
 export interface VatMonthSlice {
   month: string;
   outputGrossMinor: number;
@@ -216,6 +231,8 @@ export interface VatReturnView {
    * `unknownMinor` — لا يُقدَّر. **ولا تُطرح من الإقرار**: يحدّدها المحاسب، والرقمُ يُعطى له.
    */
   creditNotes: { count: number; invoiceCount: number; amountMinor: number; vatShareMinor: number; unknownMinor: number };
+  /** تصحيحاتُ الفترات السابقة المطبَّقة في هذا الإقرار — للربع كاملاً، لا لشهرٍ منه. */
+  corrections: VatCorrectionRow[];
 }
 
 function quarterOf(period: VatPeriod): VatQuarter {
@@ -229,6 +246,23 @@ function filingView(r: typeof vatFilings.$inferSelect): VatFilingView {
     netMinor: r.netMinor,
     creditDisposition: r.creditDisposition === "CARRY" || r.creditDisposition === "REFUND" ? r.creditDisposition : null,
   };
+}
+
+function correctionRow(r: typeof vatCorrections.$inferSelect): VatCorrectionRow {
+  return {
+    id: r.id, sourcePeriod: r.sourcePeriod, targetPeriod: r.targetPeriod, side: r.side, origin: r.origin,
+    vatMinor: r.vatMinor, baseMinor: r.baseMinor, reason: r.reason, evidence: r.evidence,
+    createdAt: r.createdAt.toISOString(),
+  };
+}
+
+/** أسطرُ التصحيح القائمة (غير الملغاة) — المطبَّقة في ربع (`target`) أو المصحِّحة له (`source`). */
+export async function loadLiveCorrections(where: { target?: string; source?: string }, conn: Conn = db): Promise<VatCorrectionRow[]> {
+  const conds = [isNull(vatCorrections.voidedAt)];
+  if (where.target) conds.push(eq(vatCorrections.targetPeriod, where.target));
+  if (where.source) conds.push(eq(vatCorrections.sourcePeriod, where.source));
+  const rows = await conn.select().from(vatCorrections).where(and(...conds)).orderBy(vatCorrections.createdAt);
+  return rows.map(correctionRow);
 }
 
 /** الإقرارُ القائم (غير المتراجَع عنه) لربع. */
@@ -365,7 +399,16 @@ export async function loadVatReturn(period: VatPeriod, conn: Conn = db): Promise
   const previous = period.kind === "quarter" ? await loadVatFiling(previousQuarter(quarter), conn) : null;
   const carriedIn = previous && previous.creditDisposition === "CARRY" && previous.netMinor < 0 ? -previous.netMinor : 0;
 
-  const result = computeVatReturn({ invoices: invoiceRows, txs: rows, cashSalesGrossMinor: cashTotal, carriedInMinor: carriedIn });
+  /* تصحيحاتُ الفترات السابقة تُطبَّق في الإقرار الربعيّ — كالرصيد المرحَّل، لا في شهرٍ منه */
+  const corrections = period.kind === "quarter" ? await loadLiveCorrections({ target: periodKey(quarter) }, conn) : [];
+  const result = computeVatReturn({
+    invoices: invoiceRows, txs: rows, cashSalesGrossMinor: cashTotal, carriedInMinor: carriedIn,
+    corrections: {
+      outputVatMinor: corrections.filter((c) => c.side === "OUTPUT").reduce((s, c) => s + c.vatMinor, 0),
+      inputVatMinor: corrections.filter((c) => c.side === "INPUT").reduce((s, c) => s + c.vatMinor, 0),
+      count: corrections.length,
+    },
+  });
 
   const byMonth: VatMonthSlice[] = months.length < 2 ? [] : months.map((month) => {
     const r = computeVatReturn({
@@ -413,6 +456,7 @@ export async function loadVatReturn(period: VatPeriod, conn: Conn = db): Promise
       vatShareMinor: notes?.vat_share ?? 0,
       unknownMinor: (notes?.amount ?? 0) - (notes?.known_base ?? 0),
     },
+    corrections,
   };
 }
 
@@ -731,6 +775,8 @@ export async function fileVatReturn(input: FileVatReturnInput, actorId: string, 
         cash: view.cash,
         invoices: view.invoices.filter((i) => i.included).map((i) => ({ id: i.id, vatMinor: i.vatUsedMinor, by: i.choice === true ? "إقرار" : "آلة" })),
         txs: view.txs.filter((x) => x.included).map((x) => ({ id: x.id, vatMinor: x.vatMinor, direction: x.direction })),
+        /* تصحيحاتُ الفترات السابقة كما طُبّقت — ومؤثِّرُ 122 يُقفلها بعد هذا */
+        corrections: view.corrections.map((c) => ({ id: c.id, source: c.sourcePeriod, side: c.side, origin: c.origin, vatMinor: c.vatMinor })),
       },
       filedById: actorId,
     }).returning();
@@ -740,6 +786,7 @@ export async function fileVatReturn(input: FileVatReturnInput, actorId: string, 
         الفترة: row.periodKey, "يوم التقديم": row.filedOn, المرجع: row.reference,
         "ضريبة المخرجات (هللة)": row.outputVatMinor, "ضريبة المدخلات (هللة)": row.inputVatMinor,
         "رصيد مرحّل (هللة)": row.carriedInMinor, "الصافي (هللة)": row.netMinor,
+        ...(r.corrections.count > 0 ? { "تصحيحات فترات سابقة (هللة)": r.corrections.netMinor } : {}),
         "الرصيد الدائن": row.creditDisposition,
       },
     }, t);
@@ -760,6 +807,13 @@ export async function voidVatFiling(periodKeyRaw: string, reason: string, actorI
     if (filing.creditDisposition === "CARRY") {
       const next = await loadVatFiling(nextQuarter(period), t);
       if (next) throw new VatChoiceRefused("رُحّل رصيد هذا الإقرار إلى إقرار الربع التالي المقدَّم. تراجع عن ذلك الإقرار أولاً");
+    }
+    /* تصحيحٌ قائم لهذا الإقرار في إقرارٍ لاحق قائمٌ على لقطته — يُلغى أوّلاً، ولا يبقى يتيماً */
+    const dependents = await loadLiveCorrections({ source: periodKey(period) }, t);
+    if (dependents.length > 0) {
+      throw new VatChoiceRefused(
+        `لهذا الإقرار ${dependents.length === 1 ? "تصحيح مسجّل" : `${dependents.length} تصحيحات مسجّلة`} في إقرار ${[...new Set(dependents.map((d) => d.targetPeriod))].join(" و")}. ألغِها أولاً`,
+      );
     }
     await t.update(vatFilings)
       .set({ voidedAt: sql`now()`, voidedById: actorId, voidReason: reason })

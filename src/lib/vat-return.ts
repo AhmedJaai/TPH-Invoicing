@@ -258,6 +258,11 @@ export interface VatReturn {
   zeroRated: { count: number; totalMinor: number };
   /** رصيدٌ دائنٌ مرحَّل من الفترة السابقة — موجبٌ يُنقص المستحقّ. */
   carriedInMinor: number;
+  /**
+   * تصحيحاتُ الفترات السابقة المطبَّقة في هذا الإقرار (`vat_corrections`، خانة ١٤) — خارجَ
+   * مخرجات الفترة ومدخلاتها، وأثرُها `netMinor` (مخرجات − مدخلات) في المستحقّ.
+   */
+  corrections: { outputVatMinor: number; inputVatMinor: number; netMinor: number; count: number };
   /** موجبٌ: يُسدَّد. سالبٌ: رصيدٌ لك يُستردّ أو يُرحَّل. */
   netMinor: number;
 }
@@ -269,6 +274,8 @@ export interface VatReturnInput {
   cashSalesGrossMinor?: number;
   /** رصيدٌ دائنٌ رُحِّل من إقرار الفترة السابقة المقدَّم. */
   carriedInMinor?: number;
+  /** تصحيحاتُ فتراتٍ سابقة تُطبَّق في هذا الإقرار — غيابُها لا تصحيح. */
+  corrections?: { outputVatMinor: number; inputVatMinor: number; count: number };
 }
 
 export function computeVatReturn(input: VatReturnInput): VatReturn {
@@ -278,6 +285,8 @@ export function computeVatReturn(input: VatReturnInput): VatReturn {
   const zero = input.invoices.filter((i) => i.vatMinor === 0);
   const cashGross = input.cashSalesGrossMinor ?? 0;
   const carriedIn = input.carriedInMinor ?? 0;
+  const corr = input.corrections ?? { outputVatMinor: 0, inputVatMinor: 0, count: 0 };
+  const corrNet = corr.outputVatMinor - corr.inputVatMinor;
 
   let outGross = 0, outCount = 0;
   let bankVat = 0, bankVatCount = 0;
@@ -328,7 +337,8 @@ export function computeVatReturn(input: VatReturnInput): VatReturn {
     },
     zeroRated: { count: zero.length, totalMinor: zero.reduce((s, i) => s + i.totalMinor, 0) },
     carriedInMinor: carriedIn,
-    netMinor: outputVat - inputTotal - carriedIn,
+    corrections: { outputVatMinor: corr.outputVatMinor, inputVatMinor: corr.inputVatMinor, netMinor: corrNet, count: corr.count },
+    netMinor: outputVat - inputTotal - carriedIn + corrNet,
   };
 }
 

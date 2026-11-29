@@ -228,6 +228,8 @@ export const ACTION_LABEL: Record<AuditAction | LegacyAction, string> = {
   VAT_INVOICE_CHOSEN: "اعتماد فاتورة في خصم الضريبة",
   VAT_RETURN_FILED: "تقديم إقرار الضريبة",
   VAT_FILING_VOIDED: "تراجع عن تسجيل تقديم الإقرار",
+  VAT_CORRECTION_CREATED: "سجّل تصحيحاً لإقرار سابق",
+  VAT_CORRECTION_VOIDED: "ألغى تصحيحاً لإقرار سابق",
   VAT_CASH_SALES_SET: "مبيعات النقد في إقرار الضريبة",
   VAT_RETURN_EXPORTED: "تنزيل سجلّ إقرار الضريبة",
   /* قيودٌ قديمة كُتبت قبل أن يكون لها اسم */
