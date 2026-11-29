@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { DownloadButton } from "@/components/download-button";
 import { Suspense, Fragment } from "react";
-import { inArray, sql } from "drizzle-orm";
+import { inArray, isNull, sql } from "drizzle-orm";
 import { ArrowDownLeft, ArrowUpRight, Banknote, CalendarClock, CircleCheck, ClipboardList, FileWarning, Landmark, Receipt, SearchCheck, TriangleAlert } from "lucide-react";
 import { db } from "@/db";
 import { currentUser } from "@/lib/session";
@@ -17,6 +17,8 @@ import { loadCashCustody } from "@/services/app-settings.service";
 import { SectionBoundary } from "@/components/ui-client";
 import { WhyNumber } from "@/components/why-number";
 import { FiledQuartersSection } from "@/components/vat-compare";
+import { VatCorrectionsSection } from "@/components/vat-corrections";
+import { correctionTarget } from "@/lib/vat-correction";
 import { DAY, INVOICE, TRANSACTION, countNoun, countNounGen } from "@/lib/arabic";
 import { INPUT_VAT_LABEL } from "@/lib/accountant-pack";
 import { currentMonthRiyadh, daysSinceRiyadh, formatDay, formatMonth, todayInRiyadh } from "@/lib/riyadh-time";
@@ -27,7 +29,7 @@ import {
 import { formatRiyals } from "@/lib/money";
 import { loadVatReturn, type VatInvoiceRow, type VatMonthSlice, type VatTxRow } from "@/services/vat-return.service";
 import { T } from "@/components/i18n/t";
-import { suppliers as suppliersTable } from "@/db/schema";
+import { suppliers as suppliersTable, vatFilings } from "@/db/schema";
 import { WhatsAppLink } from "@/components/pay-run-planner";
 import { whatsappHref } from "@/lib/supplier-edit";
 import { buildTaxInvoiceRequest } from "@/lib/vat-request";
@@ -76,6 +78,15 @@ export default async function VatPage({ searchParams }: { searchParams: Promise<
   if (!quarters.some((p) => periodKey(p) === periodKey(quarter))) quarters.push(quarter);
 
   const { result: r, filing } = view;
+  /* إقرارٌ قُدّم: خطؤه يُصحَّح في أوّل إقرارٍ مفتوحٍ بعده — فيُدلّ عليه */
+  const correctIn = filing && period.kind === "quarter"
+    ? periodKey(correctionTarget(quarter, new Set((await db.select({ k: vatFilings.periodKey }).from(vatFilings).where(isNull(vatFilings.voidedAt))).map((f) => f.k))))
+    : null;
+  const correctLink = correctIn && (
+    <a href={`/close/vat?period=${correctIn}#corrections`} className="mt-2 block font-bold underline underline-offset-2">
+      صحّحه في إقرار {quarterLabel(parseVatPeriod(correctIn) as VatQuarter)}
+    </a>
+  );
   /* نقدُ فودكس الذي لم يُكتب — يُقال قبل التقديم وبعده، لا «للمقارنة» في آخر الصفحة وحدها */
   const [foodicsCashBy, custody] = await Promise.all([loadFoodicsCashByMonth(view.cash.map((c) => c.month)), loadCashCustody()]);
   const cashGaps = untypedFoodicsCash(view.cash, foodicsCashBy);
@@ -242,11 +253,12 @@ export default async function VatPage({ searchParams }: { searchParams: Promise<
               >
                 <T s="ضريبة المخرجات {0} وضريبة المدخلات {1}{2}{3}{4}.{5}" a={[riyalsText(filing.outputVatMinor), riyalsText(filing.inputVatMinor), filing.carriedInMinor > 0 && ` ورصيد مرحّل ${riyalsText(filing.carriedInMinor)}`, filing.creditDisposition === "CARRY" && "، ورُحّل الرصيد إلى الربع التالي", filing.creditDisposition === "REFUND" && "، وطُلب استرداد الرصيد", r.netMinor === filing.netMinor
                   ? " والحساب اليوم مطابق لما قُدّم."
-                  : ` والحساب اليوم ${riyalsText(Math.abs(r.netMinor))}${r.netMinor < 0 ? " رصيداً لصالحك" : ""}، والفرق ${riyalsText(Math.abs(r.netMinor - filing.netMinor))} سببه تغييرات بعد التقديم (فاتورة رُفعت أو صُحّحت، أو تغيّر تصنيف حركة). راجع المحاسب، فقد يلزم تصحيح في إقرار لاحق.`]} /></Callout>
+                  : ` والحساب اليوم ${riyalsText(Math.abs(r.netMinor))}${r.netMinor < 0 ? " رصيداً لصالحك" : ""}، والفرق ${riyalsText(Math.abs(r.netMinor - filing.netMinor))} سببه تغييرات بعد التقديم (فاتورة رُفعت أو صُحّحت، أو تغيّر تصنيف حركة). راجع المحاسب، فقد يلزم تصحيح في إقرار لاحق.`]} />{r.netMinor !== filing.netMinor && correctLink}</Callout>
             )}
             {filing && cashGaps.length > 0 && (
               <Callout tone="warn" icon={TriangleAlert} title={`قُدّم الإقرار بلا نقد فودكس: ضريبة نحو ${riyalsText(cashGapVat)} خارجه`}>
                 <T s="سجّل فودكس مبيعات نقدية لم تُكتب في «نقد لم يُودَع»: {0}. إن لم تودعها في الحساب فضريبتها مستحقة. راجع المحاسب لتصحيحها في الإقرار القادم أو بإقرار معدّل." a={[cashGapText]} />
+                {correctLink}
               </Callout>
             )}
             {whole && !filing && quarterEnded && (
@@ -343,6 +355,15 @@ export default async function VatPage({ searchParams }: { searchParams: Promise<
               <T s="المبيعات هنا هي ما وصل إلى البنك: تسويات الشبكة وما أضفته من المبالغ الداخلة{0}. يُقدَّم الإقرار نفسه في بوابة الهيئة، وهذه الصفحة تعرض حسابه فقط." a={[r.output.cashGrossMinor > 0 ? "، ومعها النقد الذي أدخلته" : ". والنقد الذي لم يُودَع لا يظهر في الكشف، فأدخله في «نقد لم يُودَع» أدناه"]} /></Callout>
           </div>
 
+          {/* ── تصحيحاتُ الفترات السابقة: ما يُقترح من إقرارٍ قُدّم قبله، وما سُجّل فيه ── */}
+          {whole && (
+            <SectionBoundary what="تصحيحات الفترات السابقة">
+              <Suspense fallback={null}>
+                <VatCorrectionsSection quarter={quarter} />
+              </Suspense>
+            </SectionBoundary>
+          )}
+
           {/* ── الحساب سطراً سطراً ── */}
           <Section title="كيف حُسب الرقم" icon={CalendarClock}>
             <Card padded={false}>
@@ -364,6 +385,13 @@ export default async function VatPage({ searchParams }: { searchParams: Promise<
                 <Line label="− ضريبة حركات اخترتها من الكشف" hint={countNoun(r.input.selected.count, TRANSACTION)} gross={r.input.selected.count > 0 ? r.input.selected.grossMinor : undefined} minor={-r.input.selected.vatMinor} />
                 {r.carriedInMinor > 0 && view.carriedFrom && (
                   <Line label="− رصيد دائن مرحّل" hint={`من ${quarterLabel(view.carriedFrom)}`} minor={-r.carriedInMinor} />
+                )}
+                {r.corrections.count > 0 && (
+                  <Line
+                    label={r.corrections.netMinor >= 0 ? "+ تصحيحات من فترات سابقة" : "− تصحيحات من فترات سابقة"}
+                    hint={`${r.corrections.count === 1 ? "سطر واحد" : `${r.corrections.count} أسطر`} في «تصحيحات الفترات السابقة»، وخانتها 14`}
+                    minor={r.corrections.netMinor}
+                  />
                 )}
                 <div className="flex items-center justify-between gap-3 bg-sunken/60 px-4 py-3 font-bold sm:px-5">
                   <dt>{r.netMinor >= 0 ? "= المستحق للهيئة" : "= رصيد لصالحك"}</dt>
@@ -685,6 +713,7 @@ function formBoxes(r: Awaited<ReturnType<typeof loadVatReturn>>["result"]): Form
     { key: "1", label: "1 · المبيعات الخاضعة للنسبة الأساسية", amountMinor: r.output.netMinor, vatMinor: r.output.vatMinor },
     { key: "7", label: "7 · المشتريات المحلية الخاضعة للنسبة الأساسية", amountMinor: r.input.baseMinor, vatMinor: r.input.totalMinor },
     ...(r.zeroRated.count > 0 ? [{ key: "10", label: "10–11 · مشتريات بلا ضريبة (صفرية أو معفاة، ويصنّفها المحاسب)", amountMinor: r.zeroRated.totalMinor, vatMinor: null }] : []),
+    ...(r.corrections.count > 0 ? [{ key: "14", label: "14 · تصحيحات من الفترة السابقة (بين ±5,000 ريال)", amountMinor: null, vatMinor: r.corrections.netMinor }] : []),
     ...(r.carriedInMinor > 0 ? [{ key: "15", label: "15 · ضريبة مرحّلة من فترات سابقة", amountMinor: null, vatMinor: r.carriedInMinor }] : []),
     { key: "16", label: r.netMinor >= 0 ? "16 · صافي الضريبة المستحقة" : "16 · صافي الضريبة (رصيد لصالحك)", amountMinor: null, vatMinor: Math.abs(r.netMinor) },
   ];

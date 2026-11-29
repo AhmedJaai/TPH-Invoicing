@@ -46,7 +46,11 @@ function nowOf(view: VatReturnView): QuarterNow {
     inputBaseMinor: r.input.baseMinor,
     parts: { invoicesMinor: r.input.invoices.vatMinor, feesMinor: r.input.bankVat.vatMinor, selectedMinor: r.input.selected.vatMinor },
     invoices: view.invoices.filter((i) => i.included).map((i) => ({ id: i.id, vatMinor: i.vatUsedMinor })),
-    txs: view.txs.filter((x) => x.included).map((x) => ({ id: x.id, vatMinor: x.vatMinor, direction: x.direction, label: x.label, day: x.day })),
+    txs: view.txs.filter((x) => x.included).map((x) => ({
+      id: x.id, vatMinor: x.vatMinor, direction: x.direction, day: x.day,
+      /* ضريبةُ الرسم اسمُها بابُها — «جهة بلا اسم» لا تقول للمحاسب شيئاً */
+      label: x.category === "BANK_VAT" || x.category === "POS_VAT" ? x.categoryLabel : x.label,
+    })),
   };
 }
 
