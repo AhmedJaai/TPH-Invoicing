@@ -157,11 +157,11 @@ export function FlowStep({
 /* ─────────────── الجوابُ أوّلاً: ما الجاهز، وما يحتاجك ─────────────── */
 
 const ISSUE_CHIP: Record<FlowIssue, string> = {
-  OPENING: "رصيده الافتتاحي غير معروف",
-  PURCHASES: "كمية مشترياته غير معروفة",
-  DUPLICATE: "استلامه ينتظر قرارك",
+  OPENING: "الرصيد الافتتاحي غير معروف",
+  PURCHASES: "كمية المشتريات غير معروفة",
+  DUPLICATE: "استلام ينتظر قرارك",
   RECIPE: "لا وصفة تستخدمه",
-  BELOW_ZERO: "متوقعه تحت الصفر",
+  BELOW_ZERO: "المتوقع تحت الصفر",
 };
 
 function FlowAnswer({ triage, outside, bulk }: {
@@ -197,7 +197,7 @@ function FlowAnswer({ triage, outside, bulk }: {
         <ul className="mt-3 flex flex-wrap gap-1.5" aria-label="ما يحتاجك">
           {FLOW_ISSUES.filter((i) => triage.byIssue[i] > 0).map((i) => (
             <li key={i} className="rounded-lg bg-warn-bg px-2.5 py-1 text-[12px] leading-relaxed text-ink-soft">
-              <T s="{0} {1}" a={[<span key="0" className="nums font-bold text-warn">{countNoun(triage.byIssue[i], PRODUCT)}</span>, ISSUE_CHIP[i]]} />
+              <T s="{0}: {1}" a={[<span key="0" className="nums font-bold text-warn">{countNoun(triage.byIssue[i], PRODUCT)}</span>, ISSUE_CHIP[i]]} />
             </li>
           ))}
           {outside.late > 0 && (
@@ -263,7 +263,7 @@ function CategorySection({ group: g, openAll, ctx }: { group: FlowGroup<StepRow>
         {g.needs.length > 0 ? (
           <span className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-warn-bg px-2.5 py-1 text-[12px] font-bold text-warn">
             <TriangleAlert className="h-3.5 w-3.5" strokeWidth={2} aria-hidden />
-            <T s="{0} يحتاجك" a={[<span key="0" className="nums">{g.needs.length}</span>]} />
+            <span><T s="{0} يحتاجك" a={[<span key="0" className="nums">{g.needs.length}</span>]} /></span>
           </span>
         ) : (
           <span className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-ok-bg px-2.5 py-1 text-[12px] font-bold text-ok">
@@ -289,7 +289,7 @@ function CategorySection({ group: g, openAll, ctx }: { group: FlowGroup<StepRow>
           <details open={openAll || g.needs.length === 0} className={`group/ready ${g.needs.length > 0 ? "border-t border-line-soft" : ""}`}>
             <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 px-4 text-xs font-bold text-ink-soft [&::-webkit-details-marker]:hidden sm:px-5">
               <Check className="h-3.5 w-3.5 text-ok" strokeWidth={2.5} aria-hidden />
-              <T s="جاهز للعدّ ({0})" a={[<span key="0" className="nums">{g.settled.length}</span>]} />
+              <span><T s="جاهز للعدّ ({0})" a={[<span key="0" className="nums">{g.settled.length}</span>]} /></span>
               <ChevronDown className="ms-auto h-3.5 w-3.5 transition-transform group-open/ready:rotate-180" strokeWidth={2} aria-hidden />
             </summary>
             <ul className="divide-y divide-line-soft border-t border-line-soft">
@@ -315,7 +315,7 @@ function RowTitle({ row }: { row: StepRow }) {
       <div className="mt-1 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
         <span className="text-[11px] font-medium text-muted"><T s="بوحدة {0}" a={[row.unitLabel]} /></span>
         <p className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-bold ${bad ? "bg-warn-bg text-warn" : "bg-accent-soft text-accent"}`}>
-          <T s="{0}المتوقع على الرف:{1}" a={[<Equal key="0" className="h-3.5 w-3.5" strokeWidth={2.5} aria-hidden />, <span key="1" className={row.expected === null ? "" : "nums"}>{row.expected ?? "غير معروف"}</span>]} />
+          <T s="{0}المتوقع على الرف:{1}" a={[<Equal key="0" className="h-3.5 w-3.5" strokeWidth={2.5} aria-hidden />, row.expected === null ? <span key="1">غير معروف</span> : <bdi key="1" dir="ltr" className="nums">{row.expected}</bdi>]} />
         </p>
       </div>
     </div>
@@ -370,7 +370,7 @@ function NeedRow({ row, issues, ctx }: { row: StepRow; issues: FlowIssue[]; ctx:
   );
 }
 
-function issueLine(i: Exclude<FlowIssue, "DUPLICATE">, row: StepRow): { title: string; hint: string } {
+function issueLine(i: Exclude<FlowIssue, "DUPLICATE">, row: StepRow): { title: ReactNode; hint: string } {
   switch (i) {
     case "OPENING":
       return { title: "الرصيد الافتتاحي غير معروف", hint: "لا جرد سابق ولا رصيد مُدخل" };
@@ -380,7 +380,7 @@ function issueLine(i: Exclude<FlowIssue, "DUPLICATE">, row: StepRow): { title: s
       return { title: "الاستهلاك المتوقع غير معروف", hint: "لا توجد وصفة تستخدمه" };
     case "BELOW_ZERO":
       return {
-        title: `المتوقع تحت الصفر: ${row.expected ?? "غير معروف"}`,
+        title: <T s="المتوقع تحت الصفر: {0}" a={[<bdi key="0" dir="ltr" className="nums">{row.expected}</bdi>]} />,
         hint: "وهذا لا يكون: صُرف أكثر مما كان على الرف ودخل. غالباً رصيد افتتاحي أو شراء لم يُسجَّل، فصحّحه في خانته قبل العدّ",
       };
   }
@@ -393,7 +393,7 @@ function SettledRow({ row, ctx }: { row: StepRow; ctx: RowContext }) {
     <details open={editing} className="group/row">
       <summary className="flex min-h-12 cursor-pointer list-none items-center gap-3 px-4 py-2 [&::-webkit-details-marker]:hidden sm:px-5">
         <span className="min-w-0 flex-1 text-[13px] font-medium leading-snug [overflow-wrap:anywhere]">{row.productName}</span>
-        <span className="nums shrink-0 text-[13px] font-bold text-ink">{row.expected}</span>
+        <bdi dir="ltr" className="nums shrink-0 text-[13px] font-bold text-ink">{row.expected}</bdi>
         <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted transition-transform group-open/row:rotate-180" strokeWidth={2} aria-hidden />
       </summary>
       <div className="px-4 pb-3.5 sm:px-5">
@@ -414,7 +414,7 @@ function EquationFold({ row, ctx }: { row: StepRow; ctx: RowContext }) {
     <details className="group/eq mt-2">
       <summary className="inline-flex min-h-11 cursor-pointer list-none items-center gap-1.5 text-xs font-medium text-ink-soft hover:text-ink [&::-webkit-details-marker]:hidden">
         <ChevronDown className="h-3.5 w-3.5 transition-transform group-open/eq:rotate-180" strokeWidth={2} aria-hidden />
-        المعادلة كاملة{receipts.length > 0 ? <T s=" والاستلامات ({0})" a={[<span key="0" className="nums">{receipts.length}</span>]} /> : null}
+        <span>المعادلة كاملة{receipts.length > 0 ? <T s=" والاستلامات ({0})" a={[<span key="0" className="nums">{receipts.length}</span>]} /> : null}</span>
       </summary>
       <EquationTerms row={row} ctx={ctx} />
       {receipts.length > 0 && <ReceiptList receipts={receipts} canEdit={ctx.canEdit} />}
