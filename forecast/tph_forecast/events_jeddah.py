@@ -115,6 +115,7 @@ EVENTS: list[tuple[str, str, str, str]] = [
     ("2026-11-28", "bigmatch", "مباراة للهلال أو النصر", "https://www.espn.com/soccer/team/fixtures/_/id/929/al-hilal"),
     ("2026-11-28", "football", "التعاون × الأهلي", "https://www.espn.com/soccer/team/fixtures/_/id/8346/al-ahli"),
     ("2026-12-03", "bigmatch", "مباراة للهلال أو النصر", "https://www.espn.com/soccer/team/fixtures/_/id/929/al-hilal"),
+    ("2026-12-03", "concert", "MDLBEAST: كارل كوكس — أونكس أرينا", "https://www.factmagazines.com/saudi-arabia/jeddah/carl-cox-jeddah-december-2026"),
     ("2026-12-04", "football", "الاتحاد × الخليج · الفيصلي × الأهلي", "https://www.espn.com/soccer/team/fixtures/_/id/2276/al-ittihad"),
     ("2026-12-04", "bigmatch", "مباراة للهلال أو النصر", "https://www.espn.com/soccer/team/fixtures/_/id/817/al-nassr"),
     ("2026-12-07", "bigmatch", "مباراة للهلال أو النصر", "https://www.espn.com/soccer/team/fixtures/_/id/929/al-hilal"),
