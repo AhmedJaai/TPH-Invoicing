@@ -57,6 +57,8 @@ export function InvoiceMerge({ current, twin }: { current: Side; twin: Side }) {
   /* الإلغاءُ ممكنٌ للمالك في شهرٍ مفتوح — وإلّا يبقى رصيداً ويُسأل عنه في «يحتاج قرارك» */
   const voidable = Boolean(preview?.canVoid) && (preview?.closedMonths.length ?? 0) === 0;
   const choice = dups.length > 0 && voidable ? handPayments : "keep";
+  /* إقرارٌ قُدّم وفيه ضريبةُ الساقطة — فالدمجُ ممنوع، ويُقال لماذا مكانَ الزرّ */
+  const refused = Boolean(preview?.filedVatPeriod);
 
   async function openPanel() {
     setOpen(true);
@@ -96,9 +98,12 @@ export function InvoiceMerge({ current, twin }: { current: Side; twin: Side }) {
 
   return (
     <div className="mt-2 w-full rounded-xl border border-line bg-raised p-4 text-xs text-ink shadow-raised">
+      {/* الدمجُ الممنوع لا يُعرض كأنّه ممكن: السببُ وحده، بلا «تُحذف» ولا سؤالٍ عن الورقة */}
+      {refused ? null : (
+      <>
       <p className="leading-relaxed text-ink-soft">
-        يبقى القيد الأقدم <bdi className="nums font-bold text-ink">{kept.number}</bdi> بسداده وحوالته،
-        وتُحذف <bdi className="nums font-bold text-ink">{dropped.number}</bdi>
+        يبقى القيد الأقدم <bdi className="nums whitespace-nowrap font-bold text-ink">{kept.number}</bdi> بسداده وحوالته،
+        وتُحذف <bdi className="nums whitespace-nowrap font-bold text-ink">{dropped.number}</bdi>
         {dups.length > 0 ? "." : "، ويعود ما خُصّص لها رصيداً للمورّد."}
       </p>
       {dups.length > 0 && (
@@ -152,7 +157,7 @@ export function InvoiceMerge({ current, twin }: { current: Side; twin: Side }) {
                 disabled={s.virtual && !(s.id === kept.id ? dropped : kept).virtual}
               />
               <span className="min-w-0 flex-1">
-                <span className="block truncate font-bold" dir="auto" title={s.fileName}>{s.fileName}</span>
+                <span className="block break-all font-bold" dir="auto">{s.fileName}</span>
                 <span className="mt-0.5 block text-[11px] text-muted">
                   {s.virtual ? "سطر من كشف المورّد بلا ملف، فلا يُختار ورقة" : s.older ? "ورقة القيد الأقدم" : "ورقة النسخة الأحدث"}
                 </span>
@@ -173,21 +178,23 @@ export function InvoiceMerge({ current, twin }: { current: Side; twin: Side }) {
         </div>
       </fieldset>
       <p className="mt-3 text-[11px] leading-relaxed text-muted">الورقة الأخرى ترفض وتبقى في الدرايف كما هي، وكل ذلك في سجل التدقيق.</p>
+      </>
+      )}
       {preview?.filedVatPeriod && (
-        <p role="status" className="mt-3 rounded-lg border border-warn/30 bg-warn-bg px-3 py-2.5 leading-relaxed text-warn">
+        <p role="status" className="rounded-lg border border-warn/30 bg-warn-bg px-3 py-2.5 leading-relaxed text-warn">
           <T s="ضريبة {0} خُصمت في إقرار {1} الذي قُدّم، وهي دليل ذلك الخصم، فلا تُدمج. إن كان الإقرار خطأً فتراجع عن تسجيل تقديمه أولاً." a={[<bdi key="0" className="nums font-bold">{dropped.number}</bdi>, <bdi key="1" className="nums">{preview.filedVatPeriod}</bdi>]} />
         </p>
       )}
       <div className="mt-3 flex flex-wrap items-center gap-2">
         {/* معاينةٌ فشلت لا تبقى «يحسب…» كأنّها تعمل — الزرُّ يعيدها */}
-        {preview?.filedVatPeriod ? null : !preview && error ? (
+        {refused ? null : !preview && error ? (
           <button type="button" onClick={() => void openPanel()} className={buttonClass("primary", "sm")}>أعد المحاولة</button>
         ) : (
           <button type="button" onClick={run} disabled={busy || !preview} aria-busy={busy || !preview} className={buttonClass("primary", "sm")}>
             {busy ? "يدمج…" : !preview ? "يحسب…" : `احذف ${dropped.number} وأبقِ ${kept.number}`}
           </button>
         )}
-        <button type="button" onClick={() => setOpen(false)} disabled={busy} className={buttonClass("quiet", "sm")}>تراجع</button>
+        <button type="button" onClick={() => setOpen(false)} disabled={busy} className={buttonClass("quiet", "sm")}>{refused ? "أغلق" : "تراجع"}</button>
         {error && <span role="alert" className="text-danger">{error}</span>}
       </div>
     </div>

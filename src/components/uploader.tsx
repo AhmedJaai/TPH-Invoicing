@@ -407,7 +407,7 @@ function Field({
         onChange={(e) => onChange(e.target.value)}
         type={type}
         inputMode={inputMode}
-        placeholder={placeholder ?? "لم يُقرأ، فاكتبه من الورقة"}
+        placeholder={placeholder ?? "اكتبه من الورقة"}
         aria-describedby={weak ? `${id}-weak` : undefined}
         dir="auto"
         className={`nums mt-1.5 placeholder:font-sans ${fieldClass("md")} ${weak ? "border-warn! bg-warn-bg/40!" : ""}`}
@@ -1666,7 +1666,7 @@ function Row({
           {tone === "ok"
             ? <CircleCheck className="h-4 w-4 shrink-0 text-ok" strokeWidth={2} aria-hidden />
             : <FileText className="h-4 w-4 shrink-0 text-muted" strokeWidth={2} aria-hidden />}
-          <bdi dir="ltr" className="truncate" title={name}>{name}</bdi>
+          <bdi dir="auto" className="min-w-0 [overflow-wrap:anywhere]">{name}</bdi>
         </p>
         <span className="flex items-center gap-2">
           <Steps at={steps} />
@@ -1778,7 +1778,7 @@ function ReviewCard({
               {KIND_LABEL[r.documentKind] ?? r.documentKind}
             </span>
           )}
-          <bdi dir="ltr" className="truncate font-mono text-xs text-ink-soft" title={item.fileName}>{item.fileName}</bdi>
+          <bdi dir="auto" className="min-w-0 font-mono text-xs text-ink-soft [overflow-wrap:anywhere]">{item.fileName}</bdi>
         </div>
         <span className="flex items-center gap-2">
           <Steps at={["done", item.archiving ? "done" : "current", item.archiving ? "current" : "todo"]} />
