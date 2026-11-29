@@ -548,6 +548,10 @@ export async function addAdjustment(input: { employeeId: string; month: string; 
   if (!(input.amountMinor > 0)) throw new PayrollRefused("اكتب المبلغ رقماً أكبر من صفر.");
   return db.transaction(async (t) => {
     await assertEmployee(t, input.employeeId);
+    /* حدُّ الرصيد والنسبة يُقرأ ثمّ يُكتب: نقرتان متزامنتان كانتا تمرّان معاً فوق الحدّ — كما في `approveOvertime` */
+    if (input.kind === "LOAN_REPAYMENT" || input.kind === "FINE") {
+      await t.select({ id: employees.id }).from(employees).where(eq(employees.id, input.employeeId)).for("update");
+    }
     if (input.kind === "LOAN_REPAYMENT") {
       const balance = (await loadLoanBalances(t)).get(input.employeeId) ?? 0;
       if (input.amountMinor > balance) throw new PayrollRefused(balance > 0 ? "القسط أكبر من رصيد سلفه." : "لا سلفة عليه لتُسدَّد. سجّل السلفة أولاً.");
