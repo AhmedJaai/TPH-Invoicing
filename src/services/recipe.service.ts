@@ -13,10 +13,11 @@
  */
 import { NotFound } from "@/lib/domain-error";
 import { RECIPE, countNoun, countNounGen } from "@/lib/arabic";
-import { and, asc, desc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { products, recipeIngredients, recipeVersions, recipes } from "@/db/schema";
-import { recordAudit } from "@/lib/audit";
+import { recordAudit, recordAudits } from "@/lib/audit";
+import { createId } from "@/lib/id";
 import { isStoredUnit, type StoredUnit } from "@/lib/unit-conversion";
 import { RECIPE_EPOCH, type RecipeVersionInput } from "@/lib/inventory/recipe";
 import { MAX_PREP_LOSS_BP } from "@/lib/inventory/consumption";
@@ -103,40 +104,80 @@ export function previousDay(date: string): string {
  * حُسب بها — وهو ما تمنعه هذه الطبقةُ كلُّها.
  */
 export async function saveRecipeVersion(input: SaveVersionInput, conn: Conn = db): Promise<SaveVersionResult> {
-  if (!DATE.test(input.effectiveFrom)) throw new Error("اكتب تاريخ بدء السريان بصيغة YYYY-MM-DD");
-  validateDraft(input.ingredients);
+  const [r] = await saveRecipeVersions([input], conn);
+  if ("error" in r) throw new Error(r.error);
+  return r;
+}
 
-  return conn.transaction(async (tx) => {
-    const [menu] = await tx
+/**
+ * نسخٌ كثيرة بالقاعدة نفسِها في عشرة استعلاماتٍ لا في عشرةٍ لكلّ نسخة.
+ *
+ * استيرادُ الكتالوج يكتب خمسين وصفة، وكانت كلُّ واحدةٍ اثني عشر ذهاباً إلى
+ * القاعدة — فبلغ الاستيرادُ دقيقتين على اتّصالٍ بعيد. والشروطُ هي هي، تُفحَص
+ * لكلّ نسخةٍ قبل الكتابة: ما سقط منها يرجع بسببه في موضعه ولا يُكتب، والباقي يُكتب.
+ */
+export async function saveRecipeVersions(
+  inputs: readonly SaveVersionInput[],
+  conn: Conn = db,
+): Promise<(SaveVersionResult | { error: string })[]> {
+  const results: (SaveVersionResult | { error: string } | null)[] = inputs.map((input) => {
+    if (!DATE.test(input.effectiveFrom)) return { error: "اكتب تاريخ بدء السريان بصيغة YYYY-MM-DD" };
+    try {
+      validateDraft(input.ingredients);
+    } catch (e) {
+      return { error: (e as Error).message };
+    }
+    return null;
+  });
+  /* الصنفُ الواحد لا يُكتب له نسختان في دفعةٍ واحدة — الثانيةُ تُردّ */
+  const seenMenu = new Set<string>();
+  inputs.forEach((input, i) => {
+    if (results[i]) return;
+    if (seenMenu.has(input.menuProductId)) results[i] = { error: "الصنف مذكور مرتين في الدفعة نفسها" };
+    seenMenu.add(input.menuProductId);
+  });
+  const pendingIdx = () => inputs.map((_, i) => i).filter((i) => results[i] === null);
+  if (pendingIdx().length === 0) return results as (SaveVersionResult | { error: string })[];
+
+  await conn.transaction(async (tx) => {
+    const menuIds = pendingIdx().map((i) => inputs[i].menuProductId);
+    const menus = await tx
       .select({ id: products.id, nameAr: products.nameAr })
       .from(products)
-      .where(eq(products.id, input.menuProductId))
-      .limit(1);
-    if (!menu) throw new Error("الصنف المباع غير موجود");
-
-    /* الصنفُ الذي له وصفةٌ صنفُ قائمة — يُوسَم صراحةً لا يُستنتَج */
-    await tx.update(products).set({ isMenuItem: true, updatedAt: new Date() }).where(eq(products.id, menu.id));
-
-    let [recipe] = await tx
-      .select({ id: recipes.id })
-      .from(recipes)
-      .where(eq(recipes.productId, menu.id))
-      .limit(1);
-
-    let created = false;
-    if (!recipe) {
-      const [row] = await tx
-        .insert(recipes)
-        .values({ productId: menu.id, createdById: input.actorId })
-        .returning({ id: recipes.id });
-      recipe = row;
-      created = true;
+      .where(inArray(products.id, menuIds));
+    const menuName = new Map(menus.map((m) => [m.id, m.nameAr] as const));
+    for (const i of pendingIdx()) {
+      if (!menuName.has(inputs[i].menuProductId)) results[i] = { error: "الصنف المباع غير موجود" };
     }
+    if (pendingIdx().length === 0) return;
 
-    const [{ next }] = await tx
-      .select({ next: sql<number>`coalesce(max(${recipeVersions.version}), 0) + 1` })
-      .from(recipeVersions)
-      .where(eq(recipeVersions.recipeId, recipe.id));
+    const ids = pendingIdx().map((i) => inputs[i].menuProductId);
+    const recipeRows = await tx
+      .select({ id: recipes.id, productId: recipes.productId })
+      .from(recipes)
+      .where(inArray(recipes.productId, ids));
+    const recipeByMenu = new Map(recipeRows.map((r) => [r.productId, r.id] as const));
+    const knownRecipeIds = recipeRows.map((r) => r.id);
+
+    const nextByRecipe = new Map<string, number>();
+    const currentByRecipe = new Map<string, { id: string; effectiveFrom: string }>();
+    if (knownRecipeIds.length > 0) {
+      const maxRows = await tx
+        .select({ recipeId: recipeVersions.recipeId, max: sql<number>`max(${recipeVersions.version})` })
+        .from(recipeVersions)
+        .where(inArray(recipeVersions.recipeId, knownRecipeIds))
+        .groupBy(recipeVersions.recipeId);
+      for (const m of maxRows) nextByRecipe.set(m.recipeId, Number(m.max) + 1);
+
+      /* السارية: آخرُ نسخةٍ فُعِّلت، بترتيب بدئها — كما في الحفظ المفرد */
+      const current = await tx.execute<{ id: string; recipe_id: string; effective_from: string }>(sql`
+        select distinct on (recipe_id) id, recipe_id, effective_from
+          from recipe_versions
+         where status = 'ACTIVE' and recipe_id in (${sql.join(knownRecipeIds.map((id) => sql`${id}`), sql`, `)})
+         order by recipe_id, effective_from desc
+      `);
+      for (const c of current.rows) currentByRecipe.set(String(c.recipe_id), { id: String(c.id), effectiveFrom: String(c.effective_from) });
+    }
 
     /*
       ── أوّلُ نسخةٍ سارية منذ البداية ──
@@ -151,46 +192,70 @@ export async function saveRecipeVersion(input: SaveVersionInput, conn: Conn = db
       **والتغييرُ اللاحق وحده يُؤرَّخ**، فيبقى تقريرُ ما مضى محسوباً
       بما كان.
     */
-    const first = Number(next) === 1;
-    const effectiveFrom = first ? RECIPE_EPOCH : input.effectiveFrom;
+    type Plan = {
+      i: number; recipeId: string; created: boolean; version: number; first: boolean;
+      effectiveFrom: string; close: { id: string; to: string } | null; versionId: string;
+    };
+    const plans: Plan[] = [];
+    for (const i of pendingIdx()) {
+      const input = inputs[i];
+      const existing = recipeByMenu.get(input.menuProductId);
+      const recipeId = existing ?? createId();
+      const version = existing ? (nextByRecipe.get(existing) ?? 1) : 1;
+      const first = version === 1;
+      const effectiveFrom = first ? RECIPE_EPOCH : input.effectiveFrom;
+      /*
+        ── تُغلَق السابقةُ قبل أن تُكتَب اللاحقة ──
 
-    /*
-      ── تُغلَق السابقةُ قبل أن تُكتَب اللاحقة ──
-
-      ومؤثِّرُ القاعدة يرفض التداخل، فلو عُكس الترتيب سقطت الكتابةُ
-      كلُّها. والإغلاقُ في اليومِ الذي قبل بدءِ الجديدة: فلا يوم
-      بلا وصفة، ولا يومٌ بوصفتين.
-    */
-    let closedPrevious: string | null = null;
-    if (input.activate) {
-      const [current] = await tx
-        .select({ id: recipeVersions.id, effectiveFrom: recipeVersions.effectiveFrom })
-        .from(recipeVersions)
-        .where(and(eq(recipeVersions.recipeId, recipe.id), eq(recipeVersions.status, "ACTIVE")))
-        .orderBy(desc(recipeVersions.effectiveFrom))
-        .limit(1);
-
-      if (current) {
+        ومؤثِّرُ القاعدة يرفض التداخل، فلو عُكس الترتيب سقطت الكتابةُ
+        كلُّها. والإغلاقُ في اليومِ الذي قبل بدءِ الجديدة: فلا يوم
+        بلا وصفة، ولا يومٌ بوصفتين.
+      */
+      let close: Plan["close"] = null;
+      const current = existing ? currentByRecipe.get(existing) : undefined;
+      if (input.activate && current) {
         if (current.effectiveFrom >= effectiveFrom) {
-          throw new Error(
-            `النسخة السارية تبدأ في ${current.effectiveFrom}، فيجب أن تبدأ النسخة الجديدة بعدها. اختر تاريخاً لاحقاً.`,
-          );
+          results[i] = {
+            error: `النسخة السارية تبدأ في ${current.effectiveFrom}، فيجب أن تبدأ النسخة الجديدة بعدها. اختر تاريخاً لاحقاً.`,
+          };
+          continue;
         }
-        await tx
-          .update(recipeVersions)
-          .set({ effectiveTo: previousDay(effectiveFrom) })
-          .where(eq(recipeVersions.id, current.id));
-        closedPrevious = current.id;
+        close = { id: current.id, to: previousDay(effectiveFrom) };
       }
+      plans.push({ i, recipeId, created: !existing, version, first, effectiveFrom, close, versionId: createId() });
+    }
+    if (plans.length === 0) return;
+
+    /* الصنفُ الذي له وصفةٌ صنفُ قائمة — يُوسَم صراحةً لا يُستنتَج */
+    await tx.update(products).set({ isMenuItem: true, updatedAt: new Date() })
+      .where(inArray(products.id, plans.map((p) => inputs[p.i].menuProductId)));
+
+    const fresh = plans.filter((p) => p.created);
+    if (fresh.length > 0) {
+      await tx.insert(recipes).values(fresh.map((p) => ({
+        id: p.recipeId, productId: inputs[p.i].menuProductId, createdById: inputs[p.i].actorId,
+      })));
     }
 
-    const [version] = await tx
-      .insert(recipeVersions)
-      .values({
-        recipeId: recipe.id,
-        version: Number(next),
-        status: input.activate ? "ACTIVE" : "DRAFT",
-        effectiveFrom,
+    const closing = plans.filter((p) => p.close !== null);
+    if (closing.length > 0) {
+      await tx.execute(sql`
+        update recipe_versions as v set effective_to = c.effective_to
+          from (values ${sql.join(closing.map((p) => sql`(${p.close!.id}, ${p.close!.to})`), sql`, `)})
+            as c(id, effective_to)
+         where v.id = c.id
+      `);
+    }
+
+    const at = new Date();
+    await tx.insert(recipeVersions).values(plans.map((p) => {
+      const input = inputs[p.i];
+      return {
+        id: p.versionId,
+        recipeId: p.recipeId,
+        version: p.version,
+        status: input.activate ? "ACTIVE" as const : "DRAFT" as const,
+        effectiveFrom: p.effectiveFrom,
         effectiveTo: null,
         yieldQuantityMilli: input.yieldQuantityMilli ?? null,
         yieldUnit: input.yieldUnit ?? null,
@@ -198,53 +263,57 @@ export async function saveRecipeVersion(input: SaveVersionInput, conn: Conn = db
         source: input.source ?? "HUMAN",
         createdById: input.actorId,
         activatedById: input.activate ? input.actorId : null,
-        activatedAt: input.activate ? new Date() : null,
-      })
-      .returning({ id: recipeVersions.id, version: recipeVersions.version });
+        activatedAt: input.activate ? at : null,
+      };
+    }));
 
-    await tx.insert(recipeIngredients).values(
-      input.ingredients.map((ing) => ({
-        recipeVersionId: version.id,
+    await tx.insert(recipeIngredients).values(plans.flatMap((p) =>
+      inputs[p.i].ingredients.map((ing) => ({
+        recipeVersionId: p.versionId,
         productId: ing.productId,
         quantityMilli: ing.quantityMilli,
         unit: ing.unit,
         prepLossBp: ing.prepLossBp ?? null,
         modifierExternalId: ing.modifierExternalId ?? null,
         note: ing.note ?? null,
-      })),
-    );
+      }))));
 
-    if (created) {
-      await recordAudit({
-        actorId: input.actorId,
-        action: "RECIPE_CREATED",
-        entityType: "recipe",
-        entityId: recipe.id,
-        after: { الصنف: menu.nameAr },
-      }, tx);
+    await recordAudits(plans.flatMap((p) => {
+      const input = inputs[p.i];
+      const name = menuName.get(input.menuProductId)!;
+      return [
+        ...(p.created ? [{
+          actorId: input.actorId, action: "RECIPE_CREATED" as const,
+          entityType: "recipe", entityId: p.recipeId, after: { الصنف: name },
+        }] : []),
+        {
+          actorId: input.actorId,
+          action: input.activate ? "RECIPE_VERSION_ACTIVATED" as const : "RECIPE_VERSION_SAVED" as const,
+          entityType: "recipe_version",
+          entityId: p.versionId,
+          after: {
+            الصنف: name,
+            النسخة: p.version,
+            تسري_من: p.first ? "منذ البداية" : p.effectiveFrom,
+            المكوّنات: input.ingredients.length,
+            ...(p.close ? { أُغلقت_السابقة_في: p.close.to } : {}),
+          },
+        },
+      ];
+    }), tx);
+
+    for (const p of plans) {
+      results[p.i] = {
+        recipeId: p.recipeId,
+        versionId: p.versionId,
+        version: p.version,
+        activated: inputs[p.i].activate,
+        closedPrevious: p.close?.id ?? null,
+      };
     }
-    await recordAudit({
-      actorId: input.actorId,
-      action: input.activate ? "RECIPE_VERSION_ACTIVATED" : "RECIPE_VERSION_SAVED",
-      entityType: "recipe_version",
-      entityId: version.id,
-      after: {
-        الصنف: menu.nameAr,
-        النسخة: version.version,
-        تسري_من: first ? "منذ البداية" : effectiveFrom,
-        المكوّنات: input.ingredients.length,
-        ...(closedPrevious ? { أُغلقت_السابقة_في: previousDay(effectiveFrom) } : {}),
-      },
-    }, tx);
-
-    return {
-      recipeId: recipe.id,
-      versionId: version.id,
-      version: version.version,
-      activated: input.activate,
-      closedPrevious,
-    };
   });
+
+  return results as (SaveVersionResult | { error: string })[];
 }
 
 /** يفعّل مسوّدةً قائمة بالمنطق نفسه: تُغلَق السابقةُ ثمّ تُفتَح هذه. */

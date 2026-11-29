@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { sql } from "drizzle-orm";
-import { caught, withRollback } from "@/test/db";
+import { HEAVY_TEST_TIMEOUT, caught, withRollback } from "@/test/db";
 import { isolateProducts, makeActor, makeBranch, makeInvoicePurchase } from "@/test/inventory";
 import { importFoodicsCatalog } from "./catalog-import.service";
 import { importSalesFile } from "./sales-import.service";
@@ -175,5 +175,5 @@ describe("شهادة الجرد الأسبوعيّ على بيانات المق�
       log.push(`المعلن: ${unknownOpenings} صنفاً افتتاحيّه مجهول · فجوات التغطية ${frozen.coverage.gaps.map((g) => `${g.label} (${g.count})`).join(" · ") || "لا شيء"}`);
 
       console.log(["", "── شهادة الجرد على بيانات المقهى ──", ...log.map((l) => `  ✓ ${l}`), ""].join("\n"));
-    }), 60_000);
+    }), HEAVY_TEST_TIMEOUT);
 });

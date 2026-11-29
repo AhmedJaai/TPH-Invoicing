@@ -214,15 +214,17 @@ export type AuditAction =
   /* سجلُّ الإقرار نُزِّل ملفّاً */
   | "VAT_RETURN_EXPORTED";
 
-export async function recordAudit(entry: {
+type AuditEntry = {
   actorId?: string | null;
   action: AuditAction;
   entityType: string;
   entityId: string;
   before?: unknown;
   after?: unknown;
-}, writer: AuditWriter = db): Promise<void> {
-  await writer.insert(auditLogs).values({
+};
+
+function auditRow(entry: AuditEntry) {
+  return {
     actorId: entry.actorId ?? null,
     action: entry.action,
     entityType: entry.entityType,
@@ -237,7 +239,17 @@ export async function recordAudit(entry: {
       ...(previewAllowed(process.env) ? { "وضع التجربة": true } : {}),
       ...(systemActorLabel() ? { "المنفّذ": systemActorLabel() } : {}),
     }) as never,
-  });
+  };
+}
+
+export async function recordAudit(entry: AuditEntry, writer: AuditWriter = db): Promise<void> {
+  await writer.insert(auditLogs).values(auditRow(entry));
+}
+
+/** قيودٌ كثيرة في إدراجٍ واحد — الكتابةُ على عشرات الصفوف دفعةٌ لا صفٌّ صفّاً. */
+export async function recordAudits(entries: readonly AuditEntry[], writer: AuditWriter = db): Promise<void> {
+  if (entries.length === 0) return;
+  await writer.insert(auditLogs).values(entries.map(auditRow));
 }
 
 /** يضمّ الوسومَ إلى أثر القيد — وما ليس كائناً يُحفظ تحت «القيمة». بلا وسمٍ يبقى كما هو. */

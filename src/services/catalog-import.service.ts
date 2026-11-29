@@ -29,6 +29,7 @@ import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { posProducts, products } from "@/db/schema";
 import { recordAudit } from "@/lib/audit";
+import { createId } from "@/lib/id";
 import { normaliseHeader } from "@/lib/sales/columns";
 import { READY_MADE } from "@/lib/inventory/ready-made";
 import { MILLI } from "@/lib/inventory/units";
@@ -39,7 +40,7 @@ import {
   type RecipeLineRow, type StockItemRow,
 } from "@/lib/inventory/foodics-catalog";
 import { ensureFoodicsSource } from "./sales-import.service";
-import { saveRecipeVersion } from "./recipe.service";
+import { saveRecipeVersions, type SaveVersionInput } from "./recipe.service";
 import type { Conn } from "./types";
 
 /** مصدرُ نسخة الوصفة حين يكتبها الاستيراد. */
@@ -230,22 +231,13 @@ async function upsertStockItems(
     else idByName.set(k, r.id);
   }
 
+  /* يُحسَب المصيرُ في الذاكرة، ثمّ يُكتب كلُّه دفعتين: تحديثٌ واحد وإدراجٌ واحد */
+  const updates = new Map<string, StockItemRow>();
+  const inserts: { id: string; item: StockItemRow }[] = [];
   for (const item of items) {
-    const patch = {
-      nameAr: item.name,
-      baseUnit: item.baseUnit,
-      isStockItem: true,
-      foodicsItemSku: item.itemSku,
-      catalogPackUnit: item.storageUnit === "" ? item.baseUnit : item.storageUnit,
-      catalogPackMilli: item.packQuantityMilli,
-      catalogPackCostMinor: item.packCostMinor,
-      catalogSyncedAt: new Date(),
-      updatedAt: new Date(),
-    };
-
     const known = idBySku.get(item.itemSku);
     if (known) {
-      await tx.update(products).set(patch).where(eq(products.id, known));
+      updates.set(known, item);
       bySku.set(item.itemSku, known);
       out.stockItems.updated++;
       out.changes.push({ sku: item.itemSku, name: item.name, action: "UPDATED" });
@@ -254,7 +246,7 @@ async function upsertStockItems(
 
     const byName = idByName.get(nameKey(item.name));
     if (byName) {
-      await tx.update(products).set(patch).where(eq(products.id, byName));
+      updates.set(byName, item);
       bySku.set(item.itemSku, byName);
       out.stockItems.linkedByName++;
       out.changes.push({
@@ -264,13 +256,44 @@ async function upsertStockItems(
       continue;
     }
 
-    const [row] = await tx
-      .insert(products)
-      .values({ ...patch, isMenuItem: false, category: "OTHER" })
-      .returning({ id: products.id });
-    bySku.set(item.itemSku, row.id);
+    const id = createId();
+    inserts.push({ id, item });
+    bySku.set(item.itemSku, id);
     out.stockItems.created++;
     out.changes.push({ sku: item.itemSku, name: item.name, action: "CREATED" });
+  }
+
+  const packUnit = (item: StockItemRow) => item.storageUnit === "" ? item.baseUnit : item.storageUnit;
+  if (updates.size > 0) {
+    await tx.execute(sql`
+      update products as p set
+             name_ar = v.name_ar, base_unit = v.base_unit::base_unit, is_stock_item = true,
+             foodics_item_sku = v.sku, catalog_pack_unit = v.pack_unit,
+             catalog_pack_milli = v.pack_milli::bigint, catalog_pack_cost_minor = v.pack_cost::integer,
+             catalog_synced_at = now(), updated_at = now()
+        from (values ${sql.join([...updates].map(([id, item]) => sql`(
+               ${id}, ${item.name}, ${item.baseUnit}, ${item.itemSku}, ${packUnit(item)},
+               ${item.packQuantityMilli}::text, ${item.packCostMinor}::text)`), sql`, `)})
+          as v(id, name_ar, base_unit, sku, pack_unit, pack_milli, pack_cost)
+       where p.id = v.id
+    `);
+  }
+  if (inserts.length > 0) {
+    const at = new Date();
+    await tx.insert(products).values(inserts.map(({ id, item }) => ({
+      id,
+      nameAr: item.name,
+      baseUnit: item.baseUnit,
+      isStockItem: true,
+      foodicsItemSku: item.itemSku,
+      catalogPackUnit: packUnit(item),
+      catalogPackMilli: item.packQuantityMilli,
+      catalogPackCostMinor: item.packCostMinor,
+      catalogSyncedAt: at,
+      updatedAt: at,
+      isMenuItem: false,
+      category: "OTHER" as const,
+    })));
   }
 
   return bySku;
@@ -327,25 +350,16 @@ async function upsertMenuProducts(
   }
   const adopted = new Set<string>();
 
+  const updates = new Map<string, MenuProductRow>();
+  const inserts: { id: string; item: MenuProductRow }[] = [];
+  const links = new Map<string, { id: string; item: MenuProductRow }>();
   for (const item of menu) {
-    const patch = {
-      nameAr: item.name,
-      isMenuItem: true,
-      /* الصنفُ المباع لا يُعَدّ على الرفّ — «كم لاتيه عندك؟» ليس سؤالَ جرد */
-      isStockItem: false,
-      isActive: item.isActive,
-      foodicsProductSku: item.productSku,
-      catalogDeclaredCostMinor: item.declaredCostMinor,
-      catalogSyncedAt: new Date(),
-      updatedAt: new Date(),
-    };
-
     const known = idBySku.get(item.productSku);
     const orphan = known ? undefined : idByPosSku.get(item.productSku) || menuIdByName.get(nameKey(item.name)) || undefined;
     let id: string;
     if (orphan && !adopted.has(orphan)) {
       adopted.add(orphan);
-      await tx.update(products).set(patch).where(eq(products.id, orphan));
+      updates.set(orphan, item);
       id = orphan;
       out.menuProducts.linkedByName++;
       out.changes.push({
@@ -353,37 +367,72 @@ async function upsertMenuProducts(
         detail: "صنف أُنشئ من المبيعات قبل الكتالوج، فرُبط برمزه ولم يتكرر",
       });
     } else if (known) {
-      await tx.update(products).set(patch).where(eq(products.id, known));
+      updates.set(known, item);
       id = known;
       out.menuProducts.updated++;
       out.changes.push({ sku: item.productSku, name: item.name, action: "UPDATED" });
     } else {
-      const [row] = await tx
-        .insert(products)
-        .values({ ...patch, baseUnit: "PIECE", category: "OTHER" })
-        .returning({ id: products.id });
-      id = row.id;
+      id = createId();
+      inserts.push({ id, item });
       out.menuProducts.created++;
       out.changes.push({ sku: item.productSku, name: item.name, action: "CREATED" });
     }
     bySku.set(item.productSku, id);
+    links.set(item.productSku, { id, item });
+  }
 
-    /*
-      ── والربطُ بنقاط البيع يقع هنا، لا في طابور الربط ──
+  if (updates.size > 0) {
+    await tx.execute(sql`
+      update products as p set
+             name_ar = v.name_ar, is_menu_item = true,
+             /* الصنفُ المباع لا يُعَدّ على الرفّ — «كم لاتيه عندك؟» ليس سؤالَ جرد */
+             is_stock_item = false, is_active = v.is_active::boolean,
+             foodics_product_sku = v.sku, catalog_declared_cost_minor = v.declared::integer,
+             catalog_synced_at = now(), updated_at = now()
+        from (values ${sql.join([...updates].map(([id, item]) => sql`(
+               ${id}, ${item.name}, ${String(item.isActive)}, ${item.productSku}, ${item.declaredCostMinor}::text)`), sql`, `)})
+          as v(id, name_ar, is_active, sku, declared)
+       where p.id = v.id
+    `);
+  }
+  if (inserts.length > 0) {
+    const at = new Date();
+    await tx.insert(products).values(inserts.map(({ id, item }) => ({
+      id,
+      nameAr: item.name,
+      isMenuItem: true,
+      isStockItem: false,
+      isActive: item.isActive,
+      foodicsProductSku: item.productSku,
+      catalogDeclaredCostMinor: item.declaredCostMinor,
+      catalogSyncedAt: at,
+      updatedAt: at,
+      baseUnit: "PIECE" as const,
+      category: "OTHER" as const,
+    })));
+  }
 
-      رمزُ الكتالوج هو رمزُ تصدير المبيعات نفسُه — فالربطُ **خبرٌ من
-      المصدر لا تخمينٌ من عندنا**. ومن استورد الكتالوج ثمّ المبيعات
-      لم يُسأل عن ربطِ شيء.
-    */
+  /*
+    ── والربطُ بنقاط البيع يقع هنا، لا في طابور الربط ──
+
+    رمزُ الكتالوج هو رمزُ تصدير المبيعات نفسُه — فالربطُ **خبرٌ من
+    المصدر لا تخمينٌ من عندنا**. ومن استورد الكتالوج ثمّ المبيعات
+    لم يُسأل عن ربطِ شيء.
+  */
+  if (links.size > 0) {
     await tx
       .insert(posProducts)
-      .values({
+      .values([...links.values()].map(({ id, item }) => ({
         sourceId, externalId: item.productSku, name: item.name,
-        priceMinor: item.priceMinor, kind: "PRODUCT", productId: id,
-      })
+        priceMinor: item.priceMinor, kind: "PRODUCT" as const, productId: id,
+      })))
       .onConflictDoUpdate({
         target: [posProducts.sourceId, posProducts.externalId],
-        set: { name: item.name, priceMinor: item.priceMinor, productId: id },
+        set: {
+          name: sql`excluded.name`,
+          priceMinor: sql`excluded.price_minor`,
+          productId: sql`excluded.product_id`,
+        },
       });
   }
 
@@ -468,9 +517,29 @@ async function writeRecipes(
   /* أيُّ الوصفات كتبها إنسان — لا يُكتَب فوقها */
   const human = await humanWrittenRecipes(tx);
 
+  /*
+    ── كلُّ ما يُسأل عنه يُقرأ مرّةً واحدة ──
+
+    كانت كلُّ وصفةٍ تسأل القاعدةَ عن صنفها ومكوّناتها ونسختها السارية
+    وآخرِ ما قُرئ من فودكس ثمّ تُكتب وحدها — اثنا عشر ذهاباً لكلّ واحدة،
+    فبلغ استيرادُ خمسين وصفةً دقيقتين. فيُقرأ الكلُّ دفعةً، ويُكتب دفعة.
+  */
+  const menuIds = new Map(menuIdBySku);
+  for (const [sku, id] of await idsBySku(
+    [...byProduct.keys()].filter((sku) => !menuIds.has(sku)), products.foodicsProductSku, tx,
+  )) menuIds.set(sku, id);
+  const itemIds = new Map(itemIdBySku);
+  for (const [sku, id] of await idsBySku(
+    [...new Set([...byProduct.values()].flat().map((l) => l.itemSku))].filter((sku) => !itemIds.has(sku)),
+    products.foodicsItemSku, tx,
+  )) itemIds.set(sku, id);
+  const known = [...new Set([...byProduct.keys()].map((sku) => menuIds.get(sku)).filter((id): id is string => !!id))];
+  const active = await activeIngredients(known, tx);
+  const lastRead = await lastCatalogIngredients(known.filter((id) => human.has(id)), tx);
+
+  const toWrite: { productSku: string; name: string; input: SaveVersionInput }[] = [];
   for (const [productSku, group] of byProduct) {
-    const menuId = menuIdBySku.get(productSku)
-      ?? await findMenuBySku(productSku, tx);
+    const menuId = menuIds.get(productSku);
     if (!menuId) {
       out.blocked.push({
         productSku, name: group[0].productName,
@@ -483,7 +552,7 @@ async function writeRecipes(
     const ingredients = [];
     let missing: string | null = null;
     for (const l of group) {
-      const productId = itemIdBySku.get(l.itemSku) ?? await findItemBySku(l.itemSku, tx);
+      const productId = itemIds.get(l.itemSku);
       if (!productId) { missing = l.itemName || l.itemSku; break; }
       ingredients.push({ productId, quantityMilli: l.quantityMilli, unit: l.unit });
     }
@@ -492,10 +561,12 @@ async function writeRecipes(
       الوصفةُ اليدويّة تبقى ما بقيت وصفةُ فودكس كما قرأناها آخرَ مرّة — فإن تغيّرت في فودكس بعدها
       فالأحدثُ فودكس، وتُعتمد من تاريخ القراءة. كانت تبقى أبداً: «قهوة اليوم» يدويّةٌ على الأوغندي
       وفودكس صار يصرف المارقو منذ ١٨ نوفمبر ٢٠٢٦، فصرف التطبيقُ أوغندياً لم يُستعمل (أحمد، ٢٤ نوفمبر).
+      وبلا قراءةٍ سابقة لا يُعرف أتغيّرت، فلا.
     */
     let foodicsChanged = false;
     if (human.has(menuId)) {
-      foodicsChanged = missing === null && await foodicsChangedSince(menuId, ingredients, tx);
+      const last = lastRead.get(menuId);
+      foodicsChanged = missing === null && last !== undefined && !sameIngredients(last, ingredients);
       if (!foodicsChanged) {
         out.recipes.skippedHuman++;
         out.changes.push({
@@ -521,13 +592,14 @@ async function writeRecipes(
       في تاريخ الصنف، وتكرارُها يُفسد قراءةَ ذلك التاريخ. والمقارنةُ
       بالمكوّنات نفسِها لا بعددها.
     */
-    if (await sameAsActive(menuId, ingredients, tx)) {
+    if (sameIngredients(active.get(menuId) ?? [], ingredients)) {
       out.recipes.unchanged++;
       continue;
     }
 
-    try {
-      await saveRecipeVersion({
+    toWrite.push({
+      productSku, name: group[0].productName,
+      input: {
         menuProductId: menuId,
         effectiveFrom: input.effectiveFrom,
         ingredients,
@@ -537,27 +609,34 @@ async function writeRecipes(
         note: foodicsChanged
           ? `مستوردة من كتالوج فودكس — تغيّرت فيه بعد تعديلها يدوياً، فاعتُمدت — ${group.length} مكوّناً`
           : `مستوردة من كتالوج فودكس — ${group.length} مكوّناً`,
-      }, tx);
-      out.recipes.written++;
-    } catch (e) {
-      out.blocked.push({ productSku, name: group[0].productName, reason: (e as Error).message });
-      out.recipes.blocked++;
-    }
+      },
+    });
   }
+
+  const saved = await saveRecipeVersions(toWrite.map((w) => w.input), tx);
+  saved.forEach((r, i) => {
+    if ("error" in r) {
+      out.blocked.push({ productSku: toWrite[i].productSku, name: toWrite[i].name, reason: r.error });
+      out.recipes.blocked++;
+    } else {
+      out.recipes.written++;
+    }
+  });
 }
 
-async function findMenuBySku(sku: string, tx: Conn): Promise<string | null> {
-  const [row] = await tx
-    .select({ id: products.id }).from(products)
-    .where(eq(products.foodicsProductSku, sku)).limit(1);
-  return row?.id ?? null;
-}
-
-async function findItemBySku(sku: string, tx: Conn): Promise<string | null> {
-  const [row] = await tx
-    .select({ id: products.id }).from(products)
-    .where(eq(products.foodicsItemSku, sku)).limit(1);
-  return row?.id ?? null;
+/** معرّفاتُ الأصناف برموزها في نطاقٍ واحد — استعلامٌ واحد لما لم يُرفع معه. */
+async function idsBySku(
+  skus: readonly string[],
+  column: typeof products.foodicsProductSku | typeof products.foodicsItemSku,
+  tx: Conn,
+): Promise<Map<string, string>> {
+  if (skus.length === 0) return new Map();
+  const rows = await tx
+    .select({ id: products.id, sku: column }).from(products)
+    .where(inArray(column, [...skus]));
+  const out = new Map<string, string>();
+  for (const r of rows) if (r.sku !== null && !out.has(r.sku)) out.set(r.sku, r.id);
+  return out;
 }
 
 /**
@@ -583,53 +662,58 @@ async function humanWrittenRecipes(tx: Conn): Promise<Set<string>> {
   return new Set(rows.rows.map((r) => String(r.product_id)));
 }
 
-/**
- * أتغيّرت وصفةُ فودكس عن آخر نسخةٍ قُرئت منه لهذا الصنف؟ — وبلا قراءةٍ سابقة لا يُعرف، فلا.
- */
-async function foodicsChangedSince(
-  menuProductId: string,
-  ingredients: readonly { productId: string; quantityMilli: number; unit: string }[],
-  tx: Conn,
-): Promise<boolean> {
-  const last = await tx.execute<{ id: string }>(sql`
-    select v.id from recipe_versions v join recipes r on r.id = v.recipe_id
-     where r.product_id = ${menuProductId} and v.source = ${CATALOG_SOURCE}
-     order by v.effective_from desc, v.version desc limit 1
+type IngredientRow = { product_id: string; quantity_milli: string; unit: string };
+
+/** مكوّناتُ آخر نسخةٍ قُرئت من فودكس لكلّ صنف — وما لا قراءةَ سابقةً له يغيب. */
+async function lastCatalogIngredients(menuIds: readonly string[], tx: Conn): Promise<Map<string, IngredientRow[]>> {
+  if (menuIds.length === 0) return new Map();
+  const rows = await tx.execute<IngredientRow & { menu_id: string }>(sql`
+    with last as (
+      select distinct on (r.product_id) r.product_id as menu_id, v.id
+        from recipe_versions v join recipes r on r.id = v.recipe_id
+       where r.product_id in (${sql.join(menuIds.map((id) => sql`${id}`), sql`, `)})
+         and v.source = ${CATALOG_SOURCE}
+       order by r.product_id, v.effective_from desc, v.version desc
+    )
+    select last.menu_id, i.product_id, i.quantity_milli, i.unit
+      from last left join recipe_ingredients i on i.recipe_version_id = last.id
   `);
-  const id = last.rows[0]?.id;
-  if (!id) return false;
-  const rows = await tx.execute<{ product_id: string; quantity_milli: string; unit: string }>(sql`
-    select product_id, quantity_milli, unit from recipe_ingredients where recipe_version_id = ${id}
+  return groupIngredients(rows.rows);
+}
+
+/** مكوّناتُ النسخة القائمة الآن لكلّ صنف. */
+async function activeIngredients(menuIds: readonly string[], tx: Conn): Promise<Map<string, IngredientRow[]>> {
+  if (menuIds.length === 0) return new Map();
+  const rows = await tx.execute<IngredientRow & { menu_id: string }>(sql`
+    select r.product_id as menu_id, i.product_id, i.quantity_milli, i.unit
+      from recipe_versions v
+      join recipes r on r.id = v.recipe_id
+      join recipe_ingredients i on i.recipe_version_id = v.id
+     where r.product_id in (${sql.join(menuIds.map((id) => sql`${id}`), sql`, `)})
+       and v.status = 'ACTIVE' and v.effective_to is null
   `);
-  return !sameIngredients(rows.rows, ingredients);
+  return groupIngredients(rows.rows);
+}
+
+function groupIngredients(rows: readonly (IngredientRow & { menu_id: string })[]): Map<string, IngredientRow[]> {
+  const out = new Map<string, IngredientRow[]>();
+  for (const r of rows) {
+    const menu = String(r.menu_id);
+    const list = out.get(menu) ?? [];
+    /* نسخةٌ قُرئت بلا مكوّنات تبقى قراءةً — قائمةً فارغة لا غياباً */
+    if (r.product_id !== null) list.push(r);
+    out.set(menu, list);
+  }
+  return out;
 }
 
 const ingredientKey = (p: string, q: number | string, u: string) => `${p}|${Number(q)}|${u}`;
+/** أمكوّناتُ النسخة هي هذه بعينها؟ — بالمكوّنات نفسِها لا بعددها. */
 function sameIngredients(
-  rows: readonly { product_id: string; quantity_milli: string; unit: string }[],
+  rows: readonly IngredientRow[],
   ingredients: readonly { productId: string; quantityMilli: number; unit: string }[],
 ): boolean {
   if (rows.length !== ingredients.length) return false;
   const have = new Set(rows.map((r) => ingredientKey(String(r.product_id), r.quantity_milli, String(r.unit))));
   return ingredients.every((i) => have.has(ingredientKey(i.productId, i.quantityMilli, i.unit)));
-}
-
-/** أمكوّناتُ النسخة القائمة الآن هي هذه بعينها؟ */
-async function sameAsActive(
-  menuProductId: string,
-  ingredients: readonly { productId: string; quantityMilli: number; unit: string }[],
-  tx: Conn,
-): Promise<boolean> {
-  const rows = await tx.execute<{ product_id: string; quantity_milli: string; unit: string }>(sql`
-    select i.product_id, i.quantity_milli, i.unit
-      from recipe_versions v
-      join recipes r on r.id = v.recipe_id
-      join recipe_ingredients i on i.recipe_version_id = v.id
-     where r.product_id = ${menuProductId} and v.status = 'ACTIVE' and v.effective_to is null
-  `);
-  if (rows.rows.length !== ingredients.length) return false;
-
-  const key = (p: string, q: number | string, u: string) => `${p}|${Number(q)}|${u}`;
-  const have = new Set(rows.rows.map((r) => key(String(r.product_id), r.quantity_milli, String(r.unit))));
-  return ingredients.every((i) => have.has(key(i.productId, i.quantityMilli, i.unit)));
 }

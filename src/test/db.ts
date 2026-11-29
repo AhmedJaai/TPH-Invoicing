@@ -26,6 +26,15 @@ export async function withRollback(body: (tx: Tx) => Promise<void>): Promise<voi
   }
 }
 
+/**
+ * مهلةُ الاختبار الثقيل — شهادةٌ تمرّ بالاستيراد والجرد والإقفال في معاملةٍ واحدة.
+ *
+ * على القاعدة المحلّيّة (CI) الذهابُ إلى القاعدة لا يُحسب، فدقيقةٌ تكفي. وعلى فرع Neon
+ * للاختبار (`TEST_DATABASE_NEON_ENDPOINT`) كلُّ ذهابٍ نحو ١٦٠ مللي ثانية، وشهادةُ الجرد
+ * ثلاثمئة ذهاب — فتُمهَل ثلاث دقائق كي لا يُقرأ البطءُ فشلاً.
+ */
+export const HEAVY_TEST_TIMEOUT = process.env.TEST_DATABASE_NEON_ENDPOINT ? 180_000 : 60_000;
+
 export const day = (iso: string) => new Date(`${iso}T00:00:00Z`);
 
 /** خطأ Postgres تحت غلاف drizzle — الرمز والنصّ. */
