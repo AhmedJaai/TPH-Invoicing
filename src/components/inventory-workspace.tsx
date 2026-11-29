@@ -462,9 +462,13 @@ export function InventoryWorkspace({
               <>
                 {/* القرارُ في الفاتورة المتأخّرة يخصّ المقفلَ كذلك — يُكتب عليها لا على الجرد */}
                 <LateInvoicesPanel rows={lateInvoices} periodEnd={header.periodEnd} canEdit={canCount} locked={locked} showAmounts={showAmounts} />
-                {locked ? null : <PurchaseLinkPanel rows={purchaseLinks} options={stockOptions} canEdit={canCount} />}
+                {locked ? null : <PurchaseLinkPanel rows={purchaseLinks} options={stockOptions} canEdit={canCount} foldOnPhone />}
               </>
             )}
+            outside={{
+              links: locked ? 0 : purchaseLinks.filter((r) => r.status !== "LINKED").length,
+              late: lateInvoices.filter((r) => r.receivedOn === null).length,
+            }}
             canEdit={canCount}
             canRecipes={canRecipes}
             locked={locked}

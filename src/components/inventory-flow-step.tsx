@@ -1,16 +1,17 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState, type ReactNode, Fragment } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { postJson } from "@/lib/http-client";
-import { Equal, TriangleAlert } from "lucide-react";
+import { Check, ChevronDown, CircleCheck, CircleHelp, Equal, TriangleAlert } from "lucide-react";
 import { buttonClass } from "./ui";
 import { ReceiptForm } from "./inventory-receipt-form";
 import { OpeningGrid } from "./inventory-opening-grid";
 import type { StepRow } from "./inventory-count-steps";
 import { Toolbar } from "./inventory-toolbar";
-import { PRODUCT, countNoun } from "@/lib/arabic";
+import { INVOICE, PRODUCT, countNoun } from "@/lib/arabic";
+import { FLOW_ISSUES, triageFlow, type FlowGroup, type FlowIssue, type FlowTriage } from "@/lib/inventory/flow-triage";
 import { T } from "@/components/i18n/t";
 
 /**
@@ -69,6 +70,7 @@ export function FlowStep({
   duplicates,
   suppliers,
   purchaseLinks,
+  outside = { links: 0, late: 0 },
   canEdit,
   canRecipes = false,
 }: {
@@ -83,174 +85,431 @@ export function FlowStep({
   duplicates: DuplicateRow[];
   suppliers: { id: string; name: string }[];
   purchaseLinks: ReactNode;
+  /** ما ينتظره خارج الأصناف: بنودُ فواتيرٍ لا تدخل الجرد، وفواتيرُ متأخّرة بلا قرار. */
+  outside?: { links: number; late: number };
   canEdit: boolean;
   canRecipes?: boolean;
 }) {
   const [editor, setEditor] = useState<Editor>(null);
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("");
-  const [onlyMissing, setOnlyMissing] = useState(false);
   const [grid, setGrid] = useState(false);
 
   const receiptsBy = useMemo(() => group(receipts, (r) => r.productId), [receipts]);
   const duplicatesBy = useMemo(() => group(duplicates, (d) => d.productId), [duplicates]);
+  const duplicateIds = useMemo(() => new Set(duplicatesBy.keys()), [duplicatesBy]);
 
-  const needs = (r: StepRow) => r.openingText === null || r.purchasesText === null;
-  const missingOpening = rows.filter((r) => r.openingText === null).length;
-  const missingPurchases = rows.filter((r) => r.purchasesText === null).length;
+  /* الجوابُ على الأصناف كلّها، لا على ما بقي بعد البحث */
+  const all = useMemo(() => triageFlow(rows, duplicateIds, categories), [rows, duplicateIds, categories]);
 
-  const visible = rows.filter((r) => {
+  const q = query.trim().toLowerCase();
+  const filtering = q !== "" || category !== "";
+  const visible = useMemo(() => rows.filter((r) => {
     if (category && r.category !== category) return false;
-    if (onlyMissing && !needs(r)) return false;
-    const q = query.trim().toLowerCase();
     return q === "" || r.productName.toLowerCase().includes(q);
-  });
+  }), [rows, category, q]);
+  const shown = useMemo(() => triageFlow(visible, duplicateIds, categories), [visible, duplicateIds, categories]);
+
+  const ctx: RowContext = {
+    countId, branchId, periodStart, periodEnd, defaultReceiptDate, suppliers, canEdit, canRecipes,
+    editor, setEditor, receiptsBy, duplicatesBy, linksWaiting: outside.links > 0,
+  };
 
   return (
-    <div>
-      <div className="mb-4 max-w-3xl">
-        <h2 className="text-base font-bold">المعادلة التي يُحسب بها الفرق</h2>
-        <p className="mt-1 text-xs leading-relaxed text-ink-soft">
-          <T s="لكل صنف: ما كان على الرف، وما دخل، وما صُرف للمبيعات بحسب الوصفة السارية {0}. والناتج هو ما يُتوقع أن تجده. وما لا يُعرف يبقى «غير معروف» ولا يُحسب صفراً، {1} من خانته." a={[<strong key="0">وقت كل عملية بيع</strong>, <strong key="1">ويمكنك إدخاله</strong>]} /></p>
-      </div>
-
-      {(missingOpening > 0 || missingPurchases > 0) && (
-        <div className="mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-warn/25 bg-warn-bg px-4 py-3">
-          <TriangleAlert className="h-[18px] w-[18px] shrink-0 text-warn" strokeWidth={2} aria-hidden />
-          <p className="min-w-0 flex-1 text-xs leading-relaxed text-ink-soft">
-            <T s="{0}{1}ولا يُحسب فرق لهذه الأصناف بدون هذه البيانات." a={[missingOpening > 0 && <Fragment key="0"><T s="{0} رصيده الافتتاحي غير معروف. " a={[<span key="0" className="font-bold text-ink">{countNoun(missingOpening, PRODUCT)}</span>]} /></Fragment>, missingPurchases > 0 && <Fragment key="1"><T s="{0} كمية مشترياته غير معروفة. " a={[<span key="0" className="font-bold text-ink">{countNoun(missingPurchases, PRODUCT)}</span>]} /></Fragment>]} /></p>
-          <button type="button" onClick={() => setOnlyMissing((v) => !v)} className={buttonClass("secondary", "sm")}>
-            {onlyMissing ? "اعرض الكل" : "اعرض الأصناف الناقصة"}
+    <div className="space-y-6">
+      <FlowAnswer
+        triage={all}
+        outside={outside}
+        bulk={canEdit && all.byIssue.OPENING > 0 ? (
+          <button type="button" onClick={() => setGrid((v) => !v)} aria-expanded={grid} className={buttonClass(grid ? "quiet" : "secondary", "sm")}>
+            {grid ? "أغلق الجدول" : "أدخل الأرصدة دفعة واحدة"}
           </button>
-          {canEdit && missingOpening > 0 && (
-            <button type="button" onClick={() => setGrid((v) => !v)} className={buttonClass(grid ? "quiet" : "primary", "sm")}>
-              {grid ? "أغلق الجدول" : "أدخل الأرصدة دفعة واحدة"}
-            </button>
-          )}
-        </div>
-      )}
-
-      {purchaseLinks}
+        ) : null}
+      />
 
       {grid && canEdit && (
         <OpeningGrid countId={countId} rows={rows} categories={categories} onDone={() => setGrid(false)} />
       )}
 
-      <Toolbar query={query} setQuery={setQuery} category={category} setCategory={setCategory} categories={categories} />
+      {purchaseLinks}
 
-      {visible.length === 0 ? (
-        <p className="rounded-xl border border-dashed border-line px-5 py-10 text-center text-sm text-muted">
-          {onlyMissing ? "لا صنف ناقص، فكل بيانات المعادلة معروفة." : "لا صنف يطابق هذه التصفية."}
-        </p>
-      ) : (
-        <ul className="space-y-3">
-          {visible.map((row) => (
-            <li key={row.productId} className="rounded-xl border border-line bg-raised p-4 shadow-raised">
-              <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-                <p className="min-w-0 flex-1 truncate text-[14px] font-bold">
-                  {row.productName}
-                  <span className="ms-2 text-[11px] font-medium text-muted"><T s="{0} · بوحدة {1}" a={[row.categoryLabel, row.unitLabel]} /></span>
-                </p>
-                <p className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-bold ${row.expected === null || row.expectedBelowZero ? "bg-warn-bg text-warn" : "bg-accent-soft text-accent"}`}>
-                  <T s="{0}المتوقع على الرف:{1}" a={[<Equal key="0" className="h-3.5 w-3.5" strokeWidth={2.5} aria-hidden />, <span key="1" className={row.expected === null ? "" : "nums"}>{row.expected ?? "غير معروف"}</span>]} /></p>
-              </div>
+      {rows.length > 0 && (
+        <div>
+          <Toolbar query={query} setQuery={setQuery} category={category} setCategory={setCategory} categories={categories} />
 
-              {/* ── حدودُ المعادلة: كلُّ حدٍّ بقيمته ومصدرِه، والمجهولُ بفعله ── */}
-              <dl className="mt-3 grid grid-cols-2 gap-2 lg:grid-cols-4">
-                <Term
-                  op={null}
-                  label="الرصيد الافتتاحي"
-                  value={row.openingText}
-                  source={row.openingText === null ? "لا جرد سابق ولا رصيد مُدخل" : row.openingSourceLabel}
-                  action={canEdit ? (
-                    <button
-                      type="button"
-                      onClick={() => setEditor({ productId: row.productId, kind: "opening" })}
-                      className={buttonClass(row.openingText === null ? "primary" : "quiet", "sm")}
-                    >
-                      {row.openingText === null ? "أدخل الرصيد" : row.openingManual ? "عدّله" : "استبدله بنفسك"}
-                    </button>
-                  ) : undefined}
-                />
-                <Term
-                  op="+"
-                  label="المشتريات"
-                  value={row.purchasesText === null ? null : row.purchasesZero ? "لا مشتريات" : row.purchasesText}
-                  plain={row.purchasesZero}
-                  source={row.purchasesText === null
-                    ? "بند كميته غير معروفة، أو استلام لم يُقرَّر فيه"
-                    : `${row.manualReceiptsText !== null ? `منها ${row.manualReceiptsText} أُدخلت يدوياً` : "من الفواتير"}${row.supplierReturn ? " · وطُرح منها مرتجع للمورّد" : ""}`}
-                  action={canEdit ? (
-                    <button
-                      type="button"
-                      onClick={() => setEditor({ productId: row.productId, kind: "receipt" })}
-                      className={buttonClass(row.purchasesText === null ? "primary" : "quiet", "sm")}
-                    >
-                      أدخل كمية مستلمة
-                    </button>
-                  ) : undefined}
-                  extra={row.adjustmentsText !== null ? <><T s="± إضافات {0}" a={[<span key="0" className="nums">{row.adjustmentsText}</span>]} /></> : undefined}
-                />
-                <Term
-                  op="−"
-                  label="الاستهلاك المتوقع"
-                  value={row.consumptionText}
-                  source={row.consumptionText === null ? "لا توجد وصفة تستخدمه" : "من المبيعات حسب وصفاتها"}
-                  action={row.consumptionText === null && canRecipes ? (
-                    /* المجهولُ هنا وصفةٌ غائبة — وموضعُ كتابتها الوصفات، بلا بحثٍ عنه */
-                    <Link href="/inventory/recipes" className={buttonClass("secondary", "sm")}>
-                      اكتب وصفة تستخدمه
-                    </Link>
-                  ) : undefined}
-                  extra={row.wasteText !== null ? <><T s="− هدر مسجّل {0}" a={[<span key="0" className="nums">{row.wasteText}</span>]} /></> : undefined}
-                />
-                <Term
-                  op="="
-                  label="المتوقع"
-                  value={row.expected}
-                  strong
-                  source={row.expected === null
-                    ? `غير معروف لأن ${[row.openingText === null && "الرصيد", row.purchasesText === null && "المشتريات", row.consumptionText === null && "الاستهلاك"].filter(Boolean).join(" و") || "أحد بنود المعادلة"} غير معروف. أكمله في خانته`
-                    /* رفٌّ تحت الصفر لا يكون — صُرف أكثرُ ممّا كان ودخل، فالناقصُ رصيدٌ أو شراء */
-                    : row.expectedBelowZero
-                      ? "تحت الصفر، وهذا لا يكون: صُرف أكثر مما كان على الرف ودخل. غالباً رصيد افتتاحي أو شراء لم يُسجَّل، فصحّحه في خانته قبل العدّ"
-                      : "يُقارن بما تعدّه"}
-                />
-              </dl>
-
-              {(receiptsBy.get(row.productId) ?? []).length > 0 && (
-                <ReceiptList receipts={receiptsBy.get(row.productId)!} canEdit={canEdit} />
-              )}
-
-              {(duplicatesBy.get(row.productId) ?? []).length > 0 && (
-                <DuplicateQuestion duplicates={duplicatesBy.get(row.productId)!} canEdit={canEdit} />
-              )}
-
-              {editor?.productId === row.productId && editor.kind === "opening" && (
-                <OpeningEditor countId={countId} row={row} onDone={() => setEditor(null)} />
-              )}
-              {editor?.productId === row.productId && editor.kind === "receipt" && (
-                <ReceiptForm
-                  productId={row.productId}
-                  productName={row.productName}
-                  branchId={branchId}
-                  unitChoices={row.unitChoices}
-                  defaultUnit={row.unitChoices[row.unitChoices.length - 1]?.value ?? row.baseUnit}
-                  defaultDate={defaultReceiptDate}
-                  periodStart={periodStart}
-                  periodEnd={periodEnd}
-                  suppliers={suppliers}
-                  onDone={() => setEditor(null)}
-                />
-              )}
-            </li>
-          ))}
-        </ul>
+          {shown.total === 0 ? (
+            <p className="rounded-xl border border-dashed border-line px-5 py-10 text-center text-sm text-muted">
+              لا صنف يطابق هذه التصفية.
+            </p>
+          ) : (
+            <div className="space-y-3">
+              {shown.groups.map((g) => (
+                <CategorySection key={`${g.key}:${filtering}`} group={g} openAll={filtering} ctx={ctx} />
+              ))}
+            </div>
+          )}
+        </div>
       )}
     </div>
   );
 }
 
+/* ─────────────── الجوابُ أوّلاً: ما الجاهز، وما يحتاجك ─────────────── */
+
+const ISSUE_CHIP: Record<FlowIssue, string> = {
+  OPENING: "رصيده الافتتاحي غير معروف",
+  PURCHASES: "كمية مشترياته غير معروفة",
+  DUPLICATE: "استلامه ينتظر قرارك",
+  RECIPE: "لا وصفة تستخدمه",
+  BELOW_ZERO: "متوقعه تحت الصفر",
+};
+
+function FlowAnswer({ triage, outside, bulk }: {
+  triage: FlowTriage<StepRow>;
+  outside: { links: number; late: number };
+  bulk: ReactNode;
+}) {
+  const clear = triage.total > 0 && triage.needs === 0;
+  const Icon = clear ? CircleCheck : TriangleAlert;
+  return (
+    <section aria-labelledby="flow-answer" className="rounded-2xl border border-line bg-raised p-4 shadow-raised sm:p-5">
+      <div className="flex items-start gap-3">
+        <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-xl ${clear ? "bg-ok-bg text-ok" : triage.total === 0 ? "bg-sunken text-muted" : "bg-warn-bg text-warn"}`}>
+          <Icon className="h-[18px] w-[18px]" strokeWidth={2} aria-hidden />
+        </span>
+        <div className="min-w-0 flex-1">
+          <h2 id="flow-answer" className="text-base font-bold leading-snug sm:text-lg">
+            {triage.total === 0
+              ? "لا صنف في نطاق هذا الجرد"
+              : clear
+                ? "كل الأصناف جاهزة للعدّ"
+                : <T s="{0} يحتاجك قبل العدّ" a={[<span key="0" className="nums">{countNoun(triage.needs, PRODUCT)}</span>]} />}
+          </h2>
+          <p className="mt-0.5 text-xs leading-relaxed text-ink-soft">
+            {triage.total === 0
+              ? "اختر الأصناف التي ستعدّها في الخطوة الأولى."
+              : <T s="جاهز للعدّ {0} من {1}: متوقعه على الرف معروف." a={[<span key="0" className="nums font-bold text-ink">{triage.settled}</span>, <span key="1" className="nums">{triage.total}</span>]} />}
+          </p>
+        </div>
+      </div>
+
+      {(triage.needs > 0 || outside.links > 0 || outside.late > 0) && (
+        <ul className="mt-3 flex flex-wrap gap-1.5" aria-label="ما يحتاجك">
+          {FLOW_ISSUES.filter((i) => triage.byIssue[i] > 0).map((i) => (
+            <li key={i} className="rounded-lg bg-warn-bg px-2.5 py-1 text-[12px] leading-relaxed text-ink-soft">
+              <T s="{0} {1}" a={[<span key="0" className="nums font-bold text-warn">{countNoun(triage.byIssue[i], PRODUCT)}</span>, ISSUE_CHIP[i]]} />
+            </li>
+          ))}
+          {outside.late > 0 && (
+            <li className="rounded-lg bg-warn-bg px-2.5 py-1 text-[12px] leading-relaxed text-ink-soft">
+              <T s="{0} جاءت بعد نهاية الجرد" a={[<span key="0" className="nums font-bold text-warn">{countNoun(outside.late, INVOICE)}</span>]} />
+            </li>
+          )}
+          {outside.links > 0 && (
+            <li className="rounded-lg bg-warn-bg px-2.5 py-1 text-[12px] leading-relaxed text-ink-soft">
+              <T s="{0} من فواتير الأسبوع لا يدخل في الجرد" a={[<span key="0" className="nums font-bold text-warn">{countNoun(outside.links, PRODUCT)}</span>]} />
+            </li>
+          )}
+        </ul>
+      )}
+
+      {bulk && <div className="mt-3">{bulk}</div>}
+
+      <details className="group mt-3 border-t border-line-soft">
+        <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 text-xs font-medium text-ink-soft [&::-webkit-details-marker]:hidden">
+          <CircleHelp className="h-4 w-4 text-muted" strokeWidth={2} aria-hidden />
+          كيف يُحسب المتوقع على الرف؟
+          <ChevronDown className="ms-auto h-3.5 w-3.5 transition-transform group-open:rotate-180" strokeWidth={2} aria-hidden />
+        </summary>
+        <p className="pb-1 text-xs leading-relaxed text-ink-soft">
+          <T s="لكل صنف: ما كان على الرف، وما دخل، وما صُرف للمبيعات بحسب الوصفة السارية {0}. والناتج هو ما يُتوقع أن تجده. وما لا يُعرف يبقى «غير معروف» ولا يُحسب صفراً، {1} من خانته." a={[<strong key="0">وقت كل عملية بيع</strong>, <strong key="1">ويمكنك إدخاله</strong>]} />
+        </p>
+        <p className="pb-2 text-[11px] leading-relaxed text-muted">
+          الرصيد الافتتاحي + المشتريات ± الإضافات − الاستهلاك المتوقع − الهدر = المتوقع
+        </p>
+      </details>
+    </section>
+  );
+}
+
+/* ─────────────── بابٌ بابٌ: ملخّصُه، وما يحتاجك مفتوحاً، والجاهزُ مطويّاً ─────────────── */
+
+interface RowContext {
+  countId: string;
+  branchId: string | null;
+  periodStart: string;
+  periodEnd: string;
+  defaultReceiptDate: string;
+  suppliers: { id: string; name: string }[];
+  canEdit: boolean;
+  canRecipes: boolean;
+  editor: Editor;
+  setEditor: (e: Editor) => void;
+  receiptsBy: Map<string, ReceiptRow[]>;
+  duplicatesBy: Map<string, DuplicateRow[]>;
+  /** في فواتير الأسبوع بنودٌ لم تُربط — فالمشترياتُ المجهولة قد تُحَلّ بالربط أعلاه */
+  linksWaiting: boolean;
+}
+
+function CategorySection({ group: g, openAll, ctx }: { group: FlowGroup<StepRow>; openAll: boolean; ctx: RowContext }) {
+  const total = g.needs.length + g.settled.length;
+  return (
+    <details open={openAll || g.needs.length > 0} className="group/cat rounded-2xl border border-line bg-raised shadow-raised">
+      <summary className="flex min-h-14 cursor-pointer list-none items-center gap-3 px-4 py-2.5 [&::-webkit-details-marker]:hidden sm:px-5">
+        <span className="min-w-0 flex-1">
+          <span className="block text-[15px] font-bold leading-snug">{g.label}</span>
+          <span className="mt-0.5 block text-[12px] text-muted">{countNoun(total, PRODUCT)}</span>
+        </span>
+        {g.needs.length > 0 ? (
+          <span className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-warn-bg px-2.5 py-1 text-[12px] font-bold text-warn">
+            <TriangleAlert className="h-3.5 w-3.5" strokeWidth={2} aria-hidden />
+            <T s="{0} يحتاجك" a={[<span key="0" className="nums">{g.needs.length}</span>]} />
+          </span>
+        ) : (
+          <span className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-ok-bg px-2.5 py-1 text-[12px] font-bold text-ok">
+            <Check className="h-3.5 w-3.5" strokeWidth={2.5} aria-hidden />
+            كلها جاهزة
+          </span>
+        )}
+        <ChevronDown className="h-4 w-4 shrink-0 text-muted transition-transform group-open/cat:rotate-180" strokeWidth={2} aria-hidden />
+      </summary>
+
+      <div className="border-t border-line-soft">
+        {g.needs.length > 0 && (
+          <ul className="divide-y divide-line-soft">
+            {g.needs.map(({ row, issues }) => (
+              <li key={row.productId} className="px-4 py-3.5 sm:px-5">
+                <NeedRow row={row} issues={issues} ctx={ctx} />
+              </li>
+            ))}
+          </ul>
+        )}
+
+        {g.settled.length > 0 && (
+          <details open={openAll || g.needs.length === 0} className={`group/ready ${g.needs.length > 0 ? "border-t border-line-soft" : ""}`}>
+            <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 px-4 text-xs font-bold text-ink-soft [&::-webkit-details-marker]:hidden sm:px-5">
+              <Check className="h-3.5 w-3.5 text-ok" strokeWidth={2.5} aria-hidden />
+              <T s="جاهز للعدّ ({0})" a={[<span key="0" className="nums">{g.settled.length}</span>]} />
+              <ChevronDown className="ms-auto h-3.5 w-3.5 transition-transform group-open/ready:rotate-180" strokeWidth={2} aria-hidden />
+            </summary>
+            <ul className="divide-y divide-line-soft border-t border-line-soft">
+              {g.settled.map((row) => (
+                <li key={row.productId}>
+                  <SettledRow row={row} ctx={ctx} />
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
+      </div>
+    </details>
+  );
+}
+
+/** اسمُ الصنف كاملاً لا مقصوصاً، ووحدتُه، ومتوقَّعُه. */
+function RowTitle({ row }: { row: StepRow }) {
+  const bad = row.expected === null || row.expectedBelowZero;
+  return (
+    <div>
+      <p className="text-[14px] font-bold leading-snug [overflow-wrap:anywhere]">{row.productName}</p>
+      <div className="mt-1 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+        <span className="text-[11px] font-medium text-muted"><T s="بوحدة {0}" a={[row.unitLabel]} /></span>
+        <p className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-bold ${bad ? "bg-warn-bg text-warn" : "bg-accent-soft text-accent"}`}>
+          <T s="{0}المتوقع على الرف:{1}" a={[<Equal key="0" className="h-3.5 w-3.5" strokeWidth={2.5} aria-hidden />, <span key="1" className={row.expected === null ? "" : "nums"}>{row.expected ?? "غير معروف"}</span>]} />
+        </p>
+      </div>
+    </div>
+  );
+}
+
+/** صنفٌ يحتاجك: كلُّ ما ينقصه سطرٌ وبجانبه فعلُه، والمعادلةُ كاملةً مطويّةٌ تحته. */
+function NeedRow({ row, issues, ctx }: { row: StepRow; issues: FlowIssue[]; ctx: RowContext }) {
+  const { canEdit, canRecipes, setEditor } = ctx;
+  const openOpening = () => setEditor({ productId: row.productId, kind: "opening" });
+  const openReceipt = () => setEditor({ productId: row.productId, kind: "receipt" });
+  return (
+    <div>
+      <RowTitle row={row} />
+      <ul className="mt-3 space-y-2.5">
+        {issues.map((i) => {
+          if (i === "DUPLICATE") {
+            return (
+              <li key={i}>
+                <DuplicateQuestion duplicates={ctx.duplicatesBy.get(row.productId) ?? []} canEdit={canEdit} />
+              </li>
+            );
+          }
+          const line = issueLine(i, row);
+          const action = i === "OPENING" || i === "BELOW_ZERO"
+            ? canEdit && <button type="button" onClick={openOpening} className={buttonClass("primary", "sm")}>{i === "OPENING" ? "أدخل الرصيد" : "صحّح الرصيد"}</button>
+            : i === "PURCHASES"
+              ? canEdit && <button type="button" onClick={openReceipt} className={buttonClass("primary", "sm")}>أدخل الكمية</button>
+              : canRecipes && (
+                /* المجهولُ هنا وصفةٌ غائبة — وموضعُ كتابتها الوصفات، بلا بحثٍ عنه */
+                <Link href="/inventory/recipes" className={buttonClass("secondary", "sm")}>اكتب وصفة</Link>
+              );
+          return (
+            <li key={i} className="flex items-center gap-3 border-s-2 border-warn/60 ps-3">
+              <p className="min-w-0 flex-1 text-xs leading-relaxed">
+                <span className="font-bold text-ink">{line.title}</span>
+                <span className="block text-[11px] text-ink-soft">{line.hint}</span>
+                {i === "PURCHASES" && ctx.linksWaiting && (
+                  <a href="#purchase-links-title" className="mt-0.5 inline-flex min-h-11 items-center text-[11px] font-medium text-accent underline-offset-2 hover:underline sm:min-h-0">
+                    أو اربط بنده في فواتير الأسبوع أعلاه
+                  </a>
+                )}
+              </p>
+              {action}
+            </li>
+          );
+        })}
+      </ul>
+      <EquationFold row={row} ctx={ctx} />
+      <RowEditors row={row} ctx={ctx} />
+    </div>
+  );
+}
+
+function issueLine(i: Exclude<FlowIssue, "DUPLICATE">, row: StepRow): { title: string; hint: string } {
+  switch (i) {
+    case "OPENING":
+      return { title: "الرصيد الافتتاحي غير معروف", hint: "لا جرد سابق ولا رصيد مُدخل" };
+    case "PURCHASES":
+      return { title: "المشتريات غير معروفة", hint: "بند كميته غير معروفة، أو استلام لم يُقرَّر فيه" };
+    case "RECIPE":
+      return { title: "الاستهلاك المتوقع غير معروف", hint: "لا توجد وصفة تستخدمه" };
+    case "BELOW_ZERO":
+      return {
+        title: `المتوقع تحت الصفر: ${row.expected ?? "غير معروف"}`,
+        hint: "وهذا لا يكون: صُرف أكثر مما كان على الرف ودخل. غالباً رصيد افتتاحي أو شراء لم يُسجَّل، فصحّحه في خانته قبل العدّ",
+      };
+  }
+}
+
+/** صنفٌ جاهز: سطرٌ واحد يُفتح على معادلته. */
+function SettledRow({ row, ctx }: { row: StepRow; ctx: RowContext }) {
+  const editing = ctx.editor?.productId === row.productId;
+  return (
+    <details open={editing} className="group/row">
+      <summary className="flex min-h-12 cursor-pointer list-none items-center gap-3 px-4 py-2 [&::-webkit-details-marker]:hidden sm:px-5">
+        <span className="min-w-0 flex-1 text-[13px] font-medium leading-snug [overflow-wrap:anywhere]">{row.productName}</span>
+        <span className="nums shrink-0 text-[13px] font-bold text-ink">{row.expected}</span>
+        <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted transition-transform group-open/row:rotate-180" strokeWidth={2} aria-hidden />
+      </summary>
+      <div className="px-4 pb-3.5 sm:px-5">
+        <p className="text-[11px] font-medium text-muted"><T s="{0} · بوحدة {1}" a={[row.categoryLabel, row.unitLabel]} /></p>
+        <EquationTerms row={row} ctx={ctx} />
+        {(ctx.receiptsBy.get(row.productId) ?? []).length > 0 && (
+          <ReceiptList receipts={ctx.receiptsBy.get(row.productId)!} canEdit={ctx.canEdit} />
+        )}
+        <RowEditors row={row} ctx={ctx} />
+      </div>
+    </details>
+  );
+}
+
+function EquationFold({ row, ctx }: { row: StepRow; ctx: RowContext }) {
+  const receipts = ctx.receiptsBy.get(row.productId) ?? [];
+  return (
+    <details className="group/eq mt-2">
+      <summary className="inline-flex min-h-11 cursor-pointer list-none items-center gap-1.5 text-xs font-medium text-ink-soft hover:text-ink [&::-webkit-details-marker]:hidden">
+        <ChevronDown className="h-3.5 w-3.5 transition-transform group-open/eq:rotate-180" strokeWidth={2} aria-hidden />
+        المعادلة كاملة{receipts.length > 0 ? <T s=" والاستلامات ({0})" a={[<span key="0" className="nums">{receipts.length}</span>]} /> : null}
+      </summary>
+      <EquationTerms row={row} ctx={ctx} />
+      {receipts.length > 0 && <ReceiptList receipts={receipts} canEdit={ctx.canEdit} />}
+    </details>
+  );
+}
+
+/* ─────────────── حدودُ المعادلة: كلُّ حدٍّ بقيمته ومصدرِه، والمجهولُ بفعله ─────────────── */
+
+function EquationTerms({ row, ctx }: { row: StepRow; ctx: RowContext }) {
+  const { canEdit, canRecipes, setEditor } = ctx;
+  return (
+    <dl className="mt-2 grid grid-cols-2 gap-2 lg:grid-cols-4">
+      <Term
+        op={null}
+        label="الرصيد الافتتاحي"
+        value={row.openingText}
+        source={row.openingText === null ? "لا جرد سابق ولا رصيد مُدخل" : row.openingSourceLabel}
+        action={canEdit ? (
+          <button
+            type="button"
+            onClick={() => setEditor({ productId: row.productId, kind: "opening" })}
+            className={buttonClass(row.openingText === null ? "primary" : "quiet", "sm")}
+          >
+            {row.openingText === null ? "أدخل الرصيد" : row.openingManual ? "عدّله" : "استبدله بنفسك"}
+          </button>
+        ) : undefined}
+      />
+      <Term
+        op="+"
+        label="المشتريات"
+        value={row.purchasesText === null ? null : row.purchasesZero ? "لا مشتريات" : row.purchasesText}
+        plain={row.purchasesZero}
+        source={row.purchasesText === null
+          ? "بند كميته غير معروفة، أو استلام لم يُقرَّر فيه"
+          : `${row.manualReceiptsText !== null ? `منها ${row.manualReceiptsText} أُدخلت يدوياً` : "من الفواتير"}${row.supplierReturn ? " · وطُرح منها مرتجع للمورّد" : ""}`}
+        action={canEdit ? (
+          <button
+            type="button"
+            onClick={() => setEditor({ productId: row.productId, kind: "receipt" })}
+            className={buttonClass(row.purchasesText === null ? "primary" : "quiet", "sm")}
+          >
+            أدخل كمية مستلمة
+          </button>
+        ) : undefined}
+        extra={row.adjustmentsText !== null ? <><T s="± إضافات {0}" a={[<span key="0" className="nums">{row.adjustmentsText}</span>]} /></> : undefined}
+      />
+      <Term
+        op="−"
+        label="الاستهلاك المتوقع"
+        value={row.consumptionText}
+        source={row.consumptionText === null ? "لا توجد وصفة تستخدمه" : "من المبيعات حسب وصفاتها"}
+        action={row.consumptionText === null && canRecipes ? (
+          <Link href="/inventory/recipes" className={buttonClass("secondary", "sm")}>
+            اكتب وصفة تستخدمه
+          </Link>
+        ) : undefined}
+        extra={row.wasteText !== null ? <><T s="− هدر مسجّل {0}" a={[<span key="0" className="nums">{row.wasteText}</span>]} /></> : undefined}
+      />
+      <Term
+        op="="
+        label="المتوقع"
+        value={row.expected}
+        strong
+        source={row.expected === null
+          ? `غير معروف لأن ${[row.openingText === null && "الرصيد", row.purchasesText === null && "المشتريات", row.consumptionText === null && "الاستهلاك"].filter(Boolean).join(" و") || "أحد بنود المعادلة"} غير معروف. أكمله في خانته`
+          /* رفٌّ تحت الصفر لا يكون — صُرف أكثرُ ممّا كان ودخل، فالناقصُ رصيدٌ أو شراء */
+          : row.expectedBelowZero
+            ? "تحت الصفر، وهذا لا يكون: صُرف أكثر مما كان على الرف ودخل. غالباً رصيد افتتاحي أو شراء لم يُسجَّل، فصحّحه في خانته قبل العدّ"
+            : "يُقارن بما تعدّه"}
+      />
+    </dl>
+  );
+}
+
+function RowEditors({ row, ctx }: { row: StepRow; ctx: RowContext }) {
+  const { editor, setEditor } = ctx;
+  if (editor?.productId !== row.productId) return null;
+  return editor.kind === "opening" ? (
+    <OpeningEditor countId={ctx.countId} row={row} onDone={() => setEditor(null)} />
+  ) : (
+    <ReceiptForm
+      productId={row.productId}
+      productName={row.productName}
+      branchId={ctx.branchId}
+      unitChoices={row.unitChoices}
+      defaultUnit={row.unitChoices[row.unitChoices.length - 1]?.value ?? row.baseUnit}
+      defaultDate={ctx.defaultReceiptDate}
+      periodStart={ctx.periodStart}
+      periodEnd={ctx.periodEnd}
+      suppliers={ctx.suppliers}
+      onDone={() => setEditor(null)}
+    />
+  );
+}
 /** حدٌّ في المعادلة — قيمتُه أو «غير معروف»، ومصدرُه، وفعلُه إن جُهل. */
 function Term({
   op, label, value, source, action, extra, strong = false, plain = false,

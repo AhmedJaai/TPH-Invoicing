@@ -73,6 +73,7 @@ export function InventoryCountSteps({
   duplicates,
   suppliers,
   purchaseLinks,
+  outside,
   canEdit,
   canRecipes = false,
   locked,
@@ -95,6 +96,8 @@ export function InventoryCountSteps({
   suppliers: { id: string; name: string }[];
   /** ربطُ بنود فواتير الأسبوع بأصناف الجرد — يُرسَم في الخادم ويُمرَّر. */
   purchaseLinks: ReactNode;
+  /** ما ينتظر قراراً خارج الأصناف — يُعدّ في جواب الخطوة الثانية. */
+  outside?: { links: number; late: number };
   canEdit: boolean;
   /** يحرّر الوصفات — وإلّا «اكتب وصفة» لا يُعرض رابطاً */
   canRecipes?: boolean;
@@ -207,6 +210,7 @@ export function InventoryCountSteps({
             duplicates={duplicates}
             suppliers={suppliers}
             purchaseLinks={purchaseLinks}
+            outside={outside}
             canEdit={canEdit && !locked}
             canRecipes={canRecipes}
           />

@@ -25,10 +25,13 @@ export function PurchaseLinkPanel({
   rows,
   options,
   canEdit,
+  foldOnPhone = false,
 }: {
   rows: PurchaseLinkRow[];
   options: StockItemOption[];
   canEdit: boolean;
+  /** على الجوّال: سطرُ البند وزرُّ «اربط» يفتح نموذجَه — فلا تطول القائمةُ بنماذجَ كاملة. */
+  foldOnPhone?: boolean;
 }) {
   const open = rows.filter((r) => r.status !== "LINKED");
   const linked = rows.filter((r) => r.status === "LINKED");
@@ -58,7 +61,7 @@ export function PurchaseLinkPanel({
         <ul className="mt-4 divide-y divide-line">
           {open.map((r) => (
             <li key={r.supplierProductId} className="py-3">
-              <LinkRow row={r} options={options} canEdit={canEdit} onSaved={setSaved} />
+              <LinkRow row={r} options={options} canEdit={canEdit} onSaved={setSaved} foldOnPhone={foldOnPhone} />
             </li>
           ))}
         </ul>
@@ -70,7 +73,7 @@ export function PurchaseLinkPanel({
             type="button"
             onClick={() => setShowLinked((v) => !v)}
             aria-expanded={showLinked}
-            className="inline-flex items-center gap-1 text-xs font-medium text-muted hover:text-ink"
+            className="inline-flex min-h-11 items-center gap-1 text-xs font-medium text-muted hover:text-ink"
           >
             <T s="{0}ما رُبط ودخل في الجرد ({1})" a={[<ChevronDown key="0" className={`h-3.5 w-3.5 transition-transform duration-200 ${showLinked ? "rotate-180" : ""}`} aria-hidden />, linked.length]} /></button>
           {showLinked && (
@@ -88,11 +91,12 @@ export function PurchaseLinkPanel({
   );
 }
 
-export function LinkRow({ row, options, canEdit, onSaved }: {
+export function LinkRow({ row, options, canEdit, onSaved, foldOnPhone = false }: {
   row: PurchaseLinkRow;
   options: StockItemOption[];
   canEdit: boolean;
   onSaved: (message: string) => void;
+  foldOnPhone?: boolean;
 }) {
   const router = useRouter();
   const [editing, setEditing] = useState(false);
@@ -137,11 +141,13 @@ export function LinkRow({ row, options, canEdit, onSaved }: {
 
   const isLinked = row.status === "LINKED";
   const showForm = canEdit && (editing || !isLinked);
+  /* مطويٌّ على الجوّال حتى يُضغط «اربط» — وعلى الحاسوب مفتوحٌ كما كان */
+  const phoneFolded = foldOnPhone && showForm && !editing && !isLinked;
 
   return (
     <div>
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <p className="min-w-0 flex-1 text-sm">
+        <p className="min-w-0 basis-full text-sm [overflow-wrap:anywhere] sm:basis-0 sm:flex-1">
           <span className="font-medium">{row.displayName}</span>
           <span className="text-muted"> · {row.supplierName}</span>
         </p>
@@ -161,15 +167,22 @@ export function LinkRow({ row, options, canEdit, onSaved }: {
           )}
         </p>
       ) : (
-        <p className="mt-1 text-xs text-warn">
-          {row.productName && <><T s="مربوط بـ«{0}»، " a={[row.productName]} /></>}
-          {row.statusLabel}
-        </p>
+        <div className="mt-1 flex items-center gap-3">
+          <p className="min-w-0 flex-1 text-xs text-warn">
+            {row.productName && <><T s="مربوط بـ«{0}»، " a={[row.productName]} /></>}
+            {row.statusLabel}
+          </p>
+          {phoneFolded && (
+            <button type="button" onClick={() => setEditing(true)} className={`${buttonClass("primary", "sm")} sm:hidden`}>
+              اربط
+            </button>
+          )}
+        </div>
       )}
 
       {showForm && (
         /* نموذجٌ حقيقيّ: Enter في حقل العبوة يربط */
-        <form onSubmit={(e) => { e.preventDefault(); void save(); }} className="mt-2 flex flex-wrap items-end gap-2">
+        <form onSubmit={(e) => { e.preventDefault(); void save(); }} className={`${phoneFolded ? "hidden sm:flex" : "flex"} mt-2 flex-wrap items-end gap-2`}>
           <label className="min-w-0 flex-1 basis-56 text-[11px] text-muted">
             <T s="صنف الجرد{0}" a={[<select key="0"
               value={productId}
@@ -216,7 +229,7 @@ export function LinkRow({ row, options, canEdit, onSaved }: {
           >
             <span>اربط</span>
           </ReadySubmit>
-          {isLinked && (
+          {(isLinked || (foldOnPhone && editing)) && (
             <button type="button" onClick={() => setEditing(false)} disabled={busy} className={buttonClass("quiet", "sm")}>
               إلغاء
             </button>
@@ -225,7 +238,7 @@ export function LinkRow({ row, options, canEdit, onSaved }: {
       )}
 
       {showForm && (row.guessedPack || (suggested && !row.productId)) && (
-        <p className="mt-1 inline-flex items-center gap-1 text-[11px] text-muted">
+        <p className={`${phoneFolded ? "hidden sm:inline-flex" : "inline-flex"} mt-1 items-center gap-1 text-[11px] text-muted`}>
           <T s="{0}هذا اقتراح من اسم البند، فتأكد منه قبل الربط." a={[<Sparkles key="0" className="h-3 w-3" aria-hidden />]} /></p>
       )}
       {product && contentUnit !== "" && !unitOk && (
