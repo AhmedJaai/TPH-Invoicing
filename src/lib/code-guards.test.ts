@@ -251,3 +251,30 @@ describe("لا كمّيّة ولا مبلغ عدداً عائماً في طلب"
     expect(FLOAT_QUANTITY.test("quantity: z.string().max(30).optional(),")).toBe(false);
   });
 });
+
+/*
+  ── لا شرطةَ مائلةً واحدةً في تعبيرٍ نمطيّ داخل `sql\`…\`` ──
+
+  النصُّ داخل القالب نصٌّ مطبوخ: `\s` فيه يصير «s» قبل أن يصل القاعدة. فشرطُ إقرار الضريبة
+  `transaction_type ~ 'ضريب[ةه]\s*القيم…'` صار يطلب حرف «s» بين الكلمتين، فلم تمرّ حركةُ
+  «ضريبة القيمة المضافة» قطّ: ثمانيةٌ في الربع الثالث ٢٠٢٦ خرجت من الخصم بصمت. يُكتب `\\s`.
+*/
+const SQL_REGEX_LINE = /regexp_(?:replace|match|matches|like|split_to_\w+|count|substr|instr)\s*\(|\s~\*?\s*'|similar to/i;
+export function singleBackslashRegex(source: string): string[] {
+  return source.split("\n").filter((l) => SQL_REGEX_LINE.test(l) && /(?<!\\)\\[sSdDwWbB.]/.test(l)).map((l) => l.trim().slice(0, 100));
+}
+
+describe("لا `\\s` مطبوخاً في تعبير SQL", () => {
+  it("لا سطرَ في src ولا scripts", () => {
+    const files = [...SRC, ...walk("scripts")];
+    const hits = files.flatMap((f) => singleBackslashRegex(readFileSync(f, "utf8")).map((l) => `${f}: ${l}`));
+    expect(hits).toEqual([]);
+  });
+
+  it("والحارس يمسك الشكل الخاطئ ولا يمسك الصواب", () => {
+    expect(singleBackslashRegex("and bt.transaction_type ~ 'ضريب[ةه]\\s*القيم'")).toHaveLength(1);
+    expect(singleBackslashRegex("regexp_replace(d, '\\s+', ' ', 'g')")).toHaveLength(1);
+    expect(singleBackslashRegex("regexp_replace(d, '\\\\s+', ' ', 'g')")).toEqual([]);
+    expect(singleBackslashRegex("const re = /\\s+/;")).toEqual([]);
+  });
+});

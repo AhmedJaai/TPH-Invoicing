@@ -304,7 +304,7 @@ export async function loadVatReturn(period: VatPeriod, conn: Conn = db): Promise
     left join vat_tx_choices c on c.bank_transaction_id = bt.id
     where (bt.value_date at time zone 'Asia/Riyadh')::date >= ${from}::date
       and (bt.value_date at time zone 'Asia/Riyadh')::date < ${until}::date
-      and (bt.category::text <> 'BANK_FEE' or bt.transaction_type ~ 'ضريب[ةه]\s*القيم[ةه]\s*المضاف[ةه]')
+      and (bt.category::text <> 'BANK_FEE' or bt.transaction_type ~ 'ضريب[ةه]\\s*القيم[ةه]\\s*المضاف[ةه]')
       and (bt.category::text <> 'POS_FEE' or bt.description like 'REFERENCE%')
     order by bt.value_date, bt.id
   `)).rows;

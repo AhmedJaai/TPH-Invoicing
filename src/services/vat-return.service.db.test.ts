@@ -21,13 +21,13 @@ async function someone(tx: Tx): Promise<string> {
 }
 
 async function bankTx(tx: Tx, o: {
-  iso: string; amountMinor: number; direction?: "DEBIT" | "CREDIT"; category?: "SUPPLIER" | "SALARY" | "RENT" | "POS_SETTLEMENT" | "CUSTOMER_REFUND";
-  supplierId?: string; paymentId?: string; at?: Date;
+  iso: string; amountMinor: number; direction?: "DEBIT" | "CREDIT"; category?: "SUPPLIER" | "SALARY" | "RENT" | "POS_SETTLEMENT" | "CUSTOMER_REFUND" | "BANK_FEE";
+  supplierId?: string; paymentId?: string; at?: Date; transactionType?: string;
 }): Promise<string> {
   const [imp] = await tx.insert(bankImports).values({ fileName: `vat-${Math.random()}.xlsx` }).returning({ id: bankImports.id });
   const [row] = await tx.insert(bankTransactions).values({
     bankImportId: imp.id, valueDate: o.at ?? day(o.iso), amountMinor: o.amountMinor, direction: o.direction ?? "DEBIT",
-    category: o.category ?? "SUPPLIER", supplierId: o.supplierId,
+    category: o.category ?? "SUPPLIER", supplierId: o.supplierId, transactionType: o.transactionType,
     ...(o.paymentId ? { matchedPaymentId: o.paymentId, matchStatus: "MATCHED" as const } : {}),
   }).returning({ id: bankTransactions.id });
   return row.id;
@@ -116,6 +116,16 @@ describe("ما لا يدخل الخصم", () => {
       const rent = await bankTx(tx, { iso: "2098-08-01", amountMinor: 11500_00, category: "RENT" });
       await chooseVatTxs([salary, rent], true, actor, tx);
       expect((await loadVatReturn(Q, tx)).result.input.selected.vatMinor).toBe(1650_00);
+    }));
+
+  it("ضريبةُ رسمٍ بنكيّ قُيّدت «رسماً» تُخصم بنوع حركتها — كان الشرطُ يطلب «s» بين الكلمتين", () =>
+    withRollback(async (tx) => {
+      const vat = await bankTx(tx, { iso: "2098-08-03", amountMinor: 3_00, category: "BANK_FEE", transactionType: "ضريبة القيمة المضافة" });
+      const fee = await bankTx(tx, { iso: "2098-08-03", amountMinor: 20_00, category: "BANK_FEE", transactionType: "رسوم تحويل" });
+      const r = await loadVatReturn(Q, tx);
+      expect(r.txs.find((t) => t.id === vat)?.included).toBe(true);
+      expect(r.txs.some((t) => t.id === fee)).toBe(false);
+      expect(r.result.input.bankVat).toEqual({ vatMinor: 3_00, count: 1 });
     }));
 
   it("حدّ الربع بتوقيت الرياض: ٣٠ سبتمبر ٢١:٣٠ UTC هو ١ أكتوبر", () =>

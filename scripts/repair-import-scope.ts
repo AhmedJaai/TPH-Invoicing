@@ -45,7 +45,7 @@ async function main() {
   const rows = (await db.execute<Row>(sql`
     select id,
       (value_date::date::text || '|' || amount_minor || '|' || direction::text || '|' ||
-       upper(btrim(regexp_replace(coalesce(description,''), '\s+', ' ', 'g')))) as k,
+       upper(btrim(regexp_replace(coalesce(description,''), '\\s+', ' ', 'g')))) as k,
       bank_account_id as acct, amount_minor as a, matched_payment_id as pay,
       classification_source::text as src, category::text as cat, counterparty_id as party,
       supplier_id as sup, classification_reason as reason, classification_version as ver,

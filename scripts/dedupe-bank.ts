@@ -62,7 +62,7 @@ async function main() {
     with counted as (
       select t.id, t.amount_minor, t.matched_payment_id, i.created_at,
              t.value_date, t.direction,
-             upper(btrim(regexp_replace(coalesce(t.description,''), '\s+', ' ', 'g'))) as descr,
+             upper(btrim(regexp_replace(coalesce(t.description,''), '\\s+', ' ', 'g'))) as descr,
              coalesce(t.bank_account_id, '~') as acct,
              t.bank_import_id
       from bank_transactions t
@@ -74,7 +74,7 @@ async function main() {
     ),
     seen as (
       select coalesce(bank_account_id, '~') as acct, value_date, amount_minor, direction,
-             upper(btrim(regexp_replace(coalesce(description,''), '\s+', ' ', 'g'))) as descr,
+             upper(btrim(regexp_replace(coalesce(description,''), '\\s+', ' ', 'g'))) as descr,
              (max(occurrence) + 1)::int as accepted
       from bank_transactions group by 1,2,3,4,5
     ),
@@ -114,7 +114,7 @@ async function main() {
   const real = (await db.execute<{ n: number; rows: number }>(sql`
     with per_file as (
       select coalesce(t.bank_account_id, '~') as acct, t.value_date, t.amount_minor, t.direction,
-             upper(btrim(regexp_replace(coalesce(t.description,''), '\s+', ' ', 'g'))) as descr,
+             upper(btrim(regexp_replace(coalesce(t.description,''), '\\s+', ' ', 'g'))) as descr,
              t.bank_import_id, count(*)::int as n
       from bank_transactions t group by 1,2,3,4,5,6
     ),
@@ -149,7 +149,7 @@ async function main() {
     with counted as (
       select t.id, t.transaction_type, t.ref, t.matched_payment_id, i.created_at,
              t.value_date, t.amount_minor, t.direction,
-             upper(btrim(regexp_replace(coalesce(t.description,''), '\s+', ' ', 'g'))) as descr,
+             upper(btrim(regexp_replace(coalesce(t.description,''), '\\s+', ' ', 'g'))) as descr,
              coalesce(t.bank_account_id, '~') as acct,
              t.bank_import_id
       from bank_transactions t join bank_imports i on i.id = t.bank_import_id
@@ -160,7 +160,7 @@ async function main() {
     ),
     seen as (
       select coalesce(bank_account_id, '~') as acct, value_date, amount_minor, direction,
-             upper(btrim(regexp_replace(coalesce(description,''), '\s+', ' ', 'g'))) as descr,
+             upper(btrim(regexp_replace(coalesce(description,''), '\\s+', ' ', 'g'))) as descr,
              (max(occurrence) + 1)::int as accepted
       from bank_transactions group by 1,2,3,4,5
     ),
@@ -207,7 +207,7 @@ async function main() {
   const res = await db.execute(sql`
     with counted as (
       select t.id, t.matched_payment_id, i.created_at, t.value_date, t.amount_minor, t.direction,
-             upper(btrim(regexp_replace(coalesce(t.description,''), '\s+', ' ', 'g'))) as descr,
+             upper(btrim(regexp_replace(coalesce(t.description,''), '\\s+', ' ', 'g'))) as descr,
              coalesce(t.bank_account_id, '~') as acct,
              t.bank_import_id
       from bank_transactions t join bank_imports i on i.id = t.bank_import_id
@@ -218,7 +218,7 @@ async function main() {
     ),
     seen as (
       select coalesce(bank_account_id, '~') as acct, value_date, amount_minor, direction,
-             upper(btrim(regexp_replace(coalesce(description,''), '\s+', ' ', 'g'))) as descr,
+             upper(btrim(regexp_replace(coalesce(description,''), '\\s+', ' ', 'g'))) as descr,
              (max(occurrence) + 1)::int as accepted
       from bank_transactions group by 1,2,3,4,5
     ),
@@ -263,7 +263,7 @@ async function main() {
              row_number() over (
                partition by coalesce(t.bank_account_id, '~'), t.value_date, t.amount_minor,
                             t.direction,
-                            upper(btrim(regexp_replace(coalesce(t.description,''), '\s+', ' ', 'g')))
+                            upper(btrim(regexp_replace(coalesce(t.description,''), '\\s+', ' ', 'g')))
                order by (t.matched_payment_id is null), i.created_at, t.id
              ) - 1 as occ
       from bank_transactions t join bank_imports i on i.id = t.bank_import_id
