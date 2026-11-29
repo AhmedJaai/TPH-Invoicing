@@ -31,6 +31,7 @@ import { db } from "@/db";
 import { buildAttention, type AttentionItem } from "./attention";
 import { gatherAttentionFacts } from "./attention-facts";
 import { partitionSnoozed, type SnoozedItem } from "./attention-snooze";
+import { snapshotMemo } from "./snapshot-memo";
 import { addDays, formatMoment, todayInRiyadh } from "./riyadh-time";
 import { areaCounts, tabCounts } from "./nav";
 import { can, type Capability, type Role } from "./permissions";
@@ -149,7 +150,7 @@ function groupBySupplier(list: readonly { supplierId: string; supplierName: stri
  * المفتوحُ والمؤجَّل («أجِّله إلى…»، `attention-snooze.ts`). المؤجَّلُ يخرج من العدّ
  * ولا يُخفى: تعرضه `/attention` في سطرٍ يُفتح، ويعود في يومه أو إن تغيّر مبلغُه.
  */
-export const attentionSplit = cache(async (): Promise<{ active: AttentionItem[]; snoozed: SnoozedItem[] }> => {
+async function computeSplit(): Promise<{ active: AttentionItem[]; snoozed: SnoozedItem[] }> {
   const [items, rows] = await Promise.all([
     builtAttention(),
     db.execute<{ key: string; decision: string; note: string | null }>(sql`
@@ -157,7 +158,20 @@ export const attentionSplit = cache(async (): Promise<{ active: AttentionItem[];
     `),
   ]);
   return partitionSnoozed(items, rows.rows, todayInRiyadh());
+}
+
+/*
+  بين الطلبات: البنودُ نفسُها ما دامت القاعدةُ لم تُختم فيها كتابة (`snapshot-memo.ts`) — فالتنقّلُ
+  بين الصفحات لا يعيد مئةً وأربعين استعلاماً لجوابٍ لم يتغيّر. وأيُّ كتابةٍ تُختم تُبطله، والدقيقةُ
+  حدُّ ما يتغيّر بالوقت وحده (نوافذُ `now()` و«منذ كم ساعة»).
+*/
+const splitUntilCommit = snapshotMemo(computeSplit, {
+  readSnapshot: async () => (await db.execute<{ s: string }>(sql`select pg_current_snapshot()::text as s`)).rows[0]?.s ?? "",
+  dayKey: () => todayInRiyadh(),
+  maxAgeMs: 60_000,
 });
+
+export const attentionSplit = cache(splitUntilCommit);
 
 /**
  * بندٌ يحتاج صلاحيةً (الرواتب للمالك وحده) لا يُعرض لمن لا يملكها — رابطٌ يفتح «لا صلاحية»
