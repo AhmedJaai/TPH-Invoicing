@@ -29,6 +29,7 @@ export const FIGURE_ACTIONS: Record<FigureId, readonly string[]> = {
   /* «تسدّده للهيئة»: اختياراتُ الإقرار والنقدُ المكتوب، وما يغيّر الفواتيرَ المخصومة أو واردَ البنك */
   vat: [
     "VAT_TX_CHOSEN", "VAT_INVOICE_CHOSEN", "VAT_CASH_SALES_SET", "VAT_RETURN_FILED", "VAT_FILING_VOIDED",
+    "VAT_CORRECTION_CREATED", "VAT_CORRECTION_VOIDED",
     ...INVOICE_MOVERS, "BANK_IMPORTED", "COUNTERPARTY_CONFIRMED", "MATCH_CONFIRMED", "MATCH_UNDONE",
   ],
   /* «دفعةُ الشهر»: ما يفتح فاتورةً أو يغلقها، وقرارُ صاحبها في المحجوز */

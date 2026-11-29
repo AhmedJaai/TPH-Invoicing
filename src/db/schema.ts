@@ -2218,6 +2218,31 @@ export const vatPeriodInputs = pgTable("vat_period_inputs", {
 });
 
 /**
+ * تصحيحاتُ الفترات السابقة في إقرار الضريبة (`122`): خطأٌ في ربعٍ مقدَّم يُصحَّح في الإقرار
+ * المفتوح بعده إن كان صافيه دون ٥٬٠٠٠ ريال. `vatMinor` موجبٌ يزيد الجانب (`side`)، سالبٌ
+ * ينقصه. لا يُحذف ولا يُعدَّل — يُلغى بسببه، ومؤثِّرُ القاعدة يرفض الكتابة في هدفٍ قُدِّم.
+ */
+export const vatCorrections = pgTable("vat_corrections", {
+  id: id(),
+  sourcePeriod: text("source_period").notNull(),
+  targetPeriod: text("target_period").notNull(),
+  side: text("side", { enum: ["OUTPUT", "INPUT"] }).notNull(),
+  origin: text("origin", { enum: ["DRIFT", "MANUAL"] }).notNull(),
+  vatMinor: integer("vat_minor").notNull(),
+  baseMinor: integer("base_minor"),
+  reason: text("reason").notNull(),
+  evidence: jsonb("evidence").notNull().default({}),
+  createdById: text("created_by_id").references(() => users.id),
+  createdAt: now(),
+  voidedAt: timestamp("voided_at", { withTimezone: true }),
+  voidedById: text("voided_by_id").references(() => users.id),
+  voidReason: text("void_reason"),
+}, (t) => [
+  uniqueIndex("vat_corrections_live_uniq").on(t.sourcePeriod, t.targetPeriod, t.side, t.origin).where(sql`voided_at is null`),
+  index("vat_corrections_target_idx").on(t.targetPeriod).where(sql`voided_at is null`),
+]);
+
+/**
  * قرارُ المالك بإدخال فاتورةٍ محجوزة في دفعة الشهر — صفٌّ لكلّ فاتورة، بسبب حجزها
  * لحظةَ القرار وبما كتبه سبباً. يُنبَّه ولا يُمنَع (٧ أكتوبر ٢٠٢٦)، وحذفُ الصفّ
  * يعيدها إلى الحجز. لا مبلغَ فيه: الدفعةُ تُبنى في الخادم من الفاتورة نفسها.

@@ -2,7 +2,7 @@
 
 الحَكَم هو `src/db/schema.ts` ومجلّد `drizzle/sql/`. **اقرأ هذا** قبل أن تكتب هجرة.
 
-## الجداول — ١١٢
+## الجداول — ١١٣
 
 `users` `accounts` `sessions` `verification_tokens` · `documents` `invoices` `invoice_lines` `issues`
 `suppliers` `supplier_aliases` `supplier_products` `supplier_item_aliases` `supplier_merges` · `payments` `payment_allocations` `payment_hold_overrides`
@@ -11,7 +11,7 @@
 `audit_logs` `rate_limits` `ai_usage` `expenses` `budget_lines` · `obligations` `app_settings`
 `counterparties` `counterparty_evidence` · `branches` `bank_accounts` `reconciliation_periods`
 `sale_payments` `refunds` `refund_lines` `settlement_batches`
-`adjudications` `decision_history` · `ai_findings` · `extraction_cache` · `alert_resolutions` · `vat_tx_choices` `vat_invoice_choices` `vat_filings` `vat_period_inputs`
+`adjudications` `decision_history` · `ai_findings` · `extraction_cache` · `alert_resolutions` · `vat_tx_choices` `vat_invoice_choices` `vat_filings` `vat_period_inputs` `vat_corrections`
 `recipes` `recipe_versions` `recipe_ingredients` · `sales_imports` `sales_import_rows`
 `inventory_counts` `inventory_count_lines` `inventory_count_snapshots` `inventory_movements` `waste_records`
 `inventory_count_openings` `inventory_receipts`
@@ -162,6 +162,7 @@
 | `119_payroll_overtime_days.sql` | العملُ الإضافيّ المُقرّ من تسجيل الحضور: `work_day` · `minutes` على `payroll_adjustments` (لـ`OVERTIME` وحده)، وفهرسٌ فريد على الموظّف واليوم لما لم يُسحب — اليومُ لا يُحسب مرّتين |
 | `120_payroll_attendance_waiver.sql` | الإعفاءُ الكامل من خصم يوم: `waived_at` · `waived_by_id` · `waived_wage_minor` · `waived_penalty_minor` (ما كان سيُحسم) · `waived_prev_penalty` على `payroll_attendance` — البندُ قائمٌ ولا يُحسم |
 | `121_customer_refund_category.sql` | قيمةُ `CUSTOMER_REFUND` في `tx_category`: «ردّ مبلغ لعميل» — حوالةٌ صادرة تُعيد ما أُخذ من عميلٍ خطأً، ليست سداداً ولا مصروفاً |
+| `122_vat_corrections.sql` | `vat_corrections` — تصحيحاتُ الفترات السابقة في الإقرار: مصدرٌ مقدَّم وهدفٌ بعده لم يُقدَّم، جانبٌ وضريبةٌ صحيحة بإشارة؛ مؤثِّرٌ يرفض الكتابة في هدفٍ قُدّم، ومصدراً لم يُقدَّم، وصافياً يبلغ ٥٬٠٠٠ ريال، والحذفَ والتعديل (الإلغاءُ بسببه) — إضافةٌ خالصة |
 | `117_forecast.sql` | جداولُ التوقّع المنعزلة: التشغيلُ ونقاطُه (p10 · p50 · p90 هللاتٍ ومِلّي صحيحة، باليوم والساعة)، وسياقُ كلّ يوم، والاختبارُ الرجوعيّ، وأحداثٌ يسجّلها أحمد — لا يقرؤها حسابُ مال |
 | `116_declaration_days.sql` | يضيف `from_day` و`to_day` إلى `finance_declarations`: توزيعٌ بالأيّام لدفعةٍ تغطّي من يومٍ إلى يوم، وقيدٌ يقصره على `SPREAD` ويطابق شهرَيه — إضافةٌ فارغة لما قبلها |
 | `104_count_parts.sql` | `inventory_count_lines.count_parts` — العدُّ بخاناته (كرتون · حبّة · كيلو · جرام) كما كُتب، بجانب مجموعه — إضافةٌ خالصة |

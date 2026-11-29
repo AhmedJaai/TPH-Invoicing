@@ -209,6 +209,9 @@ export type AuditAction =
   /* الإقرارُ قُدِّم للهيئة فحُفظت لقطتُه، أو تُروجع عن اللقطة */
   | "VAT_RETURN_FILED"
   | "VAT_FILING_VOIDED"
+  /* تصحيحٌ لإقرارٍ مقدَّم كُتب في إقرارٍ مفتوح بعده، أو أُلغي بسببه */
+  | "VAT_CORRECTION_CREATED"
+  | "VAT_CORRECTION_VOIDED"
   /* مبيعاتُ النقد غير المودَع كُتبت لشهرٍ في الإقرار */
   | "VAT_CASH_SALES_SET"
   /* سجلُّ الإقرار نُزِّل ملفّاً */

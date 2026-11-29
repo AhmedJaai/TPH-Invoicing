@@ -1,6 +1,7 @@
 /**
  * ما يكتبه صاحبُ المقهى في إقرار الضريبة غيرَ الاختيار: مبيعاتُ النقد غير المودَع (`cash`)،
- * وتسجيلُ أنّ الإقرار قُدِّم (`file`)، والتراجعُ عن التسجيل (`void`).
+ * وتسجيلُ أنّ الإقرار قُدِّم (`file`)، والتراجعُ عن التسجيل (`void`)، وتصحيحاتُ الفترات
+ * السابقة (`correction-*`: إقرارُ المقترح، وما يكتبه بيده، والإلغاءُ بسببه).
  *
  * المتصفّحُ يرسل الفترة وما كُتب بيد؛ وأرقامُ الإقرار تُحسب في الخادم لحظةَ الحفظ
  * (`fileVatReturn`)، ولا يُؤخَذ منه رقمٌ محسوب. والنقدُ يصل نصّاً ويُحوَّل هللاتٍ هنا.
@@ -11,6 +12,7 @@ import { readJson } from "@/lib/request-body";
 import { parseRiyals } from "@/lib/money";
 import { guard, respondTo } from "@/services/guard";
 import { fileVatReturn, setVatCashSales, VatChoiceRefused, voidVatFiling } from "@/services/vat-return.service";
+import { confirmDriftCorrection, recordManualCorrection, voidCorrection } from "@/services/vat-correction.service";
 
 export const runtime = "nodejs";
 
@@ -27,6 +29,26 @@ const Body = z.discriminatedUnion("action", [
     filedOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
     reference: z.string().trim().max(64).nullable(),
     creditDisposition: z.enum(["CARRY", "REFUND"]).nullable(),
+  }),
+  /* تصحيحُ فرق المدخلات المقترح — المعرّفُ الربعُ المصدر وحده، والمبلغُ يحسبه الخادم */
+  z.object({
+    action: z.literal("correction-confirm"),
+    source: z.string().regex(/^\d{4}-Q[1-4]$/),
+  }),
+  /* تصحيحٌ يكتبه صاحبُه: المبلغُ شاملَ الضريبة نصّاً، والضريبةُ تُحسب في الخادم */
+  z.object({
+    action: z.literal("correction-record"),
+    source: z.string().regex(/^\d{4}-Q[1-4]$/),
+    side: z.enum(["OUTPUT", "INPUT"]),
+    decrease: z.boolean(),
+    gross: z.string().trim().min(1, "اكتب المبلغ").max(32),
+    reason: z.string().trim().min(3, "اكتب سبب التصحيح").max(300),
+    basis: z.enum(["FOODICS_CASH", "OTHER"]),
+  }),
+  z.object({
+    action: z.literal("correction-void"),
+    id: z.string().min(1).max(64),
+    reason: z.string().trim().min(3, "اكتب سبب الإلغاء").max(300),
   }),
   z.object({
     action: z.literal("void"),
@@ -65,6 +87,24 @@ export async function POST(request: Request) {
         creditDisposition: body.creditDisposition,
       }, user.id);
       return NextResponse.json({ ok: true, filing });
+    }
+    if (body.action === "correction-confirm") {
+      const correction = await confirmDriftCorrection(body.source, user.id);
+      return NextResponse.json({ ok: true, correction });
+    }
+    if (body.action === "correction-record") {
+      const minor = parseRiyals(body.gross);
+      if (minor === null || minor <= 0) {
+        return NextResponse.json({ error: "تعذّرت قراءة المبلغ. اكتبه رقماً موجباً، مثل 18612.53" }, { status: 400 });
+      }
+      const correction = await recordManualCorrection({
+        sourceKey: body.source, side: body.side, grossMinor: minor, decrease: body.decrease, reason: body.reason, basis: body.basis,
+      }, user.id);
+      return NextResponse.json({ ok: true, correction });
+    }
+    if (body.action === "correction-void") {
+      await voidCorrection(body.id, body.reason, user.id);
+      return NextResponse.json({ ok: true });
     }
     await voidVatFiling(body.period, body.reason, user.id);
     return NextResponse.json({ ok: true });

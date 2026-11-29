@@ -65,6 +65,7 @@ export function buildVatSheets(p: VatExportInput): Sheet[] {
     ["  ضريبة رسوم الشبكة والبنك", { count: r.input.bankVat.count }, riyals(r.input.bankVat.vatMinor)],
     ["  ضريبة حركات اخترتها من الكشف بلا فاتورة مرفوعة (15/115)", riyals(r.input.selected.grossMinor), riyals(r.input.selected.vatMinor)],
     ["مشتريات قُرئت ضريبتها صفراً", riyals(r.zeroRated.totalMinor), ""],
+    ...(r.corrections.count > 0 ? [["تصحيحات من فترات سابقة (خانة 14، أثرها في المستحقّ)", { count: r.corrections.count }, riyals(r.corrections.netMinor)] satisfies Cell[]] : []),
     ["رصيد دائن مرحّل من الفترة السابقة", "", riyals(r.carriedInMinor)],
     [r.netMinor >= 0 ? "صافي الضريبة المستحقّة" : "صافي الضريبة: رصيد دائن للمنشأة", "", riyals(Math.abs(r.netMinor))],
     [],
