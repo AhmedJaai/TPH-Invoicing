@@ -217,10 +217,6 @@ export async function loadPayrollMonths(months: readonly string[], conn: Conn = 
     const period = deductionPeriod(month);
     const adj = adjAll.filter((a) => a.month === month);
     const links = linksAll.filter((l) => l.month === month);
-    const att = attAll.filter((a) => a.day >= period.from && a.day <= period.to);
-    /* التاريخُ حتى آخر الفترة وحده — مخالفةٌ بعدها لا تُشدّد جزاءَ ما قبلها */
-    const history = attAll.filter((a) => a.day <= period.to);
-    const manualHistory = manualAll.filter((v) => v.day <= period.to);
     const rows: PayrollRow[] = [];
     for (const employee of list) {
       const mine = <T extends { employeeId: string }>(xs: readonly T[]) => xs.filter((x) => x.employeeId === employee.id);
@@ -235,18 +231,20 @@ export async function loadPayrollMonths(months: readonly string[], conn: Conn = 
         فتمتدّ فترةُ شهره الأخير إلى يوم خروجه، ولا يُقرأ ما حتى يومِ خروجه في شهرٍ بعده (لا يُخصم مرّتين).
       */
       const left = employee.leftOn;
-      const myAtt = left && left.slice(0, 7) === month && left > period.to
-        ? mine(attAll).filter((a) => a.day >= period.from && a.day <= left)
-        : left && left.slice(0, 7) < month
-          ? mine(att).filter((a) => a.day > left)
-          : mine(att);
+      const window = left && left.slice(0, 7) === month && left > period.to ? { from: period.from, to: left }
+        : left && left.slice(0, 7) < month ? { from: addDays(left, 1) > period.from ? addDays(left, 1) : period.from, to: period.to }
+        : period;
+      const myAtt = mine(attAll).filter((a) => a.day >= window.from && a.day <= window.to);
       const rateMinor = rateFor(employee.rates, month);
       /* دوامُ الفترة لا دوامُ اليوم (106) */
       const usual = usualOn(period.to, employee, employee.shiftRules);
       const regs = employee.kind === "MONTHLY" && rateMinor !== null
         ? monthViolations({
             month, monthlyMinor: rateMinor, graceMinutes: employee.lateGraceMinutes, daysOff: usual.daysOff,
-            history: mine(history), manual: mine(manualHistory).map((v) => ({ id: v.id, day: v.day, code: v.code, waived: v.waived, note: v.note })),
+            /* التاريخُ حتى آخر أيّام هذا الراتب وحده — مخالفةٌ بعدها لا تُشدّد جزاءَ ما قبلها، ويومُ خروجٍ بعد ٢٦ داخلٌ فيه */
+            history: mine(attAll).filter((a) => a.day <= window.to),
+            manual: mine(manualAll).filter((v) => v.day <= window.to).map((v) => ({ id: v.id, day: v.day, code: v.code, waived: v.waived, note: v.note })),
+            window,
           })
         : null;
       rows.push({

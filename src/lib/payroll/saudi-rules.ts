@@ -295,7 +295,13 @@ export function monthViolations(input: {
   daysOff: string;
   history: readonly AttendanceRecord[];
   manual: readonly ManualViolation[];
+  /**
+   * أيّامُ هذا الراتب إن خالفت فترةَ الخصم — مَن ترك بعد ٢٦ تمتدّ فترةُ شهره الأخير إلى يوم خروجه،
+   * وما بعده لا يُقرأ ما قبل خروجه. والحضورُ والجزاءُ بالأيّام نفسها، وإلّا سقط جزاءٌ أو حُسم مرّتين.
+   */
+  window?: { from: string; to: string };
 }): { items: AssessedViolation[]; capped: CappedPenalties; article80: { start: string; days: number }[] } {
+  const inWindow = (day: string) => input.window ? day >= input.window.from && day <= input.window.to : inDeductionPeriod(day, input.month);
   const daily = dailyWageMinor(input.monthlyMinor);
   const events: ViolationEvent[] = [];
   for (const a of input.history) {
@@ -310,11 +316,11 @@ export function monthViolations(input: {
   const article80: { start: string; days: number }[] = [];
   for (const spell of absenceSpells(absences, (d) => isWorkday(d, input.daysOff))) {
     const code = absenceCode(spell.days);
-    if (code === "ART80") { if (inDeductionPeriod(spell.start, input.month)) article80.push({ start: spell.start, days: spell.days }); continue; }
+    if (code === "ART80") { if (inWindow(spell.start)) article80.push({ start: spell.start, days: spell.days }); continue; }
     events.push({ id: spell.id, code, day: spell.start, waived: waivedById.get(spell.id) ?? false, detail: spell.days === 1 ? "غاب يوماً" : spell.days === 2 ? "غاب يومين متتاليين" : `غاب ${spell.days} أيام متتالية` });
   }
   for (const m of input.manual) events.push({ id: m.id, code: m.code, day: m.day, waived: m.waived, detail: m.note ?? RULES[m.code]?.label ?? m.code });
   /* ما وقع في فترة خصم الشهر (٢٧ السابق → ٢٦ منه) — `period.ts` */
-  const items = assess(events, daily).filter((v) => inDeductionPeriod(v.day, input.month));
+  const items = assess(events, daily).filter((v) => inWindow(v.day));
   return { items, capped: capPenalties(items, daily), article80 };
 }
