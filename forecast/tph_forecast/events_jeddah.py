@@ -128,6 +128,7 @@ EVENTS: list[tuple[str, str, str, str]] = [
     ("2026-12-16", "bigmatch", "مباراة للهلال أو النصر", "https://www.espn.com/soccer/team/fixtures/_/id/817/al-nassr"),
     ("2026-12-17", "football", "الاتحاد × الرياض", "https://www.espn.com/soccer/team/fixtures/_/id/2276/al-ittihad"),
     ("2026-12-17", "bigmatch", "مباراة للهلال أو النصر", "https://www.espn.com/soccer/team/fixtures/_/id/929/al-hilal"),
+    ("2026-12-20", "bigmatch", "النصر × الخلود (نصف نهائي كأس السوبر السعودي)", "https://www.so3ody.com/news/226525/%D9%85%D8%A8%D8%A7%D8%B1%D9%8A%D8%A7%D8%AA-%D8%A7%D9%84%D9%86%D8%B5%D8%B1-%D9%81%D9%8A-%D8%AF%D9%8A%D8%B3%D9%85%D8%A8%D8%B1-2026-7-%D9%85%D9%88%D8%A7%D8%AC%D9%87%D8%A7%D8%AA-%D8%AD%D8%A7%D8%B3%D9%85%D8%A9-%D9%81%D9%8A-%D8%A7%D9%84%D8%AF%D9%88%D8%B1%D9%8A-%D9%88%D8%A2%D8%B3%D9%8A%D8%A7-%D9%88%D8%A7%D9%84%D8%B3%D9%88%D8%A8%D8%B1-%D8%A7%D9%84%D8%B3%D8%B9%D9%88%D8%AF%D9%8A/%D8%AA%D9%82%D8%A7%D8%B1%D9%8A%D8%B1"),
     ("2026-12-21", "bigmatch", "مباراة للهلال أو النصر", "https://www.espn.com/soccer/team/fixtures/_/id/929/al-hilal"),
     ("2026-12-21", "football", "الشباب × الاتحاد", "https://www.espn.com/soccer/team/fixtures/_/id/2276/al-ittihad"),
     ("2026-12-27", "bigmatch", "مباراة للهلال أو النصر", "https://www.espn.com/soccer/team/fixtures/_/id/817/al-nassr"),
