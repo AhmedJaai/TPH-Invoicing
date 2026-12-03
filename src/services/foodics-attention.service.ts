@@ -6,6 +6,7 @@
  * أم كُتب رقمُها في فودكس على غير صيغته — وسؤالٌ لا جوابَ له ضجيج.
  */
 import { addDays, todayInRiyadh } from "@/lib/riyadh-time";
+import type { BankOverCause, UnusualScheme } from "@/lib/foodics/takings";
 import { loadPurchaseComparison } from "./foodics-compare.service";
 import { cardGapKey, loadCardComparison, loadFoodicsSilenced } from "./foodics-takings.service";
 
@@ -14,7 +15,7 @@ export const CARD_LOOKBACK_DAYS = 45;
 
 export interface FoodicsAttentionFacts {
   /** دفعاتُ بنكٍ فرقُها عن بطاقات فودكس ظاهر. الموجبُ: فودكس قبض أكثر ممّا وصل. */
-  cardGaps: { day: string; gapMinor: number }[];
+  cardGaps: { day: string; gapMinor: number; overCause: BankOverCause | null; unusualScheme: UnusualScheme | null }[];
   /** فاتورةٌ واحدة ومبلغان. */
   purchaseDiffers: { purchaseId: string; supplierName: string; invoiceNumber: string; gapMinor: number }[];
   /** حركةُ شراءٍ لمورّدٍ مربوطٍ بلا فاتورةٍ عندنا. */
@@ -37,7 +38,7 @@ export async function loadFoodicsAttentionFacts(): Promise<FoodicsAttentionFacts
   return {
     cardGaps: card.batches
       .filter((b) => (b.verdict === "BANK_SHORT" || b.verdict === "BANK_OVER") && !cardSilenced.has(cardGapKey(b.day)))
-      .map((b) => ({ day: b.day, gapMinor: b.gapMinor })),
+      .map((b) => ({ day: b.day, gapMinor: b.gapMinor, overCause: b.overCause, unusualScheme: b.unusualScheme })),
     purchaseDiffers: comparison.matched
       .filter((m) => !m.agrees && !purchaseSilenced.has(purchaseSignalKey(m.purchase.id)))
       .map((m) => ({ purchaseId: m.purchase.id, supplierName: m.invoice.supplierName, invoiceNumber: m.invoice.invoiceNumber, gapMinor: m.gapMinor })),

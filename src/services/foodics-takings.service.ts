@@ -6,7 +6,7 @@ import { sql } from "drizzle-orm";
 import { db } from "@/db";
 import { ORDER_STATUS, PAYMENT_TYPE } from "@/lib/foodics/types";
 import {
-  compareCardTakings, summariseCash,
+  compareCardTakings, summariseCash, REFUND_BATCH_AFTER_DAYS,
   type CardComparison, type CashMonth, type CashMonthInput,
 } from "@/lib/foodics/takings";
 import { silencedKeys } from "@/lib/signal-decisions";
@@ -49,12 +49,25 @@ const SETTLED = sql`o.status in (${ORDER_STATUS.CLOSED}, ${ORDER_STATUS.RETURNED
  */
 export async function loadCardComparison(sinceDay: string | null = null): Promise<{ card: CardComparison; lastBankDay: string | null; untimed: number }> {
   const since = sinceDay ? sql`and p.added_at >= ${sinceDay}::date - interval '2 days'` : sql.empty();
-  const [pos, rows, until] = await Promise.all([
+  const [pos, rows, cashRows, refundRows, until] = await Promise.all([
     loadSettlementDays(sinceDay),
     db.execute<{ at_ms: string | null; amount_minor: number }>(sql`
       select (extract(epoch from p.added_at) * 1000)::bigint as at_ms, p.amount_minor
         from foodics_order_payments p join foodics_orders o on o.id = p.order_id
        where ${SETTLED} and p.method_type = ${PAYMENT_TYPE.CARD} ${since}
+    `),
+    /* نقدُ المقطع نفسِه: أيكفي ليُقال «ربما سُجّل نقداً»؟ — قليلٌ (نحو ١٠ في اليوم) */
+    db.execute<{ at_ms: string; amount_minor: number }>(sql`
+      select (extract(epoch from p.added_at) * 1000)::bigint as at_ms, p.amount_minor
+        from foodics_order_payments p join foodics_orders o on o.id = p.order_id
+       where ${SETTLED} and p.method_type = ${PAYMENT_TYPE.CASH} and p.added_at is not null ${since}
+    `),
+    /* ردٌّ لعميلٍ بحوالة: مالٌ دخل بالشبكة بالخطأ ثمّ خرج — يُخصم من دفعته قبل المقابلة */
+    db.execute<{ day: string; amount_minor: number }>(sql`
+      select to_char(value_date at time zone 'Asia/Riyadh', 'YYYY-MM-DD') as day, amount_minor
+        from bank_transactions
+       where category = 'CUSTOMER_REFUND' and direction = 'DEBIT'
+         ${sinceDay ? sql`and (value_date at time zone 'Asia/Riyadh')::date >= ${sinceDay}::date - ${REFUND_BATCH_AFTER_DAYS}::int` : sql.empty()}
     `),
     db.execute<{ until_ms: string | null }>(sql`select (extract(epoch from max(source_updated_at)) * 1000)::bigint as until_ms from foodics_orders`),
   ]);
@@ -63,9 +76,13 @@ export async function loadCardComparison(sinceDay: string | null = null): Promis
     timed,
     pos.days
       .filter((d) => d.batches > 0 && (sinceDay === null || d.day >= sinceDay))
-      .map((d) => ({ day: d.day, settlementMinor: d.settlementMinor, byValueDate: d.byValueDate })),
+      .map((d) => ({ day: d.day, settlementMinor: d.settlementMinor, byValueDate: d.byValueDate, schemes: d.schemes })),
     pos.lastBankDay,
     until.rows[0]?.until_ms ? Number(until.rows[0].until_ms) : null,
+    {
+      cash: cashRows.rows.map((r) => ({ atMs: Number(r.at_ms), amountMinor: Number(r.amount_minor) })),
+      refunds: refundRows.rows.map((r) => ({ day: r.day, amountMinor: Number(r.amount_minor) })),
+    },
   );
   return { card, lastBankDay: pos.lastBankDay, untimed: rows.rows.length - timed.length };
 }

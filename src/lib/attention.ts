@@ -5,6 +5,8 @@ import { OVERDUE_DAYS } from "./invoice-filter";
 import type { Capability } from "./permissions";
 import { formatDay, formatMonth, formatWeekday } from "./riyadh-time";
 import { formatRiyalsDisplay } from "./money";
+import { schemeLabel } from "./bank/pos-watch";
+import type { BankOverCause, UnusualScheme } from "./foodics/takings";
 import { txHref } from "@/lib/inspector";
 import { driftLine, driftMagnitude } from "./month-seal";
 
@@ -253,7 +255,7 @@ export interface AttentionFacts {
    * ما اختلف فيه فودكس مع البنك ومع الفواتير (`services/foodics-attention.service.ts`) —
    * فودكس شاهدٌ: يُقال الفرقُ بطرفيه ولا يُسمّى ضياعاً، وما أسكته صاحبُه لا يُعدّ.
    */
-  foodicsCardGaps?: { day: string; gapMinor: number }[];
+  foodicsCardGaps?: { day: string; gapMinor: number; overCause?: BankOverCause | null; unusualScheme?: UnusualScheme | null }[];
   foodicsPurchaseDiffers?: { supplierName: string; invoiceNumber: string; gapMinor: number }[];
   foodicsPurchaseMissing?: { supplierName: string; invoiceNumber: string | null; totalMinor: number }[];
   /**
@@ -891,15 +893,21 @@ export function buildAttention(f: AttentionFacts): AttentionItem[] {
         : gaps.length <= 10 ? `${gaps.length} دفعات شبكة لا تطابق بطاقات فودكس` : `${gaps.length} دفعةَ شبكة لا تطابق بطاقات فودكس`,
       detail: short.length > 0
         ? "في بعض الأيام سجّل فودكس بطاقات أكثر مما دخل الحساب، وفي أيام أخرى دخل الحساب أكثر مما سجّله."
-        : "دخل الحساب من الشبكة أكثر مما سجّله فودكس بالبطاقة. ربما بيع سُجّل نقداً ودُفع بالبطاقة، أو عملية على الجهاز بلا طلب.",
-      action: "افتح الدفعة، وقارن تقرير إقفال الجهاز لتلك الليلة بطلباتها في فودكس. وإن عرفت السبب فأسكت التنبيه.",
+        : gaps.some((g) => g.overCause === "BEYOND_CASH")
+          ? "دخل الحساب من الشبكة أكثر مما سجّله فودكس بالبطاقة، وأكثر من نقد تلك الليلة كله. فليس بيعاً سُجّل نقداً: إما بيع بالبطاقة لم يُسجَّل في فودكس، فهو خارج المبيعات والإقرار الضريبي، وإما مبلغ مرّ بالجهاز وليس بيعاً."
+          : "دخل الحساب من الشبكة أكثر مما سجّله فودكس بالبطاقة. ربما بيع سُجّل نقداً ودُفع بالبطاقة، أو عملية على الجهاز بلا طلب.",
+      action: "افتح الدفعة، وقارن إيصالات الجهاز لتلك الليلة بطلباتها في فودكس. وإن عرفت السبب فأسكت التنبيه.",
       actionLabel: "افتح فودكس والبنك",
       href: "/money/foodics#flagged",
       count: gaps.length,
       impact: { kind: "AT_RISK", amountMinor: short.length > 0 ? shortMinor : null },
       evidence: gaps.slice(0, 6).map((g) => ({
         label: `دفعة ${formatDay(g.day)}`,
-        sub: g.gapMinor > 0 ? "وصل إلى البنك أقل مما في فودكس" : "وصل إلى البنك أكثر مما في فودكس",
+        sub: g.gapMinor > 0 ? "وصل إلى البنك أقل مما في فودكس"
+          : g.unusualScheme ? `وصل أكثر، ودفعة ${schemeLabel(g.unusualScheme.code)} وحدها ${formatRiyalsDisplay(g.unusualScheme.amountMinor)} وعادتها نحو ${formatRiyalsDisplay(g.unusualScheme.usualMinor)}`
+          : g.overCause === "BEYOND_CASH" ? "وصل أكثر، والفرق أكبر من نقد تلك الليلة كله"
+          : g.overCause === "CASH_COVERS" ? "وصل أكثر، وربما سُجّل بيع بالبطاقة نقداً"
+          : "وصل إلى البنك أكثر مما في فودكس",
         amountMinor: Math.abs(g.gapMinor),
       })),
     });

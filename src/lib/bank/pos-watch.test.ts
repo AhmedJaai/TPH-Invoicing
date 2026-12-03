@@ -121,6 +121,8 @@ describe("settlementDays", () => {
     expect(out[0]).toMatchObject({
       day: "2026-07-18", settlementMinor: 1200_00, feeMinor: 12_00, vatMinor: 1_80, netMinor: 1186_20, batches: 2, byValueDate: false,
     });
+    /* والتسويةُ برمز شبكتها — الرسمُ (FV) لا يُعدّ شبكة */
+    expect(out[0].schemes).toEqual({ MC: 1000_00, VC: 200_00 });
   });
 
   it("الوصفُ الصامت يُنسب إلى يوم قيمته ويُعلَن", () => {

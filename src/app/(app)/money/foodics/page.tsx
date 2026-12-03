@@ -12,7 +12,7 @@ import { addDays, currentMonthRiyadh, formatDay, formatMoment, formatMonth, toda
 import { CARD_LOOKBACK_DAYS } from "@/services/foodics-attention.service";
 import { DAY, countNoun } from "@/lib/arabic";
 import { formatRiyalsDisplay } from "@/lib/money";
-import { CARD_RECENT_DAYS, CARD_SMALL_MINOR, type CardBatchRow, type CardMonth, type CashMonth } from "@/lib/foodics/takings";
+import { bankOverAdvice, CARD_RECENT_DAYS, CARD_SMALL_MINOR, type CardBatchRow, type CardMonth, type CashMonth } from "@/lib/foodics/takings";
 import { cardGapKey, loadCardComparison, loadFoodicsSilenced, loadFoodicsTakings } from "@/services/foodics-takings.service";
 import { loadFoodicsStatus } from "@/services/foodics-sync.service";
 import { T } from "@/components/i18n/t";
@@ -151,7 +151,7 @@ export default async function FoodicsBankPage() {
                   <p className="mt-0.5 text-xs leading-relaxed text-ink-soft">
                     <T s="سجّل فودكس بالبطاقة {0} {1}، ودخل البنك {2}.{3}" a={[<Money key="0" minor={b.foodicsMinor} />, <Window key="1" b={b} />, <Money key="2" minor={b.bankMinor} />, b.verdict === "BANK_SHORT"
                       ? " راجع تقرير إقفال الجهاز لتلك الليلة."
-                      : " راجع طلبات تلك الليلة في فودكس، فربما دُفع بيع بالبطاقة وسُجّل نقداً."]} /></p>
+                      : ` ${bankOverAdvice(b)}`]} /></p>
                 </div>
                 <div className="flex max-w-full shrink-0 flex-wrap items-center gap-1">
                   <LinkButton href={`/bank?show=in&month=${b.day.slice(0, 7)}#transactions`} variant="secondary" size="sm">الداخل في ذلك الشهر</LinkButton>
@@ -263,7 +263,17 @@ export default async function FoodicsBankPage() {
               ),
             },
             { key: "foodics", header: "سجّله فودكس", numeric: true, cell: (b) => <Money minor={b.foodicsMinor} /> },
-            { key: "bank", header: "دخل البنك", numeric: true, cell: (b) => <Money minor={b.bankMinor} /> },
+            {
+              key: "bank",
+              header: "دخل البنك",
+              numeric: true,
+              cell: (b) => (
+                <span className="inline-flex flex-col items-end">
+                  <Money minor={b.bankMinor - b.refundMinor} />
+                  {b.refundMinor > 0 && <span className="text-[11px] text-muted"><T s="بعد ردّ {0} لعميل" a={[<Money key="0" minor={b.refundMinor} />]} /></span>}
+                </span>
+              ),
+            },
             {
               key: "gap",
               header: "الفرق",

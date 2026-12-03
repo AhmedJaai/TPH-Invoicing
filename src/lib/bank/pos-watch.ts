@@ -194,6 +194,11 @@ export interface SettlementDay {
   batches: number;
   /** أُخذ اليومُ من يوم القيمة لأنّ الوصف لا يحمل يومَ البيع. */
   byValueDate: boolean;
+  /**
+   * التسويةُ برمز شبكتها (`SM` · `VC` · `MC` · `AX`؛ و`?` لما لا يُقرأ رمزُه) — لتُعرف الشبكةُ
+   * التي جاءت منها زيادةٌ غير معتادة (فيزا ٢٦ نوفمبر: ١١٬٣٢٩٫٥٠ وأعلى ما سبقها ١٬٩٠٨٫٥٠).
+   */
+  schemes: Record<string, number>;
 }
 
 /**
@@ -211,7 +216,7 @@ export function settlementDays(rows: readonly PosTx[]): SettlementDay[] {
 
   const days = new Map<string, SettlementDay>();
   const at = (day: string, byValueDate: boolean): SettlementDay => {
-    const d = days.get(day) ?? { day, settlementMinor: 0, feeMinor: 0, vatMinor: 0, netMinor: 0, batches: 0, byValueDate };
+    const d = days.get(day) ?? { day, settlementMinor: 0, feeMinor: 0, vatMinor: 0, netMinor: 0, batches: 0, byValueDate, schemes: {} };
     days.set(day, d);
     return d;
   };
@@ -222,6 +227,10 @@ export function settlementDays(rows: readonly PosTx[]): SettlementDay[] {
     if (!day) continue;
     const d = at(day, false);
     d.settlementMinor += b.settlementMinor;
+    if (b.settlementMinor !== 0) {
+      const code = b.key.split(":")[2] ?? "?";
+      d.schemes[code] = (d.schemes[code] ?? 0) + b.settlementMinor;
+    }
     d.feeMinor += b.feeMinor;
     d.vatMinor += b.vatMinor;
     if (b.settlementMinor > 0) d.batches++;
@@ -230,6 +239,7 @@ export function settlementDays(rows: readonly PosTx[]): SettlementDay[] {
     const d = at(r.tx.day, true);
     if (r.tx.kind === "POS_SETTLEMENT") {
       d.settlementMinor += r.tx.amountMinor;
+      d.schemes[r.code] = (d.schemes[r.code] ?? 0) + r.tx.amountMinor;
       d.batches++;
     }
     if (r.tx.kind === "POS_FEE") d.feeMinor += r.tx.amountMinor;

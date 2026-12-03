@@ -21,6 +21,8 @@
  * ودفعاتُ الأيّام الأخيرة قد لا تكتمل (أمريكان إكسبرس تتأخّر أيّاماً) فلا يُحكَم فيها.
  */
 import { addDays } from "@/lib/riyadh-time";
+import { formatRiyalsDisplay } from "@/lib/money";
+import { schemeLabel } from "@/lib/bank/pos-watch";
 
 /** الرياضُ ثلاثُ ساعاتٍ شرقَ التوقيت العالميّ، بلا توقيتٍ صيفيّ. */
 const RIYADH_OFFSET_MS = 3 * 3_600_000;
@@ -56,7 +58,47 @@ export interface BankBatchDay {
   settlementMinor: number;
   /** الوصفُ لا يحمل تاريخَ الدفعة — نُسبت إلى يوم وصولها، فمقارنتُها تقريب. */
   byValueDate: boolean;
+  /** التسويةُ برمز شبكتها — لتُسمّى الشبكةُ التي جاءت منها زيادةٌ غير معتادة. */
+  schemes?: Readonly<Record<string, number>>;
 }
+
+/**
+ * لماذا وصل البنكَ أكثر — بما يُعرف لا بالتخمين:
+ *   `CASH_COVERS`  نقدُ فودكس في المقطع نفسِه يكفي الفرق: ربما دُفع بيعٌ بالبطاقة وسُجّل نقداً.
+ *   `BEYOND_CASH`  الفرقُ أكبر من كلّ نقد المقطع: لا يفسّره خطأُ طريقة الدفع — مالٌ مرّ بالجهاز
+ *                  بلا طلبٍ في فودكس (بيعٌ لم يُدخَل، فهو خارج المبيعات والإقرار، أو مبلغٌ ليس بيعاً).
+ */
+export type BankOverCause = "CASH_COVERS" | "BEYOND_CASH";
+
+/** شبكةٌ جاءت دفعتُها أكبرَ من عادتها بكثير — تقول أين يُبحث. */
+export interface UnusualScheme {
+  code: string;
+  amountMinor: number;
+  /** وسيطُ دفعاتها السابقة. */
+  usualMinor: number;
+}
+
+/** ردٌّ لعميلٍ بحوالة (`CUSTOMER_REFUND`) — مالٌ دخل بالشبكة بالخطأ وخرج من الحساب. */
+export interface CustomerRefund {
+  day: string;
+  amountMinor: number;
+}
+
+export interface CardExtras {
+  /** نقدُ فودكس بلحظاته — بلاه لا يُقال لماذا وصل البنكَ أكثر. */
+  cash?: readonly CardPayment[] | null;
+  refunds?: readonly CustomerRefund[];
+}
+
+/** دفعةُ الردّ: تاريخُها بين أسبوعين قبل الحوالة ويومين بعدها. */
+export const REFUND_BATCH_BEFORE_DAYS = 14;
+export const REFUND_BATCH_AFTER_DAYS = 2;
+
+/** كم دفعةً سابقةً للشبكة تلزم لتُعرف عادتُها، وكم يُؤخذ منها على الأكثر. */
+export const SCHEME_USUAL_MIN = 5;
+export const SCHEME_USUAL_WINDOW = 28;
+/** «غير معتادة»: ثلاثةُ أضعاف وسيطها على الأقلّ. */
+export const SCHEME_UNUSUAL_FACTOR = 3;
 
 export type CardVerdict =
   /** وُجد موضعُ قطعٍ يساوي مبلغَ الدفعة (داخل السماحة). */
@@ -74,9 +116,11 @@ export interface CardBatchRow {
   /** تاريخُ الدفعة في البنك. */
   day: string;
   bankMinor: number;
+  /** ما رُدّ من هذه الدفعة لعميلٍ بحوالة — يُخصم قبل المقابلة. صفرٌ لا ردّ. */
+  refundMinor: number;
   /** بطاقاتُ فودكس في المقطع الذي نُسب إلى هذه الدفعة. */
   foodicsMinor: number;
-  /** فودكس − البنك. */
+  /** فودكس − (البنك − الردّ). */
   gapMinor: number;
   /** أوّلُ وآخرُ دفعةِ بطاقةٍ في المقطع — `null` مقطعٌ فارغ. */
   fromMs: number | null;
@@ -84,6 +128,12 @@ export interface CardBatchRow {
   payments: number;
   verdict: CardVerdict;
   approximate: boolean;
+  /** نقدُ فودكس بين إقفال الدفعة السابقة وإقفال هذه — `null` لم يُقرأ النقد أو المقطعُ فارغ. */
+  cashMinor: number | null;
+  /** لـ`BANK_OVER` وحده، وحين يُعرف النقد. */
+  overCause: BankOverCause | null;
+  /** لـ`BANK_OVER` وحده: شبكةٌ دفعتُها فوق عادتها بما يقارب الفرق. */
+  unusualScheme: UnusualScheme | null;
 }
 
 export interface CardMonth {
@@ -108,6 +158,28 @@ export interface CardComparison {
   unsettled: { fromMs: number; toMs: number; foodicsMinor: number; payments: number } | null;
 }
 
+/**
+ * ماذا يفعل صاحبُ المقهى بدفعةٍ وصل البنكَ منها أكثر — جملةٌ واحدة للصفحة و«يحتاج قرارك».
+ * كان النصُّ «ربما دُفع بيعٌ بالبطاقة وسُجّل نقداً» لكلّ فرق، وفرقُ ٢٦ نوفمبر (٩٬٠٩٤ ريالاً)
+ * أكبرُ من نقد تلك الليلة كلّه (١٧١ ريالاً) — فكان يرسل إلى ما لا يفسّره.
+ */
+export function bankOverAdvice(row: { overCause: BankOverCause | null; unusualScheme: UnusualScheme | null }): string {
+  const scheme = row.unusualScheme
+    ? `دفعة ${schemeLabel(row.unusualScheme.code)} وحدها ${formatRiyalsDisplay(row.unusualScheme.amountMinor)} ريال، وعادتها نحو ${formatRiyalsDisplay(row.unusualScheme.usualMinor)}. `
+    : "";
+  if (row.overCause === "CASH_COVERS") return `${scheme}نقد فودكس في تلك الفترة يكفي الفرق، فربما دُفع بيع بالبطاقة وسُجّل نقداً. راجع طلبات النقد تلك الليلة.`;
+  if (row.overCause === "BEYOND_CASH") {
+    return `${scheme}الفرق أكبر من نقد تلك الفترة كله، فلا يفسّره بيع سُجّل نقداً: إما بيع بالبطاقة لم يُسجَّل في فودكس أصلاً، فهو خارج المبيعات والإقرار الضريبي، وإما مبلغ مرّ بالجهاز وليس بيعاً. قارن إيصالات الجهاز لتلك الليلة بطلبات فودكس.`;
+  }
+  return `${scheme}راجع طلبات تلك الليلة في فودكس، فربما دُفع بيع بالبطاقة وسُجّل نقداً.`;
+}
+
+function medianOf(values: readonly number[]): number {
+  const s = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(s.length / 2);
+  return s.length % 2 === 1 ? s[mid] : Math.round((s[mid - 1] + s[mid]) / 2);
+}
+
 /** منتصفُ ليل اليوم بتوقيت الرياض، لحظةً. */
 function riyadhMidnightMs(day: string): number {
   const [y, m, d] = day.split("-").map(Number);
@@ -127,6 +199,7 @@ export function compareCardTakings(
   lastBankDay: string | null,
   /** آخرُ لحظةٍ قُرئ فودكس حتّاها — ما أُقفل بعدها من دفعاتٍ لا يعرفه فودكس بعد. */
   foodicsUntilMs: number | null = null,
+  extras: CardExtras = {},
 ): CardComparison {
   const pays = [...payments].sort((a, b) => a.atMs - b.atMs || a.amountMinor - b.amountMinor);
   const batches = [...bank].sort((a, b) => a.day.localeCompare(b.day));
@@ -145,8 +218,50 @@ export function compareCardTakings(
   while (start < pays.length && pays[start].atMs < firstLo) start++;
 
   const firstPayMs = pays[0].atMs;
+  const cashSorted = extras.cash ? [...extras.cash].sort((a, b) => a.atMs - b.atMs) : null;
+  /** نقدُ فودكس في (`afterMs`، `beforeMs`) — بين إقفالين. */
+  const cashBetween = (afterMs: number, beforeMs: number): number | null =>
+    cashSorted === null ? null : cashSorted.reduce((s, c) => (c.atMs > afterMs && c.atMs < beforeMs ? s + c.amountMinor : s), 0);
 
-  for (const b of batches) {
+  /* عادةُ كلّ شبكةٍ عند كلّ دفعة: وسيطُ سابقاتها وحدها (`null` لا عادةَ بعد) */
+  const history = new Map<string, number[]>();
+  const usualAt = batches.map((b) => {
+    const usual = new Map<string, number | null>();
+    for (const [code, amountMinor] of Object.entries(b.schemes ?? {})) {
+      const past = history.get(code) ?? [];
+      usual.set(code, past.length >= SCHEME_USUAL_MIN ? medianOf(past.slice(-SCHEME_USUAL_WINDOW)) : null);
+      history.set(code, [...past, amountMinor]);
+    }
+    return usual;
+  });
+  /** شبكاتُ الدفعة فوق عادتها بكثير، بزيادتها. */
+  const spikes = (i: number) => Object.entries(batches[i].schemes ?? {}).flatMap(([code, amountMinor]) => {
+    const usualMinor = usualAt[i].get(code) ?? null;
+    return usualMinor !== null && amountMinor >= SCHEME_UNUSUAL_FACTOR * usualMinor ? [{ code, amountMinor, usualMinor, excess: amountMinor - usualMinor }] : [];
+  });
+
+  /*
+    ردٌّ لعميلٍ بحوالة يُقابَل بدفعة الشبكة التي جاءت بمبلغه: دفعةٌ في الأسبوعين قبله (أو يومين بعده)
+    فيها شبكةٌ زادت عن عادتها بقدره. عميلٌ دفع ٢٦ نوفمبر بالخطأ، فجاءت فيزا ١١٬٣٢٩٫٥٠ وعادتُها
+    ٧١٣، وردّ أحمد ١٠٬٤٠٠ بحوالة في اليوم نفسه. بلا هذا كان «دخل البنك أكثر ٩٬٠٩٤» — **وأزاح
+    البحثُ عن الإقفال حدودَ الليالي التالية** فظهرت ٢٨ و٢٩ نوفمبر و١ ديسمبر فروقاً (٥٥٧ · ٣٥٦ · ٣٣٦)،
+    وكلُّها دون ٢٥ ريالاً بعد خصم الردّ. واحدٌ بواحد؛ وما لا دفعةَ له يبقى كما هو.
+  */
+  const refundOf = new Array<number>(batches.length).fill(0);
+  for (const r of [...(extras.refunds ?? [])].sort((a, b) => a.day.localeCompare(b.day) || b.amountMinor - a.amountMinor)) {
+    let pick = -1;
+    let pickMiss = Number.POSITIVE_INFINITY;
+    batches.forEach((b, i) => {
+      if (refundOf[i] !== 0 || b.day < addDays(r.day, -REFUND_BATCH_BEFORE_DAYS) || b.day > addDays(r.day, REFUND_BATCH_AFTER_DAYS)) return;
+      for (const sp of spikes(i)) {
+        const miss = Math.abs(sp.excess - r.amountMinor);
+        if (sp.excess >= r.amountMinor - CARD_SMALL_MINOR && miss < pickMiss) { pick = i; pickMiss = miss; }
+      }
+    });
+    if (pick >= 0) refundOf[pick] = r.amountMinor;
+  }
+
+  batches.forEach((b, i) => {
     const midnight = riyadhMidnightMs(b.day);
     const lo = midnight - CLOSE_WINDOW_BEFORE_MS;
     const hi = midnight + CLOSE_WINDOW_AFTER_MS;
@@ -154,7 +269,9 @@ export function compareCardTakings(
       دفعةٌ أُقفلت قبل أوّل ما قُرئ من فودكس، أو بعد آخره: فودكس **لا يعرف** تلك
       الليلة — لا «لم يقبض شيئاً». فلا صفَّ لها ولا فرق؛ المجهولُ ليس صفراً.
     */
-    if (hi < firstPayMs || (foodicsUntilMs !== null && lo > foodicsUntilMs)) continue;
+    if (hi < firstPayMs || (foodicsUntilMs !== null && lo > foodicsUntilMs)) return;
+    /* ما يُقابَل بفودكس: الدفعةُ ناقصاً ما رُدّ منها لعميل */
+    const expected = b.settlementMinor - refundOf[i];
 
     /*
       موضعُ القطع `e`: بين الدفعة `e − 1` والدفعة `e`. يصحّ إن وقع فراغُ ما بينهما
@@ -165,29 +282,42 @@ export function compareCardTakings(
     for (let e = start; e <= pays.length; e++) {
       if (e > start && pays[e - 1].atMs > hi) break;
       if (e < pays.length && pays[e].atMs < lo) continue;
-      const gap = Math.abs(prefix[e] - prefix[start] - b.settlementMinor);
+      const gap = Math.abs(prefix[e] - prefix[start] - expected);
       /* عند التساوي يُؤخَذ الأبكر — ترتيبٌ ثابت */
       if (gap < bestGap) { bestGap = gap; best = e; }
     }
     /* لا موضعَ في النافذة (فودكس لم يبلغها): المقطعُ فارغ والفرقُ كلُّ الدفعة */
     const end = best < 0 ? start : best;
     const foodicsMinor = prefix[end] - prefix[start];
-    const gapMinor = foodicsMinor - b.settlementMinor;
+    const gapMinor = foodicsMinor - expected;
     const size = Math.abs(gapMinor);
     const recent = recentFrom !== null && b.day > recentFrom;
+    const verdict: CardVerdict = recent ? "RECENT" : size <= CARD_TOLERANCE_MINOR ? "AGREES" : size <= CARD_SMALL_MINOR ? "SMALL_GAP" : gapMinor > 0 ? "BANK_SHORT" : "BANK_OVER";
+    /* النقدُ بين الإقفالين: من بعد آخر بطاقةٍ في الدفعة السابقة إلى قبل أوّل بطاقةٍ في التالية */
+    const cashMinor = end > start
+      ? cashBetween(start > 0 ? pays[start - 1].atMs : pays[start].atMs - 24 * HOUR_MS, end < pays.length ? pays[end].atMs : pays[end - 1].atMs + 1)
+      : null;
+    const overCause: BankOverCause | null = verdict !== "BANK_OVER" || cashMinor === null ? null : cashMinor >= size ? "CASH_COVERS" : "BEYOND_CASH";
+    const spike = verdict === "BANK_OVER" && refundOf[i] === 0
+      ? spikes(i).filter((sp) => sp.excess >= Math.max(size / 2, CARD_SMALL_MINOR)).sort((x, y) => y.excess - x.excess)[0]
+      : undefined;
     rows.push({
       day: b.day,
       bankMinor: b.settlementMinor,
+      refundMinor: refundOf[i],
       foodicsMinor,
       gapMinor,
       fromMs: end > start ? pays[start].atMs : null,
       toMs: end > start ? pays[end - 1].atMs : null,
       payments: end - start,
       approximate: b.byValueDate,
-      verdict: recent ? "RECENT" : size <= CARD_TOLERANCE_MINOR ? "AGREES" : size <= CARD_SMALL_MINOR ? "SMALL_GAP" : gapMinor > 0 ? "BANK_SHORT" : "BANK_OVER",
+      verdict,
+      cashMinor,
+      overCause,
+      unusualScheme: spike ? { code: spike.code, amountMinor: spike.amountMinor, usualMinor: spike.usualMinor } : null,
     });
     start = end;
-  }
+  });
 
   const byMonth = new Map<string, CardMonth>();
   for (const r of rows) {
@@ -206,7 +336,7 @@ export function compareCardTakings(
     m.comparedBatches++;
     if (r.verdict === "AGREES") m.exactBatches++;
     m.foodicsMinor += r.foodicsMinor;
-    m.bankMinor += r.bankMinor;
+    m.bankMinor += r.bankMinor - r.refundMinor;
     m.gapMinor += r.gapMinor;
   }
   const months = [...byMonth.values()]
