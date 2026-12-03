@@ -90,6 +90,23 @@ describe("التحقّق من القراءة", () => {
     expect(findConflicts(invoice({ invoiceDate: "1448-03-05" }), { today: "2026-10-07" })).toEqual([]);
   });
 
+  it("يومٌ وشهرٌ مقلوبان: «03-12-2026» من نادك قُرئت ١٢ مارس ورُفعت ٣ ديسمبر", () => {
+    const ctx = { today: "2026-12-03" };
+    const hit = findConflicts(invoice({ invoiceDate: "2026-03-12" }), ctx);
+    expect(hit.map((x) => x.code)).toEqual(["DATE_IMPLAUSIBLE"]);
+    expect(hit[0].message).toContain("2026-12-03");
+    /* فاتورةُ الأسبوع الماضي وفاتورةُ مايو الحقيقيّة لا يُسأل عنهما */
+    expect(findConflicts(invoice({ invoiceDate: "2026-11-25" }), ctx)).toEqual([]);
+    expect(findConflicts(invoice({ invoiceDate: "2026-05-07" }), ctx)).toEqual([]);
+    /* يومٌ فوق ١٢ لا يُقلب، والمتساويان لا مقلوب لهما */
+    expect(findConflicts(invoice({ invoiceDate: "2026-03-13" }), ctx)).toEqual([]);
+    expect(findConflicts(invoice({ invoiceDate: "2026-03-03" }), ctx)).toEqual([]);
+    /* غاناش: ٨ يونيو صحيحٌ رُفع مع الأرشيف ٢ أكتوبر — مقلوبُه ٥ سبتمبر ليس «قريباً» */
+    expect(findConflicts(invoice({ invoiceDate: "2026-06-08" }), { today: "2026-10-02" })).toEqual([]);
+    /* مقلوبٌ بعد اليوم ليس أقربَ إليه */
+    expect(findConflicts(invoice({ invoiceDate: "2026-04-12" }), { today: "2026-12-03" })).toEqual([]);
+  });
+
   it("تاريخٌ صحيحٌ في التقويم وليس معقولاً: بعد اليوم أو أقدم من سنةٍ ونصف", () => {
     const ctx = { today: "2026-10-07" };
     expect(findConflicts(invoice({ invoiceDate: "2062-09-13" }), ctx).map((x) => x.code)).toEqual(["DATE_IMPLAUSIBLE"]);

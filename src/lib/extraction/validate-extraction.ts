@@ -79,6 +79,27 @@ function monthsBefore(today: string, months: number): string {
   return isoDay(at);
 }
 
+/**
+ * المقلوبُ «قريبٌ» إن وقع في هذه الأيّام قبل اليوم، والمقروءُ «بعيدٌ» إن سبقها.
+ * أسبوعان لا أكثر: بخمسةٍ وأربعين سُئل عن فاتورة غاناش (٨ يونيو، رُفعت مع الأرشيف ٢ أكتوبر)
+ * وتاريخُها صحيحٌ يشهد له تسلسلُ أرقامها.
+ */
+const SWAP_NEAR_DAYS = 14;
+const SWAP_FAR_DAYS = 90;
+
+function daysBefore(today: string, days: number): string {
+  const [y, m, d] = today.split("-").map(Number);
+  return isoDay(new Date(Date.UTC(y, m - 1, d - days)));
+}
+
+/** «2026-03-12» ← «2026-12-03»؛ ولا مقلوبَ إن تساوى الجزآن أو جاوز اليومُ ١٢ */
+function swapDayMonth(iso: string): string | null {
+  const [y, m, d] = iso.split("-");
+  if (m === d || Number(d) > 12) return null;
+  const swapped = `${y}-${d}-${m}`;
+  return isCalendarDate(swapped) ? swapped : null;
+}
+
 const SAUDI_VAT_RE = /^3\d{13}3$/;
 
 export interface ConflictContext {
@@ -156,6 +177,21 @@ export function findConflicts(x: ExtractionResult, ctx: ConflictContext = {}): E
           fields: ["invoiceDate"],
           message: `التاريخ «${x.invoiceDate}» أقدم من سنةٍ ونصف — تحقّق من السنة`,
         });
+      } else {
+        /*
+          اليومُ والشهرُ مقلوبان: نادك تطبع «03-12-2026» (٣ ديسمبر، يومَ رُفعت) فقُرئت
+          «2026-03-12» — وفتحت مارسَ بين أشهرٍ مقفلة. يُسأل حين يقع المقلوبُ قريباً من
+          اليوم والمقروءُ بعيداً عنه؛ فالأرشيفُ القديم الصحيح لا يُسأل عنه.
+        */
+        const swapped = swapDayMonth(x.invoiceDate);
+        if (swapped && swapped <= ctx.today && swapped >= daysBefore(ctx.today, SWAP_NEAR_DAYS)
+          && x.invoiceDate < daysBefore(ctx.today, SWAP_FAR_DAYS)) {
+          conflicts.push({
+            code: "DATE_IMPLAUSIBLE",
+            fields: ["invoiceDate"],
+            message: `التاريخ «${x.invoiceDate}» قد يكون يومُه وشهرُه مقلوبين — «${swapped}» أقرب إلى اليوم. اقرأ ترتيبه كما طُبع (الفواتير السعوديّة تكتب اليوم أوّلاً)`,
+          });
+        }
       }
     }
   }
