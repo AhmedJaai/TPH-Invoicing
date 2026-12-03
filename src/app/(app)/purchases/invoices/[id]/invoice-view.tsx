@@ -24,6 +24,7 @@ import {
 import { MarkInvoicePaid } from "@/components/mark-invoice-paid";
 import { InvoiceFix } from "@/components/invoice-fix";
 import { InvoiceLineQty } from "@/components/invoice-line-qty";
+import { InvoiceLinesFix } from "@/components/invoice-lines-fix";
 import { DocumentReread } from "@/components/document-reread";
 import { DocumentPaper } from "@/components/document-paper";
 import { RejectDocument } from "@/components/reject-document";
@@ -111,6 +112,8 @@ export async function InvoiceView({
 
   const { invoice: inv, supplier, document: doc } = p;
   const canEdit = can(user.role, "document:upload");
+  /* مجموعُ البنود مبلغ — فتصحيحُه لمن يصحّح المبالغ */
+  const canEditMoney = can(user.role, "invoice:edit");
   const canPay = can(user.role, "payment:approve");
   const canRemove = can(user.role, "invoice:remove");
   /* ملفُّها حُذف من الدرايف أو صار في سلّته (`FILE_MISSING_IN_DRIVE`) — فحذفُ القيد سؤالٌ مطروح */
@@ -165,6 +168,10 @@ export async function InvoiceView({
   const stale = verdict.taxStatus !== inv.taxStatus;
   /* كمّيّةُ البند تُصحَّح في مكانها — والشهرُ المقفل يمنعها، فلا يُعرَض قلمٌ يُرفَض */
   const monthClosed = stale || (canEdit && p.lines.length > 0) ? (await firstClosedMonth(db, [inv.month])) !== null : false;
+  /* البنودُ تُقيَّد قبل الضريبة — مجموعُها يوافق الصافي بريال (نادك ١٠٩٫٢٠ والصافي ١٣٦٫٥٠) */
+  const linesSumMinor = p.lines.reduce((sum, l) => sum + l.lineTotalMinor, 0);
+  const linesMismatch = p.lines.length > 0 && inv.subtotalMinor !== null
+    && Math.abs(linesSumMinor - inv.subtotalMinor) > TOTAL_ROUNDING_TOLERANCE_MINOR;
   /* وما قاله `invoiceReasons` لا يُكرَّر بنصٍّ ثانٍ */
   const addsUp = reasons.some((r) => r.code === ISSUE.VAT_MATH_MISMATCH)
     ? null
@@ -395,7 +402,17 @@ export async function InvoiceView({
             icon={ListOrdered}
             title="البنود"
             count={p.lines.length > 0 ? p.lines.length : undefined}
-            hint={p.lines.length > 0
+            action={canEditMoney && !monthClosed && p.lines.length > 0
+              ? <InvoiceLinesFix
+                  invoiceId={inv.id}
+                  lines={p.lines.map((l) => ({ id: l.id, description: l.description, qty: l.qty, lineTotalMinor: l.lineTotalMinor }))}
+                  netMinor={inv.subtotalMinor}
+                  mismatch={linesMismatch}
+                />
+              : undefined}
+            hint={linesMismatch && inv.subtotalMinor !== null
+              ? `مجموع البنود ${formatRiyalsDisplay(linesSumMinor)} لا يوافق صافي الفاتورة ${formatRiyalsDisplay(inv.subtotalMinor)}: بندٌ قُرئت كميته أو مجموعه خطأً.${canEditMoney && !monthClosed ? " صحّحها كما على الورقة." : ""}`
+              : p.lines.length > 0
               ? canEdit && !monthClosed
                 ? "كل بند مقارن بسعره المعتاد عند المورّد نفسه قبل هذه الفاتورة. إن قُرئت الكمية خطأً فصحّحها بالقلم بجانبها."
                 : "كل بند مقارن بسعره المعتاد عند المورّد نفسه قبل هذه الفاتورة."

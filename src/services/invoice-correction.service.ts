@@ -18,7 +18,7 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { documents, invoiceLines, invoices, paymentAllocations, payments, suppliers } from "@/db/schema";
 import { recordAudit } from "@/lib/audit";
 import { SETTLEMENT_FORWARD_DAYS } from "@/lib/allocation";
-import { formatRiyalsDisplay, checkInvoiceTotals } from "@/lib/money";
+import { formatRiyalsDisplay, checkInvoiceTotals, parseRiyals, TOTAL_ROUNDING_TOLERANCE_MINOR } from "@/lib/money";
 import { companyConfig } from "@/config/drive";
 import { assertMonthsOpen } from "./month-guard";
 import { filingMonthFor } from "./invoice.service";
@@ -315,6 +315,112 @@ export async function correctInvoiceLine(
     after: { بند: line.description, lineId: line.id, ...next, lineTotalMinor: total },
   }, tx);
   return { changed: true as const, ...next, lineTotalMinor: total };
+}
+
+/**
+ * تصحيحُ بنود فاتورةٍ معاً — الكمّيّةُ **والمجموع**. نادك (٣ ديسمبر ٢٠٢٦): «١٤ × ٩٫١٠ = ١٢٧٫٤٠»
+ * و«١ × ٩٫١٠» قُرئا «٦ × ٩٫١٠ = ٥٤٫٦٠» كلٌّ منهما — والمجموعُ خطأٌ أيضاً، فتصحيحُ الكمّيّة وحدها
+ * (`correctInvoiceLine`) كان يجعل الحبّة ٣٫٩٠.
+ *
+ * **رأسُ الفاتورة لا يتغيّر هنا** (صافيها وضريبتها وسدادُها) — البنودُ تفصيلٌ له. فالحارس: مجموعُ
+ * البنود بعد التصحيح **لا يبتعد** عن صافي الفاتورة (أو إجماليّها) أكثرَ ممّا كان، إلّا بريال.
+ * وتُرسل البنودُ معاً لهذا: بنداً بنداً يبتعد المجموعُ في الخطوة الأولى ويقترب في الثانية.
+ * والمبالغُ نصّاً تُقرأ هنا، وسعرُ الوحدة يُشتقّ هنا لا من المتصفّح.
+ */
+export async function correctInvoiceLines(
+  tx: Tx,
+  input: { invoiceId: string; lines: { lineId: string; quantity: string | null; total: string }[] },
+  actorId: string,
+) {
+  const [inv] = await tx
+    .select({ id: invoices.id, periodMonth: invoices.periodMonth, subtotalMinor: invoices.subtotalMinor, totalMinor: invoices.totalMinor })
+    .from(invoices)
+    .where(eq(invoices.id, input.invoiceId))
+    .for("update")
+    .limit(1);
+  if (!inv) throw new InvoiceCorrectionRefused("لا فاتورة بهذا المعرّف. حدّث الصفحة", 404);
+  await assertMonthsOpen(tx, [inv.periodMonth]);
+
+  const current = await tx
+    .select({
+      id: invoiceLines.id, description: invoiceLines.description, qty: invoiceLines.qty,
+      unitPriceMinor: invoiceLines.unitPriceMinor, lineTotalMinor: invoiceLines.lineTotalMinor,
+      listUnitPriceMinor: invoiceLines.listUnitPriceMinor, discountMinor: invoiceLines.discountMinor,
+      pricingBasis: invoiceLines.pricingBasis,
+    })
+    .from(invoiceLines)
+    .where(eq(invoiceLines.invoiceId, inv.id))
+    .for("update");
+  const byId = new Map(current.map((l) => [l.id, l]));
+
+  const edits = input.lines.map((e) => {
+    const line = byId.get(e.lineId);
+    if (!line) throw new InvoiceCorrectionRefused("بندٌ ليس في هذه الفاتورة. حدّث الصفحة", 404);
+    const total = parseRiyals(e.total);
+    if (total === null || total <= 0) {
+      throw new InvoiceCorrectionRefused(`مجموع «${line.description}» غير مفهوم. اكتبه بالريال قبل الضريبة، مثل 127.40`, 400);
+    }
+    const typed = e.quantity?.trim() ?? "";
+    const qtyText = typed === "" ? null : parseLineQuantity(typed);
+    if (typed !== "" && qtyText === null) {
+      throw new InvoiceCorrectionRefused(`كمية «${line.description}» غير مفهومة. اكتبها رقماً أكبر من صفر`, 400);
+    }
+    return { line, total, qtyText };
+  });
+  if (new Set(edits.map((e) => e.line.id)).size !== edits.length) {
+    throw new InvoiceCorrectionRefused("البند مكرّرٌ في الطلب", 400);
+  }
+
+  /*
+    المجموعُ قبلُ وبعدُ، وبُعدُه عن الصافي — البنودُ تُقيَّد قبل الضريبة (`replaceLines`). والإجماليُّ
+    حين لا صافي فقط: «أيّهما أقرب» مرّر بندَ نادك الأوّلَ وحده (١٨٢ أقربُ إلى ١٥٦٫٩٨ من ١٠٩٫٢٠).
+  */
+  const after = new Map(edits.map((e) => [e.line.id, e.total]));
+  const sumBefore = current.reduce((s, l) => s + l.lineTotalMinor, 0);
+  const sumAfter = current.reduce((s, l) => s + (after.get(l.id) ?? l.lineTotalMinor), 0);
+  const head = inv.subtotalMinor ?? inv.totalMinor;
+  if (head === null) {
+    throw new InvoiceCorrectionRefused("لا صافي ولا إجماليّ للفاتورة يُقاس به مجموع البنود. صحّح رأس الفاتورة أوّلاً", 409);
+  }
+  const gap = (sum: number) => Math.abs(sum - head);
+  if (gap(sumAfter) > Math.max(gap(sumBefore), TOTAL_ROUNDING_TOLERANCE_MINOR)) {
+    throw new InvoiceCorrectionRefused(
+      `مجموع البنود سيصير ${formatRiyalsDisplay(sumAfter)} و${inv.subtotalMinor !== null ? "صافي" : "إجماليّ"} الفاتورة ${formatRiyalsDisplay(head)} — `
+      + `يبتعد عنه أكثر ممّا كان (${formatRiyalsDisplay(sumBefore)}). راجع المبالغ كما على الورقة`,
+      409,
+    );
+  }
+
+  let changed = 0;
+  for (const { line, total, qtyText } of edits) {
+    const next = qtyText === null
+      ? { qty: null, unitPriceMinor: total, listUnitPriceMinor: null, discountMinor: 0, pricingBasis: "QTY_UNREAD", lineTotalMinor: total }
+      : (() => {
+        const p = resolveLinePricing({ quantity: Number(qtyText), unitPriceMinor: Math.round(total / Number(qtyText)), lineTotalMinor: total })!;
+        return {
+          qty: qtyText, unitPriceMinor: p.effectiveUnitMinor, listUnitPriceMinor: p.listUnitMinor,
+          discountMinor: p.discountMinor, pricingBasis: p.basis, lineTotalMinor: total,
+        };
+      })();
+    const sameQty = (line.qty === null ? null : Number(line.qty)) === (next.qty === null ? null : Number(next.qty));
+    if (sameQty && line.lineTotalMinor === total) continue;
+
+    await tx.update(invoiceLines).set(next).where(eq(invoiceLines.id, line.id));
+    const before = {
+      qty: line.qty, unitPriceMinor: line.unitPriceMinor, listUnitPriceMinor: line.listUnitPriceMinor,
+      discountMinor: line.discountMinor, pricingBasis: line.pricingBasis, lineTotalMinor: line.lineTotalMinor,
+    };
+    await recordAudit({
+      actorId,
+      action: "INVOICE_LINE_CORRECTED",
+      entityType: "invoice",
+      entityId: inv.id,
+      before: { بند: line.description, lineId: line.id, ...before },
+      after: { بند: line.description, lineId: line.id, ...next },
+    }, tx);
+    changed++;
+  }
+  return { changed, sumBeforeMinor: sumBefore, sumAfterMinor: sumAfter };
 }
 
 /**

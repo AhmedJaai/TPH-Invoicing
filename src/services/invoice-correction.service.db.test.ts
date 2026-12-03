@@ -3,7 +3,7 @@ import { eq, sql } from "drizzle-orm";
 import { day, makeInvoice, makeSupplier, withRollback } from "@/test/db";
 import { paymentAllocations, users } from "@/db/schema";
 import { allocate, createPayment } from "./payment.service";
-import { correctInvoice, correctInvoiceLine, InvoiceCorrectionRefused } from "./invoice-correction.service";
+import { correctInvoice, correctInvoiceLine, correctInvoiceLines, InvoiceCorrectionRefused } from "./invoice-correction.service";
 import { replaceLines } from "./invoice.service";
 import type { Tx } from "./types";
 
@@ -80,6 +80,69 @@ describe("تصحيح كمية البند", () => {
       /* الفراغُ «غير معروفة» لا واحد */
       await correctInvoiceLine(tx, { lineId: l.id, quantity: "" }, actor);
       expect(await lineOf(tx, inv)).toMatchObject({ qty: null, total: 725_00, basis: "QTY_UNREAD" });
+    }));
+
+  it("نادك: ١٤ و١ قُرئا ٦ و٦ — يُصحَّح البندان معاً كمّيّةً ومجموعاً، ومرّةً ثانية لا تكتب", () =>
+    withRollback(async (tx) => {
+      const s = await makeSupplier(tx);
+      const inv = await makeInvoice(tx, s, 156_98, "2026-12-03");
+      await tx.execute(sql`update invoices set subtotal_minor = 13650, vat_minor = 2048 where id = ${inv}`);
+      await replaceLines(tx, { invoiceId: inv, supplierId: s, invoiceDate: day("2026-12-03"), subtotalMinor: 136_50, lines: [
+        { description: "حليب كامل الدسم", quantity: "6", unitPrice: "9.10", lineTotal: "54.60" },
+        { description: "حليب قليل الدسم", quantity: "6", unitPrice: "9.10", lineTotal: "54.60" },
+      ] });
+      const lines = (await tx.execute<{ id: string; d: string }>(sql`select id, description d from invoice_lines where invoice_id = ${inv} order by description`)).rows;
+      const full = lines.find((l) => l.d.includes("كامل"))!.id;
+      const low = lines.find((l) => l.d.includes("قليل"))!.id;
+      const actor = await someone(tx);
+      const edits = [
+        { lineId: full, quantity: "14", total: "127.40" },
+        { lineId: low, quantity: "1", total: "9.10" },
+      ];
+
+      /* بنداً بنداً يبتعد المجموعُ أوّلاً (١٨٢ عن ١٣٦٫٥٠) — فيُرفض */
+      await expect(correctInvoiceLines(tx, { invoiceId: inv, lines: [edits[0]] }, actor)).rejects.toThrow(InvoiceCorrectionRefused);
+
+      const out = await correctInvoiceLines(tx, { invoiceId: inv, lines: edits }, actor);
+      expect(out).toMatchObject({ changed: 2, sumBeforeMinor: 109_20, sumAfterMinor: 136_50 });
+      const after = (await tx.execute<{ id: string; qty: string; unit: number; total: number; basis: string }>(sql`
+        select id, qty::text qty, unit_price_minor unit, line_total_minor total, pricing_basis basis from invoice_lines where invoice_id = ${inv}
+      `)).rows;
+      expect(after.find((l) => l.id === full)).toMatchObject({ qty: "14.000", unit: 9_10, total: 127_40, basis: "CONSISTENT" });
+      expect(after.find((l) => l.id === low)).toMatchObject({ qty: "1.000", unit: 9_10, total: 9_10, basis: "CONSISTENT" });
+
+      /* رأسُ الفاتورة لا يُمسّ */
+      const [head] = (await tx.execute<{ sub: number; total: number }>(sql`select subtotal_minor sub, total_minor total from invoices where id = ${inv}`)).rows;
+      expect(head).toEqual({ sub: 136_50, total: 156_98 });
+
+      expect((await correctInvoiceLines(tx, { invoiceId: inv, lines: edits }, actor)).changed).toBe(0);
+      const [{ n }] = (await tx.execute<{ n: number }>(sql`
+        select count(*)::int n from audit_logs where action = 'INVOICE_LINE_CORRECTED' and entity_id = ${inv}
+      `)).rows;
+      expect(n).toBe(2);
+    }));
+
+  it("مجموعٌ لا يُفهم أو صفرٌ أو بندٌ من فاتورةٍ أخرى يُرفض ولا يكتب", () =>
+    withRollback(async (tx) => {
+      const s = await makeSupplier(tx);
+      const inv = await makeInvoice(tx, s, 115_00, "2026-12-03");
+      const other = await makeInvoice(tx, s, 115_00, "2026-12-03");
+      await replaceLines(tx, { invoiceId: inv, supplierId: s, invoiceDate: day("2026-12-03"), subtotalMinor: 100_00, lines: [
+        { description: "حليب", quantity: "10", unitPrice: "10", lineTotal: "100" },
+      ] });
+      await replaceLines(tx, { invoiceId: other, supplierId: s, invoiceDate: day("2026-12-03"), subtotalMinor: 100_00, lines: [
+        { description: "ماء", quantity: "10", unitPrice: "10", lineTotal: "100" },
+      ] });
+      const [l] = (await tx.execute<{ id: string }>(sql`select id from invoice_lines where invoice_id = ${inv}`)).rows;
+      const [o] = (await tx.execute<{ id: string }>(sql`select id from invoice_lines where invoice_id = ${other}`)).rows;
+      const actor = await someone(tx);
+      await expect(correctInvoiceLines(tx, { invoiceId: inv, lines: [{ lineId: l.id, quantity: "10", total: "مئة" }] }, actor)).rejects.toThrow(InvoiceCorrectionRefused);
+      await expect(correctInvoiceLines(tx, { invoiceId: inv, lines: [{ lineId: l.id, quantity: "10", total: "0" }] }, actor)).rejects.toThrow(InvoiceCorrectionRefused);
+      await expect(correctInvoiceLines(tx, { invoiceId: inv, lines: [{ lineId: o.id, quantity: "10", total: "100" }] }, actor)).rejects.toThrow(InvoiceCorrectionRefused);
+      /* يبتعد عن الصافي ١٠٠ */
+      await expect(correctInvoiceLines(tx, { invoiceId: inv, lines: [{ lineId: l.id, quantity: "10", total: "150" }] }, actor)).rejects.toThrow(InvoiceCorrectionRefused);
+      /* ريالٌ تسامحٌ مقبول */
+      expect((await correctInvoiceLines(tx, { invoiceId: inv, lines: [{ lineId: l.id, quantity: "10", total: "100.50" }] }, actor)).changed).toBe(1);
     }));
 
   it("كمية لا تُفهم أو صفر تُرفض", () =>
