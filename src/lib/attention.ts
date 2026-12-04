@@ -187,7 +187,9 @@ export interface AttentionFacts {
   statementPaidMissing?: { supplierName: string; slug: string; paymentId: string; day: string; amountMinor: number; method: string; periodTo: string; key?: string }[];
   /** بندُ فاتورةٍ في شهرٍ مفتوح سعرُ وحدته ضعفا المعتاد أو نصفُه. */
   foodicsUnconsumed?: { productId: string; name: string; boughtMinor: number; invoices: number; key?: string }[];
-  qtyMisreads?: { lineId: string; invoiceId: string; invoiceNumber: string; supplierName: string; description: string; unitMinor: number; usualMinor: number; key?: string }[];
+  qtyMisreads?: { lineId: string; invoiceId: string; invoiceNumber: string; supplierName: string; description: string; unitMinor: number; usualMinor: number; key?: string; hint?: string; href?: string }[];
+  /** صيغةُ اسمٍ لم تُربَط لصنفٍ معروف عند المورّد نفسه — «بنسوم طرة» وهي «بن سومطرة». `intoProductName` الغائبُ: «ليس مخزوناً». */
+  itemMisreads?: { supplierName: string; fromName: string; intoName: string; intoProductName: string | null; valueMinor: number; key?: string }[];
   /** سطرٌ دائنٌ في كشف المورّد لا نعرفه — إشعارٌ دائن أو سدادٌ لم نسجّله. */
   statementCreditUnrecorded?: { supplierName: string; slug: string; day: string; ref: string | null; amountMinor: number; creditNote: boolean; key?: string }[];
 
@@ -1601,8 +1603,41 @@ export function buildAttention(f: AttentionFacts): AttentionItem[] {
       impact: { kind: "UNATTRIBUTED", amountMinor: null },
       evidence: misreads.slice(0, 10).map((m) => ({
         label: `${m.supplierName} · ${m.invoiceNumber}`,
-        sub: `${m.description.slice(0, 50)} · ${formatRiyalsDisplay(m.unitMinor)} للوحدة والمعتاد ${formatRiyalsDisplay(m.usualMinor)}`,
-        href: `/purchases/invoices/${encodeURIComponent(m.invoiceId)}#lines`,
+        sub: `${m.description.slice(0, 50)} · ${formatRiyalsDisplay(m.unitMinor)} للوحدة والمعتاد ${formatRiyalsDisplay(m.usualMinor)}${m.hint ? ` · ${m.hint}` : ""}`,
+        href: m.href ?? `/purchases/invoices/${encodeURIComponent(m.invoiceId)}#lines`,
+        signalKey: m.key,
+      })),
+      needs: "amounts:view",
+    });
+  }
+
+  /*
+    اسمٌ قُرئ بصيغةٍ أخرى لصنفٍ معروف عند المورّد نفسه — بقي بلا ربط فخرجت مشترياتُه من الجرد، أو
+    سُئل عنه وقد قُرّر من قبل. «بنسوم طرة» (١٬٨٠٠ ريال) هي «بن سومطرة» (٣ ديسمبر ٢٠٢٦).
+  */
+  const itemMisreads = f.itemMisreads ?? [];
+  if (itemMisreads.length > 0) {
+    const one = itemMisreads[0];
+    const total = itemMisreads.reduce((s, m) => s + m.valueMinor, 0);
+    out.push({
+      id: "line-name-misread",
+      area: "INVOICES",
+      severity: "MEDIUM",
+      title: itemMisreads.length === 1
+        ? `«${one.fromName.slice(0, 40)}» عند ${one.supplierName} هو على الأرجح «${one.intoName.slice(0, 40)}»`
+        : `${countNoun(itemMisreads.length, PRODUCT)} في الفواتير قُرئت أسماؤها بصيغة أخرى لأصناف معروفة`,
+      detail: "القراءة الآلية كتبت اسم الصنف بصيغة لم تمرّ من قبل، فصار صنفاً جديداً بلا ربط، وخرجت مشترياته من حساب المخزون. والأصل الذي يشبهه عند المورّد نفسه مربوط من قبل، والدليل رمز الصنف أو الحروف نفسها أو الاسم القريب بالسعر نفسه.",
+      action: "افتح المراجعة وقارن الاسمين. إن كانا صنفاً واحداً فاضغط «هو نفسه»، فينتقل البند إلى الأصل ويرث ربطه، وتُكتب بالأصل كل فاتورة تأتي بهذه الصيغة بعد اليوم.",
+      actionLabel: "راجع الأسماء",
+      href: "/finance/stock/links?view=review",
+      count: itemMisreads.length,
+      amountMinor: total,
+      impact: { kind: "UNATTRIBUTED", amountMinor: null },
+      evidence: itemMisreads.slice(0, 10).map((m) => ({
+        label: `${m.supplierName} · «${m.fromName.slice(0, 40)}»`,
+        sub: `الأرجح «${m.intoName.slice(0, 40)}» ${m.intoProductName ? `المربوط بـ«${m.intoProductName}»` : "الذي قيل إنه ليس مخزوناً"}`,
+        amountMinor: m.valueMinor,
+        href: "/finance/stock/links?view=review",
         signalKey: m.key,
       })),
       needs: "amounts:view",

@@ -5,6 +5,8 @@ import { can } from "@/lib/permissions";
 import { PageShell } from "@/components/page-shell";
 import { Money } from "@/components/money";
 import { ApproveReady, StockLinkList } from "@/components/stock-link-list";
+import { LineReviewList } from "@/components/line-review-list";
+import { loadLineReview } from "@/services/line-review.service";
 import { Callout, KeyFigure, LinkButton, LinkTabs, NoAccess, Section } from "@/components/ui";
 import { ITEM, PRODUCT, countNoun } from "@/lib/arabic";
 import { formatShare } from "@/lib/finance/format";
@@ -14,7 +16,7 @@ import { T } from "@/components/i18n/t";
 
 export const dynamic = "force-dynamic";
 
-const VIEWS = ["open", "ready", "linked", "out"] as const;
+const VIEWS = ["open", "ready", "review", "linked", "out"] as const;
 type View = (typeof VIEWS)[number];
 /** كم بنداً يُعرَض في المرّة — الأثقلُ قيمةً أوّلاً. */
 const SHOWN = 60;
@@ -31,7 +33,8 @@ export default async function StockLinksPage({ searchParams }: { searchParams: P
     return <PageShell user={user} title="ربط بنود الفواتير"><NoAccess what="ربط بنود الفواتير" /></PageShell>;
   }
   const q = await searchParams;
-  const links = await loadStockLinks();
+  const [links, review] = await Promise.all([loadStockLinks(), loadLineReview()]);
+  const reviewCount = review.nameMisreads.length + review.qtySuspects.length + review.priceContradictions.length;
   const canEdit = can(user.role, "inventory:count") && can(user.role, "bank:edit");
   const ready = links.rows.filter(isReady);
   const open = links.rows.filter((r) => r.status !== "LINKED" && !r.notStock);
@@ -85,12 +88,22 @@ export default async function StockLinksPage({ searchParams }: { searchParams: P
           items={[
             { href: "/finance/stock/links?view=ready", label: "جاهز بدليل", count: ready.length, active: view === "ready" },
             { href: "/finance/stock/links?view=open", label: "بلا ربط", count: open.length, active: view === "open" },
+            { href: "/finance/stock/links?view=review", label: "مراجعة القراءة", count: reviewCount, active: view === "review" },
             { href: "/finance/stock/links?view=linked", label: "مربوط", count: linked.length, active: view === "linked" },
             { href: "/finance/stock/links?view=out", label: "ليس مخزوناً", count: out.length, active: view === "out" },
           ]}
         />
       </div>
 
+      {view === "review" ? (
+        <div className="mt-4">
+          <LineReviewList review={review} can={{
+            merge: can(user.role, "supplier:edit"),
+            quantity: can(user.role, "document:upload"),
+            pack: can(user.role, "inventory:count"),
+          }} />
+        </div>
+      ) : (
       <Section title={view === "ready" ? "جاهز للاعتماد" : view === "linked" ? "المربوط" : view === "out" ? "ليس مخزوناً" : "بلا ربط"} count={list.length}
         hint={list.length > SHOWN ? `أعلى ${countNoun(SHOWN, ITEM)} قيمةً. اربطها لتظهر البقية.` : "مرتبة حسب قيمة المشتريات."}>
         {list.length === 0 ? (
@@ -103,6 +116,7 @@ export default async function StockLinksPage({ searchParams }: { searchParams: P
             <T s="العبوة المقترحة هي ما تحتويه وحدة الفاتورة الواحدة بوحدة الصنف، فكيس الكيلو {0}. عدّلها في النموذج إن كانت مختلفة." a={[`«1 × 1000 ${storedUnitLabel("G")}»`]} /></p>
         )}
       </Section>
+      )}
     </PageShell>
   );
 }

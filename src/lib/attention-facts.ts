@@ -34,6 +34,7 @@ import { addDays } from "./riyadh-time";
 const PRICE_RISE_FLOOR_BP = 500;
 const PRICE_RISE_RECENT_DAYS = 120;
 import { loadPriceLines } from "@/services/price-watch.service";
+import { loadLineReview, type QtySuspectRow } from "@/services/line-review.service";
 import { todayInRiyadh } from "./riyadh-time";
 import { filingDeadline, periodBounds, periodKey, previousQuarter, quarterLabel, quarterOfMonth } from "./vat-return";
 
@@ -45,6 +46,24 @@ interface Row {
  * فاتورةٌ أسكت صاحبُها «ضريبتها لا تُخصم» (`vatRiskKey`) — بالمفتاح نفسه مبنيّاً في SQL،
  * والمؤجَّلةُ حتى يومها. تخرج من العدد والمبلغ والدليل معاً، لا من الدليل وحده.
  */
+type QtyMisread = NonNullable<AttentionFacts["qtyMisreads"]>[number];
+
+/**
+ * قراءةُ الكمّيّة الخاطئة من بابين: سعرُ وحدةٍ ضعفا معتادِ صنف المورّد (الاستعلامُ أعلاه)، وسعرُ
+ * وحدة الأساس ضعفا معتادِ صنف الجرد عند المورّدين كلّهم (`line-review`) — يرى الصيغةَ الجديدة
+ * ببندٍ واحد وعبوةَ الربط الخاطئة. في الأشهر المفتوحة وحدها: المقفلُ يُراجَع في «ربط البنود».
+ */
+function mergeQtyMisreads(sameItem: QtyMisread[], review: readonly QtySuspectRow[]): QtyMisread[] {
+  const seen = new Set(sameItem.map((m) => m.lineId));
+  const more = review.filter((r) => !r.closed && !seen.has(r.lineId)).map((r): QtyMisread => ({
+    lineId: r.lineId, invoiceId: r.invoiceId, invoiceNumber: r.invoiceNumber, supplierName: r.supplierName, description: r.description,
+    unitMinor: r.unitMinor, usualMinor: r.usualUnitMinor ?? Math.round(r.unitMinor / r.ratio), key: r.key,
+    hint: r.proposal?.text,
+    href: r.proposal?.kind === "PACK" ? "/finance/stock/links?view=review" : undefined,
+  }));
+  return [...more, ...sameItem];
+}
+
 function vatRiskSilencedSql(today: string) {
   return sql`exists (select 1 from alert_resolutions ar
     where ar.key = 'vat-risk:' || invoices.id || ':' || invoices.vat_minor
@@ -161,8 +180,9 @@ export async function gatherAttentionFacts(): Promise<AttentionFacts> {
         from invoices v join suppliers s on s.id = v.supplier_id
        where (v.invoice_date at time zone 'Asia/Riyadh')::date > ${todayInRiyadh()}::date
        order by v.invoice_date desc limit 20`),
+    loadLineReview(),
   ]);
-  const [[q0, q1, q2, q3, q4, q5, q6, q7, q8, q9, q10, q11, q12, q13, q14, q15], [silencedRows, supplierNameRows, unrecorded, settlements, vatDue, statementMissing, statementGaps, monthsLeftOpen, qtyMisreads, foodicsUnconsumed, openBlocker, misplaced, missingFiles, futureInvoices]] = await Promise.all([Promise.all([
+  const [[q0, q1, q2, q3, q4, q5, q6, q7, q8, q9, q10, q11, q12, q13, q14, q15], [silencedRows, supplierNameRows, unrecorded, settlements, vatDue, statementMissing, statementGaps, monthsLeftOpen, qtyMisreads, foodicsUnconsumed, openBlocker, misplaced, missingFiles, futureInvoices, lineReview]] = await Promise.all([Promise.all([
     db.execute<Row>(sql`
         select
           (select count(*)::int from issues where status='OPEN' and severity='BLOCKER')      as open_blockers,
@@ -638,9 +658,17 @@ export async function gatherAttentionFacts(): Promise<AttentionFacts> {
       على الأرجح: نادك «٦ × ٢٢٫٧٥» وهي ١٥ عبوةً بـ٩٫١٠. كان يُرى في «تحليل الأسعار» وحده. وفي
       الأشهر المفتوحة وحدها — المقفلُ لا يُصحَّح فيه شيء.
     */
-    qtyMisreads: (qtyMisreads).rows
-      .map((r) => ({ lineId: r.id, invoiceId: r.invoice_id, invoiceNumber: r.invoice_number, supplierName: r.supplier, description: r.description, unitMinor: Number(r.up), usualMinor: Number(r.med), key: qtyOutlierKey(r.id) }))
-      .filter((r) => !silenced.has(r.key)),
+    qtyMisreads: mergeQtyMisreads(
+      (qtyMisreads).rows
+        .map((r) => ({ lineId: r.id, invoiceId: r.invoice_id, invoiceNumber: r.invoice_number, supplierName: r.supplier, description: r.description, unitMinor: Number(r.up), usualMinor: Number(r.med), key: qtyOutlierKey(r.id) }))
+        .filter((r) => !silenced.has(r.key)),
+      lineReview.qtySuspects,
+    ),
+    /* صيغةُ اسمٍ لم تُربَط لصنفٍ معروف عند المورّد نفسه (`lib/inventory/line-review.ts`) */
+    itemMisreads: lineReview.nameMisreads.map((m) => ({
+      supplierName: m.supplierName, fromName: m.fromName, intoName: m.intoName, intoProductName: m.intoProductName,
+      valueMinor: m.valueMinor, key: m.key,
+    })),
     /*
       صنفٌ يُشترى ولا يصرفه فودكس عند البيع: منتجُه أو إضافتُه في فودكس بلا مكوّنات، فجردُه
       لا ينقص أبداً ومقارنةُ الاستهلاك عمياءُ عنه. وُجد يدوياً (٢٣ نوفمبر ٢٠٢٦): الكيكُ والكوكيز والماء
