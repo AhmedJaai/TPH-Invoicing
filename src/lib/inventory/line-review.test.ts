@@ -144,8 +144,14 @@ describe("findQtySuspects — كمّيّةٌ أو عبوةٌ لا يصدّقها
     expect(out).toEqual([]);
   });
 
-  it("أقلّ من ثلاثة بنودٍ أخرى للصنف لا يُحكم بها، وما في حدود ١٫٨ ضعفاً تحرّكُ سعر", () => {
-    expect(findQtySuspects([KG("a", { qty: 5, unit: 14500 }), KG("b", { qty: 5, unit: 14500 }), KG("x", { qty: 1, unit: 29000 })])).toEqual([]);
+  it("كوهي «Colombia Natural ١ × ٧٠٠» وبندُها الآخر عندها ٥ × ١٠٠: بندٌ واحدٌ من مورّده يكفي — الأرجح ٧ × ١٠٠", () => {
+    const g = { supplierId: "kohi", productId: "natural" };
+    const out = findQtySuspects([KG("a", { ...g, qty: 5, unit: 10000 }), KG("x", { ...g, qty: 1, unit: 70000 })]);
+    expect(out.map((s) => [s.line.id, s.proposal])).toEqual([["x", { kind: "QTY", qtyMilli: 7000, unitMinor: 10000 }]]);
+  });
+
+  it("بلا بندٍ لمورّده وأقلّ من ثلاثةٍ عند غيره لا يُحكم، وما في حدود ١٫٨ ضعفاً تحرّكُ سعر", () => {
+    expect(findQtySuspects([KG("a", { qty: 5, unit: 14500, supplierId: "other" }), KG("b", { qty: 5, unit: 14500, supplierId: "other" }), KG("x", { qty: 1, unit: 29000 })])).toEqual([]);
     expect(findQtySuspects([
       KG("a", { qty: 5, unit: 14500 }), KG("b", { qty: 5, unit: 14500 }), KG("c", { qty: 5, unit: 14500 }), KG("x", { qty: 5, unit: 20000 }),
     ])).toEqual([]);

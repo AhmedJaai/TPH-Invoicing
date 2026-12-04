@@ -250,8 +250,14 @@ export function findQtySuspects<T extends ReviewLine>(lines: readonly T[]): QtyS
   const flagged: QtySuspect<T>[] = [];
   for (const p of priced) {
     const peers = (byProduct.get(p.l.productId) ?? []).filter((o) => o.l.id !== p.l.id);
-    if (peers.length < QTY_MIN_PEERS) continue;
-    const mid = medianOf(peers.map((o) => o.pb));
+    /*
+      صنفٌ قليلُ البنود يُقاس ببنود مورّده نفسه للصنف نفسه: كوهي «Colombia Natural ١ × ٧٠٠» ولها
+      قبل أسبوعين ٥ × ١٠٠ — كان يُترك لأنّ للصنف بنداً واحداً آخر، فوجده فحصُ الكتالوج وحده.
+    */
+    const own = peers.filter((o) => o.l.supplierId === p.l.supplierId);
+    const basis = peers.length >= QTY_MIN_PEERS ? peers : own.length >= 1 ? own : [];
+    if (basis.length === 0) continue;
+    const mid = medianOf(basis.map((o) => o.pb));
     if (mid === null || mid <= 0) continue;
     const ratio = p.pb / mid;
     if (!off(ratio)) continue;
@@ -290,6 +296,8 @@ export function findQtySuspects<T extends ReviewLine>(lines: readonly T[]): QtyS
         proposal = { kind: "PACK", packSizeMilli: other.l.packSizeMilli, contentMilli: other.l.contentMilli, contentUnit: other.l.contentUnit };
       }
     }
+    /* بندان وحدهما كلٌّ منهما شاذٌّ عن الآخر — لا يُسأل إلّا عمّا قام له تصحيحٌ بدليل */
+    if (basis !== peers && proposal === null) continue;
     flagged.push({ line: p.l, ratio, usualUnitMinor: usual, proposal });
   }
 
