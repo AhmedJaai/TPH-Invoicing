@@ -2,8 +2,9 @@ import Link from "next/link";
 import { ProfileName } from "@/components/profile-name";
 import { redirect } from "next/navigation";
 import { sql } from "drizzle-orm";
-import { Activity, BellRing, CalendarClock, Camera, Cpu, HardDrive, Languages, Repeat, ScrollText, ShieldAlert, SlidersHorizontal, Store, UserRound, UsersRound } from "lucide-react";
+import { Activity, BellRing, CalendarClock, Camera, Cpu, HardDrive, Languages, Palette, Repeat, ScrollText, ShieldAlert, SlidersHorizontal, Store, UserRound, UsersRound } from "lucide-react";
 import { CaptureLinks } from "@/components/capture-links";
+import { AppearanceSettings } from "@/components/appearance-settings";
 import { listLinks } from "@/services/capture.service";
 import { BankRules, type BankRuleRow } from "@/components/bank-rules";
 import { CATEGORY_LABEL, isTxCategory } from "@/lib/bank/rules";
@@ -137,8 +138,9 @@ export default async function SettingsPage() {
     (روابطُ الفريق والوثائقُ والنسخةُ الاحتياطيّة والأعطال).
   */
   const groups = [
-    { id: "me", title: "أنت وهذا الجهاز", hint: "اسمك ودورك، ولغة الواجهة، وإشعار الصباح على هذا الجهاز.", items: [
+    { id: "me", title: "أنت وهذا الجهاز", hint: "اسمك ودورك، ومظهر الواجهة ولغتها، وإشعار الصباح على هذا الجهاز.", items: [
       { id: "account", label: "الحساب", icon: UserRound },
+      { id: "appearance", label: "المظهر", icon: Palette },
       { id: "language", label: "اللغة", icon: Languages },
       ...(showMoney ? [{ id: "push", label: "إشعار الصباح", icon: BellRing }] : []),
     ] },
@@ -225,6 +227,10 @@ export default async function SettingsPage() {
                   <T s="كل من يعرف الرابط يدخل بدور «{0}». هذا الوضع لا يعمل في الإنتاج مهما كانت الإعدادات." a={[ROLE_LABEL[user.role]]} /></Callout>
               )}
             </div>
+          </Section>
+
+          <Section id="appearance" title="المظهر" icon={Palette} hint="الألوان والخطوط وشكل الواجهة على هذا الجهاز. كل اختيار يقع فوراً.">
+            <AppearanceSettings />
           </Section>
 
           <Section id="language" title="اللغة" icon={Languages} hint="لغة الواجهة على هذا الجهاز. أسماء المورّدين ونصوص المستندات تبقى كما هي.">

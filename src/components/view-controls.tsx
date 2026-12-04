@@ -23,8 +23,9 @@ import { AMOUNTS_KEY, THEME_KEY } from "@/lib/view-prefs";
 
 type Theme = "light" | "dark" | "system";
 
-/** لونا شريط المتصفّح — `--surface` في الوضعين (`globals.css` · `layout.tsx`). */
+/** لونا شريط المتصفّح — `--surface` في الوضعين (`globals.css` · `layout.tsx`)، والمحايدُ من `appearance.css`. */
 const THEME_COLOR = { light: "#f6f4ef", dark: "#0e0d0b" } as const;
+const NEUTRAL_THEME_COLOR = { light: "#f4f5f6", dark: "#0d0e10" } as const;
 
 /**
  * لونُ شريط المتصفّح يتبع الوضعَ **المختار** لا وضعَ الجهاز وحده.
@@ -35,10 +36,13 @@ const THEME_COLOR = { light: "#f6f4ef", dark: "#0e0d0b" } as const;
  * إلى أصلهما حين يُتبَع الجهاز.
  */
 export function syncThemeColor() {
-  const chosen = document.documentElement.getAttribute("data-theme");
+  const root = document.documentElement;
+  const chosen = root.getAttribute("data-theme");
+  /* الأرضيّةُ المحايدة (من «المظهر») رماديّةٌ لا كريميّة — والشريطُ يتبعها */
+  const colors = root.getAttribute("data-surface") === "neutral" ? NEUTRAL_THEME_COLOR : THEME_COLOR;
   document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]').forEach((m) => {
-    const own = (m.media || "").includes("dark") ? THEME_COLOR.dark : THEME_COLOR.light;
-    m.content = chosen === "dark" ? THEME_COLOR.dark : chosen === "light" ? THEME_COLOR.light : own;
+    const own = (m.media || "").includes("dark") ? colors.dark : colors.light;
+    m.content = chosen === "dark" ? colors.dark : chosen === "light" ? colors.light : own;
   });
 }
 

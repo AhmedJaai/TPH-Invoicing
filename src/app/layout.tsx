@@ -1,6 +1,8 @@
 import type { Metadata, Viewport } from "next";
-import { thmanyahDisplay, thmanyahSans } from "./fonts";
+import { kufiArabic, plexArabic, tajawal, thmanyahDisplay, thmanyahSans } from "./fonts";
 import "./globals.css";
+/* بعد الأصل: اختياراتُ المظهر تكتب فوق رموزه (`src/lib/appearance.ts`) */
+import "./appearance.css";
 import { cookies } from "next/headers";
 import { ThemePrimer } from "@/components/theme-primer";
 import { EnglishRuntime } from "@/components/i18n/english-runtime";
@@ -41,7 +43,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         {/* يكتب الوضعَ وإخفاءَ الأرقام قبل أوّل رسم — فلا ومضةَ أبيضَ ولا مبلغٌ يظهر لحظةً */}
         <ThemePrimer />
       </head>
-      <body className={`${thmanyahSans.variable} ${thmanyahDisplay.variable} font-sans antialiased`}>
+      <body className={`${thmanyahSans.variable} ${thmanyahDisplay.variable} ${plexArabic.variable} ${tajawal.variable} ${kufiArabic.variable} font-sans antialiased`}>
         {children}
         {en && <EnglishRuntime />}
       </body>

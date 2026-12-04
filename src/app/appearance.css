@@ -1,0 +1,212 @@
+/*
+ * ── المظهر: ما يختاره صاحبُ الجهاز فوق نظام التصميم (ديسمبر ٢٠٢٦) ──
+ *
+ * كلُّ خيارٍ سمةٌ على `<html>` يكتبها `ThemePrimer` قبل أوّل رسم (`src/lib/appearance.ts`).
+ * والأصلُ (الزيتون · الورق الدافئ · الشريط الملوّن) لا سمةَ له: رموزُه في `globals.css`.
+ *
+ * ── لماذا تتكرّر كلُّ لوحةٍ ثلاث مرّات ──
+ * الداكنُ يأتي من بابين كما في الأصل: اختيارُ النظام (استعلام وسط) واختيارُ الزرّ
+ * (`data-theme="dark"`). فلكلّ لوحةٍ كتلةٌ فاتحة (خصوصيّة ٠،٢،٠) وكتلتان داكنتان (٠،٣،٠)
+ * تغلبانها. والكتلةُ الفاتحة تأتي بعد داكن الأصل فتغلبه بالترتيب — ثمّ تغلبها داكنتُها.
+ * فكلُّ كتلةٍ تكتب الرموزَ نفسَها، وإلّا بقي رمزٌ فاتحٌ في الداكن.
+ *
+ * والتباينُ مقيسٌ لكلّ لوحةٍ بالوضعين في `contrast-guards.test.ts` — لا مقدَّر.
+ * والملفُّ كلُّه للشاشة: الطباعةُ ورقٌ أبيضُ بالزيتون مهما اختير.
+ */
+@media screen {
+
+  /* ═══ البُنّ — قهوةٌ محمّصة ═══ */
+  :root[data-accent="espresso"] {
+    --accent: #6b4a36;
+    --accent-strong: #563a29;
+    --accent-ink: #ffffff;
+    --accent-soft: #f1e9e2;
+    --accent-line: #d8c6b8;
+    --frame: #6b4a36;
+    --frame-raised: #5a3d2c;
+    --frame-ink: #fdf9f5;
+    --frame-muted: #ead9cc;
+    --frame-line: #835f4a;
+    --frame-accent: #f6e6d6;
+    --frame-ring: #f6e6d6;
+  }
+  /* ═══ الكحليّ — هادئٌ رسميّ ═══ */
+  :root[data-accent="navy"] {
+    --accent: #2f4a6b;
+    --accent-strong: #233a55;
+    --accent-ink: #ffffff;
+    --accent-soft: #e5ebf2;
+    --accent-line: #bccad9;
+    --frame: #2f4a6b;
+    --frame-raised: #263e5a;
+    --frame-ink: #f8fafc;
+    --frame-muted: #d3dde8;
+    --frame-line: #46617f;
+    --frame-accent: #e3ecf6;
+    --frame-ring: #e3ecf6;
+  }
+  /* ═══ العنّابيّ ═══ */
+  :root[data-accent="burgundy"] {
+    --accent: #7a2f3d;
+    --accent-strong: #632531;
+    --accent-ink: #ffffff;
+    --accent-soft: #f5e7e9;
+    --accent-line: #dfbec4;
+    --frame: #6e2a37;
+    --frame-raised: #5c222e;
+    --frame-ink: #fdf8f8;
+    --frame-muted: #eed6da;
+    --frame-line: #874553;
+    --frame-accent: #f7e3e6;
+    --frame-ring: #f7e3e6;
+  }
+  /* ═══ الفحميّ — بلا لون ═══ */
+  :root[data-accent="graphite"] {
+    --accent: #3d3f44;
+    --accent-strong: #2c2e32;
+    --accent-ink: #ffffff;
+    --accent-soft: #e9e9ea;
+    --accent-line: #c7c8cb;
+    --frame: #33353a;
+    --frame-raised: #2a2c30;
+    --frame-ink: #f7f7f8;
+    --frame-muted: #d3d4d7;
+    --frame-line: #4b4e54;
+    --frame-accent: #ececee;
+    --frame-ring: #ececee;
+  }
+
+  /* ═══ الأرضيّة المحايدة — رماديٌّ بلا دفء ═══ */
+  :root[data-surface="neutral"] {
+    --surface: #f4f5f6;
+    --raised: #ffffff;
+    --overlay: #ffffff;
+    --sunken: #eceef0;
+    --hover: #eff1f3;
+    --ink: #17191c;
+    --ink-soft: #4e535a;
+    --muted: #646a72;
+    --line: #e1e4e8;
+    --line-soft: #eceef1;
+    --line-input: #858b94;
+    --line-strong: #17191c;
+    --inverse-surface: #17191c;
+    --inverse-ink: #f4f5f6;
+    --shadow-xs: 0 1px 0 rgb(15 20 30 / 0.04);
+    --shadow-raised: 0 1px 2px rgb(15 20 30 / 0.05), 0 1px 1px rgb(15 20 30 / 0.03);
+    --shadow-lifted: 0 4px 10px -2px rgb(15 20 30 / 0.08), 0 2px 4px -2px rgb(15 20 30 / 0.06);
+    --shadow-overlay: 0 16px 40px -8px rgb(15 20 30 / 0.22), 0 4px 12px -4px rgb(15 20 30 / 0.12);
+  }
+}
+
+/* ── الداكن: لكلّ لوحةٍ نظيرتُها، من البابين ── */
+@media screen and (prefers-color-scheme: dark) {
+  :root[data-accent="espresso"]:not([data-theme="light"]) {
+    --accent: #dcbca2; --accent-strong: #e8cdb6; --accent-ink: #22180f; --accent-soft: #2c2119; --accent-line: #56412f;
+    --frame: #1f1712; --frame-raised: #2d2219; --frame-ink: #f0e7de; --frame-muted: #bba897; --frame-line: #3d2f24; --frame-accent: #ddc1a7; --frame-ring: #ddc1a7;
+  }
+  :root[data-accent="navy"]:not([data-theme="light"]) {
+    --accent: #a9c1de; --accent-strong: #c0d3ea; --accent-ink: #111a26; --accent-soft: #172231; --accent-line: #34465c;
+    --frame: #121a24; --frame-raised: #1b2633; --frame-ink: #e8eef5; --frame-muted: #a2b2c4; --frame-line: #2a3747; --frame-accent: #b8cde6; --frame-ring: #b8cde6;
+  }
+  :root[data-accent="burgundy"]:not([data-theme="light"]) {
+    --accent: #e4a9b3; --accent-strong: #eebfc7; --accent-ink: #2a1015; --accent-soft: #2d161a; --accent-line: #5a2f37;
+    --frame: #1f1214; --frame-raised: #2c191c; --frame-ink: #f3e8e9; --frame-muted: #c1a4a9; --frame-line: #3d2428; --frame-accent: #e8bac2; --frame-ring: #e8bac2;
+  }
+  :root[data-accent="graphite"]:not([data-theme="light"]) {
+    --accent: #c9cbd0; --accent-strong: #dcdee2; --accent-ink: #17181a; --accent-soft: #232427; --accent-line: #45474c;
+    --frame: #16171a; --frame-raised: #212226; --frame-ink: #ececee; --frame-muted: #a9abb0; --frame-line: #303236; --frame-accent: #d4d6da; --frame-ring: #d4d6da;
+  }
+  :root[data-surface="neutral"]:not([data-theme="light"]) {
+    --surface: #0d0e10; --raised: #18191c; --overlay: #202226; --sunken: #121315; --hover: #222428;
+    --ink: #eceef1; --ink-soft: #c8ccd2; --muted: #a0a6ae; --line: #2a2c30; --line-soft: #202226; --line-input: #686d75; --line-strong: #eceef1;
+    --inverse-surface: #eceef1; --inverse-ink: #0d0e10;
+    --shadow-xs: 0 0 0 1px rgb(255 255 255 / 0.02); --shadow-raised: 0 0 0 1px rgb(255 255 255 / 0.03);
+    --shadow-lifted: 0 6px 18px -4px rgb(0 0 0 / 0.6); --shadow-overlay: 0 20px 50px -10px rgb(0 0 0 / 0.75), 0 0 0 1px rgb(255 255 255 / 0.05);
+  }
+}
+
+@media screen {
+  :root[data-accent="espresso"][data-theme="dark"] {
+    --accent: #dcbca2; --accent-strong: #e8cdb6; --accent-ink: #22180f; --accent-soft: #2c2119; --accent-line: #56412f;
+    --frame: #1f1712; --frame-raised: #2d2219; --frame-ink: #f0e7de; --frame-muted: #bba897; --frame-line: #3d2f24; --frame-accent: #ddc1a7; --frame-ring: #ddc1a7;
+  }
+  :root[data-accent="navy"][data-theme="dark"] {
+    --accent: #a9c1de; --accent-strong: #c0d3ea; --accent-ink: #111a26; --accent-soft: #172231; --accent-line: #34465c;
+    --frame: #121a24; --frame-raised: #1b2633; --frame-ink: #e8eef5; --frame-muted: #a2b2c4; --frame-line: #2a3747; --frame-accent: #b8cde6; --frame-ring: #b8cde6;
+  }
+  :root[data-accent="burgundy"][data-theme="dark"] {
+    --accent: #e4a9b3; --accent-strong: #eebfc7; --accent-ink: #2a1015; --accent-soft: #2d161a; --accent-line: #5a2f37;
+    --frame: #1f1214; --frame-raised: #2c191c; --frame-ink: #f3e8e9; --frame-muted: #c1a4a9; --frame-line: #3d2428; --frame-accent: #e8bac2; --frame-ring: #e8bac2;
+  }
+  :root[data-accent="graphite"][data-theme="dark"] {
+    --accent: #c9cbd0; --accent-strong: #dcdee2; --accent-ink: #17181a; --accent-soft: #232427; --accent-line: #45474c;
+    --frame: #16171a; --frame-raised: #212226; --frame-ink: #ececee; --frame-muted: #a9abb0; --frame-line: #303236; --frame-accent: #d4d6da; --frame-ring: #d4d6da;
+  }
+  :root[data-surface="neutral"][data-theme="dark"] {
+    --surface: #0d0e10; --raised: #18191c; --overlay: #202226; --sunken: #121315; --hover: #222428;
+    --ink: #eceef1; --ink-soft: #c8ccd2; --muted: #a0a6ae; --line: #2a2c30; --line-soft: #202226; --line-input: #686d75; --line-strong: #eceef1;
+    --inverse-surface: #eceef1; --inverse-ink: #0d0e10;
+    --shadow-xs: 0 0 0 1px rgb(255 255 255 / 0.02); --shadow-raised: 0 0 0 1px rgb(255 255 255 / 0.03);
+    --shadow-lifted: 0 6px 18px -4px rgb(0 0 0 / 0.6); --shadow-overlay: 0 20px 50px -10px rgb(0 0 0 / 0.75), 0 0 0 1px rgb(255 255 255 / 0.05);
+  }
+
+  /*
+   * ── الشريطُ الفاتح ──
+   * رموزُ الإطار تُقرأ من رموز الصفحة، فتتبع اللوحةَ والأرضيّةَ والوضعَ وحدها.
+   * والسمةُ مكرّرةٌ عمداً (٠،٣،٠) كي تغلب داكنَ اللوحات وهي بعدها.
+   */
+  :root[data-frame="light"][data-frame] {
+    --frame: var(--raised);
+    --frame-raised: var(--accent-soft);
+    --frame-ink: var(--ink);
+    --frame-muted: var(--ink-soft);
+    --frame-line: var(--line);
+    --frame-accent: var(--accent);
+    --frame-ring: var(--accent);
+  }
+  :root[data-frame="light"] .app-frame {
+    border-inline-end: 1px solid var(--line);
+  }
+
+  /* ── الخطّ: يُكتب على الجسم حيث تُعرَّف متغيّراتُ الخطوط (`fonts.ts`) ── */
+  :root[data-font="plex"] body { --app-font: var(--font-plex); }
+  :root[data-font="tajawal"] body { --app-font: var(--font-tajawal); }
+  :root[data-font="kufi"] body { --app-font: var(--font-kufi); }
+  :root[data-headings="ui"] body { --app-display: var(--app-font, var(--font-thmanyah)); }
+
+  /* ── الزوايا ── */
+  :root[data-radius="soft"] {
+    --radius-md: 0.5rem; --radius-lg: 0.75rem; --radius-xl: 1rem; --radius-2xl: 1.25rem;
+    --radius-control: 0.75rem; --radius-card: 1rem; --radius-panel: 1.25rem;
+  }
+  :root[data-radius="sharp"] {
+    --radius-md: 0.1875rem; --radius-lg: 0.25rem; --radius-xl: 0.375rem; --radius-2xl: 0.5rem;
+    --radius-control: 0.25rem; --radius-card: 0.375rem; --radius-panel: 0.5rem;
+  }
+
+  /* ── الكثافة المدمجة: صفوفٌ أكثر في الشاشة، والمسُّ على الجوّال لا يصغر ── */
+  :root[data-density="compact"] .data-table td { padding-block: 0.4375rem; }
+  :root[data-density="compact"] .data-table th { padding-block: 0.375rem; }
+  :root[data-density="compact"] .data-card { padding-block: 0.625rem; }
+
+  /*
+   * ── الحركة الهادئة: لمن تزعجه الحركة ولم يضبطها في جهازه ──
+   * الانتقالاتُ تقصر، والرسومُ المتحرّكة تقع فوراً وتقف — فلا ينزلق لوحٌ ولا ينبض هيكل.
+   */
+  :root[data-motion="calm"] {
+    --travel: 0;
+    --dur-3: 120ms;
+    --dur-4: 140ms;
+    --ease-spring: var(--ease-standard);
+    scroll-behavior: auto;
+  }
+  :root[data-motion="calm"] *,
+  :root[data-motion="calm"] *::before,
+  :root[data-motion="calm"] *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+  }
+  :root[data-motion="calm"] .btn:active:not(:disabled) { transform: none; }
+  :root[data-motion="calm"] .skeleton { background: var(--sunken); }
+}

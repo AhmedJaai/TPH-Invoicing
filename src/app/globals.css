@@ -227,8 +227,9 @@
 }
 
 @theme inline {
-  --font-sans: var(--font-thmanyah), system-ui, sans-serif;
-  --font-display: var(--font-thmanyah-display), var(--font-thmanyah), serif;
+  /* `--app-font` و`--app-display` يكتبهما اختيارُ المظهر (`appearance.css`)؛ بلا اختيارٍ فثمانية */
+  --font-sans: var(--app-font, var(--font-thmanyah)), system-ui, sans-serif;
+  --font-display: var(--app-display, var(--font-thmanyah-display)), var(--app-font, var(--font-thmanyah)), serif;
 
   --color-surface: var(--surface);
   --color-raised: var(--raised);

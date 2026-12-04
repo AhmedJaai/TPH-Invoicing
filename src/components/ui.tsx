@@ -918,7 +918,7 @@ export function DataTable<T>({
       <ScrollX
         className={`relative hidden rounded-xl border border-line bg-raised shadow-raised @xl:block ${long ? "max-h-[min(72vh,60rem)] overflow-y-auto" : ""}`}
       >
-        <table className="w-full border-separate border-spacing-0 text-[13px]">
+        <table className="data-table w-full border-separate border-spacing-0 text-[13px]">
           <thead className={long ? "sticky top-0 z-10" : ""}>
             <tr>
               {selectable && (
@@ -1004,7 +1004,7 @@ export function DataTable<T>({
             <li key={keyOf(row)} data-filter={searchOf ? searchOf(row) : undefined}>
               <div
                 data-href={href}
-                className={`rounded-xl border border-line bg-raised px-4 py-3.5 shadow-raised transition-[background-color,transform] ${href ? "card-rows relative active:scale-[0.99] active:bg-hover" : ""}`}
+                className={`data-card rounded-xl border border-line bg-raised px-4 py-3.5 shadow-raised transition-[background-color,transform] ${href ? "card-rows relative active:scale-[0.99] active:bg-hover" : ""}`}
               >
                 {href && (
                   <RowLink href={href} className="absolute inset-0 rounded-xl" />

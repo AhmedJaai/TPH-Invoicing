@@ -186,6 +186,7 @@ const VIEW: readonly Command[] = [
   { id: "shortcuts", label: "اختصارات لوحة المفاتيح", hint: "?", group: "ACTION", href: "/", event: "shortcuts", keywords: ["اختصار", "مفاتيح", "shortcuts", "keyboard"] },
   { id: "theme", label: "بدّل الوضع الفاتح والداكن", group: "ACTION", href: "/", event: "theme", keywords: ["داكن", "ليلي", "فاتح", "dark", "theme"] },
   { id: "theme-system", label: "اتبع وضع الجهاز", hint: "فاتح نهاراً وداكن ليلاً بحسب إعداد جهازك", group: "ACTION", href: "/", event: "theme-system", keywords: ["جهاز", "نظام", "تلقائي", "داكن", "فاتح", "system", "auto", "theme"] },
+  { id: "appearance", label: "المظهر: الألوان والخطوط والشكل", hint: "الإعدادات · على هذا الجهاز", group: "ACTION", href: "/settings#appearance", needs: "supplier:view", keywords: ["مظهر", "لون", "الوان", "خط", "خطوط", "تصميم", "ثيم", "زوايا", "كثافه", "appearance", "color", "font", "theme"] },
   { id: "amounts", label: "أخفِ المبالغ أو أظهرها", hint: "حين تعرض الشاشة على غيرك", group: "ACTION", href: "/", event: "amounts", keywords: ["اخف", "اخفاء", "مبالغ", "hide", "privacy"] },
 ];
 

@@ -122,3 +122,58 @@ describe("الداكن واحد بطريقيه", () => {
     expect(Object.fromEntries(media)).toEqual(Object.fromEntries(button));
   });
 });
+
+/*
+  ── لوحاتُ «المظهر» (ديسمبر ٢٠٢٦) ──
+
+  كلُّ لونِ علامةٍ وكلُّ أرضيّةٍ يختارها صاحبُ الجهاز تُقاس كما يُقاس الأصل: بالفاتح
+  والداكن، وفي كلّ تركيبٍ مع الأرضيّتين — فلا يختار أحدٌ لوناً يُسقط نصّاً. والداكنُ
+  بطريقيه (النظام والزرّ) واحدٌ لكلّ لوحة، وكلُّ كتلةٍ تكتب الرموزَ كلَّها التي تكتبها
+  أختُها الفاتحة، وإلّا بقي رمزٌ فاتحٌ في الداكن.
+*/
+const appearanceCss = readFileSync("src/app/appearance.css", "utf8");
+
+function blockIn(src: string, selector: string): string {
+  const i = src.indexOf(selector);
+  if (i < 0) throw new Error(`لا كتلة ${selector} في appearance.css`);
+  const open = src.indexOf("{", i);
+  return src.slice(open + 1, src.indexOf("}", open));
+}
+
+const ACCENTS = ["espresso", "navy", "burgundy", "graphite"] as const;
+const SURFACES = { warm: null, neutral: '[data-surface="neutral"]' } as const;
+
+describe("لوحات المظهر على حدّ AA", () => {
+  const withSurface = (base: Map<string, string>, surface: keyof typeof SURFACES, mode: "light" | "dark") => {
+    const sel = SURFACES[surface];
+    if (!sel) return base;
+    const s = mode === "light" ? `:root${sel} {` : `:root${sel}[data-theme="dark"] {`;
+    return new Map([...base, ...tokens(blockIn(appearanceCss, s))]);
+  };
+
+  for (const accent of [null, ...ACCENTS]) {
+    for (const surface of Object.keys(SURFACES) as (keyof typeof SURFACES)[]) {
+      for (const mode of ["light", "dark"] as const) {
+        const base = withSurface(mode === "light" ? light : dark, surface, mode);
+        const set = accent
+          ? new Map([...base, ...tokens(blockIn(appearanceCss, mode === "light" ? `:root[data-accent="${accent}"] {` : `:root[data-accent="${accent}"][data-theme="dark"] {`))])
+          : base;
+        for (const [fg, bg, min] of PAIRS) {
+          it(`${accent ?? "olive"} · ${surface} · ${mode}: ${fg} على ${bg} ≥ ${min}`, () => {
+            expect(contrast(set.get(fg)!, set.get(bg)!)).toBeGreaterThanOrEqual(min);
+          });
+        }
+      }
+    }
+  }
+
+  for (const sel of [...ACCENTS.map((a) => `[data-accent="${a}"]`), '[data-surface="neutral"]']) {
+    it(`${sel}: الداكن بطريقيه واحد ويكتب كلَّ رموز الفاتح`, () => {
+      const lightKeys = [...tokens(blockIn(appearanceCss, `:root${sel} {`)).keys()].sort();
+      const media = tokens(blockIn(appearanceCss, `:root${sel}:not([data-theme="light"]) {`));
+      const button = tokens(blockIn(appearanceCss, `:root${sel}[data-theme="dark"] {`));
+      expect(Object.fromEntries(media)).toEqual(Object.fromEntries(button));
+      expect([...media.keys()].sort()).toEqual(lightKeys);
+    });
+  }
+});

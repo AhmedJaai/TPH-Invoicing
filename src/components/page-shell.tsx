@@ -69,7 +69,7 @@ export function AppShell({
       </a>
 
       <aside
-        className="no-print sticky top-0 z-30 hidden h-screen bg-frame text-frame-ink lg:block"
+        className="app-frame no-print sticky top-0 z-30 hidden h-screen bg-frame text-frame-ink lg:block"
         aria-label="التنقل"
       >
         <Sidebar

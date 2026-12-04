@@ -1,4 +1,5 @@
 import { AMOUNTS_KEY, THEME_KEY } from "@/lib/view-prefs";
+import { appearancePrimerScript } from "@/lib/appearance";
 
 /**
  * يكتب التفضيل على `<html>` قبل أوّل رسم.
@@ -8,7 +9,8 @@ import { AMOUNTS_KEY, THEME_KEY } from "@/lib/view-prefs";
  *
  * يُركَّب في `<head>` بـ`dangerouslySetInnerHTML` لأنّ هذا هو السبيل
  * الوحيد لتشغيل نصٍّ قبل أن يُرسَم الجسم — والنصّ من عندنا لا من مدخلٍ
- * خارجيّ، ولا يقرأ إلّا مفتاحين من تخزين هذا الجهاز.
+ * خارجيّ، ولا يقرأ إلّا ثلاثةَ مفاتيح من تخزين هذا الجهاز: الوضعَ والمبالغَ والمظهر
+ * (`src/lib/appearance.ts` — وقيمُه من قائمةٍ مغلقة لا من التخزين كما هو).
  */
 export function ThemePrimer() {
   const js = `(function(){try{
@@ -16,6 +18,6 @@ export function ThemePrimer() {
     if(t==="dark"||t==="light")document.documentElement.setAttribute("data-theme",t);
     if(localStorage.getItem(${JSON.stringify(AMOUNTS_KEY)})==="hidden")
       document.documentElement.setAttribute("data-amounts","hidden");
-  }catch(e){}})();`;
+  }catch(e){}})();${appearancePrimerScript()}`;
   return <script dangerouslySetInnerHTML={{ __html: js }} />;
 }
