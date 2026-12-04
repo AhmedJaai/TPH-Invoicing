@@ -47,6 +47,14 @@ describe("الفرق غير المفسّر", () => {
     expect(f.missing).toEqual(["PURCHASES_BELOW_WITNESS"]);
     expect(f.witnessUnexplainedMilli).toBe(2_000_000);
   });
+  it("استلامٌ يدويّ يشبهه بندُ فاتورةٍ لم يُحسَم: المشترى مجهول لا مضاعف — والشاهد يبقى", () => {
+    /* بنُّ منزوع الكافيين، نوفمبر ٢٠٢٦: فاتورةٌ بكيلو واستلامٌ بكيلو يومَ ٨ — جُمعا فصار نقصاً بكيلو */
+    const f = buildFlowItem({ ...base, purchasedMilli: 40_000_000, openDuplicateReceipts: 1, witnessPurchasedMilli: 20_000_000 });
+    expect(f.purchasedKnownMilli).toBeNull();
+    expect(f.unexplainedMilli).toBeNull();
+    expect(f.missing).toEqual(["RECEIPT_POSSIBLE_DUPLICATE"]);
+    expect(f.witnessUnexplainedMilli).toBe(2_000_000);
+  });
   it("وفودكس الأقلّ لا يسقط مشترياتنا — فواتيرنا الأصل", () => {
     const f = buildFlowItem({ ...base, witnessPurchasedMilli: 5_000_000 });
     expect(f.unexplainedMilli).toBe(2_000_000);

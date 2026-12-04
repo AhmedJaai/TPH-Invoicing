@@ -119,6 +119,18 @@ async function loadCountedProducts(conn: Conn): Promise<CountedProduct[]> {
   return rows;
 }
 
+/*
+  ── خيارُ الإضافة يُستهلَك حين رُبط بصنفٍ له وصفة ──
+
+  «Coconut» خيارٌ على اللاتيه يُباع تسعين مرّةً في الشهر، ووصفتُه عند أحمد ٠٫١٨ علبة (٢٣
+  نوفمبر ٢٠٢٦). وكانت الخياراتُ كلُّها تُسقَط من الحساب، فخرجت علبُ جوز الهند الستَّ عشرة
+  كلَّ شهر «نقصاً لا تفسّره الوصفات» وهي مستهلَكةٌ بوصفتها. فالخيارُ المربوطُ بصنفٍ يدخل
+  سطراً بكمّيّة أصله (كذا يكتبها فودكس) **بلا إيراد** — سعرُ الأصل يشمله — ومجانيّتُه من
+  أصله. وغيرُ المربوط (حارّ · بارد · دبل شوت) يبقى خارجاً كما كان: لا مكوّنَ معروفاً له.
+*/
+const MODIFIER_PARENT_JOIN = sql`left join sale_lines par on sl.is_modifier and par.sale_id = sl.sale_id and par.external_id = sl.parent_line_external_id`;
+const COUNTED_LINE = sql`(not sl.is_modifier or pp.product_id is not null)`;
+
 /**
  * أسطرُ المبيعات في الفترة، مع صنفِ القائمة بعد الربط.
  *
@@ -149,11 +161,13 @@ export async function loadSoldLines(
            pp.external_id      as pos_external_id,
            pp.product_id       as menu_product_id,
            sl.quantity,
-           sl.line_total_minor,
+           /* سعرُ الأصل يشمل خيارَه — فلا إيرادَ للخيار هنا، ومكوّناتُه وحدها تُحسَب */
+           case when sl.is_modifier then 0 else sl.line_total_minor end as line_total_minor,
            sl.is_refund,
            (case when sl.is_refund then fo.wasted_lines > 0 end) as ingredients_wasted,
            (sl.is_void or s.is_void) as is_void,
-           sl.is_complimentary,
+           coalesce(par.is_complimentary, sl.is_complimentary) as is_complimentary,
+           sl.is_modifier,
            coalesce((
              select array_agg(m.pp_external)
                from (
@@ -173,11 +187,12 @@ export async function loadSoldLines(
       from sale_lines sl
       join sales s on s.id = sl.sale_id
       left join pos_products pp on pp.id = sl.pos_product_id
+      ${MODIFIER_PARENT_JOIN}
       /* جوابُ الكاشير عند الردّ — طلبُ المرتجَع نفسُه في مرآة فودكس (FDX ومرجعُه) */
       left join foodics_orders fo on sl.is_refund and fo.reference::text = substring(s.external_id from 5) and s.external_id like 'FDX:%'
      where s.business_date >= ${periodStart}
        and s.business_date <= ${periodEnd}
-       and not sl.is_modifier
+       and ${COUNTED_LINE}
        ${branchId ? sql`and (s.branch_id = ${branchId} or s.branch_id is null)` : sql``}
      order by s.business_date, sl.id
   `);
@@ -196,6 +211,7 @@ export async function loadSoldLines(
     ingredientsWasted: r.ingredients_wasted === null || r.ingredients_wasted === undefined ? null : Boolean(r.ingredients_wasted),
     isVoid: Boolean(r.is_void),
     isComplimentary: Boolean(r.is_complimentary),
+    isModifier: Boolean(r.is_modifier),
     modifierExternalIds: Array.isArray(r.modifier_ids)
       ? (r.modifier_ids as unknown[]).filter((x): x is string => typeof x === "string")
       : [],
@@ -219,21 +235,24 @@ export async function loadSoldTotals(periodStart: string, periodEnd: string, con
            sl.is_refund,
            (case when sl.is_refund then fo.wasted_lines > 0 end) as ingredients_wasted,
            (sl.is_void or s.is_void) as is_void,
-           sl.is_complimentary,
+           coalesce(par.is_complimentary, sl.is_complimentary) as is_complimentary,
+           sl.is_modifier,
            sum(sl.quantity)::text    as quantity,
-           sum(sl.line_total_minor)::bigint as line_total_minor
+           sum(case when sl.is_modifier then 0 else sl.line_total_minor end)::bigint as line_total_minor
       from sale_lines sl
       join sales s on s.id = sl.sale_id
       left join pos_products pp on pp.id = sl.pos_product_id
+      ${MODIFIER_PARENT_JOIN}
       /* جوابُ الكاشير عند الردّ — طلبُ المرتجَع نفسُه في مرآة فودكس (FDX ومرجعُه) */
       left join foodics_orders fo on sl.is_refund and fo.reference::text = substring(s.external_id from 5) and s.external_id like 'FDX:%'
-     where s.business_date >= ${periodStart} and s.business_date <= ${periodEnd} and not sl.is_modifier
+     where s.business_date >= ${periodStart} and s.business_date <= ${periodEnd} and ${COUNTED_LINE}
      /* جوابُ الكاشير بتعبيره لا برقم عموده — ترتيبٌ يتغيّر في السطور أعلاه كان يجمع بغيره صامتاً */
-     group by 1, 2, pp.external_id, pp.product_id, sl.is_refund, (case when sl.is_refund then fo.wasted_lines > 0 end), (sl.is_void or s.is_void), sl.is_complimentary
+     group by 1, 2, pp.external_id, pp.product_id, sl.is_refund, (case when sl.is_refund then fo.wasted_lines > 0 end), (sl.is_void or s.is_void),
+              coalesce(par.is_complimentary, sl.is_complimentary), sl.is_modifier
   `);
   return rows.rows.map((r) => {
     const wasted = r.ingredients_wasted === null || r.ingredients_wasted === undefined ? null : Boolean(r.ingredients_wasted);
-    const id = `${String(r.business_date)}|${String(r.key)}|${r.is_refund ? "R" : ""}${wasted === true ? "W" : wasted === false ? "K" : ""}${r.is_void ? "V" : ""}${r.is_complimentary ? "C" : ""}`;
+    const id = `${String(r.business_date)}|${String(r.key)}|${r.is_refund ? "R" : ""}${wasted === true ? "W" : wasted === false ? "K" : ""}${r.is_void ? "V" : ""}${r.is_complimentary ? "C" : ""}${r.is_modifier ? "M" : ""}`;
     return {
       saleId: id, lineId: id,
       businessDate: String(r.business_date),
@@ -246,6 +265,7 @@ export async function loadSoldTotals(periodStart: string, periodEnd: string, con
       ingredientsWasted: wasted,
       isVoid: Boolean(r.is_void),
       isComplimentary: Boolean(r.is_complimentary),
+      isModifier: Boolean(r.is_modifier),
       modifierExternalIds: [],
     };
   });

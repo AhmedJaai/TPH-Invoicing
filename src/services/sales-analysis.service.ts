@@ -148,14 +148,15 @@ export async function loadSalesAnalysis(month: string, conn: Conn = db): Promise
   const keyOf = (l: { posProductExternalId: string | null; posProductName: string }) => l.posProductExternalId ?? `NAME:${l.posProductName}`;
   const previousOf = new Map<string, { sales: number; qty: number }>();
   for (const l of prevLines) {
-    if (l.isVoid || l.isRefund || l.isComplimentary) continue;
+    if (l.isVoid || l.isRefund || l.isComplimentary || l.isModifier) continue;
     const acc = previousOf.get(keyOf(l)) ?? { sales: 0, qty: 0 };
     acc.sales += l.lineTotalMinor; acc.qty += l.quantityMilli;
     previousOf.set(keyOf(l), acc);
   }
   const groups = new Map<string, typeof lines>();
   for (const l of lines) {
-    if (l.isVoid) continue;
+    /* خيارُ الإضافة ليس صنفاً يُباع — يُحسَب في الاستهلاك لا في قائمة الأصناف */
+    if (l.isVoid || l.isModifier) continue;
     const list = groups.get(keyOf(l));
     if (list) list.push(l); else groups.set(keyOf(l), [l]);
   }

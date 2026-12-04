@@ -22,6 +22,11 @@ export type FlowMissing =
   | "PURCHASES_UNMEASURED"
   /** ما رُبط من فواتيرنا أقلُّ كثيراً ممّا أُدخل في فودكس — بنودٌ لم تُربَط بعد. */
   | "PURCHASES_BELOW_WITNESS"
+  /**
+   * استلامٌ يدويّ في النافذة يشبهه بندُ فاتورة ولم يُحسَم أهو نفسُه — فالمشترى عشرون أو أربعون.
+   * كما في الجرد (`RECEIPT_POSSIBLE_DUPLICATE`): مجهولٌ حتى يُقال، لا يُجمَع صامتاً فيصير «نقصاً».
+   */
+  | "RECEIPT_POSSIBLE_DUPLICATE"
   /** لا وصفةَ تصل إلى هذا الصنف — ما بِيع منه لا يُعرَف. */
   | "NO_RECIPE"
   /** وصفتان تذكرانه بعائلتَي وحدة. */
@@ -77,6 +82,8 @@ export interface FlowItemInput {
   unmeasuredMinor: number;
   /** أرُبط بالصنف بندُ فاتورةٍ يوماً؟ — بدونه «صفرُ مشتريات» دعوى بلا دليل. */
   everLinked: boolean;
+  /** استلاماتٌ يدويّة في النافذة يشبهها بندُ فاتورة ولم تُحسَم (`loadReceiptDuplicates`). */
+  openDuplicateReceipts?: number;
   /** الاستهلاكُ النظريّ ومكوّناتُه — `null` لا وصفةَ تصل إليه. */
   consumed: { milli: number; salesMilli: number; staffMilli: number; refundsMilli: number } | null;
   unitConflict: boolean;
@@ -113,7 +120,8 @@ export interface FlowItem extends FlowItemInput {
 export function buildFlowItem(i: FlowItemInput): FlowItem {
   const missing: FlowMissing[] = [];
   let purchasedKnownMilli: number | null = i.purchasedMilli;
-  if (i.unmeasuredLines > 0) { purchasedKnownMilli = null; missing.push("PURCHASES_UNMEASURED"); }
+  if ((i.openDuplicateReceipts ?? 0) > 0) { purchasedKnownMilli = null; missing.push("RECEIPT_POSSIBLE_DUPLICATE"); }
+  else if (i.unmeasuredLines > 0) { purchasedKnownMilli = null; missing.push("PURCHASES_UNMEASURED"); }
   else if (!i.everLinked) { purchasedKnownMilli = null; missing.push("PURCHASES_UNLINKED"); }
   else if (i.witnessPurchasedMilli !== null && i.witnessPurchasedMilli > 0
     && i.purchasedMilli * 10_000 < i.witnessPurchasedMilli * WITNESS_COMPLETENESS_BP) {

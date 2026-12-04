@@ -9,12 +9,15 @@ import { caught, day, makeInvoice, makeSupplier, pgErrorOf, withRollback } from 
 import { isolateProducts, kg, makeActor, makeBranch, makeMenuProduct, makeStockProduct } from "@/test/inventory";
 import { importSalesFile } from "./sales-import.service";
 import { mapPosProducts } from "./pos-mapping.service";
-import { saveRecipeVersion } from "./recipe.service";
+import { loadRecipeVersions, saveRecipeVersion } from "./recipe.service";
 import {
   CountLockedError, NotAWeekError, discardCount, finaliseCount, itemHistory, loadCountHeader, loadScope,
+  loadSoldLines, loadSoldTotals,
   readFrozenReport, recomputeCount, reopenCount, saveActualCounts, saveCountScope, startCount,
   unmappedPosProducts,
 } from "./inventory.service";
+import { computeConsumption } from "@/lib/inventory/consumption";
+import { indexRecipeVersions } from "@/lib/inventory/recipe";
 import { recordWaste } from "./inventory-movement.service";
 import { canonicalToQuantity } from "@/lib/inventory/units";
 import { RECIPE_EPOCH } from "@/lib/inventory/recipe";
@@ -189,6 +192,44 @@ describe("استيراد المبيعات لا يضاعف", () => {
       const queue = await unmappedPosProducts(tx);
       expect(queue.map((q) => q.externalId)).toContain("sk-0002");
       expect(queue.map((q) => q.externalId)).not.toContain("sk-0039");
+    }));
+
+  it("وخيارٌ رُبط بصنفٍ له وصفة يُستهلَك بها — بلا إيراد، وغيرُ المربوط يبقى خارجاً", () =>
+    withRollback(async (tx) => {
+      /* «Coconut» على اللاتيه، ووصفتُه ٠٫١٨ علبة (أحمد، ٢٣ نوفمبر ٢٠٢٦) — كانت تُسقَط فتظهر العلبُ نقصاً */
+      const actorId = await makeActor(tx);
+      const carton = await makeStockProduct(tx, "حليب جوز الهند", "PIECE");
+      const coconut = await makeMenuProduct(tx, "Coconut milk");
+      const latte = await makeMenuProduct(tx, "Latte");
+      await isolateProducts(tx, [carton, coconut, latte]);
+      await saveRecipeVersion({
+        menuProductId: coconut, effectiveFrom: "2026-09-01", activate: true, actorId,
+        ingredients: [{ productId: carton, quantityMilli: 180, unit: "PIECE" }],
+      }, tx);
+      const rows = [1, 2, 3].flatMap((n) => [
+        foodicsRow({ order: `CO-${n}`, sku: "SKU-LT", name: "Latte", qty: 2, total: 36 }),
+        foodicsRow({ order: `CO-${n}`, type: "خيار الإضافة", parent: "SKU-LT", sku: "SKU-COCO", name: "Coconut", qty: 2, price: 4, total: 8 }),
+        foodicsRow({ order: `CO-${n}`, type: "خيار الإضافة", parent: "SKU-LT", sku: "SKU-DBL", name: "Double shots", qty: 2, price: 0, total: 0 }),
+      ]);
+      await importSalesFile({ buffer: workbook(rows), fileName: "coco.xlsx", actorId }, tx);
+      const pos = await tx.execute<{ id: string; external_id: string }>(sql`
+        select id, external_id from pos_products where external_id in ('SKU-LT', 'SKU-COCO')
+      `);
+      const idOf = (x: string) => String(pos.rows.find((r) => r.external_id === x)!.id);
+      await mapPosProducts({ posProductIds: [idOf("SKU-LT")], productId: latte, actorId }, tx);
+      await mapPosProducts({ posProductIds: [idOf("SKU-COCO")], productId: coconut, actorId }, tx);
+
+      const index = indexRecipeVersions(await loadRecipeVersions(tx));
+      for (const lines of [await loadSoldLines("2026-09-03", "2026-09-03", null, tx), await loadSoldTotals("2026-09-03", "2026-09-03", tx)]) {
+        const used = computeConsumption(lines, index);
+        /* ستّةُ أكوابٍ بجوز الهند × ٠٫١٨ = ١٫٠٨ علبة */
+        expect(used.byIngredient.get(carton)?.canonicalMilli).toBe(1_080);
+        /* الإيرادُ إيرادُ اللاتيه وحده — الخيارُ لا يضاعفه */
+        expect(lines.reduce((s, l) => s + l.lineTotalMinor, 0)).toBe(108_00);
+        /* «دبل شوت» غيرُ مربوط: لا يدخل ولا يُطلب له ربط */
+        expect(lines.some((l) => l.posProductExternalId === "SKU-DBL")).toBe(false);
+        expect(lines.filter((l) => l.isModifier).every((l) => l.posProductExternalId === "SKU-COCO")).toBe(true);
+      }
     }));
 
   it("ولا صفّ يرمى صامتاً — الخام محفوظ بحاله وسببه", () =>

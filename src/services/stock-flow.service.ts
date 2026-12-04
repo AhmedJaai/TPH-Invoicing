@@ -20,7 +20,7 @@ import { buildFlowItem, ratioBp, totalFlow, type CostBasis, type FlowItem, type 
 import { stockWindow, type StockWindow } from "@/lib/finance/stock-window";
 import { addDays, daysBetween } from "@/lib/riyadh-time";
 import type { StoredUnit } from "@/lib/unit-conversion";
-import { catalogCosts, fallbackCosts, loadPurchaseLines, loadSoldForReport, loadWaste } from "./inventory.service";
+import { catalogCosts, fallbackCosts, loadPurchaseLines, loadReceiptDuplicates, loadSoldForReport, loadWaste } from "./inventory.service";
 import { loadRecipeVersions } from "./recipe.service";
 import type { Conn } from "./types";
 
@@ -113,6 +113,11 @@ export async function loadStockFlow(window: StockWindow, conn: Conn = db): Promi
   const lastCost = fallbackCosts(purchases.lookback, baseUnitOf);
   const catalog = await catalogCosts(baseUnitOf, conn);
   const waste = await loadWaste(window.from, window.to, null, conn);
+  /* استلامٌ يدويّ لم يُحسَم أهو بندُ فاتورةٍ نفسُه — مشترياتُ صنفه مجهولة لا مضاعفة */
+  const openDuplicates = new Map<string, number>();
+  for (const d of await loadReceiptDuplicates(window.from, window.to, null, baseUnitOf, conn)) {
+    openDuplicates.set(d.productId, (openDuplicates.get(d.productId) ?? 0) + 1);
+  }
 
   const [everLinked, nonStock, opening, closing, moves, moveDays, witnessBuys] = await Promise.all([
     conn.execute<{ product_id: string }>(sql`select distinct product_id from supplier_products where product_id is not null`),
@@ -170,6 +175,7 @@ export async function loadStockFlow(window: StockWindow, conn: Conn = db): Promi
       purchasedMinor: bought?.knownCostMinor ?? 0,
       unmeasuredLines: gap?.lines ?? 0, unmeasuredMinor: gap?.minor ?? 0,
       everLinked: linkedSet.has(p.id),
+      openDuplicateReceipts: openDuplicates.get(p.id) ?? 0,
       consumed: used
         ? { milli: used.canonicalMilli, salesMilli: used.fromSalesMilli, staffMilli: used.fromComplimentaryMilli, refundsMilli: used.fromRefundsMilli }
         : reached.has(p.id) && soldLines.length > 0 ? { milli: 0, salesMilli: 0, staffMilli: 0, refundsMilli: 0 } : null,
