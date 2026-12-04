@@ -358,9 +358,10 @@ function CountBadge({ counts, href, className }: { counts?: Promise<ShellCounts>
 function AreaDot({ counts, href, frame, className }: { counts: Promise<ShellCounts>; href: string; /** على الإطار الزيتيّ — لونُ إبرازه الكريميّ. */ frame: boolean; /** موضعُ الشارة على أيقونة شريط الجوّال */ className: string }) {
   const n = use(counts).areas?.[href] ?? 0;
   if (n === 0) return null;
+  /* نصُّ الإطار على مسحة ٢٠٪ من الكريميّ — كان الكريميُّ على مسحته ‎3.54:1‎ (axe، ٥ ديسمبر ٢٠٢٦)؛ يقيسه `contrast-guards` */
   return (
     <span
-      className={`nums nums-count ${frame ? "min-w-5 shrink-0 rounded-full bg-frame-accent/25 px-1.5 text-center text-[11px] font-bold leading-5 text-frame-accent" : className}`}
+      className={`nums nums-count ${frame ? "min-w-5 shrink-0 rounded-full bg-frame-accent/20 px-1.5 text-center text-[11px] font-bold leading-5 text-frame-ink" : className}`}
       data-tip={`فيها ${n} مما يحتاج قرارك`}
       aria-label={`فيها ${n} مما يحتاج قرارك`}
     >

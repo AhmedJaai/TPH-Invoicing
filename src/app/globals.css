@@ -395,7 +395,8 @@ body {
   opacity: 0.65;
 }
 :is(.text-danger, .text-warn, .text-ok, .text-info, .text-muted, .text-ink-soft, .text-accent, .text-plum, .text-sand,
-    .text-inverse-ink, .text-accent-ink, .text-frame, .text-frame-ink, .text-frame-muted, .text-raised) .nums-frac {
+    .text-inverse-ink, .text-accent-ink, .text-frame, .text-frame-ink, .text-frame-muted, .text-raised,
+    .nums-solid) .nums-frac {
   opacity: 1;
   font-weight: 400;
 }

@@ -82,7 +82,7 @@ export default async function CommitmentsPage() {
                 {c.days.filter((d) => d.day.startsWith(month)).map((d) => (
                   <li
                     key={d.day}
-                    className={`rounded-xl border bg-raised px-4 py-3 shadow-raised ${d.today ? "border-accent-line" : "border-line"} ${d.past ? "opacity-80" : ""}`}
+                    className={`rounded-xl border px-4 py-3 ${d.today ? "border-accent-line" : "border-line"} ${d.past ? "bg-transparent" : "bg-raised shadow-raised"}`}
                   >
                     <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
                       <p className="text-sm font-bold">

@@ -17,6 +17,7 @@ import { DOCUMENT, countNoun, timeAgo } from "@/lib/arabic";
 import { ConfirmEligible } from "@/components/confirm-eligible";
 import { RestoreDocument } from "@/components/restore-document";
 import { FilterSelect } from "@/components/filter-select";
+import { FilterDrawer } from "@/components/filter-drawer";
 import { WaitingCard } from "@/components/document-waiting-card";
 import {
   Badge, Callout, DataTable, EmptyState, LinkButton, LinkTabs, Monogram, buttonClass, type Tone,
@@ -360,8 +361,13 @@ export default async function DocumentsPage({
               label="حالة المستندات"
               items={tabs.map((t) => ({ href: t.href, label: t.label, count: t.count, active: tab === t.id }))}
             />
-            <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
-              <form action="/documents" className="relative col-span-2 flex min-w-0 items-center sm:w-72" role="search">
+            {/*
+              لسانٌ فارغٌ بلا تصفية لا يُعرض فوقه بحثٌ وثلاثةُ مرشِّحات — لا شيء فيه يُبحث.
+              وعلى الجوّال تُطوى المرشِّحاتُ خلف زرٍّ بعددها (`FilterDrawer`) والبحثُ ظاهر.
+            */}
+            {(filtered || total > 0) && (
+            <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+              <form action="/documents" className="relative flex min-w-0 items-center sm:w-72" role="search">
                 <Search className="pointer-events-none absolute start-3 h-4 w-4 text-muted" strokeWidth={2} aria-hidden />
                 <input
                   name="q"
@@ -378,6 +384,8 @@ export default async function DocumentsPage({
                 {/* البحثُ داخل اللسان المفتوح — و«الكلّ» لسانٌ لمن أراده */}
                 <input type="hidden" name="status" value={exact ?? statusParam ?? "NEEDS_REVIEW"} />
               </form>
+              <FilterDrawer active={[p.month, p.kind, p.supplier].filter(Boolean).length}>
+              <div className="grid grid-cols-[minmax(0,1fr)] gap-2 sm:flex sm:flex-wrap sm:items-center">
               <FilterSelect
                 label="الشهر"
                 value={p.month ?? ""}
@@ -415,7 +423,10 @@ export default async function DocumentsPage({
                   امسح التصفية
                 </Link>
               )}
+              </div>
+              </FilterDrawer>
             </div>
+            )}
             {/* الترشيحُ الذي يُفتح كلَّ أسبوع يُحفَظ باسمه — على هذا الجهاز */}
             <Suspense fallback={null}>
               <SavedViews

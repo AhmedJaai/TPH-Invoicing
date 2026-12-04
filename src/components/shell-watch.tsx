@@ -7,6 +7,7 @@ import { Sheet, toast } from "./ui-client";
 import { buttonClass } from "./ui-tokens";
 import { SESSION_EXPIRED_EVENT } from "@/lib/http-client";
 import { T } from "@/components/i18n/t";
+import { isAbortedViewTransition } from "@/lib/view-transition-abort";
 
 /**
  * عينُ القشرة على حالين لا تراهما الصفحةُ المرسومة في الخادم:
@@ -32,6 +33,15 @@ export function ShellWatch() {
   const router = useRouter();
   const pathname = usePathname();
   const [expired, setExpired] = useState(false);
+
+  /* انتقالٌ ملغى (لسانٌ أُخفي) ليس عطباً — `view-transition-abort.ts` */
+  useEffect(() => {
+    const onRejection = (e: PromiseRejectionEvent) => {
+      if (isAbortedViewTransition(e.reason)) e.preventDefault();
+    };
+    window.addEventListener("unhandledrejection", onRejection);
+    return () => window.removeEventListener("unhandledrejection", onRejection);
+  }, []);
 
   useEffect(() => {
     const onExpired = () => setExpired(true);

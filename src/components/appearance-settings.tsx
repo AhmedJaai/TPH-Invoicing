@@ -150,7 +150,7 @@ export function AppearanceSettings() {
         </Field>
 
         <Field label="لون العلامة" hint="للأزرار الرئيسية والموضع الحالي والشريط الجانبي.">
-          <div role="radiogroup" aria-label="لون العلامة" className="flex flex-wrap gap-2">
+          <div role="radiogroup" aria-label="لون العلامة" onKeyDown={onRadioKeys} className="flex flex-wrap gap-2">
             {ACCENTS.map((a) => {
               const on = appearance.accent === a.v;
               return (
@@ -159,6 +159,7 @@ export function AppearanceSettings() {
                   type="button"
                   role="radio"
                   aria-checked={on}
+                  tabIndex={on ? 0 : -1}
                   disabled={!ready}
                   onClick={() => set("accent", a.v)}
                   className={`flex min-h-11 items-center gap-2.5 rounded-full border py-1.5 ps-1.5 pe-4 text-[13px] transition-colors ${
@@ -185,7 +186,7 @@ export function AppearanceSettings() {
         </div>
 
         <Field label="الخط" hint="يُحمَّل الخط الذي تختاره وحده.">
-          <div role="radiogroup" aria-label="الخط" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <div role="radiogroup" aria-label="الخط" onKeyDown={onRadioKeys} className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             {FONTS.map((f) => {
               const on = appearance.font === f.v;
               return (
@@ -194,6 +195,7 @@ export function AppearanceSettings() {
                   type="button"
                   role="radio"
                   aria-checked={on}
+                  tabIndex={on ? 0 : -1}
                   disabled={!ready}
                   onClick={() => set("font", f.v)}
                   className={`relative flex min-h-11 flex-col items-start gap-1 rounded-lg border px-3 py-2.5 text-start transition-colors ${
@@ -256,6 +258,26 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
   );
 }
 
+/**
+ * الأسهمُ تتنقّل داخل المجموعة وتختار، وزرُّ الجدولة يدخلها ويخرج منها مرّةً واحدة —
+ * سلوكُ `radiogroup` الذي يتوقّعه قارئُ الشاشة ولوحةُ المفاتيح. وفي RTL السهمُ الأيسر «التالي».
+ */
+function onRadioKeys(e: React.KeyboardEvent<HTMLElement>) {
+  const rtl = getComputedStyle(e.currentTarget).direction === "rtl";
+  const step =
+    e.key === "ArrowDown" || e.key === (rtl ? "ArrowLeft" : "ArrowRight") ? 1
+    : e.key === "ArrowUp" || e.key === (rtl ? "ArrowRight" : "ArrowLeft") ? -1
+    : 0;
+  if (!step) return;
+  const radios = [...e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="radio"]:not(:disabled)')];
+  const i = radios.indexOf(document.activeElement as HTMLButtonElement);
+  if (i < 0) return;
+  e.preventDefault();
+  const next = radios[(i + step + radios.length) % radios.length];
+  next.focus();
+  next.click();
+}
+
 function Segmented<T extends string>({
   label,
   value,
@@ -270,7 +292,7 @@ function Segmented<T extends string>({
   disabled?: boolean;
 }) {
   return (
-    <div role="radiogroup" aria-label={label} className="flex w-full gap-1 rounded-lg bg-sunken p-1">
+    <div role="radiogroup" aria-label={label} onKeyDown={onRadioKeys} className="flex w-full gap-1 rounded-lg bg-sunken p-1">
       {options.map((o) => {
         const on = o.v === value;
         return (
@@ -279,6 +301,7 @@ function Segmented<T extends string>({
             type="button"
             role="radio"
             aria-checked={on}
+            tabIndex={on ? 0 : -1}
             disabled={disabled}
             onClick={() => onChange(o.v)}
             title={o.hint}

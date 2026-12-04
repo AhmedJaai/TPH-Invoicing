@@ -102,7 +102,7 @@ describe("كسر الهللات لا ينزل تحت AA", () => {
   it("الملوّن والخافت لا يبهّتان — قاعدة تعيد شفافيّتهما كاملة", () => {
     const rule = /:is\(([^{]*)\)\s*\.nums-frac\s*\{([^}]*)\}/.exec(css);
     expect(rule, "قاعدة الكسر الملوّن غائبة").not.toBeNull();
-    for (const cls of [".text-danger", ".text-warn", ".text-ok", ".text-info", ".text-muted", ".text-ink-soft", ".text-accent"]) {
+    for (const cls of [".text-danger", ".text-warn", ".text-ok", ".text-info", ".text-muted", ".text-ink-soft", ".text-accent", ".nums-solid"]) {
       expect(rule![1]).toContain(cls);
     }
     expect(rule![2]).toMatch(/opacity:\s*1\s*;/);
@@ -175,5 +175,35 @@ describe("لوحات المظهر على حدّ AA", () => {
       expect(Object.fromEntries(media)).toEqual(Object.fromEntries(button));
       expect([...media.keys()].sort()).toEqual(lightKeys);
     });
+  }
+});
+
+/*
+  شارةُ العدد في الشريط الجانبيّ (`AreaDot`): نصُّ الإطار على مسحةٍ ٢٠٪ من إبرازه فوق
+  الإطار، وفوق الصفّ الحاليّ (`frame-raised`). كانت كريميّاً على مسحته فسقطت إلى ‎3.54:1‎
+  في كلّ صفحة ولم يرها اختبارُ الرموز — لأنّ الشفافيّةَ لا تُقاس بالرمز وحده.
+*/
+describe("شارة العدد في الشريط على حدّ AA", () => {
+  const badge = /AreaDot[\s\S]*?bg-frame-accent\/(\d+)[^"]*text-(frame-[a-z]+)/.exec(readFileSync("src/components/nav.tsx", "utf8"));
+  const alpha = badge ? Number(badge[1]) / 100 : NaN;
+  const fg = badge?.[2] ?? "";
+
+  it("الشارة مقروءة من nav.tsx", () => {
+    expect(alpha).toBeGreaterThan(0);
+    expect(fg).toMatch(/^frame-/);
+  });
+
+  const sets: [string, Map<string, string>][] = [["olive · فاتح", light], ["olive · داكن", dark]];
+  for (const accent of ACCENTS) {
+    sets.push([`${accent} · فاتح`, new Map([...light, ...tokens(blockIn(appearanceCss, `:root[data-accent="${accent}"] {`))])]);
+    sets.push([`${accent} · داكن`, new Map([...dark, ...tokens(blockIn(appearanceCss, `:root[data-accent="${accent}"][data-theme="dark"] {`))])]);
+  }
+  for (const [name, set] of sets) {
+    for (const ground of ["frame", "frame-raised"]) {
+      it(`${name}: على ${ground}`, () => {
+        const bg = blend(set.get("frame-accent")!, set.get(ground)!, alpha);
+        expect(contrast(set.get(fg)!, bg)).toBeGreaterThanOrEqual(4.5);
+      });
+    }
   }
 });

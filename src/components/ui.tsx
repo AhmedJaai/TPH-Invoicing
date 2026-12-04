@@ -293,9 +293,10 @@ export function KeyFigure({
           <span className={`grid h-7 w-7 shrink-0 place-items-center rounded-lg transition-colors ${chip}`}>
             <Icon className="h-4 w-4" strokeWidth={2} aria-hidden />
           </span>
+          {/* تلتفّ ولا تُقصّ: «متأخر أكثر من ٦٠ يوماً» في عمودٍ من اثنين على الجوّال كانت «متأخر أكثر من 60…» */}
           <span className="min-w-0">
-            <span className="block truncate">{label}</span>
-            {period && <span className="block truncate text-[11px] font-medium">{period}</span>}
+            <span className="block text-pretty leading-snug">{label}</span>
+            {period && <span className="block text-[11px] font-medium leading-snug">{period}</span>}
           </span>
         </span>
         {delta !== undefined && <span className="shrink-0"><Delta pct={delta} /></span>}
@@ -464,7 +465,8 @@ export function BarList({
               {i.label}
               {i.sub && <span className="ms-2 text-[11px] text-muted">{i.sub}</span>}
             </span>
-            <span className="relative z-10 shrink-0 text-[13px] font-bold">{i.display ?? <Money minor={i.minor} />}</span>
+            {/* `nums-solid`: الكسرُ فوق الشريط الملوّن لا يُبهَّت — كان ‎3.4:1‎ (axe) */}
+            <span className="nums-solid relative z-10 shrink-0 text-[13px] font-bold">{i.display ?? <Money minor={i.minor} />}</span>
             <span aria-hidden className={`absolute inset-y-1 start-0 rounded-md opacity-[0.14] ${TONE_DOT[tone]}`} style={{ width: `${pct}%` }} />
           </>
         );

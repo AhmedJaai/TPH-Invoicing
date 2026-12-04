@@ -1360,20 +1360,21 @@ function PriceChangeChip({ change }: { change: PriceChangeLine }) {
 function Fact3({ label, value, sub, foot, href }: {
   label: string; value: React.ReactNode; sub?: React.ReactNode; foot?: string; href?: string;
 }) {
-  const body = (
-    <>
-      <dt className="text-[11px] text-muted">{label}</dt>
-      <dd className="mt-1 text-[13px] font-bold leading-tight @md:text-[15px]">{value}</dd>
-      {sub && <dd className="mt-0.5 text-[11px] leading-snug text-muted">{sub}</dd>}
-      {foot && <dd className="mt-0.5 text-[11px] leading-snug text-muted">{foot}</dd>}
-    </>
-  );
   const cls = "relative min-w-0 rounded-lg border border-line-soft bg-sunken/50 px-2 py-2 @md:px-3 @md:py-2.5";
-  /* الخانةُ كلُّها تُضغط ويبقى `<dt>`/`<dd>` زوجاً: الرابطُ غطاءٌ فوقها لا غلافٌ لها */
+  /*
+    الخانةُ كلُّها تُضغط ويبقى `<dt>`/`<dd>` زوجاً: الرابطُ غطاءٌ فوقها لا غلافٌ لها —
+    وموضعُه داخل `<dd>` لأنّ `<div>` في `<dl>` لا يقبل إلّا `<dt>` و`<dd>` (axe). والغطاءُ
+    مطلقٌ فيمتدّ على الخانة كلّها مهما كان موضعُه.
+  */
   return (
     <div className={`${cls} ${href ? "transition-colors hover:border-accent-line hover:bg-hover" : ""}`}>
-      {href && <Link href={href} className="absolute inset-0 rounded-lg" aria-label={label} />}
-      {body}
+      <dt className="text-[11px] text-muted">{label}</dt>
+      <dd className="mt-1 text-[13px] font-bold leading-tight @md:text-[15px]">
+        {href && <Link href={href} className="absolute inset-0 rounded-lg" aria-label={label} />}
+        {value}
+      </dd>
+      {sub && <dd className="mt-0.5 text-[11px] leading-snug text-muted">{sub}</dd>}
+      {foot && <dd className="mt-0.5 text-[11px] leading-snug text-muted">{foot}</dd>}
     </div>
   );
 }

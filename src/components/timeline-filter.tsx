@@ -31,7 +31,7 @@ export function TimelineFilter({
               }`}
             >
               {f.label}
-              <span className="nums nums-count text-[10px] opacity-70">{f.count}</span>
+              <span className={`nums nums-count text-[10px] ${show === f.id ? "" : "text-muted"}`}>{f.count}</span>
             </button>
           ))}
         </div>

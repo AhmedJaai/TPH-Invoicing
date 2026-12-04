@@ -116,17 +116,18 @@ export function CashAnswerHero({ a, canImport }: { a: CashAnswer; canImport: boo
 }
 
 function Fact({ label, value, note, href }: { label: string; value: React.ReactNode; note: React.ReactNode; href?: string }) {
-  const body = (
-    <>
+  const cls = "relative block min-h-11 border-line-soft px-4 py-3 sm:border-s sm:px-6 sm:first:border-s-0 max-sm:border-t max-sm:first:border-t-0";
+  /* الرابطُ غطاءٌ داخل `<dd>` لا غلافٌ للزوج: `<div>` في `<dl>` لا يقبل إلّا `<dt>` و`<dd>` (axe) */
+  return (
+    <div className={`${cls} ${href ? "group transition-colors hover:bg-hover" : ""}`}>
       <dt className="text-[11px] font-bold text-muted">{label}</dt>
-      <dd className="mt-1 text-lg font-bold leading-tight">{value}</dd>
+      <dd className="mt-1 text-lg font-bold leading-tight group-hover:text-accent">
+        {href && <Link href={href} className="absolute inset-0" aria-label={label} />}
+        {value}
+      </dd>
       <dd className="mt-0.5 text-[11px] text-muted">{note}</dd>
-    </>
+    </div>
   );
-  const cls = "block min-h-11 border-line-soft px-4 py-3 sm:border-s sm:px-6 sm:first:border-s-0 max-sm:border-t max-sm:first:border-t-0";
-  return href
-    ? <div className={cls}><Link href={href} className="block rounded-lg transition-colors hover:text-accent">{body}</Link></div>
-    : <div className={cls}>{body}</div>;
 }
 
 /** الأيّامُ يوماً بيوم — ما يخرج، والرصيدُ بعده، وأضيقُها معلَّم. */

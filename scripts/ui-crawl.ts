@@ -17,6 +17,7 @@
  *   - ليست فارغة: عنوانٌ `h1` ونصٌّ يُقرأ.
  *   - لا `href="#"` ولا رابطٌ بلا وجهة، ولا زرٌّ أو حقلٌ بلا اسمٍ يُقرأ.
  *   - لا فيضَ عرضاً على الجوّال (الصفحةُ لا تُسحب جانبياً).
+ *   - ولا مخالفةَ إتاحةٍ يجدها axe-core (تباين · قوائم · أدوار · عناوين · تمرير بلوحة المفاتيح).
  *   - وبدورٍ غير المالك (`CRAWL_ROLE`): يبدأ ممّا يراه الدورُ وحده، فكلُّ صفحةٍ
  *     تقول «خارج صلاحيتك» أو تُحوِّل إلى غيرها وصلها رابطٌ ظاهرٌ له — طريقٌ مسدود.
  *
@@ -137,6 +138,23 @@ const FACTS_SCRIPT = `(() => {
   return { textLength: text.length, h1: h1, deadLinks: deadLinks, unnamedButtons: unnamedButtons, unnamedFields: unnamedFields, overflow: overflow, links: links, noAccess: noAccess };
 })()`;
 
+/* axe-core يصل مع `eslint-plugin-jsx-a11y` — وإن غاب قيل ذلك مرّةً ومضى الزحفُ بلا فحص الإتاحة */
+const AXE_PATH = "node_modules/axe-core/axe.min.js";
+const AXE_SOURCE = existsSync(AXE_PATH) ? readFileSync(AXE_PATH, "utf8") : null;
+if (!AXE_SOURCE) console.warn("axe-core غير موجود — يُزحَف بلا فحص الإتاحة");
+
+/** مخالفاتُ الإتاحة في الصفحة المفتوحة — `region` مطفأة: القشرةُ تضع كلَّ شيءٍ في معالم. */
+async function axeViolations(page: Page): Promise<{ id: string; help: string; target: string }[]> {
+  if (!AXE_SOURCE) return [];
+  await page.addScriptTag({ content: AXE_SOURCE });
+  return (await page.evaluate(`(async function () {
+    var r = await window.axe.run(document, { resultTypes: ["violations"], rules: { region: { enabled: false } } });
+    return r.violations
+      .filter(function (v) { return v.impact === "critical" || v.impact === "serious" || v.impact === "moderate"; })
+      .map(function (v) { return { id: v.id, help: v.help, target: v.nodes[0] ? v.nodes[0].target.join(" ").slice(0, 120) : "" }; });
+  })()`)) as { id: string; help: string; target: string }[];
+}
+
 async function inspect(page: Page, route: string, variant: Variant, collectLinks: boolean): Promise<{ findings: Finding[]; links: string[] }> {
   const findings: Finding[] = [];
   const add = (problem: string) => findings.push({ route, variant: variant.name, problem });
@@ -184,6 +202,12 @@ async function inspect(page: Page, route: string, variant: Variant, collectLinks
     for (const b of facts.unnamedButtons) add(`زرٌّ بلا اسم: ${b}`);
     for (const f of facts.unnamedFields) add(`حقلٌ بلا اسم: ${f}`);
     if (variant.mobile && facts.overflow > 1) add(`تفيض الصفحةُ عرضاً بـ${facts.overflow}px`);
+    /*
+      الإتاحةُ بـaxe-core (ديسمبر ٢٠٢٦): تدقيقٌ يدويّ وجد في كلّ صفحةٍ شارةً تحت ‎4.5:1‎، وقوائمَ
+      تعريفٍ مكسورة، ومرشِّحاتٍ بـ`aria-pressed` على روابط — فصار جزءاً من الزحف. يُعدّ
+      ما خطرُه «جادّ» أو «حرج» أو «متوسّط»، ويُذكر أوّلُ عنصرٍ لكلّ قاعدة.
+    */
+    for (const v of await axeViolations(page)) add(`إتاحة (${v.id}): ${v.help} — ${v.target}`);
     for (const e of consoleErrors) add(`طرفيّة: ${e}`);
     for (const f of failed) add(`طلبٌ فاشل: ${f}`);
 

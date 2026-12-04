@@ -195,15 +195,14 @@ export default async function OwnerPage({ searchParams }: { searchParams: Promis
 
 function Bar({ icon: Icon, label, minor, pct, tone, note }: { icon: LucideIcon; label: string; minor: number; pct: number; tone: string; note: React.ReactNode }) {
   return (
-    <div>
-      <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-        <dt className="flex items-center gap-1.5 text-xs font-bold text-ink-soft"><Icon className="h-3.5 w-3.5" strokeWidth={2} aria-hidden />{label}</dt>
-        <dd className="text-[15px] font-bold"><Money minor={minor} /></dd>
-      </div>
-      <div aria-hidden className="mt-1.5 h-2.5 overflow-hidden rounded-full bg-sunken">
+    /* `<div>` في `<dl>` لا يقبل إلّا `<dt>` و`<dd>` — فالشريطُ نفسُه `<dd>` مخفيّ عن القارئ (axe) */
+    <div className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3">
+      <dt className="flex items-center gap-1.5 text-xs font-bold text-ink-soft"><Icon className="h-3.5 w-3.5" strokeWidth={2} aria-hidden />{label}</dt>
+      <dd className="text-[15px] font-bold"><Money minor={minor} /></dd>
+      <dd aria-hidden className="col-span-2 mt-1.5 h-2.5 overflow-hidden rounded-full bg-sunken">
         <div className={`h-full rounded-full ${tone}`} style={{ width: `${Math.max(pct, minor > 0 ? 1 : 0)}%` }} />
-      </div>
-      <dd className="mt-1 text-[11px] text-muted">{note}</dd>
+      </dd>
+      <dd className="col-span-2 mt-1 text-[11px] text-muted">{note}</dd>
     </div>
   );
 }

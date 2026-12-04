@@ -531,13 +531,16 @@ export default async function InvoicesPage({
   );
 }
 
-/** مرشِّحٌ يُشغَّل ويُطفأ — والحالُ مكتوبةٌ في `aria-pressed` لا باللون وحده. */
+/**
+ * مرشِّحٌ يُشغَّل ويُطفأ — والحالُ مكتوبةٌ لا باللون وحده. رابطٌ لا زرّ، و`aria-pressed`
+ * لا يُسمَح به على رابط (axe) فيُقرأ «فعّال» نصّاً مخفيّاً.
+ */
 function Toggle({ href, on, children }: { href: string; on: boolean; children: React.ReactNode }) {
   return (
     <Link
       href={href}
       scroll={false}
-      aria-pressed={on}
+      aria-current={on ? "true" : undefined}
       className={`inline-flex min-h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border px-3 text-[13px] font-bold transition-colors sm:min-h-9 ${
         on ? "border-accent-line bg-accent-soft text-accent" : "border-line-input bg-raised text-ink-soft hover:border-ink-soft"
       }`}
@@ -546,6 +549,7 @@ function Toggle({ href, on, children }: { href: string; on: boolean; children: R
         {on && <svg viewBox="0 0 12 12" className="h-2.5 w-2.5"><path d="M2.5 6.2 5 8.5l4.5-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>}
       </span>
       {children}
+      {on && <span className="sr-only"> (فعّال)</span>}
     </Link>
   );
 }

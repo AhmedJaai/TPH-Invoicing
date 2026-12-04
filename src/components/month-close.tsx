@@ -241,9 +241,9 @@ export function MonthClose({
                     <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-sunken text-ink-soft">
                       <s.icon className="h-4 w-4" strokeWidth={2} aria-hidden />
                     </span>
-                    <h3 className="min-w-0 flex-1 text-[15px] font-bold">
+                    <h2 className="min-w-0 flex-1 text-[15px] font-bold">
                       <span className="nums text-muted">{n + 1}.</span> {s.title}
-                    </h3>
+                    </h2>
                     <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold ${ui.chip}`}>
                       <ui.icon className="h-3.5 w-3.5" strokeWidth={2} aria-hidden />
                       {ui.label}
@@ -289,7 +289,7 @@ export function MonthClose({
                 void call("balances", month, { openingBalance: opening, closingBalance: closing });
               }}
             >
-              <h3 className="text-[15px] font-bold"><T s="رصيدا الحساب في {0}" a={[formatMonth(month)]} /></h3>
+              <h2 className="text-[15px] font-bold"><T s="رصيدا الحساب في {0}" a={[formatMonth(month)]} /></h2>
               <p className="mt-1 text-xs leading-relaxed text-ink-soft">
                 اكتبهما كما في كشف البنك: الرصيد قبل أول حركة في الشهر، والرصيد بعد آخر حركة. بهما تُفحص المعادلة: الافتتاحي + الداخل − الخارج = الختامي.
               </p>
@@ -328,8 +328,8 @@ export function MonthClose({
           {/* ── الإقفال ── */}
           {!isClosed ? (
             <section id="close-action" className="scroll-mt-28 rounded-xl border border-line bg-raised p-5 shadow-raised">
-              <h3 className="flex items-center gap-2 text-[15px] font-bold">
-                <T s="{0}{1} الإقفال" a={[<Lock key="0" className="h-4 w-4 text-muted" strokeWidth={2} aria-hidden />, <span key="1" className="nums text-muted">{grouped.length + 1}.</span>]} /></h3>
+              <h2 className="flex items-center gap-2 text-[15px] font-bold">
+                <T s="{0}{1} الإقفال" a={[<Lock key="0" className="h-4 w-4 text-muted" strokeWidth={2} aria-hidden />, <span key="1" className="nums text-muted">{grouped.length + 1}.</span>]} /></h2>
               {report.canClose ? (
                 <>
                   <p className="mt-1.5 text-xs leading-relaxed text-ink-soft">
@@ -375,8 +375,8 @@ export function MonthClose({
             </section>
           ) : (
             <section className="rounded-xl border border-line bg-raised p-5 shadow-raised">
-              <h3 className="flex items-center gap-2 text-[15px] font-bold">
-                <T s="{0} هذا الشهر مقفل" a={[<Lock key="0" className="h-4 w-4 text-ok" strokeWidth={2} aria-hidden />]} /></h3>
+              <h2 className="flex items-center gap-2 text-[15px] font-bold">
+                <T s="{0} هذا الشهر مقفل" a={[<Lock key="0" className="h-4 w-4 text-ok" strokeWidth={2} aria-hidden />]} /></h2>
               <p className="mt-1.5 text-xs leading-relaxed text-ink-soft">
                 لا يقبل الأرشيف مستندات جديدة لهذا الشهر. إن وصلتك فاتورة متأخرة تخصه فأعد فتحه، وسيُسجَّل ذلك باسمك.
               </p>
@@ -419,7 +419,7 @@ export function MonthClose({
                 <FileSpreadsheet className="h-6 w-6" strokeWidth={1.75} aria-hidden />
               </span>
               <div className="min-w-0 flex-1">
-                <h3 className="text-[15px] font-bold"><T s="حزمة المحاسب: {0}" a={[formatMonth(month)]} /></h3>
+                <h2 className="text-[15px] font-bold"><T s="حزمة المحاسب: {0}" a={[formatMonth(month)]} /></h2>
                 <p className="mt-0.5 text-xs leading-relaxed text-ink-soft">
                   <T s="ملف Excel من ست أوراق (الملخص · الفواتير · الضريبة · الدفعات · المصروفات · حركات البنك)، أو نسخة للطباعة أو الحفظ بصيغة PDF بالأرقام نفسها.{0}" a={[isClosed ? " الشهر مقفل، فأرقامه ثابتة." : " الشهر مفتوح، وقد تتغيّر أرقامه بعد التنزيل، وهذا مذكور في الملف."]} /></p>
               </div>

@@ -41,9 +41,10 @@ export function AgeingBar({
       {!compact && (
         <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2.5 sm:grid-cols-4">
           {AGE_BUCKETS.map((b, i) => (
-            <div key={b.id} className={`min-w-0 ${buckets[i] === 0 ? "opacity-55" : ""}`}>
+            /* الخانةُ الفارغة تقول «لا شيء» بالكلمة، وتخفت نقطتُها وحدها: `opacity-55` على الخانة كلّها أنزل نصَّها دون ‎4.5:1‎ في الداكن (axe) */
+            <div key={b.id} className="min-w-0">
               <dt className="flex items-center gap-1.5 text-[11px] text-muted">
-                <span aria-hidden className={`h-2 w-2 shrink-0 rounded-full ${SEGMENT[i]}`} />
+                <span aria-hidden className={`h-2 w-2 shrink-0 rounded-full ${SEGMENT[i]} ${buckets[i] === 0 ? "opacity-40" : ""}`} />
                 {b.label}
               </dt>
               <dd className={`mt-0.5 text-[13px] font-bold ${i >= 2 && buckets[i] > 0 ? (i === 3 ? "text-danger" : "text-warn") : ""}`}>

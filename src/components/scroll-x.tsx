@@ -28,11 +28,18 @@ export function ScrollX({
 } & React.HTMLAttributes<HTMLDivElement>) {
   const ref = useRef<HTMLDivElement>(null);
   const side = useOverflowEdge(ref);
+  const scrolls = useScrollable(ref);
   return (
+    /*
+      وعاءٌ يتمرّر يُبلَغ بلوحة المفاتيح: بلا `tabIndex` لا يصل من لا يستعمل الفأرة إلى صفوف
+      الجدول الطويل المخفيّة تحت حافّته (axe: scrollable-region-focusable). ولا يُضاف إلّا
+      حين يتمرّر فعلاً، فلا يقف التنقّلُ على وعاءٍ يسع ما فيه.
+    */
     <div
       ref={ref}
       className={`scroll-x ${className}`}
       data-overflow={side === "none" ? undefined : side}
+      tabIndex={scrolls ? 0 : undefined}
       {...rest}
     >
       {children}
@@ -110,4 +117,20 @@ function useOverflowEdge(ref: React.RefObject<HTMLElement | null>): OverflowSide
   }, [measure, ref]);
 
   return side;
+}
+
+/** أيتمرّر الوعاءُ في أيّ اتّجاه — يُقاس كالفيض عند التركيب وتغيّر المقاس. */
+function useScrollable(ref: React.RefObject<HTMLElement | null>): boolean {
+  const [scrolls, setScrolls] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const measure = () => setScrolls(el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1);
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    if (el.firstElementChild) ro.observe(el.firstElementChild);
+    return () => ro.disconnect();
+  }, [ref]);
+  return scrolls;
 }

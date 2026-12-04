@@ -71,7 +71,7 @@ function Heatmap({ view, peak }: { view: HeatmapView; peak: NonNullable<HeatmapV
           style={{ gridTemplateColumns: `3.25rem repeat(${cols}, minmax(0, 1fr))` }}
         >
           <div role="row" className="contents">
-            <span role="columnheader" />
+            <span role="columnheader"><span className="sr-only">اليوم</span></span>
             {view.hours.map((h, i) => (
               <span key={h} role="columnheader" className="relative text-center text-[9px] leading-4 text-muted">
                 {i % 2 === 0 ? hourLabel(h) : ""}
