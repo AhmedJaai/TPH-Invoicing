@@ -29,6 +29,7 @@ import { recordAudit } from "@/lib/audit";
 import { MonthClosedError } from "@/services/validation.service";
 import type { Conn } from "./types";
 import { autoRecordRefusal, type RecordedInvoice } from "@/lib/invoice-twin";
+import { suspicionFactsOfRead } from "@/lib/extraction/suspicion";
 import { monthEndDay, isoDay } from "@/lib/riyadh-time";
 
 export interface StoredReading {
@@ -148,6 +149,7 @@ export async function recordFromStoredReadings(
       supplierId: documents.supplierId,
       periodMonth: documents.periodMonth,
       reading: documents.extractionJson,
+      uploadedAt: documents.uploadedAt,
     })
     .from(documents)
     .leftJoin(invoices, eq(invoices.documentId, documents.id))
@@ -298,6 +300,11 @@ export async function recordFromStoredReadings(
     }
     const refusal = autoRecordRefusal({
       blockers: review.blockers, supplier, recorded: recordedInvoices, invoiceNumber: number, invoiceDate: date, totalMinor,
+      reading: {
+        ...suspicionFactsOfRead(x),
+        arrivedOn: isoDay(doc.uploadedAt),
+        ownIds: [companyConfig.vatNumber, companyConfig.crNumber].filter(Boolean),
+      },
     });
     if (refusal.length > 0) {
       out.missing.push({ documentId: doc.id, fileName: doc.fileName, reasons: refusal });

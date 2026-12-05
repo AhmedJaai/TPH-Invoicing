@@ -13,6 +13,7 @@
 import { z } from "zod";
 import { respondTo } from "./guard";
 import { autoRecordRefusal, findInvoiceTwin, twinReason } from "@/lib/invoice-twin";
+import { suspicionFactsOfRead } from "@/lib/extraction/suspicion";
 import { loadRecordedInvoices } from "@/services/document-backlog.service";
 import { refreshTokenFor } from "@/services/drive.service";
 import { createHash, randomUUID } from "node:crypto";
@@ -757,6 +758,11 @@ async function sync(user: DriveSyncActor, body: Body) {
         ? autoRecordRefusal({
           blockers: review.blockers, supplier, recorded: recordedInvoices,
           invoiceNumber: x.invoiceNumber?.trim() || null, invoiceDate: x.invoiceDate || null, totalMinor: parseRiyals(x.totalAmount),
+          reading: {
+            ...suspicionFactsOfRead(x),
+            arrivedOn: entry.file.createdTime?.slice(0, 10) ?? null,
+            ownIds: [companyConfig.vatNumber, companyConfig.crNumber].filter(Boolean),
+          },
         })
         : [];
       for (const r of refusal) notes.push(`${entry.file.name} — ${r}`);

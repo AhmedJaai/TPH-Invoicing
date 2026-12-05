@@ -18,7 +18,11 @@ import { SETTLEMENT_FORWARD_DAYS } from "@/lib/allocation";
 import { driveWritesAllowed } from "@/lib/drive-readonly";
 import { renameArchived } from "@/services/drive-rename.service";
 import { autoRereadGaps } from "@/services/document-reread.service";
-import { missingFromReading, recordFromStoredReadings } from "@/services/document-backlog.service";
+import { loadRecordedInvoices, missingFromReading, recordFromStoredReadings } from "@/services/document-backlog.service";
+import { supplierNumbers } from "@/lib/invoice-twin";
+import { readingSuspicions, suspicionFactsOfRead } from "@/lib/extraction/suspicion";
+import { companyConfig } from "@/config/drive";
+import { isoDay } from "@/lib/riyadh-time";
 import { normalizeDocumentDate } from "@/lib/document-date";
 import { parseRiyals } from "@/lib/money";
 import type { AutoWorkItem } from "@/lib/auto-work";
@@ -55,12 +59,16 @@ export async function loadPendingReview(limit = 200) {
         'invoiceNumber', ${documents.extractionJson}->'invoiceNumber',
         'invoiceDate', ${documents.extractionJson}->'invoiceDate',
         'totalAmount', ${documents.extractionJson}->'totalAmount',
+        'subtotalAmount', ${documents.extractionJson}->'subtotalAmount',
+        'discountAmount', ${documents.extractionJson}->'discountAmount',
+        'chargesAmount', ${documents.extractionJson}->'chargesAmount',
         'lines', (select coalesce(jsonb_agg(jsonb_build_object('lineTotal', l->'lineTotal')), '[]'::jsonb)
                     from jsonb_array_elements(case when jsonb_typeof(${documents.extractionJson}->'lines') = 'array'
                                                    then ${documents.extractionJson}->'lines' else '[]'::jsonb end) l)
       ) end`,
       statementId: statements.id,
       evidence: documents.extractionEvidence,
+      uploadedAt: documents.uploadedAt,
     })
     .from(documents)
     .leftJoin(suppliers, eq(suppliers.id, documents.supplierId))
@@ -70,12 +78,17 @@ export async function loadPendingReview(limit = 200) {
     .orderBy(asc(documents.periodMonth))
     .limit(limit);
 
-  return rows.map(({ reading, evidence, ...d }) => {
+  const known = await loadRecordedInvoices();
+  return rows.map(({ reading, evidence, uploadedAt, ...d }) => {
     const x = (reading ?? {}) as { documentKind?: string; lines?: { lineTotal?: string }[] };
     const readKind = x.documentKind ?? d.kind;
     const isStatement = readKind === "STATEMENT" || d.kind === "STATEMENT";
     const recorded = d.invoiceId !== null || d.statementId !== null;
-    const missing = recorded ? [] : missingFor(reading, d.supplierId !== null, d.fileName, isStatement);
+    const gaps = recorded ? [] : missingFor(reading, d.supplierId !== null, d.fileName, isStatement);
+    /* القراءةُ كاملةٌ ويُشكّ فيها: يُقال ما المشكوك، فالاستدراكُ لن يقيّدها وحده */
+    const missing = recorded || isStatement || gaps.length > 0 || d.supplierId === null
+      ? gaps
+      : doubtsFor(reading, d.fileName, supplierNumbers(known, d.supplierId), uploadedAt);
     return {
       ...d,
       /* ما نقص بعينه حين لم يُقيَّد شيء — من القراءة المحفوظة واسم الملفّ */
@@ -115,6 +128,21 @@ function missingFor(reading: unknown, supplierKnown: boolean, fileName: string, 
     invoiceDate: normalizeDocumentDate(x.invoiceDate) ?? fromName.date,
     totalMinor: parseRiyals(x.totalAmount ?? "") ?? fromName.totalMinor,
     rawDate: x.invoiceDate?.trim() || null,
+  });
+}
+
+function doubtsFor(reading: unknown, fileName: string, history: string[], uploadedAt: Date): string[] {
+  const x = (reading ?? {}) as Parameters<typeof suspicionFactsOfRead>[0]
+    & { invoiceNumber?: string; invoiceDate?: string; totalAmount?: string };
+  const fromName = factsFromFileName(fileName);
+  return readingSuspicions({
+    ...suspicionFactsOfRead(x),
+    invoiceNumber: x.invoiceNumber?.trim() || fromName.invoiceNumber,
+    invoiceDate: normalizeDocumentDate(x.invoiceDate) ?? fromName.date,
+    totalMinor: parseRiyals(x.totalAmount ?? "") ?? fromName.totalMinor,
+    supplierNumbers: history,
+    arrivedOn: isoDay(uploadedAt),
+    ownIds: [companyConfig.vatNumber, companyConfig.crNumber].filter(Boolean),
   });
 }
 

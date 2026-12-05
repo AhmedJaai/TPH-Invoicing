@@ -8,6 +8,7 @@
  */
 import { latinDigits } from "./digits";
 import { unreverseInvoiceNumber } from "./invoice-number";
+import { readingSuspicions, type SuspicionFacts } from "./extraction/suspicion";
 
 export interface RecordedInvoice {
   id: string;
@@ -61,6 +62,8 @@ export function autoRecordRefusal(input: {
   invoiceNumber: string | null;
   invoiceDate: string | null;
   totalMinor: number | null;
+  /** ما في القراءة غيرَ ذلك — به تُفحَص (`extraction/suspicion.ts`) */
+  reading?: Omit<SuspicionFacts, "invoiceNumber" | "invoiceDate" | "supplierNumbers" | "totalMinor">;
 }): string[] {
   if (input.blockers.length > 0) return input.blockers.map((b) => b.message);
   /*
@@ -74,7 +77,21 @@ export function autoRecordRefusal(input: {
   const twin = findInvoiceTwin(input.recorded, {
     supplierId: input.supplier.id, invoiceNumber: input.invoiceNumber, invoiceDate: input.invoiceDate, totalMinor: input.totalMinor,
   });
-  return twin ? [twinReason(twin)] : [];
+  if (twin) return [twinReason(twin)];
+  return readingSuspicions({
+    ...input.reading,
+    invoiceNumber: input.invoiceNumber,
+    invoiceDate: input.invoiceDate,
+    totalMinor: input.totalMinor,
+    supplierNumbers: supplierNumbers(input.recorded, input.supplier.id),
+  });
+}
+
+/** أرقامُ فواتير المورّد من الأقدم إلى الأحدث — آخرُها أحدثُ صيغةٍ له. */
+export function supplierNumbers(recorded: readonly RecordedInvoice[], supplierId: string): string[] {
+  return recorded.filter((r) => r.supplierId === supplierId)
+    .sort((a, b) => (a.invoiceDate ?? "").localeCompare(b.invoiceDate ?? ""))
+    .map((r) => r.invoiceNumber);
 }
 
 /** الجملةُ التي تُقال تحت المستند حين يُترك لأنّه يشبه مقيَّداً. */
