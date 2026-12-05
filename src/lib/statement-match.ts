@@ -160,6 +160,13 @@ function refMatches(theirs: string, ours: string): boolean {
 }
 
 
+/** أفي سطورٍ مطابَقةٍ من كشفٍ ما يثبت أنّ المورّد يكتب أرقامَ فواتيرنا مرجعاً؟ */
+export function refsNameInvoices(
+  matched: readonly { ref: string | null; description: string | null; invoiceNumber: string }[],
+): boolean {
+  return matched.some((m) => refMatches(normalizeRef(m.ref ?? m.description), normalizeRef(m.invoiceNumber)));
+}
+
 /**
  * مبلغُ سطر الكشف يساوي فاتورتَنا — بأيّ صيغةٍ كتبها المورّد: بالضريبة، أو قبلها
  * (لوريفا ٤٥١٫٦٥ = ٥١٩٫٤٠ ÷ ١٫١٥)، أو قبل الخصم (SI-0071: ٣٣٠ وبعده ٢٧٠).
@@ -187,6 +194,11 @@ function nearRef(a: string, b: string): boolean {
 export interface ReconcileOptions {
   /** تسامح فرق المبلغ بالهللات */
   toleranceMinor?: number;
+  /**
+   * ثبت من سطورٍ أخرى في الكشف نفسِه أنّ مراجعَه أرقامُ فواتيرنا (`refsNameInvoices`) — لمن
+   * يسأل عن بعض السطور أو فاتورةٍ واحدة (`statement-late-match.service.ts`) فلا يرى الدليلَ بنفسه.
+   */
+  refsAreOurNumbers?: boolean;
   /** أقصى فارق أيام حين تُطابَق بالمبلغ والتاريخ */
   dateWindowDays?: number;
   openingBalanceMinor?: number;
@@ -234,7 +246,7 @@ export function reconcileStatement(
     فرقمٌ مختلف فاتورةٌ أخرى ولو تساوى المبلغ (غاناش). وإن لم يثبت فالمرجعُ ترقيمٌ آخر
     عند المورّد (طلبٌ أو تسليم — زاكوباك، أفال أغسطس) والمبلغُ والتاريخُ هما الدليل.
   */
-  const refsAreOurNumbers = debitLines.some((line) => {
+  const refsAreOurNumbers = options.refsAreOurNumbers === true || debitLines.some((line) => {
     const theirRef = normalizeRef(line.ref ?? line.description);
     return theirRef.length > 0 && ourByRef.some((o) => refMatches(theirRef, o.ref));
   });

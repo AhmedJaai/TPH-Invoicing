@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildDiscrepancyMemo, normalizeRef, reconcileStatement, type OurInvoice, type StatementLineInput } from "./statement-match";
+import { buildDiscrepancyMemo, normalizeRef, reconcileStatement, refsNameInvoices, type OurInvoice, type StatementLineInput } from "./statement-match";
 
 const d = (s: string) => new Date(`${s}T00:00:00Z`);
 
@@ -485,5 +485,25 @@ describe("المرجع المقروء خطأً (بيكوف)", () => {
       line({ date: "2026-09-01", ref: "00350#", debitMinor: 200_00 }),
     ], ours);
     expect(r.lines.some((x) => x.misreadRef)).toBe(false);
+  });
+});
+
+describe("فاتورةٌ تُسأل وحدها بعد الكشف", () => {
+  /* كشفُ غاناش ٢٨ نوفمبر: سطرُ CIV-009001195 ينتظر، ووصلت CIV-009014859 بتاريخ ٣ ديسمبر بالمبلغ نفسه */
+  const waiting = [line({ date: "2026-11-28", ref: "CIV-009001195", debitMinor: 303_60 })];
+  const arrived = [inv("late", "CIV-009014859", "2026-12-03", 303_60)];
+
+  it("إن ثبت من سطوره الأخرى أنّ مراجعَه أرقامُ فواتيرنا فرقمٌ آخر ليس هذا السطر", () => {
+    const r = reconcileStatement(waiting, arrived, { refsAreOurNumbers: true });
+    expect(r.lines[0]).toMatchObject({ status: "MISSING_FROM_ARCHIVE" });
+    expect(r.lines[0].invoice).toBeUndefined();
+  });
+  it("وما لم يثبت يبقى المبلغُ والتاريخُ دليلَه (ترقيمُ طلبٍ لا فاتورة)", () => {
+    expect(reconcileStatement(waiting, arrived).lines[0]).toMatchObject({ status: "MATCHED" });
+  });
+  it("وثبوتُه يُقرأ من سطرٍ طابق برقمه", () => {
+    expect(refsNameInvoices([{ ref: "CIV-008992424", description: null, invoiceNumber: "CIV-008992424" }])).toBe(true);
+    expect(refsNameInvoices([{ ref: "S00091", description: null, invoiceNumber: "INV-2026-00075" }])).toBe(false);
+    expect(refsNameInvoices([])).toBe(false);
   });
 });

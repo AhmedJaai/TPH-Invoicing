@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { eq, sql } from "drizzle-orm";
-import { statementLines } from "@/db/schema";
+import { statementLines, statements } from "@/db/schema";
 import { day, makeDocument, makeSupplier, withRollback } from "@/test/db";
 import { createInvoice, createStatement } from "./invoice.service";
 
@@ -34,5 +34,33 @@ describe("فاتورة تصل بعد كشف مورّدها", () => {
         select status::text from issues where entity_id = ${statementId} and code = 'INVOICE_IN_STATEMENT_NOT_ARCHIVED'
       `)).rows;
       expect(issue.status).toBe("RESOLVED");
+    }));
+
+  it("رقمٌ آخر من سلسلة المورّد ليس سطرَها ولو تساوى المبلغ — يبقى «اطلبها منه»", () =>
+    withRollback(async (tx) => {
+      const s = await makeSupplier(tx);
+      const stDoc = await makeDocument(tx, s, "2099-11-28");
+      await createStatement(tx, {
+        documentId: stDoc, supplierId: s, periodEnd: day("2099-11-28"),
+        openingBalanceMinor: null, closingBalanceMinor: null,
+        lines: [
+          { date: day("2099-11-26"), ref: "CIV-008992424", description: "فاتورة", debitMinor: 303_60, creditMinor: 0 },
+          { date: day("2099-11-28"), ref: "CIV-009001195", description: "فاتورة", debitMinor: 303_60, creditMinor: 0 },
+        ],
+      });
+      const arrive = async (invoiceNumber: string, date: string) => createInvoice(tx, {
+        documentId: await makeDocument(tx, s, date), supplierId: s, invoiceNumber, invoiceDate: day(date), periodMonth: date.slice(0, 7),
+        subtotalMinor: 264_00, vatMinor: 39_60, totalMinor: 303_60, taxStatus: "VALID", inputVatStatus: "ELIGIBLE", isFixedAsset: false,
+      });
+      const first = await arrive("CIV-008992424", "2099-11-26");
+      await arrive("CIV-009014859", "2099-12-03");
+
+      const lines = await tx.select({ ref: statementLines.ref, inv: statementLines.matchedInvoiceId, st: statementLines.matchStatus })
+        .from(statementLines).innerJoin(statements, eq(statements.id, statementLines.statementId))
+        .where(eq(statements.documentId, stDoc)).orderBy(statementLines.date);
+      expect(lines).toEqual([
+        { ref: "CIV-008992424", inv: first, st: "MATCHED" },
+        { ref: "CIV-009001195", inv: null, st: "UNMATCHED" },
+      ]);
     }));
 });

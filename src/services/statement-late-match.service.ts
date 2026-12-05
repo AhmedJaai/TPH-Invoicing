@@ -9,9 +9,9 @@
  * (`reconcileStatement`) — الرقمُ أو المبلغُ والتاريخ — ثمّ يُعاد عدُّ ما بقي
  * في الكشف: يُحدَّث التنبيهُ بعدده، أو يُحسَم إن لم يبق شيء.
  */
-import { and, eq, gt, isNull } from "drizzle-orm";
-import { statementLines, statements } from "@/db/schema";
-import { reconcileStatement, type StatementLineInput } from "@/lib/statement-match";
+import { and, eq, gt, inArray, isNull } from "drizzle-orm";
+import { invoices, statementLines, statements } from "@/db/schema";
+import { reconcileStatement, refsNameInvoices, type StatementLineInput } from "@/lib/statement-match";
 import { refreshStatementFindings } from "./statement-reconcile.service";
 import type { Tx } from "./types";
 
@@ -39,14 +39,30 @@ export async function matchLateInvoice(
     ));
   if (waiting.length === 0) return 0;
 
-  const inputs: StatementLineInput[] = waiting.map((w) => ({ date: w.date, ref: w.ref, description: w.description, debitMinor: w.debitMinor, creditMinor: 0 }));
-  const result = reconcileStatement(inputs, [{
-    invoiceId: invoice.id, invoiceNumber: invoice.invoiceNumber, invoiceDate: invoice.invoiceDate, totalMinor: invoice.totalMinor, subtotalMinor: invoice.subtotalMinor,
-  }]);
-  const hit = result.lines.find((l) => l.status === "MATCHED" && l.invoice?.invoiceId === invoice.id);
-  if (!hit) return 0;
-  const line = waiting[inputs.indexOf(hit.line)];
-  if (!line) return 0;
+  /*
+    الفاتورةُ الواصلةُ تُسأل وحدها، فلا يرى المطابِقُ دليلَ الكشف أنّ مراجعَه أرقامُ فواتيرنا.
+    كشفُ غاناش ٢٨ نوفمبر طابق تسعةً من عشرة بأرقامها، ثمّ وصلت CIV-009014859 فأخذت بالمبلغ
+    سطرَ CIV-009001195 — وحُسم «اطلبها منه» عن فاتورةٍ لم تصل. فيُقرأ الدليلُ من سطور كلّ كشف.
+  */
+  const waitingOn = [...new Set(waiting.map((w) => w.statementId))];
+  const matched = await tx
+    .select({ statementId: statementLines.statementId, ref: statementLines.ref, description: statementLines.description, invoiceNumber: invoices.invoiceNumber })
+    .from(statementLines)
+    .innerJoin(invoices, eq(invoices.id, statementLines.matchedInvoiceId))
+    .where(inArray(statementLines.statementId, waitingOn));
+
+  let best: { line: (typeof waiting)[number]; score: number } | null = null;
+  for (const statementId of waitingOn) {
+    const lines = waiting.filter((w) => w.statementId === statementId);
+    const inputs: StatementLineInput[] = lines.map((w) => ({ date: w.date, ref: w.ref, description: w.description, debitMinor: w.debitMinor, creditMinor: 0 }));
+    const result = reconcileStatement(inputs, [{
+      invoiceId: invoice.id, invoiceNumber: invoice.invoiceNumber, invoiceDate: invoice.invoiceDate, totalMinor: invoice.totalMinor, subtotalMinor: invoice.subtotalMinor,
+    }], { refsAreOurNumbers: refsNameInvoices(matched.filter((m) => m.statementId === statementId)) });
+    const hit = result.lines.find((l) => l.status === "MATCHED" && l.invoice?.invoiceId === invoice.id);
+    if (hit && (hit.score ?? 0) > (best?.score ?? -1)) best = { line: lines[inputs.indexOf(hit.line)], score: hit.score ?? 0 };
+  }
+  if (!best) return 0;
+  const line = best.line;
 
   await tx.update(statementLines)
     .set({ matchedInvoiceId: invoice.id, matchStatus: "MATCHED" })
