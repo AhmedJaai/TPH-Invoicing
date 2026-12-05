@@ -7,7 +7,10 @@
  *     تُدخَل مشترياتُها. يُحفَظ شاهداً ولا يُبنى عليه.
  *   - **الصرف** الذي يكتبه مع كلّ طلب: وصفتُه × ما بِيع. يُقارَن به استهلاكُنا النظريّ.
  */
+import { readUnit } from "@/lib/inventory/foodics-catalog";
+import { sameUnitFamily, toCanonical } from "@/lib/inventory/units";
 import { addDays, isoDay } from "@/lib/riyadh-time";
+import type { StoredUnit } from "@/lib/unit-conversion";
 import { parseFoodicsMoment, riyalsToMicro, riyalsToMinor } from "./money";
 import type { FoodicsStockCount, FoodicsStockMove } from "./types";
 
@@ -35,6 +38,29 @@ export function toScaled(value: number | null | undefined, decimals: number): nu
   const [whole, frac = ""] = text.replace("-", "").split(".");
   const n = Number(whole) * 10 ** decimals + Number(frac.padEnd(decimals, "0"));
   return Number.isSafeInteger(n) ? (negative ? -n : n) : null;
+}
+
+/**
+ * كمّيّةٌ بوحدة صرف فودكس **كما حُفظت مع سطرها** ← المِلّي المعياريّ الذي يُحسَب به الصنف.
+ *
+ * وحدةُ الصنف عندنا تتبع كتالوجَ اليوم، والجردُ والصرفُ القديمان يحملان وحدةَ يومِهما. فلمّا
+ * تحوّل العسلُ في فودكس من الجرام إلى الكيلو (٥ ديسمبر ٢٠٢٦) قُرئت ٣٣٣ جراماً في جرد أكتوبر
+ * ٣٣٣ كيلو، ودخل ٩٬٤٩٠ ريالاً زائداً في تكلفة مبيعات نوفمبر. `null` وحدةٌ لا تُفهَم أو من
+ * عائلةٍ أخرى — «غير معروف» لا تخمين.
+ */
+export function ingredientCanonical(milli: number, ingredientUnit: string | null, baseUnit: StoredUnit): number | null {
+  const unit = readUnit(ingredientUnit ?? "");
+  return unit !== null && sameUnitFamily(unit, baseUnit) ? toCanonical(milli, unit) : null;
+}
+
+/** المعدودُ في سطر جرد: وحدةُ التخزين × معامِلُ السطر نفسِه = وحدةُ صرفه يومَ العدّ. */
+export function countedCanonical(
+  line: { quantityMilli: number; factorMilli: number | null; ingredientUnit: string | null },
+  baseUnit: StoredUnit,
+): number | null {
+  if (line.factorMilli === null) return null;
+  /* مِلّي × مِلّي ÷ ألف = مِلّي من وحدة الصرف */
+  return ingredientCanonical(Math.round((line.quantityMilli * line.factorMilli) / 1000), line.ingredientUnit, baseUnit);
 }
 
 export interface StockCountRow {

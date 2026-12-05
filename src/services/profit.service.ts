@@ -26,7 +26,6 @@ import { isTxCategory, type TxCategory } from "@/lib/bank/rules";
 import { computeConsumption, type SoldLineInput } from "@/lib/inventory/consumption";
 import { varianceCostMinor } from "@/lib/inventory/purchases";
 import { indexRecipeVersions, type RecipeVersionInput } from "@/lib/inventory/recipe";
-import { toCanonical } from "@/lib/inventory/units";
 import { assertMonthsOpen } from "./month-guard";
 import {
   buildPnl, isRecoverableVat, isTaxSettlement, monthsBetween, ownerPaidDeduction, spreadShare,
@@ -45,7 +44,7 @@ import { microToMinor } from "@/lib/sales/values";
 import { catalogCosts, latestInvoiceUnitCosts, loadSoldForReport, loadWaste } from "./inventory.service";
 import { loadRecipeVersions } from "./recipe.service";
 import { payrollReclass } from "./payroll.service";
-import { loadCountDays } from "./stock-flow.service";
+import { loadCountAt, loadCountDays } from "./stock-flow.service";
 import { coverageOf } from "./vat-return.service";
 import type { Conn, Tx } from "./types";
 
@@ -361,28 +360,6 @@ function sumDays<T>(map: ReadonlyMap<string, T>, from: string, to: string, pick:
 
 /* ─────────────────────────── تكلفةُ المبيعات بالجرد ─────────────────────────── */
 
-async function countValuesAt(day: string, basics: StockBasics, conn: Conn): Promise<Map<string, number>> {
-  const rows = await conn.execute<{ sku: string | null; quantity_milli: string; factor_milli: string | null }>(sql`
-    select distinct on (i.item_id) i.sku, i.quantity_milli::text, i.factor_milli::text
-      from foodics_stock_count_items i join foodics_stock_counts c on c.id = i.count_id
-     where c.stock_day = ${day}
-     order by i.item_id, c.counted_at desc nulls last
-  `);
-  const values = new Map<string, number>();
-  for (const r of rows.rows) {
-    const product = r.sku ? basics.bySku.get(r.sku) : undefined;
-    if (!product || r.factor_milli === null) continue;
-    values.set(product.id, toCanonical(Math.round((Number(r.quantity_milli) * Number(r.factor_milli)) / 1000), product.baseUnit));
-  }
-  const ours = await conn.execute<{ product_id: string; actual: string }>(sql`
-    select l.product_id, l.actual_milli::text as actual
-      from inventory_count_lines l join inventory_counts c on c.id = l.count_id
-     where c.status = 'FINALISED' and c.period_end = ${day} and l.actual_milli is not null and l.in_scope
-  `);
-  for (const r of ours.rows) values.set(r.product_id, Number(r.actual));
-  return values;
-}
-
 export interface StockCogsDetail extends StockCogs {
   /** الأصنافُ التي كوّنت فرقَ المخزون — للنقر. */
   items: { productId: string; name: string; openingMinor: number; closingMinor: number }[];
@@ -395,9 +372,10 @@ async function stockCogs(
 ): Promise<{ cogs: StockCogsDetail | null; missing: string | null }> {
   if (!window.openingCountDay) return { cogs: null, missing: "لا جرد قريب من أول الشهر" };
   if (!window.closingCountDay) return { cogs: null, missing: "لا جرد قريب من آخر الشهر" };
-  const [open, close] = await Promise.all([
-    countValuesAt(window.openingCountDay, basics, conn),
-    countValuesAt(window.closingCountDay, basics, conn),
+  /* قارئُ العدّ واحدٌ لتكلفة المبيعات و«المشترى والمباع» — كانا نسختين فتخطئان معاً */
+  const [{ values: open }, { values: close }] = await Promise.all([
+    loadCountAt(window.openingCountDay, basics.bySku, conn),
+    loadCountAt(window.closingCountDay, basics.bySku, conn),
   ]);
   const items: StockCogsDetail["items"] = [];
   const suspectItems: string[] = [];

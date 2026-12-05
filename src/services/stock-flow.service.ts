@@ -18,6 +18,7 @@ import { indexRecipeVersions } from "@/lib/inventory/recipe";
 import { toCanonical } from "@/lib/inventory/units";
 import { buildFlowItem, ratioBp, totalFlow, type CostBasis, type FlowItem, type FlowTotals } from "@/lib/finance/stock-flow";
 import { stockWindow, type StockWindow } from "@/lib/finance/stock-window";
+import { countedCanonical, ingredientCanonical } from "@/lib/foodics/stock";
 import { addDays, daysBetween } from "@/lib/riyadh-time";
 import type { StoredUnit } from "@/lib/unit-conversion";
 import { catalogCosts, fallbackCosts, loadPurchaseLines, loadReceiptDuplicates, loadSoldForReport, loadWaste } from "./inventory.service";
@@ -72,8 +73,8 @@ export async function loadCountDays(conn: Conn = db): Promise<{ ours: string[]; 
  */
 export async function loadCountAt(day: string, stock: ReadonlyMap<string, { id: string; baseUnit: StoredUnit }>, conn: Conn): Promise<{ values: Map<string, number>; source: CountSource | null }> {
   /* عدّان في الليلة نفسِها: الأحدثُ يغلب لكلّ صنف */
-  const rows = await conn.execute<{ sku: string | null; quantity_milli: string; factor_milli: string | null }>(sql`
-    select distinct on (i.item_id) i.sku, i.quantity_milli::text, i.factor_milli::text
+  const rows = await conn.execute<{ sku: string | null; quantity_milli: string; factor_milli: string | null; ingredient_unit: string | null }>(sql`
+    select distinct on (i.item_id) i.sku, i.quantity_milli::text, i.factor_milli::text, i.ingredient_unit
       from foodics_stock_count_items i join foodics_stock_counts c on c.id = i.count_id
      where c.stock_day = ${day}
      order by i.item_id, c.counted_at desc nulls last
@@ -81,9 +82,13 @@ export async function loadCountAt(day: string, stock: ReadonlyMap<string, { id: 
   const values = new Map<string, number>();
   for (const r of rows.rows) {
     const product = r.sku ? stock.get(r.sku) : undefined;
-    if (!product || r.factor_milli === null) continue;
-    /* مِلّي‑وحدةِ‑تخزين × مِلّي‑معامِل ÷ ألف = مِلّي من وحدة الصرف، وهي وحدةُ أساس الصنف */
-    values.set(product.id, toCanonical(Math.round((Number(r.quantity_milli) * Number(r.factor_milli)) / 1000), product.baseUnit));
+    if (!product) continue;
+    /* بوحدة السطر يومَ العدّ لا بوحدة الصنف اليوم */
+    const counted = countedCanonical({
+      quantityMilli: Number(r.quantity_milli), factorMilli: r.factor_milli === null ? null : Number(r.factor_milli),
+      ingredientUnit: r.ingredient_unit,
+    }, product.baseUnit);
+    if (counted !== null) values.set(product.id, counted);
   }
   const ours = await conn.execute<{ product_id: string; actual: string | null }>(sql`
     select l.product_id, l.actual_milli::text as actual
@@ -124,11 +129,11 @@ export async function loadStockFlow(window: StockWindow, conn: Conn = db): Promi
     conn.execute<{ id: string }>(sql`select id from products where is_stock_item = false`),
     window.openingCountDay ? loadCountAt(window.openingCountDay, bySku, conn) : Promise.resolve({ values: new Map<string, number>(), source: null }),
     window.closingCountDay ? loadCountAt(window.closingCountDay, bySku, conn) : Promise.resolve({ values: new Map<string, number>(), source: null }),
-    conn.execute<{ sku: string | null; kind: number; milli: string | null; unknown: number }>(sql`
-      select sku, kind, sum(ingredient_milli)::text as milli, count(*) filter (where ingredient_milli is null)::int as unknown
+    conn.execute<{ sku: string | null; kind: number; ingredient_unit: string | null; milli: string | null; unknown: number }>(sql`
+      select sku, kind, ingredient_unit, sum(ingredient_milli)::text as milli, count(*) filter (where ingredient_milli is null)::int as unknown
         from foodics_item_moves
        where business_date >= ${window.from} and business_date <= ${window.to}
-       group by sku, kind
+       group by sku, kind, ingredient_unit
     `),
     conn.execute<{ n: number }>(sql`select count(*)::int as n from foodics_move_days where business_date >= ${window.from} and business_date <= ${window.to}`),
     conn.execute<{ sku: string | null; milli: string }>(sql`
@@ -143,11 +148,17 @@ export async function loadStockFlow(window: StockWindow, conn: Conn = db): Promi
   const days = daysBetween(window.from, window.to) + 1;
   const witnessComplete = Number(moveDays.rows[0]?.n ?? 0) >= days;
 
-  const moveOf = (sku: string | null, kind: number): number | null => {
+  /* صرفُ فودكس بالمِلّي المعياريّ — وقد يحمل الشهرُ الواحد وحدتين إن غُيّرت وحدةُ الصنف فيه */
+  const moveOf = (sku: string | null, kind: number, baseUnit: StoredUnit): number | null => {
     if (!sku || !witnessComplete) return null;
-    const row = moves.rows.find((m) => m.sku === sku && m.kind === kind);
-    if (!row) return 0;
-    return row.unknown > 0 || row.milli === null ? null : Number(row.milli);
+    let total = 0;
+    for (const row of moves.rows) {
+      if (row.sku !== sku || row.kind !== kind) continue;
+      const part = row.unknown > 0 || row.milli === null ? null : ingredientCanonical(Number(row.milli), row.ingredient_unit, baseUnit);
+      if (part === null) return null;
+      total += part;
+    }
+    return total;
   };
   const unmeasured = new Map<string, { lines: number; minor: number }>();
   for (const g of summary.gaps) {
@@ -165,8 +176,8 @@ export async function loadStockFlow(window: StockWindow, conn: Conn = db): Promi
     const cat = catalog.get(p.id) ?? null;
     const [rateMilliMinor, costBasis]: [number | null, CostBasis | null] =
       periodRate !== null ? [periodRate, "PERIOD_PURCHASES"] : last !== null ? [last, "LAST_INVOICE"] : cat !== null ? [cat, "CATALOG"] : [null, null];
-    const sold = moveOf(p.sku, 8);
-    const returned = moveOf(p.sku, 9);
+    const sold = moveOf(p.sku, 8, p.baseUnit);
+    const returned = moveOf(p.sku, 9, p.baseUnit);
     const witnessBuy = witnessBuys.rows.find((w) => w.sku !== null && w.sku === p.sku);
     const gap = unmeasured.get(p.id);
     return buildFlowItem({
@@ -184,8 +195,8 @@ export async function loadStockFlow(window: StockWindow, conn: Conn = db): Promi
       openingMilli: opening.values.get(p.id) ?? null,
       closingMilli: closing.values.get(p.id) ?? null,
       rateMilliMinor, costBasis,
-      witnessConsumedMilli: sold === null || returned === null ? null : toCanonical(sold - returned, p.baseUnit),
-      witnessWasteMilli: ((w) => (w === null ? null : toCanonical(w, p.baseUnit)))(moveOf(p.sku, 10)),
+      witnessConsumedMilli: sold === null || returned === null ? null : sold - returned,
+      witnessWasteMilli: moveOf(p.sku, 10, p.baseUnit),
       /* مِلّي‑وحدةِ‑تخزين × عبوةُ الكتالوج = وحدةُ الأساس؛ بلا عبوةٍ معروفة لا تحويل */
       witnessPurchasedMilli: p.packMilli === null ? null
         : toCanonical(Math.round((Number(witnessBuy?.milli ?? 0) * Number(p.packMilli)) / 1000), p.baseUnit),

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { aggregateMoves, daysOf, stockCountRow, stockDayOf, toScaled } from "./stock";
+import { toCanonical } from "@/lib/inventory/units";
+import { aggregateMoves, countedCanonical, daysOf, ingredientCanonical, stockCountRow, stockDayOf, toScaled } from "./stock";
 
 describe("يومُ الرفّ: آخرُ يومِ بيعٍ سبق العدّ", () => {
   it("عدٌّ فجرَ الأحد قبل الثالثة هو رفُّ السبت", () => {
@@ -64,6 +65,25 @@ describe("صفوفُ الجرد", () => {
     });
     expect(row?.head).toMatchObject({ stockDay: "2026-10-10", creatorName: "Anas" });
     expect(row?.items[0]).toMatchObject({ quantityMilli: 5931, varianceQuantityMilli: -102, varianceCostMinor: -982, factorMilli: 1_000_000 });
+  });
+});
+
+describe("الكمّيّةُ بوحدة سطرها لا بوحدة الصنف اليوم", () => {
+  /* العسل: ٠٫٣٣٣ كيلو × ١٠٠٠ = ٣٣٣ جراماً يومَ الجرد، ثمّ صار الصنفُ في فودكس بالكيلو */
+  const honey = { quantityMilli: 333, factorMilli: 1_000_000, ingredientUnit: "جرام" };
+
+  it("ثلاثمئةٌ وثلاثةٌ وثلاثون جراماً لا تصير ثلاثمئةً وثلاثين كيلو", () => {
+    expect(countedCanonical(honey, "KG")).toBe(toCanonical(333, "KG"));
+    expect(countedCanonical(honey, "G")).toBe(toCanonical(333, "KG"));
+  });
+  it("والملّيلترُ في صنفٍ صار باللتر كذلك", () => {
+    expect(ingredientCanonical(750_000, "ملل", "L")).toBe(toCanonical(750, "L"));
+  });
+  it("ما لا يُفهَم أو من عائلةٍ أخرى «غير معروف» لا صفرٌ ولا تخمين", () => {
+    expect(countedCanonical({ ...honey, ingredientUnit: null }, "KG")).toBeNull();
+    expect(countedCanonical({ ...honey, ingredientUnit: "رشّة" }, "KG")).toBeNull();
+    expect(countedCanonical(honey, "PIECE")).toBeNull();
+    expect(countedCanonical({ ...honey, factorMilli: null }, "KG")).toBeNull();
   });
 });
 
