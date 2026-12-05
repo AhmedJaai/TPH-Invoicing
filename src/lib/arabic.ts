@@ -367,6 +367,13 @@ export const REASON: NounForms = {
 
 /* ── الزمنُ النسبيّ في الإشعارات: «قبل ٥ دقائق» لا «قبل 5 د» ── */
 
+export const DECISION: NounForms = {
+  one: "قرار واحد",
+  two: "قراران",
+  few: "قرارات",
+  many: "قراراً",
+};
+
 export const MESSAGE: NounForms = {
   one: "رسالة",
   two: "رسالتان",

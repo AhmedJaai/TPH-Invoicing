@@ -6,7 +6,7 @@ import { can } from "@/lib/permissions";
 import { PageShell } from "@/components/page-shell";
 import { Money } from "@/components/money";
 import { SignalControls } from "@/components/signal-controls";
-import { Badge, Callout, DataTable, EmptyState, KeyFigure, LinkButton, NoAccess, Section } from "@/components/ui";
+import { Badge, Callout, DataTable, EmptyState, Fold, KeyFigure, LinkButton, NoAccess, Section } from "@/components/ui";
 import { DAY, countNoun } from "@/lib/arabic";
 import { formatDay, formatMonth, formatWeekday } from "@/lib/riyadh-time";
 import {
@@ -212,6 +212,11 @@ export default async function PosPage() {
         count={shownDays.length}
         hint="لكل يوم بيع: ما وصله من تسويات، وما يحمل تاريخه من رسم وضريبة. يُؤخذ اليوم من رمز الدفعة في وصف البنك، وما لا يحمل الرمز يُنسب إلى يوم وصوله ويُعلَّم بذلك."
       >
+        {/* الأيّامُ التي لم تصل تسويتُها مرفوعةٌ أعلاه؛ فالجدولُ كلُّه (٩ شاشات على الجوّال) مرجعٌ مطويّ بمجموعه */}
+        <Fold
+          summary={<T s="{0} يوماً، صافيها بعد الرسم والضريبة" a={[shownDays.length]} />}
+          aside={<Money minor={shownDays.reduce((sum, d) => sum + d.netMinor, 0)} signed />}
+        >
         <DataTable<SettlementDay>
           rows={shownDays}
           keyOf={(d) => d.day}
@@ -237,6 +242,7 @@ export default async function PosPage() {
             { key: "net", header: "الصافي", numeric: true, cell: (d) => <Money minor={d.netMinor} signed /> },
           ]}
         />
+        </Fold>
       </Section>
 
       <Callout tone="info" icon={Info} className="mt-8" action={<LinkButton href="/money/foodics" variant="secondary" size="sm">فودكس والبنك</LinkButton>}>
