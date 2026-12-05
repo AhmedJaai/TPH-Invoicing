@@ -430,7 +430,7 @@ export default async function InvoicesPage({
                     </span>
                   ),
                 },
-                { key: "date", header: "التاريخ", cell: (r) => <span className="text-ink-soft">{formatDay(r.date)}</span> },
+                { key: "date", header: "التاريخ", meta: true, cell: (r) => <span className="text-ink-soft">{formatDay(r.date)}</span> },
                 {
                   key: "tax",
                   header: "الضريبة",

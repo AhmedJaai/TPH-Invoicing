@@ -1,5 +1,5 @@
 import { Sparkline, Badge, type Tone } from "./ui";
-import { DIRECTION } from "./inventory-ui";
+import { ColumnChart } from "./column-chart";
 import { MAX_WEEK_BP, MIN_MEASURED_WEEKS, type TrendJudgement, type TrendPoint, type TrendVerdict } from "@/lib/inventory/waste-trend";
 import { T } from "@/components/i18n/t";
 
@@ -31,31 +31,28 @@ export function TrendBadge({ verdict }: { verdict: TrendVerdict }) {
 }
 
 export function LossBars({ points, label }: { points: readonly TrendPoint[]; label: string }) {
-  const max = Math.max(1, ...points.map((p) => Math.min(MAX_WEEK_BP, p.shortageBp ?? 0)));
+  /* فوق المئة بالمئة يُقصّ العمودُ (والأرجحُ أنّ العدّ خاطئ) — ورقمُه الحقيقيّ في التلميح */
   return (
-    <figure aria-label={label} className="rounded-xl border border-line bg-raised p-4 shadow-raised">
-      <ul className="flex h-44 items-stretch gap-1.5 sm:gap-2" role="list">
-        {points.map((p) => {
-          const v = p.shortageBp;
-          const pct = v === null ? 0 : Math.max(2, (Math.min(MAX_WEEK_BP, v) / max) * 100);
-          return (
-            <li key={p.countId} className="flex min-w-0 flex-1 flex-col text-center" title={v === null ? "لم يُحسب فرقه في هذا الجرد" : undefined}>
-              <span className="nums h-4 text-[10px] font-bold leading-4 text-ink-soft">{v === null ? "—" : share(v)}</span>
-              <span className="relative mt-1 block flex-1">
-                {v === null
-                  ? <span className="absolute inset-x-1 bottom-0 h-2 rounded border border-dashed border-line" aria-hidden />
-                  : <span className={`absolute inset-x-0 bottom-0 rounded-t-md ${DIRECTION.short.bar} ${p.partial ? "opacity-50" : ""}`} style={{ height: `${pct}%` }} aria-hidden />}
-              </span>
-              <span className="nums mt-1.5 text-[10px] text-muted">{shortDay(p.periodEnd)}</span>
-              <span className="h-3 text-[9px] font-bold leading-3 text-warn">{p.partial ? "جزئي" : ""}</span>
-            </li>
-          );
-        })}
-      </ul>
-      <figcaption className="mt-2 text-[11px] leading-relaxed text-muted">
-        نقصُ كلّ جردٍ مقفل من استهلاكه المتوقَّع، وتاريخُ كلّ عمودٍ يومُ نهاية أسبوعه. الزيادةُ لا تُعدّ فاقداً ولا تُطفئ نقصاً. وفوق المئة بالمئة يُقصّ العمودُ ويُرجَّح أنّ العدَّ خاطئ. والعمودُ الباهتُ «جزئي»: لم يدخل كلُّ ما بيع في حساب ذلك الجرد، فنقصُه مشوب.
-      </figcaption>
-    </figure>
+    <div>
+      <ColumnChart
+        unit="bp"
+        label={label}
+        series={[{ name: "النقص من الاستهلاك المتوقَّع" }]}
+        height={170}
+        points={points.map((p) => ({
+          key: p.countId,
+          label: shortDay(p.periodEnd),
+          title: `جرد أسبوع ينتهي ${shortDay(p.periodEnd)}`,
+          values: [p.shortageBp === null ? null : Math.min(MAX_WEEK_BP, p.shortageBp)],
+          faded: p.partial,
+          note: p.shortageBp === null ? "لم يُحسب فرقه في هذا الجرد" : p.partial ? "جزئي: لم يدخل كل ما بيع في حسابه" : p.shortageBp > MAX_WEEK_BP ? "فوق المئة بالمئة، والأرجح أن العدّ خاطئ" : undefined,
+          extra: p.shortageBp !== null && p.shortageBp > MAX_WEEK_BP ? [{ label: "النقص الفعلي", value: share(p.shortageBp) }] : undefined,
+        }))}
+      />
+      <p className="mt-2 text-[11px] leading-relaxed text-muted">
+        نقص كل جرد مقفل من استهلاكه المتوقَّع، بتاريخ نهاية أسبوعه. الزيادة لا تُعدّ فاقداً. والعمود الباهت المخطَّط جزئي، والخانة المقطّعة جرد لم يُحسب فرقه.
+      </p>
+    </div>
   );
 }
 

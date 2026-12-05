@@ -27,6 +27,7 @@ export function HashScroll() {
       const el = document.getElementById(id);
       if (!el || done) return false;
       done = true;
+      reveal(el);
       el.scrollIntoView({ block: "start" });
       return true;
     };
@@ -47,5 +48,23 @@ export function HashScroll() {
     return stop;
   }, [pathname, search]);
 
+  /* رابطٌ إلى موضعٍ في الصفحة نفسها (`#import` من زرّ أعلاها) لا يغيّر المسار — فيُفتح المطويّ هنا */
+  useEffect(() => {
+    const onHash = () => {
+      const el = document.getElementById(decodeURIComponent(window.location.hash.slice(1)));
+      if (el) reveal(el);
+    };
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
+
   return null;
+}
+
+/** المرساةُ في قسمٍ مطويّ (`<details>`) تفتحه وتفتح ما حولها — الهبوطُ إلى عنوانٍ مغلق لا يُري شيئاً. */
+function reveal(el: Element) {
+  if (el instanceof HTMLDetailsElement) el.open = true;
+  for (let d = el.parentElement?.closest("details"); d; d = d.parentElement?.closest("details")) {
+    if (d instanceof HTMLDetailsElement) d.open = true;
+  }
 }

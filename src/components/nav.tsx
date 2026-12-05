@@ -227,7 +227,7 @@ export function AreaTabs({ role }: { role: Role }) {
               key={p.href}
               href={p.href}
               aria-current={on ? "page" : undefined}
-              className={`inline-flex min-h-10 shrink-0 items-center rounded-lg px-3.5 text-[13px] transition-colors sm:min-h-8 ${
+              className={`inline-flex min-h-11 shrink-0 items-center rounded-lg px-3.5 text-[13px] transition-colors sm:min-h-8 ${
                 on ? "bg-raised font-bold text-ink shadow-raised" : "text-muted hover:text-ink"
               }`}
             >

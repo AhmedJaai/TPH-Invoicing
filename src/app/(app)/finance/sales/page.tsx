@@ -7,14 +7,15 @@ import { can } from "@/lib/permissions";
 import { PageShell } from "@/components/page-shell";
 import { Money } from "@/components/money";
 import { MaybeMoney, MonthTabs, Unknown } from "@/components/finance-bits";
-import { Callout, DataTable, Delta, EmptyState, KeyFigure, LinkButton, NoAccess, Section, type Column } from "@/components/ui";
+import { BarList, Callout, DataTable, Delta, EmptyState, KeyFigure, LinkButton, NoAccess, Section, type Column } from "@/components/ui";
+import { ColumnChart } from "@/components/column-chart";
 import { formatShare, formatUnits } from "@/lib/finance/format";
 import { currentMonthRiyadh, formatDay, formatMonth, formatWeekday } from "@/lib/riyadh-time";
 import { loadRevenue } from "@/services/profit.service";
 import { loadSalesAnalysis, type ItemRow } from "@/services/sales-analysis.service";
 import { T } from "@/components/i18n/t";
 import { SalesHeatmap } from "@/components/sales-heatmap";
-import { buildHeatmap } from "@/lib/finance/sales-heatmap";
+import { buildHeatmap, hourLabel } from "@/lib/finance/sales-heatmap";
 import { priceForMargin, TARGET_MARGIN_BP } from "@/lib/finance/margin-price";
 
 export const dynamic = "force-dynamic";
@@ -67,11 +68,8 @@ export default async function FinanceSalesPage({ searchParams }: { searchParams:
   const before = open ? a.previousToDatePaidMinor : a.previous?.paidMinor ?? null;
   const ticket = rev && rev.orders > 0 ? Math.round(rev.paidMinor / rev.orders) : null;
   const prevTicket = a.previous && a.previous.orders > 0 ? Math.round(a.previous.paidMinor / a.previous.orders) : null;
-  const maxDay = Math.max(1, ...a.days.map((d) => d.paidMinor));
-  const maxHour = Math.max(1, ...a.hours.map((h) => h.paidMinor));
   const heat = buildHeatmap(a.heat, new Map(a.weekdays.map((w) => [w.weekday, w.days])));
   const weekdayAvg = a.weekdays.map((w) => ({ ...w, avgMinor: w.days > 0 ? Math.round(w.paidMinor / w.days) : 0 }));
-  const maxWeekday = Math.max(1, ...weekdayAvg.map((w) => w.avgMinor));
   const methodTotal = a.methods.filter((m) => m.type !== 5).reduce((s, m) => s + m.amountMinor, 0);
   const movers = a.items.filter((i) => i.previousSalesMinor !== null && Math.max(i.salesMinor, i.previousSalesMinor ?? 0) >= MARGIN_FLOOR_MINOR)
     .map((i) => ({ ...i, delta: i.salesMinor - (i.previousSalesMinor ?? 0) }));
@@ -118,72 +116,81 @@ export default async function FinanceSalesPage({ searchParams }: { searchParams:
         />
       </div>
 
-      <Section title="يوماً بيوم" icon={CalendarDays} hint="ما دفعه الزبائن كل يوم، واليوم الذي لا يظهر له شريط لم تُسجَّل فيه طلبات.">
-        {/* الشهرُ كلُّه في عرض الجوّال — كان يتمرّر من اليوم الأوّل فيختفي آخرُ الأيّام وهو ما يُسأل عنه */}
-        <div className="rounded-2xl border border-line bg-raised p-4 shadow-raised">
-          <ol className="flex h-40 items-end gap-[2px] sm:gap-1" aria-label="مبيعات الأيام">
-            {a.days.map((d) => (
-              <li key={d.day} className="group relative flex h-full min-w-0 flex-1 flex-col justify-end" title={`${formatWeekday(d.day)} ${formatDay(d.day)}`}>
-                <span className="sr-only"><T s="{0}: {1} ريال" a={[formatDay(d.day), formatRiyalsDisplay(d.paidMinor)]} /></span>
-                <span aria-hidden className="block w-full rounded-t bg-accent/80 transition-colors group-hover:bg-accent" style={{ height: `${Math.max(2, (d.paidMinor / maxDay) * 100)}%` }} />
-                <span aria-hidden className={`mt-1 block text-center text-[9px] text-muted ${Number(d.day.slice(8, 10)) % 2 === 0 ? "max-sm:invisible" : ""}`}>{Number(d.day.slice(8, 10))}</span>
-              </li>
-            ))}
-          </ol>
+      <Section title="يوماً بيوم" icon={CalendarDays} hint="ما دفعه الزبائن كل يوم شاملاً الضريبة. مرّر على أي يوم لترى طلباته ومتوسطها.">
+        <ColumnChart
+          unit="money"
+          label="مبيعات الأيام"
+          series={[{ name: "ما دفعه الزبائن" }]}
+          height={170}
+          points={a.days.map((d) => ({
+            key: d.day,
+            label: String(Number(d.day.slice(8, 10))),
+            title: `${formatWeekday(d.day)} ${formatDay(d.day)}`,
+            values: [d.paidMinor],
+            extra: [
+              { label: "الطلبات", value: d.orders.toLocaleString("en-US") },
+              ...(d.orders > 0 ? [{ label: "متوسط الطلب", value: formatRiyalsDisplay(Math.round(d.paidMinor / d.orders)) }] : []),
+            ],
+          }))}
+        />
+      </Section>
+
+      {/* «متى يُباع؟» قسمٌ واحد: الخريطةُ (اليومُ بساعاته)، وتحتها هامشاها — الساعاتُ مجموعاً والأيّامُ متوسّطاً.
+          كانت ثلاثةَ أقسامٍ بعناوينها، اثنان منها قوائمُ أشرطةٍ أفقيّة تكرّر ما في الخريطة. */}
+      <Section id="when" title="متى يُباع" icon={Flame} hint="الخريطة متوسط كل ساعة من كل يوم، فيُبنى عليها جدول الدوام. وتحتها مجموع كل ساعة في الشهر، ومتوسط كل يوم من أيام الأسبوع (لأن مجموع الخميس في شهر فيه أربعة أيام خميس لا يُقارن بمجموع الجمعة في شهر فيه خمس جمع).">
+        {heat.peak && <SalesHeatmap view={heat} />}
+        <div className="mt-3 grid grid-cols-[minmax(0,1fr)] gap-3 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+          <ColumnChart
+            unit="money"
+            label="مجموع المبيعات في كل ساعة خلال الشهر"
+            series={[{ name: "ما بيع في هذه الساعة" }]}
+            height={150}
+            summary={<span className="font-bold text-ink">بالساعة، مجموع الشهر</span>}
+            points={a.hours.map((h) => ({
+              key: String(h.hour),
+              label: hourLabel(h.hour),
+              title: `الساعة ${hourLabel(h.hour)}`,
+              values: [h.paidMinor],
+              extra: [{ label: "الطلبات", value: h.orders.toLocaleString("en-US") }],
+            }))}
+          />
+          <ColumnChart
+            unit="money"
+            label="متوسط اليوم الواحد من كل يوم من أيام الأسبوع"
+            series={[{ name: "متوسط اليوم" }]}
+            height={150}
+            summary={<span className="font-bold text-ink">بأيام الأسبوع، متوسط اليوم</span>}
+            points={weekdayAvg.map((w) => ({
+              key: String(w.weekday),
+              label: WEEKDAYS[w.weekday],
+              title: `${WEEKDAYS[w.weekday]} (${countNoun(w.days, DAY)})`,
+              values: [w.days > 0 ? w.avgMinor : null],
+              extra: [{ label: "مجموع الشهر", value: formatRiyalsDisplay(w.paidMinor) }],
+            }))}
+          />
         </div>
       </Section>
 
-      {heat.peak && (
-        <Section title="خريطة الأسبوع" icon={Flame} hint="متى يزدحم المقهى فعلاً: كلُّ يومٍ بساعاته، فيُبنى عليها جدولُ الدوام وعددُ من يقف خلف البار.">
-          <SalesHeatmap view={heat} />
-        </Section>
-      )}
-
-      <div id="when" className="grid grid-cols-[minmax(0,1fr)] gap-x-6 lg:grid-cols-2">
-        <Section title="متى يُباع، بالساعة" icon={Clock} hint="مجموع ما بيع في كل ساعة من ساعات اليوم خلال الشهر.">
-          <ul className="space-y-1 rounded-2xl border border-line bg-raised p-4 shadow-raised">
-            {a.hours.map((h) => (
-              <li key={h.hour} className="grid grid-cols-[3rem_minmax(0,1fr)_6.5rem] items-center gap-2 text-[12px]">
-                <span className="nums text-muted" dir="ltr">{String(h.hour).padStart(2, "0")}:00</span>
-                <span className="h-2.5 overflow-hidden rounded-full bg-sunken"><span aria-hidden className="block h-full rounded-full bg-accent" style={{ width: `${Math.max(1, (h.paidMinor / maxHour) * 100)}%` }} /></span>
-                <span className="text-end font-bold"><Money minor={h.paidMinor} /></span>
-              </li>
-            ))}
-          </ul>
-        </Section>
-        <div>
-          <Section title="وحسب أيام الأسبوع" icon={CalendarDays} hint="متوسط اليوم الواحد، لأن مجموع الخميس في شهر فيه أربعة أيام خميس لا يُقارن بمجموع الجمعة في شهر فيه خمس جمع.">
-            <ul className="space-y-1 rounded-2xl border border-line bg-raised p-4 shadow-raised">
-              {weekdayAvg.map((w) => (
-                <li key={w.weekday} className="grid grid-cols-[4.5rem_minmax(0,1fr)_6.5rem] items-center gap-2 text-[12px]">
-                  <span>{WEEKDAYS[w.weekday]}</span>
-                  <span className="h-2.5 overflow-hidden rounded-full bg-sunken"><span aria-hidden className="block h-full rounded-full bg-plum" style={{ width: `${Math.max(1, (w.avgMinor / maxWeekday) * 100)}%` }} /></span>
-                  <span className="text-end font-bold"><Money minor={w.avgMinor} /></span>
-                </li>
-              ))}
-            </ul>
-          </Section>
-          <Section title="طرق الدفع ونوع الطلب" icon={CreditCard}>
-            <ul className="divide-y divide-line-soft rounded-2xl border border-line bg-raised px-4 shadow-raised">
-              {a.methods.map((m) => (
-                <li key={m.name} className="flex flex-wrap items-baseline justify-between gap-2 py-2.5 text-[13px]">
-                  <span>{m.type === 1 ? "نقد" : m.type === 5 ? "مشروبات الموظفين (House Account)" : m.name}{m.type === 5 && <span className="ms-1 text-[11px] text-muted">ليست إيراداً</span>}</span>
-                  <span className="font-bold">
-                    <Money minor={m.amountMinor} />
-                    {m.type !== 5 && methodTotal > 0 && <span className="ms-2 text-[11px] font-normal text-muted">{formatShare(Math.round((m.amountMinor * 10_000) / methodTotal))}</span>}
-                  </span>
-                </li>
-              ))}
-              {a.types.map((t) => (
-                <li key={`t${t.type}`} className="flex flex-wrap items-baseline justify-between gap-2 py-2.5 text-[13px] text-ink-soft">
-                  <span><T s="طلبات {0}: {1}" a={[t.label, t.orders.toLocaleString("en-US")]} /></span>
-                  <span className="font-bold text-ink"><Money minor={t.paidMinor} /></span>
-                </li>
-              ))}
-            </ul>
-          </Section>
+      <Section title="طرق الدفع ونوع الطلب" icon={CreditCard}>
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-3 lg:grid-cols-2">
+          <BarList
+            items={a.methods.map((m) => ({
+              key: m.name,
+              label: m.type === 1 ? "نقد" : m.type === 5 ? "مشروبات الموظفين (House Account)" : m.name,
+              sub: m.type === 5 ? "ليست إيراداً" : methodTotal > 0 ? formatShare(Math.round((m.amountMinor * 10_000) / methodTotal)) : undefined,
+              minor: m.amountMinor,
+            }))}
+          />
+          <BarList
+            items={a.types.map((t) => ({
+              key: `t${t.type}`,
+              label: `طلبات ${t.label}`,
+              sub: countNoun(t.orders, ORDER),
+              minor: t.paidMinor,
+            }))}
+          />
         </div>
-      </div>
+      </Section>
 
       <div className="grid grid-cols-[minmax(0,1fr)] gap-x-6 lg:grid-cols-3">
         <Mover title="ما ارتفع" icon={TrendingUp} items={risers} empty="لم يرتفع أي صنف عن الشهر السابق." />

@@ -7,7 +7,7 @@ import { can } from "@/lib/permissions";
 import { PageShell } from "@/components/page-shell";
 import { Money } from "@/components/money";
 import { MaybeMoney } from "@/components/finance-bits";
-import { Badge, BarList, Callout, Card, DataTable, EmptyState, KeyFigure, LinkButton, NoAccess, Section, type Column, type Tone } from "@/components/ui";
+import { Badge, Callout, Card, DataTable, EmptyState, KeyFigure, LinkButton, NoAccess, Section, type Column, type Tone } from "@/components/ui";
 import { BENCHMARKS, formatDuration, formatShare, verdictOf, type Benchmark, type MonthKpi, type Verdict } from "@/lib/finance/performance";
 import { ORDER, countNoun } from "@/lib/arabic";
 import { formatDay, formatMonth } from "@/lib/riyadh-time";
@@ -15,6 +15,8 @@ import { loadPerformance } from "@/services/performance.service";
 import { loadCashCustody } from "@/services/app-settings.service";
 import { PeriodTabs, periodOf } from "@/components/finance-period";
 import { T } from "@/components/i18n/t";
+import { ColumnChart } from "@/components/column-chart";
+import { hourLabel } from "@/lib/finance/sales-heatmap";
 
 export const dynamic = "force-dynamic";
 
@@ -194,20 +196,23 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
                 {perf.speed.last30.unread > 0 && <span className="mt-1 block font-bold text-warn"><T s="{0} من {1} لم يُقرأ وقتها من فودكس بعد، فالأرقام عن جزء من الطلبات." a={[countNoun(perf.speed.last30.unread, ORDER), countNoun(perf.speed.last30.closedOrders, ORDER)]} /></span>}
               </p>
             </Card>
-            <Card>
-              <p className="text-xs font-bold text-muted">الوسيط بحسب ساعة وصول الطلب</p>
-              <div className="mt-3">
-                <BarList
-                  items={s30.byHour.map((h) => ({
-                    key: String(h.hour),
-                    label: `${String(h.hour).padStart(2, "0")}:00`,
-                    minor: h.medianSec,
-                    display: <span className="nums">{formatDuration(h.medianSec)}</span>,
-                    sub: `${countNoun(h.orders, ORDER)} · العُشر الأبطأ ${formatDuration(h.p90Sec)}`,
-                  }))}
-                />
-              </div>
-            </Card>
+            <ColumnChart
+              unit="seconds"
+              label="وسيط زمن التحضير بحسب ساعة وصول الطلب"
+              series={[{ name: "الوسيط" }]}
+              height={190}
+              summary={<span className="font-bold text-ink">الوسيط بحسب ساعة وصول الطلب</span>}
+              points={s30.byHour.map((h) => ({
+                key: String(h.hour),
+                label: hourLabel(h.hour),
+                title: `الساعة ${hourLabel(h.hour)}`,
+                values: [h.medianSec],
+                extra: [
+                  { label: "الطلبات", value: h.orders.toLocaleString("en-US") },
+                  { label: "العُشر الأبطأ", value: formatDuration(h.p90Sec) },
+                ],
+              }))}
+            />
           </div>
         )}
       </Section>

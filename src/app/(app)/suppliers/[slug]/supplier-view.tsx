@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { ColumnChart } from "@/components/column-chart";
 import { RecordHistory } from "@/components/record-history";
 import { isUntaxedInvoice, UNTAXED_HINT, UNTAXED_LABEL } from "@/lib/invoice-tax-display";
 import { SupplierQrLine } from "@/components/supplier-qr";
@@ -1180,7 +1181,9 @@ export async function SupplierView({
             <EmptyState compact icon={CalendarClock} title="لا توجد أحداث بعد." hint="هنا تظهر الفواتير المرفوعة والدفعات المسجّلة بترتيب حدوثها." />
           ) : (
             <TimelineFilter filters={TIMELINE_FILTERS.map((f) => ({ ...f, count: counts[f.id] }))}>
-              <div className="rounded-xl border border-line bg-raised p-4 shadow-raised sm:p-5">
+              {/* بارتفاع الجدول بجانبه ويتمرّر داخله — كان ثلاثةً وثلاثين حدثاً بطول ٢٤٠٠ بكسل يمدّ الصفحة كلّها
+                  وجدولُ الفواتير بجانبه أقصرُ منه بثلاثة أضعاف */}
+              <div className="max-h-[34rem] overflow-y-auto overscroll-contain rounded-xl border border-line bg-raised p-4 shadow-raised sm:p-5">
                 <Timeline items={timeline} />
               </div>
               <p className="mt-2 text-[11px] text-muted">يُعرض آخر 15 من كل نوع، والكل في ألسنة «فواتيره» و«دفعاته» و«كشوفه».</p>
@@ -1396,57 +1399,34 @@ function SpendByMonth({ months, byPaid }: { months: readonly SpendMonth[]; byPai
     );
   }
   const measure = (m: SpendMonth) => (byPaid ? m.paidMinor : m.billedMinor);
-  const max = Math.max(1, ...months.map(measure));
   const total = months.reduce((t, m) => t + measure(m), 0);
   const totalCount = months.reduce((t, m) => t + (byPaid ? m.paymentCount : m.invoiceCount), 0);
+  /* أعمدةٌ على محور لا أشرطةٌ أفقيّة: الفاتورةُ والدفعةُ جنباً إلى جنب في شهرها، والعددُ في التلميح */
   return (
-    <div className="rounded-xl border border-line bg-raised p-3 shadow-raised sm:p-4">
-      <p className="mb-3 text-xs text-ink-soft">
+    <ColumnChart
+      unit="money"
+      label={byPaid ? "ما دفعته له بالشهر" : "فواتيره ودفعاته بالشهر"}
+      height={170}
+      series={byPaid ? [{ name: "دفعاته" }] : [{ name: "فواتيره" }, { name: "دفعاته" }]}
+      summary={
         <T
           s="في آخر {0}: {1} في {2}."
           a={[countNoun(months.length, MONTH), <span key="1" className="font-bold text-ink"><Money minor={total} currency /></span>, byPaid ? countNoun(totalCount, PAYMENT) : countNoun(totalCount, INVOICE)]}
         />
-      </p>
-      <ol className="space-y-0.5">
-        {months.map((m) => {
-          const v = measure(m);
-          const count = byPaid ? m.paymentCount : m.invoiceCount;
-          return (
-            <li key={m.month} className="grid grid-cols-[6.5rem_minmax(0,1fr)] items-center gap-x-3 rounded-lg px-1.5 py-1.5 @xl:grid-cols-[7.5rem_minmax(0,1fr)_minmax(0,12rem)]">
-              <span className="text-[12px] font-bold">
-                {formatMonth(m.month)}
-                {m.partial && <span className="block text-[10px] font-normal text-muted">حتى اليوم</span>}
-              </span>
-              <span className="min-w-0">
-                <span className="flex items-center gap-2">
-                  {count > 0 ? (
-                    <>
-                      <span
-                        aria-hidden
-                        className="block h-2 rounded-full bg-accent"
-                        style={{ width: `${Math.max(2, (v / max) * 100) * 0.7}%` }}
-                      />
-                      <span className="shrink-0 text-[12px] font-bold"><Money minor={v} /></span>
-                    </>
-                  ) : (
-                    <span className="text-[11px] text-muted">{byPaid ? "لا دفعة مسجّلة" : "لا فاتورة مسجّلة"}</span>
-                  )}
-                </span>
-                {/* على الجوّال: العددُ والدفعاتُ تحت الشريط */}
-                <span className="mt-0.5 block text-[10px] text-muted @xl:hidden">
-                  {count > 0 && (byPaid ? countNoun(count, PAYMENT) : countNoun(count, INVOICE))}
-                  {!byPaid && m.paymentCount > 0 && <>{count > 0 && " · "}<T s="دفعت {0}" a={[<Money key="0" minor={m.paidMinor} />]} /></>}
-                </span>
-              </span>
-              <span className="hidden text-[11px] text-muted @xl:block">
-                {count > 0 && (byPaid ? countNoun(count, PAYMENT) : countNoun(count, INVOICE))}
-                {!byPaid && m.paymentCount > 0 && <>{count > 0 && " · "}<T s="دفعت {0}" a={[<Money key="0" minor={m.paidMinor} />]} /></>}
-              </span>
-            </li>
-          );
-        })}
-      </ol>
-    </div>
+      }
+      points={[...months].sort((x, y) => x.month.localeCompare(y.month)).map((m) => ({
+        key: m.month,
+        label: formatMonth(m.month).replace(/\s+\d{4}$/, ""),
+        title: formatMonth(m.month),
+        values: byPaid ? [m.paidMinor] : [m.billedMinor, m.paidMinor],
+        faded: m.partial,
+        note: m.partial ? "حتى اليوم" : undefined,
+        extra: [
+          ...(!byPaid ? [{ label: "عدد الفواتير", value: String(m.invoiceCount) }] : []),
+          { label: "عدد الدفعات", value: String(m.paymentCount) },
+        ],
+      }))}
+    />
   );
 }
 

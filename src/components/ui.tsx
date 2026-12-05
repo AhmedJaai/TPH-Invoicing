@@ -460,21 +460,28 @@ export function BarList({
 }) {
   const max = Math.max(1, ...items.map((i) => i.minor));
   return (
-    <ul className="space-y-1">
+    <ul className="space-y-0.5">
       {items.map((i) => {
-        const pct = Math.max(2, (i.minor / max) * 100);
+        const pct = Math.max(1.5, (i.minor / max) * 100);
+        /*
+          الاسمُ والمبلغُ في سطر، وتحتهما شريطٌ رفيع يبدأ من أوّل السطر — كان الشريطُ رقعةً رماديّة خلف
+          النصّ بعرض نسبته، فبدت القائمةُ أزراراً متفاوتة لا مقارنة. الرقمُ في نهاية السطر حيث تُقرأ الأرقام.
+        */
         const inner = (
           <>
-            <span className="relative z-10 min-w-0 flex-1 py-1.5 text-[13px] leading-snug [overflow-wrap:anywhere]">
-              {i.label}
-              {i.sub && <span className="ms-2 text-[11px] text-muted">{i.sub}</span>}
+            <span className="flex items-baseline justify-between gap-3">
+              <span className="min-w-0 flex-1 text-[13px] leading-snug [overflow-wrap:anywhere]">
+                {i.label}
+                {i.sub && <span className="ms-2 text-[11px] text-muted">{i.sub}</span>}
+              </span>
+              <span className="nums shrink-0 text-[13px] font-bold">{i.display ?? <Money minor={i.minor} />}</span>
             </span>
-            {/* `nums-solid`: الكسرُ فوق الشريط الملوّن لا يُبهَّت — كان ‎3.4:1‎ (axe) */}
-            <span className="nums-solid relative z-10 shrink-0 text-[13px] font-bold">{i.display ?? <Money minor={i.minor} />}</span>
-            <span aria-hidden className={`absolute inset-y-1 start-0 rounded-md opacity-[0.14] ${TONE_DOT[tone]}`} style={{ width: `${pct}%` }} />
+            <span aria-hidden className="mt-1.5 block h-1.5 overflow-hidden rounded-full bg-sunken">
+              <span className={`block h-full rounded-full ${TONE_DOT[tone]}`} style={{ width: `${pct}%` }} />
+            </span>
           </>
         );
-        const cls = "relative flex min-h-11 items-center gap-3 overflow-hidden rounded-lg px-2.5 sm:min-h-10";
+        const cls = "block min-h-11 rounded-lg px-2.5 py-2 sm:min-h-10";
         return (
           <li key={i.key}>
             {i.href ? (
@@ -1008,9 +1015,12 @@ export function DataTable<T>({
                     <td
                       key={c.key}
                       id={href && c === primary ? `${uid}-r${r}` : undefined}
+                      /* ما يُقرأ بلا تسمية (تاريخٌ، شارة — `meta`) لا يلتفّ: «3 ديسمبر» فوق «2026» كان يضاعف ارتفاعَ كلّ
+                         صفّ والجدولُ نصفُه فراغ. والمبلغُ لا مسافة فيه فلا يلتفّ أصلاً، وتحته ملاحظةٌ تلتفّ؛ والنصُّ
+                         يلتفّ كما كان — منعُه كلَّه فاض بجداول الحاسوب الصغير (١٠٢٤). */
                       className={`border-b border-line-soft px-3.5 py-3 align-middle group-last:border-b-0 ${
                         c.numeric ? "nums-col" : c.align === "end" ? "text-end" : "text-start"
-                      } ${c.secondary ? "hidden @4xl:table-cell" : ""} ${c.reveal ? "row-reveal" : ""} ${href ? "relative" : ""}`}
+                      } ${c.meta && !c.wrap ? "@4xl:whitespace-nowrap" : ""} ${c.secondary ? "hidden @4xl:table-cell" : ""} ${c.reveal ? "row-reveal" : ""} ${href ? "relative" : ""}`}
                     >
                       {/*
                         رابطُ الصفّ طبقةٌ في **كلّ خانة**، والخانةُ حاويتُها — لا طبقةٌ واحدةٌ حاويتُها الصفّ.

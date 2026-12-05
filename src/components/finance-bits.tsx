@@ -1,8 +1,9 @@
-import Link from "next/link";
 import { CircleHelp } from "lucide-react";
 import { Money } from "./money";
 import { LinkTabs } from "./ui";
+import { ColumnChart, type ChartPoint } from "./column-chart";
 import { formatShare } from "@/lib/finance/format";
+import { formatSignedRiyalsDisplay } from "@/lib/money";
 import { formatMonth } from "@/lib/riyadh-time";
 import { T } from "@/components/i18n/t";
 
@@ -45,70 +46,39 @@ export interface TrendMonth {
 }
 
 /**
- * الأشهرُ جنباً إلى جنب: الإيراد، وما خرج (تكلفةٌ ومصروفات)، وما بقي — على محورٍ واحد،
- * والقيمُ مكتوبةٌ بجانب أشرطتها. والشهرُ الناقص شريطُ ربحه مخطَّط واسمُه بجانبه: لا يُقرأ
- * «قبل الإيجار» كما يُقرأ «صافٍ». والألوانُ من هويّة النظام لا من ألوان الحكم.
+ * الأشهرُ جنباً إلى جنب: الإيرادُ وما خرج (تكلفةٌ ومصروفات) عمودين لكلّ شهر على محورٍ واحد، والربحُ
+ * وهامشُه في تلميح الشهر. كانت ثلاثةَ أشرطةٍ أفقيّة لكلّ شهر وأرقامُها في عمودٍ بعيد — ١٤٠٠ بكسل لثمانية
+ * أشهر. والشهرُ الناقص (لم ينتهِ أو ينقصه بند) باهتٌ مخطّط، وسببُه في تلميحه.
  */
 export function ProfitTrend({ months, active, hrefOf }: { months: readonly TrendMonth[]; active: string | null; hrefOf: (month: string) => string }) {
-  const max = Math.max(1, ...months.flatMap((m) => [m.revenueMinor ?? 0, m.costsMinor ?? 0, Math.abs(m.profitMinor ?? 0)]));
-  const width = (v: number | null) => (v === null ? "0%" : `${Math.max(v !== 0 ? 1.5 : 0, (Math.abs(v) / max) * 100)}%`);
-  const HATCH = "bg-[repeating-linear-gradient(135deg,transparent_0_3px,var(--raised)_3px_5px)]";
+  const points: ChartPoint[] = [...months].sort((a, b) => a.month.localeCompare(b.month)).map((m) => ({
+    key: m.month,
+    label: shortMonth(m.month),
+    title: formatMonth(m.month),
+    values: [m.revenueMinor, m.costsMinor],
+    href: hrefOf(m.month),
+    faded: !m.complete,
+    note: m.note ?? (m.complete ? undefined : "ينقصه بند، فليس صافياً بعد"),
+    extra: [
+      { label: m.profitLabel, value: m.profitMinor === null ? "غير معروف" : formatSignedRiyalsDisplay(m.profitMinor) },
+      ...(m.marginBp !== null ? [{ label: "الهامش", value: formatShare(m.marginBp) }] : []),
+    ],
+  }));
   return (
-    <div className="rounded-2xl border border-line bg-raised p-4 shadow-raised sm:p-5">
-      <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] font-bold text-ink-soft">
-        <span className="flex items-center gap-1.5"><T s="{0} الإيراد" a={[<span key="0" aria-hidden className="h-2.5 w-2.5 rounded-sm bg-accent" />]} /></span>
-        <span className="flex items-center gap-1.5"><T s="{0} التكلفة والمصروفات" a={[<span key="0" aria-hidden className="h-2.5 w-2.5 rounded-sm bg-sand" />]} /></span>
-        <span className="flex items-center gap-1.5"><T s="{0} الربح" a={[<span key="0" aria-hidden className="h-2.5 w-2.5 rounded-sm bg-plum" />]} /></span>
-        <span className="flex items-center gap-1.5"><T s="{0} ربح ناقص (ينقصه بند)" a={[<span key="0" aria-hidden className={`h-2.5 w-2.5 rounded-sm bg-plum ${HATCH}`} />]} /></span>
-      </div>
-      <ol className="space-y-1">
-        {months.map((m) => {
-          const on = active === m.month;
-          return (
-            <li key={m.month}>
-              <Link
-                href={hrefOf(m.month)}
-                scroll={false}
-                aria-current={on ? "true" : undefined}
-                className={`grid grid-cols-[5.5rem_minmax(0,1fr)] items-center gap-x-3 gap-y-1 rounded-xl px-2 py-2.5 transition-colors hover:bg-hover sm:grid-cols-[7rem_minmax(0,1fr)] ${on ? "bg-accent-soft/60 ring-1 ring-accent-line" : ""}`}
-              >
-                <span className="min-w-0">
-                  <span className="block text-[13px] font-bold">{formatMonth(m.month)}</span>
-                  {m.note && <span className="block text-[10px] font-bold text-warn">{m.note}</span>}
-                </span>
-                <span className="min-w-0 space-y-1.5">
-                  <TrendBar tone="bg-accent" width={width(m.revenueMinor)} label="الإيراد" minor={m.revenueMinor} />
-                  <TrendBar tone="bg-sand" width={width(m.costsMinor)} label="التكلفة والمصروفات" minor={m.costsMinor} />
-                  <TrendBar
-                    tone={`bg-plum ${m.complete ? "" : HATCH}`}
-                    width={width(m.profitMinor)}
-                    label={m.profitLabel}
-                    minor={m.profitMinor}
-                    suffix={m.marginBp !== null ? formatShare(m.marginBp) : undefined}
-                    showLabel
-                  />
-                </span>
-              </Link>
-            </li>
-          );
-        })}
-      </ol>
-    </div>
+    <ColumnChart
+      points={points}
+      series={[{ name: "الإيراد" }, { name: "التكلفة والمصروفات" }]}
+      unit="money"
+      label="الإيراد والتكلفة شهراً بشهر"
+      active={active}
+      height={200}
+      legendExtra={<span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-[3px] bg-chart-1 opacity-45 bg-[repeating-linear-gradient(135deg,transparent_0_3px,var(--raised)_3px_5px)]" />شهر ناقص</span>}
+      summary={<T s="مرّر على أي شهر لترى ربحه وهامشه، واضغطه لتفتحه." />}
+    />
   );
 }
 
-function TrendBar({ tone, width, label, minor, suffix, showLabel = false }: { tone: string; width: string; label: string; minor: number | null; suffix?: string; showLabel?: boolean }) {
-  return (
-    <span className="flex items-center gap-2">
-      <span className="h-2.5 min-w-0 flex-1 overflow-hidden rounded-full bg-sunken">
-        <span aria-hidden className={`block h-full rounded-full ${tone}`} style={{ width }} />
-      </span>
-      <span className="w-[9.5rem] shrink-0 text-end text-[11px] leading-tight sm:w-[13rem]">
-        <span className="sr-only">{label}: </span>
-        {minor === null ? <span className="text-muted">غير معروف</span> : <span className="font-bold"><Money minor={minor} signed /></span>}
-        {suffix && <span className="ms-1 text-muted">{suffix}</span>}
-        {showLabel && <span className="block text-[10px] text-muted">{label}</span>}
-      </span>
-    </span>
-  );
+/** «نوفمبر» — اسمُ الشهر بلا سنته: تسميةُ عمود. */
+export function shortMonth(m: string): string {
+  return formatMonth(m).replace(/\s+\d{4}$/, "");
 }

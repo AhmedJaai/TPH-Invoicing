@@ -559,12 +559,10 @@ export default async function SuppliersPage({
           }
         >
           {findings.length === 0 ? (
-            <EmptyState
-              compact
-              icon={Sparkles}
-              title="لا توجد اقتراحات تنتظر قرارك."
-              hint="شغّل التحليل على المورّدين الذين بينك وبينهم رصيد. يقارن فواتيرهم بدفعاتهم وكشوفهم ويقترح التصحيحات، ولا يُسجَّل شيء حتى تعتمده."
-            />
+            /* سطرٌ لا صندوقٌ بأيقونةٍ وفقرتين: لا شيء ينتظر، والزرُّ بجانب العنوان */
+            <p className="rounded-xl border border-dashed border-line px-4 py-3 text-xs text-muted">
+              لا توجد اقتراحات تنتظر قرارك. «حلّل» يقارن فواتير المورّدين بدفعاتهم وكشوفهم، ولا يُسجَّل شيء حتى تعتمده.
+            </p>
           ) : (
             <FindingsList findings={findings} canApprove={can(user.role, "payment:approve")} showSupplier collapseAfter={3} />
           )}

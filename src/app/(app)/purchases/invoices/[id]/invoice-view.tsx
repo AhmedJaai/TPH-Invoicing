@@ -602,28 +602,37 @@ export async function InvoiceView({
                 </div>
               </div>
 
+              {/* كلُّها جيّدة: سطرٌ واحد — ستّةُ أشرطةٍ خضراءَ متطابقة لا تقول أكثر من «القراءة جيّدة».
+                  والضعيفُ وحده يُسمّى بشريطه، فيُرى أين يُنظر في الورقة. */}
               <div className="p-4">
-                <p className="mb-2.5 text-[11px] font-bold text-muted">درجة الثقة في كل حقل</p>
                 {confidence.length === 0 ? (
                   <p className="text-xs text-muted">لم تُحفظ درجة الثقة لهذه القراءة.</p>
+                ) : confidence.every(([, v]) => v >= LOW_CONFIDENCE) ? (
+                  <p className="flex items-center gap-1.5 text-xs font-bold text-ok">
+                    <CircleCheck className="h-3.5 w-3.5" strokeWidth={2.25} aria-hidden />
+                    <T s="القراءة جيدة في الحقول كلها ({0})" a={[confidence.map(([k]) => FIELD_LABEL[k] ?? k).join("، ")]} />
+                  </p>
                 ) : (
-                  <ul className="space-y-2.5">
-                    {confidence.map(([k, v]) => {
-                      const low = v < LOW_CONFIDENCE;
-                      return (
+                  <>
+                    <p className="mb-2.5 text-[11px] font-bold text-muted">حقول قراءتها ضعيفة، فقارنها بالورقة</p>
+                    <ul className="space-y-2.5">
+                      {confidence.filter(([, v]) => v < LOW_CONFIDENCE).map(([k, v]) => (
                         <li key={k}>
                           <div className="mb-1 flex items-center justify-between gap-2 text-xs">
                             <span>{FIELD_LABEL[k] ?? k}</span>
-                            <span className={`inline-flex items-center gap-1 text-[11px] font-bold ${low ? "text-warn" : "text-ok"}`}>
-                              {low ? <TriangleAlert className="h-3 w-3" strokeWidth={2.25} aria-hidden /> : <CircleCheck className="h-3 w-3" strokeWidth={2.25} aria-hidden />}
-                              {low ? "ضعيفة" : "جيدة"}
+                            <span className="inline-flex items-center gap-1 text-[11px] font-bold text-warn">
+                              <TriangleAlert className="h-3 w-3" strokeWidth={2.25} aria-hidden />
+                              ضعيفة
                             </span>
                           </div>
-                          <Meter value={Math.round(v * 100)} max={100} tone={low ? "warn" : "ok"} label={`ثقة ${FIELD_LABEL[k] ?? k}`} />
+                          <Meter value={Math.round(v * 100)} max={100} tone="warn" label={`ثقة ${FIELD_LABEL[k] ?? k}`} />
                         </li>
-                      );
-                    })}
-                  </ul>
+                      ))}
+                    </ul>
+                    <p className="mt-2.5 text-[11px] text-muted">
+                      <T s="والباقي جيد: {0}." a={[confidence.filter(([, v]) => v >= LOW_CONFIDENCE).map(([k]) => FIELD_LABEL[k] ?? k).join("، ") || "لا شيء"]} />
+                    </p>
+                  </>
                 )}
               </div>
 

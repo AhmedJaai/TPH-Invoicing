@@ -59,6 +59,11 @@
   --plum-bg: #f6e8f3;
   --sand: #7a5a1e;
   --sand-bg: #f4ecda;
+  /* ألوانُ الرسم — للتمييز بين سلسلتين لا للحال (صالحٌ لعمى الألوان: validate_palette، ΔE ‎21.8‎).
+     الأوّلُ زيتونُ العلامة (خافتُ الصبغة عمداً، ومعه مفتاحٌ وتلميح)، والثاني كهرمانٌ أفتح منه. */
+  --chart-1: #5a5444;
+  --chart-2: #c08a2c;
+  --chart-grid: #ece8df;
 
   /* الإطار: شريطٌ جانبيّ بلون العلامة */
   --frame: #5a5444;            /* الإطارُ بلون العلامة */
@@ -152,6 +157,9 @@
     --plum-bg: #2b1227;
     --sand: #e3c27e;
     --sand-bg: #2a2212;
+    --chart-1: #c2b68c;
+    --chart-2: #cf7a22;
+    --chart-grid: #26231f;
 
     --frame: #1f1d17;
     --frame-raised: #2c2921;
@@ -206,6 +214,9 @@
   --plum-bg: #2b1227;
   --sand: #e3c27e;
   --sand-bg: #2a2212;
+  --chart-1: #c2b68c;
+  --chart-2: #cf7a22;
+  --chart-grid: #26231f;
 
   --frame: #1f1d17;
   --frame-raised: #2c2921;
@@ -264,6 +275,9 @@
   --color-plum-bg: var(--plum-bg);
   --color-sand: var(--sand);
   --color-sand-bg: var(--sand-bg);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-grid: var(--chart-grid);
 
   --color-frame: var(--frame);
   --color-frame-raised: var(--frame-raised);

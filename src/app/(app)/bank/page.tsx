@@ -16,7 +16,7 @@ import { can } from "@/lib/permissions";
 import { seesSalaries } from "@/lib/payroll/visibility";
 import { PageShell } from "@/components/page-shell";
 import { Money } from "@/components/money";
-import { Badge, DataTable, EmptyState, LinkButton, LinkTabs, NoAccess, Section, buttonClass } from "@/components/ui";
+import { Badge, DataTable, EmptyState, Fold, LinkButton, LinkTabs, NoAccess, Section, buttonClass } from "@/components/ui";
 import { CategoryBadge, DirectionIcon } from "@/components/bank-bits";
 import { txHref } from "@/lib/inspector";
 import { BankImport } from "@/components/bank-import";
@@ -178,7 +178,14 @@ export default async function BankPage({
             </div>
           )}
 
-          {/* ── ما ينتظر قرارك ── */}
+          {/* ── ما ينتظر قرارك — وحين لا شيء: سطرٌ واحد لا صندوقٌ أخضرُ بفقرتين ── */}
+          {queue.groups.length + held.length + handLinks.length + areaWork.length === 0 ? (
+            <p className="mt-6 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-soft">
+              <CircleCheck className="h-4 w-4 shrink-0 text-ok" strokeWidth={2} aria-hidden />
+              <span className="font-bold text-ok">لا حركات تنتظر التصنيف{coverage.lastDay ? <> <T s="حتى {0}" a={[<bdi key="0">{formatDay(coverage.lastDay)}</bdi>]} /></> : null}.</span>
+              <Link href="/attention" className="font-bold text-accent hover:underline">حوالات تنتظر فواتيرها في «يحتاج قرارك» ←</Link>
+            </p>
+          ) : (
           <Section
             id="queue"
             title="ما ينتظر قرارك"
@@ -207,21 +214,12 @@ export default async function BankPage({
               </div>
             )}
             <BankHeldRows rows={held} canEdit={canEdit} />
-            {queue.groups.length > 0 ? (
+            {queue.groups.length > 0 && (
               <ReconcileQueue groups={queue.groups} suppliers={queue.suppliers} canApprove={canApprove} canEdit={canEdit} />
-            ) : (
-              <div className="flex flex-wrap items-center gap-3 rounded-xl border border-ok/25 bg-ok-bg px-5 py-4">
-                <CircleCheck className="h-6 w-6 shrink-0 text-ok" strokeWidth={2} aria-hidden />
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm font-bold text-ok">لا توجد في الكشف حركات تنتظر التصنيف.</p>
-                  <p className="mt-0.5 text-xs text-ink-soft">
-                    <T s="صُنّفت كل الحركات المستوردة{0}{1} أما حوالات المورّدين التي تنتظر فواتيرها فتجدها في «يحتاج قرارك»." a={[coverage.lastDay ? <Fragment key="0"> <T s=" حتى {0}" a={[<bdi key="0">{formatDay(coverage.lastDay)}</bdi>]} /></Fragment> : null, stale ? "، وما بعد ذلك لم يُستورد بعد." : "."]} /></p>
-                </div>
-                <Link href="/attention" className="inline-flex min-h-11 items-center gap-1 text-xs font-bold text-accent hover:underline sm:min-h-0">
-                  <T s="افتح «يحتاج قرارك» {0}" a={[<ArrowLeft key="0" className="h-3.5 w-3.5" strokeWidth={2} aria-hidden />]} /></Link>
-              </div>
             )}
           </Section>
+
+          )}
 
           {/* ── السجلّ ── */}
           <Section
@@ -354,17 +352,20 @@ export default async function BankPage({
         </>
       )}
 
-      {/* ── الاستيراد — `#import` مرساةٌ تهبط إليها روابطُ الرئيسية ولوحة الأوامر ── */}
-      <Section
+      {/* ── الاستيراد — `#import` مرساةٌ تهبط إليها روابطُ الرئيسية ولوحة الأوامر وزرُّ الرأس، فتفتحه (`HashScroll`).
+          مطويٌّ ما دام للكشف حركات: كان منطقةَ إفلاتٍ بارتفاع ثلاثمئة بكسل تحت السجلّ في كلّ زيارة،
+          والاستيرادُ مرّةً في الأسبوع. ومفتوحٌ حين لا كشف بعد — هو العملُ الوحيد هنا. ── */}
+      <Fold
         id="import"
-        title="استيراد كشف"
-        icon={Upload}
-        hint="لا يُستورد الملف نفسه مرتين، فتُسجَّل الحركات الجديدة فقط، وستظهر لك معاينة قبل الحفظ."
+        open={empty}
+        className="mt-8"
+        summary={<span className="inline-flex items-center gap-2 font-bold"><Upload className="h-4 w-4 text-ink-soft" strokeWidth={2} aria-hidden />استيراد كشف</span>}
+        aside={<span className="hidden text-[11px] text-muted sm:inline">لا يُستورد الملف نفسه مرتين، وتُعاين الحركات قبل الحفظ</span>}
       >
         {canEdit
           ? <BankImport openInvoiceCount={coverage.openInvoices} suppliers={queue.suppliers} />
           : <EmptyState compact title="ليست لديك صلاحية استيراد الكشف." hint="اطلب من مالك الحساب أن يستورده بنفسه أو أن يمنحك الصلاحية." />}
-      </Section>
+      </Fold>
     </PageShell>
   );
 }

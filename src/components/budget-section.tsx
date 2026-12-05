@@ -1,5 +1,5 @@
 import { PiggyBank } from "lucide-react";
-import { Badge, Meter, Section, EmptyState, type Tone } from "@/components/ui";
+import { Badge, Fold, Meter, Section, type Tone } from "@/components/ui";
 import { Money } from "@/components/money";
 import { BudgetEditor } from "@/components/budget-editor";
 import { T } from "@/components/i18n/t";
@@ -21,6 +21,20 @@ const STATE: Record<BudgetState, { label: string; tone: Tone }> = {
  */
 export async function BudgetSection({ month, canEdit }: { month: string; canEdit: boolean }) {
   const v = await loadBudgetView(month);
+  /*
+    بلا ميزانيةٍ مكتوبة: سطرٌ واحد يُفتح منه المحرّر — كان صندوقاً فارغاً بأيقونةٍ وفقرتين ورابطاً تحته
+    في كلّ زيارةٍ لصفحة الربح. ومن لا يملك الكتابة لا يرى شيئاً: لا جواب هنا ولا فعل.
+  */
+  if (v.lines.length === 0) {
+    if (!canEdit) return null;
+    return (
+      <Section id="budget" title="الميزانية" icon={PiggyBank}>
+        <Fold summary={<span className="font-medium text-ink-soft">لا ميزانية مكتوبة لهذا الشهر. اكتب لكل باب حداً ليظهر ما صُرف مقابله، ويصلك تنبيه حين يتجاوزه.</span>}>
+          <BudgetEditor fromMonth={month} fromLabel={formatMonth(month)} lines={BUDGET_LINES.map((l) => ({ line: l, label: budgetLabel(l), currentMinor: v.current[l] ?? null }))} />
+        </Fold>
+      </Section>
+    );
+  }
   const editor = canEdit ? (
     /* مطويٌّ دائماً: ثمانيةُ حقولٍ فارغة في كلّ زيارةٍ لصفحة الربح ضجيجٌ لمن لم يقرّر ميزانية */
     <details className="mt-4 group">
@@ -36,9 +50,6 @@ export async function BudgetSection({ month, canEdit }: { month: string; canEdit
   return (
     <Section id="budget" title={`الميزانية — ${formatMonth(month)}`} icon={PiggyBank}
       hint={v.open ? "ما صُرف حتى اليوم مقابل ما كتبته لكل باب. وفي الشهر الجاري يُقاس بحصة ما مضى من الشهر." : "ما صُرف في الشهر مقابل ما كتبته لكل باب."}>
-      {v.lines.length === 0 ? (
-        <EmptyState compact icon={PiggyBank} title="لا ميزانية مكتوبة لهذا الشهر." hint="اكتب لكل باب حداً شهرياً، كتكلفة المبيعات والرواتب والإيجار، ليظهر هنا ما صُرف مقابله، ويصلك تنبيه حين يتجاوزه." />
-      ) : (
         <ul className="grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-2">
           {v.lines.map((l) => {
             const s = STATE[l.state];
@@ -65,7 +76,6 @@ export async function BudgetSection({ month, canEdit }: { month: string; canEdit
             );
           })}
         </ul>
-      )}
       {editor}
     </Section>
   );
