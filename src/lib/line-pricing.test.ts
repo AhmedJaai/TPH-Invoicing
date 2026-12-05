@@ -216,3 +216,13 @@ describe("الخصمُ الحقيقيّ عند مورّدٍ معروف السع�
     expect(line).toMatchObject({ qtyText: "4", effectiveUnitMinor: 5_000, basis: "DISCOUNTED" });
   });
 });
+
+describe("سعرُ وحدةٍ بثلاث خانات", () => {
+  it("لا يخلط أساسَ البنود: كلُّها تُقيَّد صافيةً ويساوي مجموعُها الصافي", () => {
+    const lines = resolveReadLines([
+      { description: "حليب جوز الهند", quantity: "1", unitPrice: "169.57", lineTotal: "195.01" },
+      { description: "شراب خوخ", quantity: "1", unitPrice: "286.957", lineTotal: "330.00" },
+    ], 45653);
+    expect(lines.map((l) => l.netTotalMinor)).toEqual([16957, 28696]);
+  });
+});

@@ -226,13 +226,25 @@ export function reconcileInvoiceLines<T extends LineToReconcile>(
  * أرقامُ خانة سعر الوحدة. رقمٌ واحد سعرٌ واحد؛ و«54.60 / 9.10» سعران — للكرتون وللحبّة —
  * يُقبلان إن كان الأكبرُ مضاعفاً صحيحاً للأصغر (حبّاتُ الكرتون). وما سوى ذلك لا يُقرأ.
  */
+/**
+ * سعرُ الوحدة قد يُطبع بثلاث خاناتٍ («286.957» = 330 ÷ 1.15) — ليس مبلغاً يُدفَع فيُقرَّب
+ * إلى الهللة. كان `parseRiyals` يردّه فيُبنى البندُ من مجموعه **الشامل للضريبة** وجيرانُه
+ * صافون: بنودٌ بأساسين في فاتورةٍ واحدة (مختبرات القهوة، ديسمبر ٢٠٢٦).
+ */
+function parseUnitPrice(raw: string): number | null {
+  const strict = parseRiyals(raw);
+  if (strict !== null) return strict;
+  const three = latinDigits(raw).replace(/٫/g, ".").trim().match(/^(\d{1,7})\.(\d{3})$/);
+  return three ? Math.round(Number(three[1] + three[2]) / 10) : null;
+}
+
 export function unitPriceCandidates(raw: string | null | undefined): number[] {
   if (!raw || !raw.trim()) return [];
-  const one = parseRiyals(raw);
+  const one = parseUnitPrice(raw);
   if (one !== null) return [one];
   const parts = latinDigits(raw).replace(/٫/g, ".").match(/\d[\d,٬]*(?:\.\d{1,3})?/g) ?? [];
   if (parts.length !== 2) return [];
-  const prices = parts.map((p) => parseRiyals(p));
+  const prices = parts.map((p) => parseUnitPrice(p));
   if (prices.some((p) => p === null || p <= 0)) return [];
   const [hi, lo] = (prices as number[]).sort((a, b) => b - a);
   return hi % lo === 0 && hi / lo >= 2 ? [hi, lo] : [];
