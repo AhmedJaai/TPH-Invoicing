@@ -120,5 +120,6 @@
   "119_payroll_overtime_days.sql": "af472e1ec831b2af7b38a6399cedaecff313af17e8078d74d691fba3f33a7a80",
   "120_payroll_attendance_waiver.sql": "b851a6653b0c21537c8753c3405e41e99aa74adfe309affdd987874293464a51",
   "121_customer_refund_category.sql": "068fc892a28801a2332ce6a0b259d8cd9a73203d4f38bac5427b0b4cfeea9439",
-  "122_vat_corrections.sql": "4fdfebfdd9a30807a420fde182c5ce1acb47154d9288e18cd6f6a52ab24b79a2"
+  "122_vat_corrections.sql": "4fdfebfdd9a30807a420fde182c5ce1acb47154d9288e18cd6f6a52ab24b79a2",
+  "123_employee_tracks_attendance.sql": "8c55955dde5165c5c54346f4e3e7beb5aac411f7b3a57acac194e5b334819428"
 }

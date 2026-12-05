@@ -30,7 +30,7 @@ export default async function EmployeesPage() {
   const [list, payees] = await Promise.all([loadEmployees(), loadBankPayees()]);
   const working = list.filter((e) => activeIn(e, month) || e.hiredOn.slice(0, 7) > month);
   const left = list.filter((e) => !working.includes(e));
-  const unset = working.filter((e) => e.kind === "MONTHLY" && !e.shiftStart).map((e) => e.name);
+  const unset = working.filter((e) => e.kind === "MONTHLY" && e.tracksAttendance && !e.shiftStart).map((e) => e.name);
 
   const columns: Column<EmployeeView>[] = [
     {

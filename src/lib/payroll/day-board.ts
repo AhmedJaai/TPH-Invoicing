@@ -16,6 +16,8 @@ export interface BoardEmployee extends BaseShift {
   leftOn: string | null;
   lateGraceMinutes: number;
   hasCheckinLink: boolean;
+  /** يسجّل حضوراً (123) — وإلّا لا يظهر في اللوح أبداً. */
+  tracksAttendance: boolean;
   shiftRules: ShiftRule[];
 }
 
@@ -71,6 +73,8 @@ export interface DayBoard<E extends BoardEmployee, C extends BoardCheckin> {
   rows: BoardRow<E, C>[];
   /** في راحةٍ أو بلا دوامٍ في هذا اليوم، ولا شيء له فيه — يُذكرون سطراً لا صفوفاً. */
   resting: E[];
+  /** في إجازةٍ مسجّلة يومَها — ليس مفترضاً أن يداوم، فسطرٌ لا صفّ. */
+  onLeave: E[];
   counts: { scheduled: number; in: number; missing: number; notStarted: number; absent: number; leave: number; noLink: number; late: number };
 }
 
@@ -103,6 +107,7 @@ export function buildDayBoard<E extends BoardEmployee, C extends BoardCheckin>(i
   const { day, today, clock } = input;
   const rows: BoardRow<E, C>[] = [];
   const resting: E[] = [];
+  const onLeave: E[] = [];
   for (const employee of input.employees) {
     if (!employedOn(employee, day)) continue;
     const mine = input.checkins.filter((c) => c.employeeId === employee.id && c.review !== "REJECTED");
@@ -114,7 +119,15 @@ export function buildDayBoard<E extends BoardEmployee, C extends BoardCheckin>(i
     const scheduled = scheduledOn(employee.kind, shift);
     const ins = mine.filter((c) => c.kind === "IN");
     const outs = mine.filter((c) => c.kind === "OUT");
-    if (!scheduled && ins.length === 0 && outs.length === 0 && status.length === 0) {
+    const active = ins.length > 0 || outs.length > 0;
+    /* لا يسجّل حضوراً (وقتُه غيرُ ثابت): لا صفَّ ولا سطر */
+    if (!employee.tracksAttendance) continue;
+    /* الإجازةُ يومٌ ليس مفترضاً أن يداوم فيه — إلّا إن جاء فيُعرض ليُرى */
+    if (!active && status.some((s) => s.kind === "LEAVE")) {
+      onLeave.push(employee);
+      continue;
+    }
+    if (!scheduled && !active && status.length === 0) {
       resting.push(employee);
       continue;
     }
@@ -135,11 +148,11 @@ export function buildDayBoard<E extends BoardEmployee, C extends BoardCheckin>(i
   rows.sort((a, b) => key(a) - key(b) || a.employee.name.localeCompare(b.employee.name, "ar"));
   const count = (s: BoardState) => rows.filter((r) => r.state === s).length;
   return {
-    day, rows, resting,
+    day, rows, resting, onLeave,
     counts: {
       scheduled: rows.filter((r) => r.scheduled).length,
       in: count("IN"), missing: count("MISSING"), notStarted: count("NOT_STARTED"),
-      absent: count("ABSENT"), leave: count("LEAVE"), noLink: count("NO_LINK"),
+      absent: count("ABSENT"), leave: onLeave.length, noLink: count("NO_LINK"),
       late: rows.filter((r) => r.status.some((s) => s.kind === "LATE")).length,
     },
   };

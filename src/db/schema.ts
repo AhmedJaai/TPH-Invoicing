@@ -2593,6 +2593,8 @@ export const employees = pgTable("employees", {
   invoicesSince: timestamp("invoices_since", { withTimezone: true }),
   /** يُدخل جردَ السبت من رابطه (102) — عدٌّ لا تعديلُ جردٍ قديم. */
   canCountInventory: boolean("can_count_inventory").notNull().default(false),
+  /** يسجّل حضوراً (123) — `false`: وقتُه غيرُ ثابت، فلا يظهر في لوح الحضور ولا يُحسب له تأخيرٌ من تسجيل. */
+  tracksAttendance: boolean("tracks_attendance").notNull().default(true),
   note: text("note"),
   createdById: text("created_by_id").references(() => users.id),
   createdAt: now(),

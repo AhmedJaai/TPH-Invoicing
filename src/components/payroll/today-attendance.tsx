@@ -24,7 +24,7 @@ export async function TodayAttendance() {
   const today = todayInRiyadh();
   const board = await loadDayBoard(today);
   /* لا موظّفين أصلاً: لا بطاقة — لا يُقال «لم يحضر أحد» وليس في المقهى أحد */
-  if (board.rows.length === 0 && board.resting.length === 0) return null;
+  if (board.rows.length === 0 && board.resting.length === 0 && board.onLeave.length === 0) return null;
   const { counts } = board;
   const hint = counts.scheduled === 0 ? "لا أحد في دوامه اليوم بحسب جدول الدوام."
     : `${presentLine(counts.in, counts.scheduled)}${counts.missing > 0 ? ` · ${countNoun(counts.missing, EMPLOYEE)} ${counts.missing === 1 ? "لم يسجّل" : counts.missing === 2 ? "لم يسجّلا" : "لم يسجّلوا"}` : ""}.`;
@@ -56,6 +56,9 @@ export async function TodayAttendance() {
             );
           })}
         </ul>
+      )}
+      {board.onLeave.length > 0 && (
+        <p className="mt-2 text-xs text-muted">في إجازة: {board.onLeave.map((e) => e.name).join("، ")}.</p>
       )}
       {board.resting.length > 0 && (
         <p className="mt-2 text-xs text-muted">في راحته اليوم: {board.resting.map((e) => e.name).join("، ")}.</p>

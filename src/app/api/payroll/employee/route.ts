@@ -7,7 +7,7 @@ import { readJson } from "@/lib/request-body";
 import { Amount, Day, Id, Month, positiveMinor } from "@/lib/payroll/request";
 import { failWith, guard } from "@/services/guard";
 import {
-  deleteEmployee, issueCheckinLink, PayrollRefused, removeRate, revokeCheckinLink, removeDayShift, removeShiftPlan, setInvoiceReceiver, saveEmployee, saveShift, setDayShift, setRate,
+  deleteEmployee, issueCheckinLink, PayrollRefused, removeRate, revokeCheckinLink, removeDayShift, removeShiftPlan, setInvoiceReceiver, setTracksAttendance, saveEmployee, saveShift, setDayShift, setRate,
 } from "@/services/payroll.service";
 import { shiftLength, WEEKDAY_LABEL } from "@/lib/payroll/attendance";
 import { countNoun, DAY } from "@/lib/arabic";
@@ -47,6 +47,7 @@ const Body = z.discriminatedUnion("action", [
   z.object({ action: z.literal("link-issue"), id: Id }).strict(),
   z.object({ action: z.literal("link-revoke"), id: Id }).strict(),
   z.object({ action: z.literal("invoice-receiver"), id: Id, on: z.boolean() }).strict(),
+  z.object({ action: z.literal("tracks-attendance"), id: Id, on: z.boolean() }).strict(),
   z.object({ action: z.literal("delete"), id: Id }).strict(),
   /* جدولُ الدوام: من كم إلى كم، والسماح، وأيّامُ الراحة — لموظّفٍ واحد */
   z.object({
@@ -110,6 +111,10 @@ export async function POST(request: Request) {
     if (b.action === "invoice-receiver") {
       const done = await setInvoiceReceiver(b.id, b.on, user.id);
       return NextResponse.json({ ok: true, message: !done ? "لا تغيير" : b.on ? "تصله كل فاتورة يصوّرها الفريق، ويُنبَّه بها" : "لم تعد تصله الفواتير" });
+    }
+    if (b.action === "tracks-attendance") {
+      const done = await setTracksAttendance(b.id, b.on, user.id);
+      return NextResponse.json({ ok: true, message: !done ? "لا تغيير" : b.on ? "صار يظهر في الحضور" : "لم يعد يظهر في الحضور، ولا يُحسب له تأخير" });
     }
     if (b.action === "link-revoke") {
       const done = await revokeCheckinLink(b.id, user.id);

@@ -107,7 +107,7 @@ export default async function AttendancePage({ searchParams }: { searchParams: P
     .filter((d) => d.kind !== "LEAVE")
     .sort((a, b) => b.day.localeCompare(a.day) || (a.employeeName ?? "").localeCompare(b.employeeName ?? ""));
   const deductedMinor = deductions.reduce<number | null>((sum, d) => (sum === null || d.wageMinor === null ? null : sum + d.wageMinor + (d.penalty?.amountMinor ?? 0)), 0);
-  const noShift = working.filter((e) => e.kind === "MONTHLY" && !e.shiftStart).length;
+  const noShift = working.filter((e) => e.kind === "MONTHLY" && e.tracksAttendance && !e.shiftStart).length;
 
   return (
     <PageShell user={user} title="الحضور" intro="يسجّل كل موظف حضوره وانصرافه من تطبيق TPH Team على جواله. يُتحقق من موقعه عند المقهى أو من شبكته، ويُحسب التأخير وخصمه وحده من وقت دوامه.">
@@ -132,8 +132,11 @@ export default async function AttendancePage({ searchParams }: { searchParams: P
           missing.length > 0 ? `${countNoun(missing.length, EMPLOYEE)} ${missing.length === 1 ? "لم يسجّل" : missing.length === 2 ? "لم يسجّلا" : "لم يسجّلوا"} حضوراً. إن غاب أحدهم فاضغط «غائب» ليُخصم يومه، أو «إجازة» فلا يُخصم.` : null,
         ].filter(Boolean).join(" ") || undefined}>
         {board.length === 0
-          ? <EmptyState icon={Users} title={dayBoard.resting.length > 0 ? "لا أحد في دوامه هذا اليوم." : "لا موظفين يعملون في هذا اليوم."} hint={dayBoard.resting.length > 0 ? "كلُّهم في راحتهم بحسب جدول الدوام." : "أضف الموظفين وأوقات دوامهم أولاً، فيظهر هنا حضورُ كلٍّ منهم."} action={<LinkButton href="/payroll/employees#shifts" size="sm">جدول الدوام</LinkButton>} />
+          ? <EmptyState icon={Users} title={dayBoard.resting.length + dayBoard.onLeave.length > 0 ? "لا أحد في دوامه هذا اليوم." : "لا موظفين يعملون في هذا اليوم."} hint={dayBoard.resting.length + dayBoard.onLeave.length > 0 ? "كلُّهم في راحتهم أو إجازتهم." : "أضف الموظفين وأوقات دوامهم أولاً، فيظهر هنا حضورُ كلٍّ منهم."} action={<LinkButton href="/payroll/employees#shifts" size="sm">جدول الدوام</LinkButton>} />
           : <DataTable columns={columns} rows={board} keyOf={(b) => b.employee.id} hrefOf={(b) => `/payroll/employee/${b.employee.id}?month=${month}`} />}
+        {dayBoard.onLeave.length > 0 && (
+          <p className="mt-2 text-xs text-muted">في إجازة: {dayBoard.onLeave.map((e) => e.name).join("، ")}.</p>
+        )}
         {board.length > 0 && dayBoard.resting.length > 0 && (
           <p className="mt-2 text-xs text-muted">
             ليس في دوامه {day === today ? "اليوم" : "يومها"}: {dayBoard.resting.map((e) => e.name).join("، ")}. <Link href="/payroll/employees#shifts" className="underline">جدول الدوام</Link>

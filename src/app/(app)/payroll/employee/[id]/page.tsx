@@ -441,7 +441,7 @@ export default async function EmployeePage({ params, searchParams }: { params: P
 
       <Section id="checkin" title="تطبيق TPH Team" icon={CalendarClock} hint="رابط خاص به يثبّته على شاشة جواله: منه يسجّل حضوره وانصرافه (ويُقرأ موقعه ليُعرف أنه في المقهى)، ويصوّر الفواتير، ويرسل لك اقتراحاته أو شكواه.">
         <p className="mb-3 text-xs text-ink-soft">
-          {employee.shiftStart ? <>دوامه <span className="nums font-bold">{shiftRange(employee.shiftStart, employee.shiftMinutes)}</span> ({hoursLabel(employee.shiftMinutes)})</> : <>لم يُحدَّد وقت دوامه، فلا يُحسب التأخير من الحضور. <Link href="/payroll/employees#shifts" className="font-bold text-accent hover:underline">حدّده من جدول الدوام</Link></>}
+          {employee.shiftStart ? <>دوامه <span className="nums font-bold">{shiftRange(employee.shiftStart, employee.shiftMinutes)}</span> ({hoursLabel(employee.shiftMinutes)})</> : !employee.tracksAttendance ? <>وقت دوامه غير ثابت، ولا يسجّل حضوراً.</> : <>لم يُحدَّد وقت دوامه، فلا يُحسب التأخير من الحضور. <Link href="/payroll/employees#shifts" className="font-bold text-accent hover:underline">حدّده من جدول الدوام</Link></>}
           {daysOffLabel(employee.daysOff) && <> · راحته {daysOffLabel(employee.daysOff)}</>}
         </p>
         {plans.length > 1 && (
@@ -484,6 +484,20 @@ export default async function EmployeePage({ params, searchParams }: { params: P
           </details>
         )}
         {canEdit ? <CheckinLinkPanel employeeId={id} name={employee.name} phone={employee.phone} hasLink={employee.hasCheckinLink} /> : <Badge tone={employee.hasCheckinLink ? "ok" : "muted"}>{employee.hasCheckinLink ? "مفعّل" : "لا رابط"}</Badge>}
+        <div className="mt-3 flex flex-wrap items-center gap-3 rounded-xl border border-line bg-raised px-4 py-3">
+          <div className="min-w-0 flex-1 basis-56">
+            <p className="flex items-center gap-2 text-sm font-bold">يسجّل حضوره {employee.tracksAttendance ? <Badge tone="ok">نعم</Badge> : <Badge tone="muted">لا</Badge>}</p>
+            <p className="mt-0.5 text-xs leading-relaxed text-muted">{employee.tracksAttendance
+              ? "يظهر في صفحة الحضور وفي «حضور اليوم» في أيام دوامه، ويُحسب تأخيره من تسجيله."
+              : "وقته غير ثابت: لا يظهر في الحضور، ولا يُحسب له تأخير ولا انصراف مبكر وإن سجّل. رابطه يبقى للفواتير والرسائل."}</p>
+          </div>
+          {canEdit && (
+            <PostAction url="/api/payroll/employee" body={{ action: "tracks-attendance", id, on: !employee.tracksAttendance }} variant="quiet"
+              done={employee.tracksAttendance ? "لم يعد يظهر في الحضور" : "صار يظهر في الحضور"}>
+              {employee.tracksAttendance ? "لا يسجّل حضوراً" : "اجعله يسجّل حضوره"}
+            </PostAction>
+          )}
+        </div>
         <div className="mt-3 flex flex-wrap items-center gap-3 rounded-xl border border-line bg-raised px-4 py-3">
           <div className="min-w-0 flex-1 basis-56">
             <p className="flex items-center gap-2 text-sm font-bold">يستلم فواتير الفريق {employee.receivesInvoices ? <Badge tone="ok">نعم</Badge> : <Badge tone="muted">لا</Badge>}</p>

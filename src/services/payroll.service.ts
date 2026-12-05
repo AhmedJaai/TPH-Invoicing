@@ -67,6 +67,8 @@ export interface EmployeeView {
   lateGraceMinutes: number;
   daysOff: string;
   hasCheckinLink: boolean;
+  /** يسجّل حضوراً (123) — وإلّا لا يظهر في لوح الحضور ولا يُحسب له تأخير. */
+  tracksAttendance: boolean;
   /** يستلم فواتيرَ الفريق ليُدخلها في فودكس (105)، ومنذ متى. */
   receivesInvoices: boolean;
   invoicesSince: Date | null;
@@ -105,7 +107,7 @@ function toView(e: EmployeeRow, rates: readonly (typeof employeeRates.$inferSele
     id: e.id, name: e.name, kind: e.kind, jobTitle: e.jobTitle, phone: e.phone, nationalId: e.nationalId,
     bankBeneficiaryId: e.bankBeneficiaryId, iban: e.iban, hiredOn: e.hiredOn, leftOn: e.leftOn,
     shiftStart: e.shiftStart, shiftMinutes: e.shiftMinutes, lateGraceMinutes: e.lateGraceMinutes, daysOff: e.daysOff,
-    hasCheckinLink: e.checkinTokenHash !== null, receivesInvoices: e.invoicesSince !== null, invoicesSince: e.invoicesSince, note: e.note,
+    hasCheckinLink: e.checkinTokenHash !== null, tracksAttendance: e.tracksAttendance, receivesInvoices: e.invoicesSince !== null, invoicesSince: e.invoicesSince, note: e.note,
     rates: rates.filter((r) => r.employeeId === e.id).map((r) => ({ id: r.id, fromMonth: r.fromMonth, amountMinor: r.amountMinor })),
   }, shifts.filter((r) => r.employeeId === e.id).map(toRule), plans.filter((p) => p.employeeId === e.id).sort((a, b) => a.fromDay.localeCompare(b.fromDay)).map(toPlan));
 }
@@ -1432,6 +1434,17 @@ export async function setInvoiceReceiver(employeeId: string, on: boolean, actorI
   });
 }
 
+/** يسجّل حضوراً أو لا (123) — من لا يسجّل لا يظهر في لوح الحضور ولا يُحسب له تأخيرٌ من تسجيله. */
+export async function setTracksAttendance(employeeId: string, on: boolean, actorId: string): Promise<boolean> {
+  return db.transaction(async (t) => {
+    const done = await t.update(employees).set({ tracksAttendance: on, updatedAt: new Date() })
+      .where(and(eq(employees.id, employeeId), eq(employees.tracksAttendance, !on))).returning({ id: employees.id });
+    if (done.length === 0) return false;
+    await recordAudit({ actorId, action: "EMPLOYEE_ATTENDANCE_TRACKING_CHANGED", entityType: "employee", entityId: employeeId, before: { "يسجّل حضوراً": !on }, after: { "يسجّل حضوراً": on } }, t);
+    return true;
+  });
+}
+
 export interface CheckinEmployee {
   id: string;
   name: string;
@@ -1587,7 +1600,8 @@ export async function recordCheckin(input: {
 
     let lateMinutes = 0, earlyMinutes = 0;
     const shift = hasShift ? shiftOn(day, base, rules) : ({ off: true } as const);
-    if (!shift.off && shift.start && emp.kind === "MONTHLY" && checkinCounts(day, emp.id)) {
+    /* من لا يسجّل حضوراً (123) يُكتب تسجيلُه ولا يُحسب منه تأخيرٌ ولا انصرافٌ مبكّر */
+    if (!shift.off && shift.start && emp.kind === "MONTHLY" && emp.tracksAttendance && checkinCounts(day, emp.id)) {
       const manual = await t.select({ kind: payrollAttendance.kind }).from(payrollAttendance)
         .where(and(eq(payrollAttendance.employeeId, emp.id), eq(payrollAttendance.day, day), eq(payrollAttendance.source, "MANUAL"), isNull(payrollAttendance.voidedAt)));
       const manualKinds = new Set(manual.map((m) => m.kind));

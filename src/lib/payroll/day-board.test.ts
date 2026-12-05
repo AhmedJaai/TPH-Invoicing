@@ -5,7 +5,7 @@ import { buildDayBoard, type BoardEmployee } from "./day-board";
 const SAT = "2026-12-05";
 const FRI = "2026-12-04";
 const emp = (id: string, over: Partial<BoardEmployee> = {}): BoardEmployee => ({
-  id, name: id, kind: "MONTHLY", hiredOn: "2026-01-01", leftOn: null, lateGraceMinutes: 5, hasCheckinLink: true,
+  id, name: id, kind: "MONTHLY", hiredOn: "2026-01-01", leftOn: null, lateGraceMinutes: 5, hasCheckinLink: true, tracksAttendance: true,
   shiftStart: "16:00", shiftMinutes: 480, daysOff: "5", shiftRules: [], ...over,
 });
 const board = (employees: BoardEmployee[], over: { day?: string; clock?: string; checkins?: { id: string; employeeId: string; kind: "IN" | "OUT"; review: null }[]; attendance?: { employeeId: string; day: string; kind: "LATE" | "EARLY" | "ABSENT" | "LEAVE"; minutes: number | null; source: string }[] } = {}) =>
@@ -53,6 +53,17 @@ describe("لوحُ اليوم: من يُفترض أن يداوم وحده", () =
     const ins = [{ id: "c", employeeId: "a", kind: "IN" as const, review: null }];
     expect(board([emp("a")], { checkins: ins, attendance: att(4) }).counts.late).toBe(0);
     expect(board([emp("a")], { checkins: ins, attendance: att(12) }).counts.late).toBe(1);
+  });
+  it("من لا يسجّل حضوراً لا يظهر صفّاً ولا سطراً، وإن سجّل", () => {
+    const b = board([emp("a", { tracksAttendance: false }), emp("b", { tracksAttendance: false, daysOff: "6" })], { checkins: [{ id: "c", employeeId: "a", kind: "IN", review: null }] });
+    expect(b.rows).toHaveLength(0);
+    expect(b.resting).toHaveLength(0);
+  });
+  it("من في إجازته ليس مفترضاً أن يداوم: سطرُ الإجازة لا صفّ", () => {
+    const b = board([emp("a"), emp("b")], { attendance: [{ employeeId: "b", day: SAT, kind: "LEAVE", minutes: null, source: "MANUAL" }] });
+    expect(b.rows.map((r) => r.employee.id)).toEqual(["a"]);
+    expect(b.onLeave.map((e) => e.id)).toEqual(["b"]);
+    expect(b.counts).toMatchObject({ scheduled: 1, leave: 1 });
   });
   it("بترتيب بداية الدوام", () => {
     const b = board([emp("z", { shiftStart: "16:00" }), emp("y", { shiftStart: "07:00" })]);
