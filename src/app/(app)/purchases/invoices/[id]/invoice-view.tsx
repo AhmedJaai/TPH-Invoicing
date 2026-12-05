@@ -19,7 +19,7 @@ import { Money } from "@/components/money";
 import { LiveMoney } from "@/components/live-money";
 import {
   Badge, DataTable, EmptyState, LinkButton, Meter, Monogram, NoAccess, Section, Timeline,
-  type TimelineItem, type Tone,
+  type TimelineItem, type Tone, Fold,
 } from "@/components/ui";
 import { MarkInvoicePaid } from "@/components/mark-invoice-paid";
 import { InvoiceFix } from "@/components/invoice-fix";
@@ -645,8 +645,16 @@ export async function InvoiceView({
             </div>
           </Section>
 
+          {/*
+            إجراءان نادران كانا قسمين مفتوحين في كلّ فاتورة. صارا سطراً واحداً يُفتح —
+            ويُفتح وحده حين يُوصَل إليه من «يحتاج قرارك» (`?act=remove`) أو ملفُّه غائب.
+          */}
+          {(canEdit || canRemove) && (
+            <Fold className="mt-8" id="remove" open={act === "remove" || Boolean(fileGone)} summary={<span className="inline-flex items-center gap-1.5"><Ban className="h-4 w-4 text-muted" strokeWidth={2} aria-hidden />{canRemove ? "إلغاء الفاتورة أو حذف القيد" : "إلغاء الفاتورة"}</span>}>
+              <div className="space-y-6">
           {canEdit && (
-            <Section icon={Ban} title="إلغاء الفاتورة">
+            <div>
+              <h3 className="mb-2 text-[13px] font-bold">إلغاء الفاتورة</h3>
               {cancellable ? (
                 <div className="rounded-xl border border-line bg-raised p-4 shadow-raised">
                   <p className="mb-3 text-[11px] leading-relaxed text-muted">
@@ -662,11 +670,12 @@ export async function InvoiceView({
                 <p className="rounded-xl border border-line bg-sunken px-4 py-3 text-[11px] leading-relaxed text-muted">
                   <T s="لا يمكن إلغاؤها: {0}." a={[p.allocations.length > 0 ? "عليها سداد مسجّل، فافصله عن حركة البنك أولاً" : "لأنها مطابقة بسطر في كشف المورّد"]} /></p>
               )}
-            </Section>
+            </div>
           )}
           {canRemove && (
-            <Section icon={Trash2} title="حذف القيد">
-              <div id="remove" className="scroll-mt-24 space-y-3 rounded-xl border border-line bg-raised p-4 shadow-raised">
+            <div>
+              <h3 className="mb-2 flex items-center gap-1.5 text-[13px] font-bold"><Trash2 className="h-3.5 w-3.5" strokeWidth={2} aria-hidden />حذف القيد</h3>
+              <div className="space-y-3 rounded-xl border border-line bg-raised p-4 shadow-raised">
                 <p className="text-[11px] leading-relaxed text-muted">
                   لفاتورة حُذف ملفها أو استُبدل، أو قيدٍ مكرّر بقي بسداده. الدفعات لا تُحذف: يعود ما خُصّص لها رصيداً، أو ينتقل إلى فاتورة أخرى تختارها.
                 </p>
@@ -676,7 +685,10 @@ export async function InvoiceView({
                   redirectTo={`/purchases/invoices?supplier=${encodeURIComponent(supplier.slug)}`}
                 />
               </div>
-            </Section>
+            </div>
+          )}
+              </div>
+            </Fold>
           )}
         </aside>
       </div>

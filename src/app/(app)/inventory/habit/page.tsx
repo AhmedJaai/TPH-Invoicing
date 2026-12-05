@@ -3,7 +3,7 @@ import { CalendarRange } from "lucide-react";
 import { currentUser } from "@/lib/session";
 import { can } from "@/lib/permissions";
 import { PageShell } from "@/components/page-shell";
-import { Callout, DataTable, EmptyState, LinkButton, LinkTabs, NoAccess, Section, type Column } from "@/components/ui";
+import { DataTable, EmptyState, Fold, LinkButton, LinkTabs, NoAccess, Section, type Column } from "@/components/ui";
 import { formatRange, todayInRiyadh } from "@/lib/riyadh-time";
 import {
   HABIT_MIN_DAYS_PER_WEEK, HABIT_MIN_WEEKS, HABIT_WEEKS, WEEKDAY_LABEL, unitsText, weekdayOf, type ItemHabit,
@@ -128,15 +128,18 @@ export default async function HabitPage({
             })()}
           </Section>
 
-          <h2 className="mb-3 mt-10 text-base font-bold">الأسبوع كله</h2>
-          <Callout tone="info" icon={CalendarRange} title={`مبني على ${h.usableWeeks.length} أسابيع: ${formatRange(h.windowStart, h.windowEnd)}`}>
-            <T s="تُحسب أسطر المنتجات فقط، دون الإضافات والمبيعات الملغاة والمرتجعة. اليوم الذي لا توجد فيه أي عملية بيع في الملف لا يدخل الحساب، لأنه يوم إغلاق أو بياناته ناقصة. أما اليوم الذي بيعت فيه أصناف أخرى ولم يُبع فيه هذا الصنف فيُحسب صفراً حقيقياً.{0}" a={[h.droppedWeeks.length > 0 && ` استُبعد ${h.droppedWeeks.length} من أسابيع الفترة لنقص أيامها.`]} /></Callout>
-          <div className="mt-5">
-            <DataTable columns={columns} rows={h.items.slice(0, SHOWN)} keyOf={(i) => i.itemId} searchOf={(i) => i.itemName} />
-          </div>
-          {h.items.length > SHOWN && (
-            <p className="mt-3 text-[11px] text-muted"><T s="يعرض أكثر {0} صنفاً مبيعاً من أصل {1}." a={[SHOWN, h.items.length]} /></p>
-          )}
+          {/* جوابُ الصفحة اليومُ أعلاه؛ والأسبوعُ كلُّه (١٤ شاشة على الجوّال) مرجعٌ يُفتح بضغطة */}
+          <Fold className="mt-8" summary={<T s="الأسبوع كله: {0} صنفاً يوماً بيوم" a={[Math.min(SHOWN, h.items.length)]} />} aside={<span className="text-[11px] font-normal text-muted">{formatRange(h.windowStart, h.windowEnd)}</span>}>
+            <p className="text-xs leading-relaxed text-ink-soft">
+              <T s="مبني على {0} أسابيع. تُحسب أسطر المنتجات فقط، دون الإضافات والمبيعات الملغاة والمرتجعة. اليوم الذي لا توجد فيه أي عملية بيع في الملف لا يدخل الحساب، لأنه يوم إغلاق أو بياناته ناقصة. أما اليوم الذي بيعت فيه أصناف أخرى ولم يُبع فيه هذا الصنف فيُحسب صفراً حقيقياً.{1}" a={[h.usableWeeks.length, h.droppedWeeks.length > 0 && ` استُبعد ${h.droppedWeeks.length} من أسابيع الفترة لنقص أيامها.`]} />
+            </p>
+            <div className="mt-4">
+              <DataTable columns={columns} rows={h.items.slice(0, SHOWN)} keyOf={(i) => i.itemId} searchOf={(i) => i.itemName} />
+            </div>
+            {h.items.length > SHOWN && (
+              <p className="mt-3 text-[11px] text-muted"><T s="يعرض أكثر {0} صنفاً مبيعاً من أصل {1}." a={[SHOWN, h.items.length]} /></p>
+            )}
+          </Fold>
         </>
       )}
     </PageShell>

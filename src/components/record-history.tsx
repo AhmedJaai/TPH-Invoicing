@@ -8,12 +8,13 @@
  * يقرأ `audit_logs` للسجلّ وما يتبعه (مستندُه، دفعاتُه)، والسجلُّ نفسُه لا يُعدَّل ولا يُحذف.
  */
 import { and, desc, eq, inArray, or, type SQL } from "drizzle-orm";
-import { Bot, History, UserRound } from "lucide-react";
+import { Bot, ChevronDown, History, UserRound } from "lucide-react";
 import { db } from "@/db";
 import { auditLogs, users } from "@/db/schema";
 import { actionLabel, auditEntries } from "@/lib/audit-labels";
 import { auditActorName, isSystemAudit } from "@/lib/audit-actor";
 import { T } from "@/components/i18n/t";
+import { DECISION, countNoun } from "@/lib/arabic";
 
 const WHEN = new Intl.DateTimeFormat("ar-SA-u-nu-latn-ca-gregory", {
   timeZone: "Asia/Riyadh", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
@@ -78,17 +79,35 @@ export async function RecordHistory({
     .limit(limit);
 
   return (
+    /*
+      كان مفتوحاً تحت كلّ سجلّ (شاشتان ونصف تحت المورّد، بعد «ما جرى معه» الذي يحمل أكثرَه).
+      فهو سطرٌ يقول عددَه وآخرَه ومَن فعله، ويُفتح حين يُسأل «مَن غيّر هذا؟» — لا يُحذف منه شيء.
+    */
     <section aria-labelledby="record-history-title" className="mt-8">
-      <h2 id="record-history-title" className="mb-3 flex items-center gap-2 text-[15px] font-bold">
-        <History className="h-[18px] w-[18px] text-muted" strokeWidth={1.75} aria-hidden />
-        سجلّ القرار
-      </h2>
       {rows.length === 0 ? (
-        <p className="rounded-xl border border-dashed border-line px-4 py-5 text-center text-xs text-muted">
-          لم يُسجَّل على هذا السجل قرار بعد. كل تعديل أو إقرار أو سداد عليه يُكتب هنا باسم من فعله ووقته وسببه.
+        <p id="record-history-title" className="flex items-center gap-2 rounded-xl border border-dashed border-line px-4 py-3 text-xs text-muted">
+          <History className="h-4 w-4 shrink-0" strokeWidth={1.75} aria-hidden />
+          سجلّ القرار: لم يُسجَّل على هذا السجل قرار بعد. كل تعديل أو إقرار أو سداد عليه يُكتب هنا باسم من فعله ووقته وسببه.
         </p>
       ) : (
-        <ol className="space-y-2">
+        <details className="group rounded-xl border border-line bg-raised shadow-raised">
+          <summary className="flex min-h-11 cursor-pointer list-none flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3 [&::-webkit-details-marker]:hidden">
+            <ChevronDown className="h-4 w-4 shrink-0 text-muted transition-transform duration-200 group-open:rotate-180 motion-reduce:transition-none" strokeWidth={2} aria-hidden />
+            <h2 id="record-history-title" className="flex items-center gap-2 text-sm font-bold">
+              <History className="h-4 w-4 text-muted" strokeWidth={1.75} aria-hidden />
+              سجلّ القرار
+            </h2>
+            <span className="min-w-0 flex-1 text-[11px] text-muted">
+              {rows.length === 1
+                ? <T s="{0} · {1}" a={[actionLabel(rows[0].action), <bdi key="1" className="nums">{WHEN.format(rows[0].at)}</bdi>]} />
+                : <T s="{0}، آخرها {1} · {2}" a={[
+                    rows.length >= limit ? `آخر ${countNoun(limit, DECISION)}` : countNoun(rows.length, DECISION),
+                    actionLabel(rows[0].action),
+                    <bdi key="2" className="nums">{WHEN.format(rows[0].at)}</bdi>,
+                  ]} />}
+            </span>
+          </summary>
+        <ol className="space-y-2 border-t border-line-soft p-3">
           {rows.map((r) => {
             const reason = reasonOf(r.after);
             const hasDetail = (r.after !== null && typeof r.after === "object") || (r.before !== null && typeof r.before === "object");
@@ -124,6 +143,7 @@ export async function RecordHistory({
             );
           })}
         </ol>
+        </details>
       )}
     </section>
   );
