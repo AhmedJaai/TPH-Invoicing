@@ -35,6 +35,7 @@ import type { WeekDue } from "@/lib/cash-outlook";
 import { greeting, loadCashPosition, loadCloseProgress, longDate } from "@/services/briefing.service";
 import { T } from "@/components/i18n/t";
 import { CafePulse } from "@/components/cafe-pulse";
+import { TodayAttendance, TodayAttendanceSkeleton } from "@/components/payroll/today-attendance";
 import { TodayAnswers } from "./today-answers";
 import { loadPnl } from "@/services/profit.service";
 import { loadOutstanding } from "@/services/outstanding.service";
@@ -254,6 +255,14 @@ export default async function HomePage() {
           </div>
 
           <div className="space-y-10">
+            {can(user.role, "payroll:view") && (
+              <SectionBoundary what="حضور اليوم">
+                <Suspense fallback={<TodayAttendanceSkeleton />}>
+                  <TodayAttendance />
+                </Suspense>
+              </SectionBoundary>
+            )}
+
             {can(user.role, "month:close") && (
               <SectionBoundary what={`تقدّم إقفال ${formatMonth(runMonth)}`}>
                 <Suspense fallback={<CloseCardSkeleton />}>

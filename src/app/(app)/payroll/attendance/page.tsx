@@ -9,30 +9,23 @@ import { Money } from "@/components/money";
 import { PostAction } from "@/components/post-action";
 import { AttendancePlaceForm, CheckinLinkPanel } from "@/components/payroll/forms";
 import { Badge, Callout, Card, DataTable, EmptyState, LinkButton, LinkTabs, NoAccess, Section, type Column } from "@/components/ui";
-import { activeIn, EARLY_GRACE_MINUTES } from "@/lib/payroll/calc";
-import { dayShiftRange, riyadhClock, shiftOn, trusted, VERDICT_LABEL, WEEKDAY_LABEL, type DayShift } from "@/lib/payroll/attendance";
+import { activeIn } from "@/lib/payroll/calc";
+import { dayShiftRange, riyadhClock, trusted, VERDICT_LABEL, WEEKDAY_LABEL } from "@/lib/payroll/attendance";
+import { employedOn, presentLine, type DayBoard } from "@/lib/payroll/day-board";
 import { deductionItems } from "@/lib/payroll/deductions";
 import { DeductionList, type DeductionRow } from "@/components/payroll/deduction-list";
 import { formatRiyalsDisplay } from "@/lib/money";
 import { addDays, formatDay, formatMonth, todayInRiyadh } from "@/lib/riyadh-time";
 import { deductionMonthOf, deductionPeriod } from "@/lib/payroll/period";
 import {
-  loadAttendanceSettings, loadCheckins, loadEmployees, loadPayrollMonth, loadUnreviewedCheckins, type CheckinView, type EmployeeView,
+  loadAttendanceSettings, loadDayBoard, loadEmployees, loadPayrollMonth, loadUnreviewedCheckins, type CheckinView, type EmployeeView,
 } from "@/services/payroll.service";
 
 export const dynamic = "force-dynamic";
 
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 
-interface BoardRow {
-  employee: EmployeeView;
-  ins: CheckinView[];
-  outs: CheckinView[];
-  status: { kind: "LATE" | "EARLY" | "ABSENT" | "LEAVE"; minutes: number | null; source: string }[];
-  workday: boolean;
-  /** دوامُه في هذا اليوم بعينه. */
-  shift: DayShift;
-}
+type BoardRow = DayBoard<EmployeeView, CheckinView>["rows"][number];
 
 /**
  * الحضور — من حضر اليوم ومتى، ومن لم يسجّل، وما سُجّل من خارج المقهى. بلا بصمة ولا كاميرات:
@@ -52,45 +45,22 @@ export default async function AttendancePage({ searchParams }: { searchParams: P
   const month = deductionMonthOf(day);
   const period = deductionPeriod(month);
 
-  const [list, settings, checkins, unreviewed, sheet] = await Promise.all([
+  const [list, settings, dayBoard, unreviewed, sheet] = await Promise.all([
     loadEmployees(),
     loadAttendanceSettings(),
-    loadCheckins(day, day),
+    loadDayBoard(day),
     loadUnreviewedCheckins(),
     loadPayrollMonth(month),
   ]);
-  /* من يعمل يومَها بشهر اليوم نفسه — لا بشهر الخصم: من خرج ٣١ أكتوبر يعمل يومَ ٢٨ منه */
-  const working = list.filter((e) => activeIn(e, day.slice(0, 7)) && e.hiredOn <= day && (!e.leftOn || e.leftOn >= day));
+  /* من في المقهى يومَها — لروابط TPH Team؛ واللوحُ نفسُه من يُفترض أن يداوم وحده (`day-board.ts`) */
+  const working = list.filter((e) => activeIn(e, day.slice(0, 7)) && employedOn(e, day));
   const names = new Map(list.map((e) => [e.id, e.name]));
-  const board: BoardRow[] = working.map((employee) => {
-    const mine = checkins.filter((c) => c.employeeId === employee.id && c.review !== "REJECTED");
-    const row = sheet.rows.find((r) => r.employee.id === employee.id);
-    return {
-      employee,
-      ins: mine.filter((c) => c.kind === "IN"),
-      outs: mine.filter((c) => c.kind === "OUT"),
-      /* ما في السماح لا يُعرض حالاً — لا يُحسب ولا يُعدّ */
-      status: (row?.attendance ?? []).filter((a) => a.day === day && !(a.kind === "LATE" && (a.minutes ?? 0) <= employee.lateGraceMinutes) && !(a.kind === "EARLY" && (a.minutes ?? 0) <= EARLY_GRACE_MINUTES)).map((a) => ({ kind: a.kind, minutes: a.minutes, source: a.source })),
-      /* الجزئيُّ بلا جدولٍ ثابت: غيابُه عن يومٍ ليس غياباً */
-      workday: employee.kind === "MONTHLY" && !shiftOn(day, employee, employee.shiftRules).off,
-      shift: shiftOn(day, employee, employee.shiftRules),
-    };
-  });
-  /* اليومَ لا يُعدّ غائباً من لم يبدأ دوامُه بعد */
-  const clock = day === today ? riyadhClock(new Date()) : "24:00";
-  /*
-    بلا وقت دوامٍ لا يُعرف أبدأ يومُه: كان يُعدّ بادئاً منذ منتصف الليل، فيقال في السابعة صباحاً
-    «لم يسجّلا حضوراً في يوم عملهم» وبجانبه «غائب» يخصم اليوم. فاليومُ لا يُحكم فيه على من لا
-    وقتَ له حتى ينقضي، والأيّامُ الماضية كما كانت.
-  */
-  const startOf = (b: BoardRow) => (b.shift.off ? null : b.shift.start);
-  const started = (b: BoardRow) => { const s = startOf(b); return s ? s <= clock : day !== today; };
-  /* «لم يسجّل» لمن معه رابطُ حضور — ومن لا رابطَ له لم يُطلب منه التسجيل، فغيابُ تسجيله ليس غياباً */
-  const missing = board.filter((b) => b.workday && started(b) && b.employee.hasCheckinLink && b.ins.length === 0 && !b.status.some((s) => s.kind === "ABSENT" || s.kind === "LEAVE"));
+  const board = dayBoard.rows;
+  const missing = board.filter((b) => b.state === "MISSING");
   const days = Array.from({ length: 7 }, (_, i) => addDays(today, -i));
 
   const columns: Column<BoardRow>[] = [
-    { key: "name", header: "الموظف", primary: true, cell: (b) => <span><span className="font-bold">{b.employee.name}</span><span className="block text-[11px] text-muted">{b.employee.kind === "PART_TIME" ? "جزئي" : dayShiftRange(b.shift) ? <span className="nums">{dayShiftRange(b.shift)}</span> : b.shift.off ? "" : "بلا وقت دوام"}{!b.workday && b.employee.kind === "MONTHLY" && " · يوم راحته"}</span></span> },
+    { key: "name", header: "الموظف", primary: true, cell: (b) => <span><span className="font-bold">{b.employee.name}</span><span className="block text-[11px] text-muted">{b.employee.kind === "PART_TIME" ? "جزئي" : dayShiftRange(b.shift) ? <span className="nums">{dayShiftRange(b.shift)}</span> : b.shift.off ? "" : "بلا وقت دوام"}{!b.scheduled && (b.employee.kind === "MONTHLY" ? " · يوم راحته" : " · ليس يومه")}</span></span> },
     {
       key: "in", header: "الحضور",
       cell: (b) => b.ins.length === 0 ? <span className="text-muted">لم يسجّل</span> : (
@@ -105,8 +75,10 @@ export default async function AttendancePage({ searchParams }: { searchParams: P
     },
     {
       key: "status", header: "الحال",
-      cell: (b) => b.status.length === 0 ? (b.workday && b.ins.length === 0
-        ? (!b.employee.hasCheckinLink ? <Badge tone="muted">بلا رابط حضور</Badge> : started(b) ? <Badge tone="warn">لم يسجّل</Badge> : <Badge tone="muted">{startOf(b) ? "لم يبدأ دوامه" : "لم يسجّل بعد"}</Badge>)
+      cell: (b) => b.status.length === 0 ? (b.ins.length > 0 ? <span className="text-muted">—</span>
+        : b.state === "NO_LINK" ? <Badge tone="muted">بلا رابط حضور</Badge>
+        : b.state === "MISSING" ? <Badge tone="warn">لم يسجّل</Badge>
+        : b.state === "NOT_STARTED" ? <Badge tone="muted">{b.shift.off || !b.shift.start ? "لم يسجّل بعد" : "لم يبدأ دوامه"}</Badge>
         : <span className="text-muted">—</span>) : (
         <span className="flex flex-wrap gap-1">{b.status.map((s, i) => (
           <Badge key={i} tone={s.kind === "LEAVE" ? "muted" : "danger"}>
@@ -154,8 +126,19 @@ export default async function AttendancePage({ searchParams }: { searchParams: P
         </form>
       </div>
 
-      <Section title={day === today ? "اليوم" : formatDay(day)} icon={CalendarDays} count={board.length} hint={missing.length > 0 ? `${countNoun(missing.length, EMPLOYEE)} ${missing.length === 1 ? "لم يسجّل" : missing.length === 2 ? "لم يسجّلا" : "لم يسجّلوا"} حضوراً في يوم عملهم. إن غاب أحدهم فاضغط «غائب» ليُخصم يومه، أو «إجازة» فلا يُخصم.` : undefined}>
-        {board.length === 0 ? <EmptyState icon={Users} title="لا موظفين يعملون في هذا اليوم." hint="أضف الموظفين وأوقات دوامهم أولاً، فيظهر هنا حضورُ كلٍّ منهم." action={<LinkButton href="/payroll/employees#shifts" size="sm">جدول الدوام</LinkButton>} /> : <DataTable columns={columns} rows={board} keyOf={(b) => b.employee.id} hrefOf={(b) => `/payroll/employee/${b.employee.id}?month=${month}`} />}
+      <Section title={day === today ? "اليوم" : formatDay(day)} icon={CalendarDays} count={dayBoard.counts.scheduled}
+        hint={[
+          dayBoard.counts.scheduled > 0 ? `${presentLine(dayBoard.counts.in, dayBoard.counts.scheduled, day === today)} في دوامهم ${day === today ? "اليوم" : "يومها"}.` : null,
+          missing.length > 0 ? `${countNoun(missing.length, EMPLOYEE)} ${missing.length === 1 ? "لم يسجّل" : missing.length === 2 ? "لم يسجّلا" : "لم يسجّلوا"} حضوراً. إن غاب أحدهم فاضغط «غائب» ليُخصم يومه، أو «إجازة» فلا يُخصم.` : null,
+        ].filter(Boolean).join(" ") || undefined}>
+        {board.length === 0
+          ? <EmptyState icon={Users} title={dayBoard.resting.length > 0 ? "لا أحد في دوامه هذا اليوم." : "لا موظفين يعملون في هذا اليوم."} hint={dayBoard.resting.length > 0 ? "كلُّهم في راحتهم بحسب جدول الدوام." : "أضف الموظفين وأوقات دوامهم أولاً، فيظهر هنا حضورُ كلٍّ منهم."} action={<LinkButton href="/payroll/employees#shifts" size="sm">جدول الدوام</LinkButton>} />
+          : <DataTable columns={columns} rows={board} keyOf={(b) => b.employee.id} hrefOf={(b) => `/payroll/employee/${b.employee.id}?month=${month}`} />}
+        {board.length > 0 && dayBoard.resting.length > 0 && (
+          <p className="mt-2 text-xs text-muted">
+            ليس في دوامه {day === today ? "اليوم" : "يومها"}: {dayBoard.resting.map((e) => e.name).join("، ")}. <Link href="/payroll/employees#shifts" className="underline">جدول الدوام</Link>
+          </p>
+        )}
       </Section>
 
       <Section id="review" title="تسجيلات تحتاج حكمك" icon={ShieldCheck} count={unreviewed.length} hint="سُجّلت والجوال بعيد عن المقهى، أو بلا موقع، ولم يكن على شبكة المقهى. اقبلها إن كان في المقهى فعلاً، أو ردّها فلا تُحسب ويسقط ما حُسب منها. وإن سجّل وهو خارج المقهى عمداً فهي مخالفة «التلاعب في إثبات الحضور» (البند 2/7).">

@@ -25,7 +25,7 @@ import {
   suggestedPayMonth, weekMonth, weekStartOf, workedDays, type Payslip, type ReclassTarget,
 } from "@/lib/payroll/calc";
 import {
-  DEFAULT_RADIUS_M, dayForOut, repeatOf, earlyMinutesAt, judgeCheckin, lateMinutesAt, MAX_SHIFT_MINUTES, riyadhDay, checkinCounts, CHECKIN_COUNTS_FROM, COUNTS_FROM_START, shiftOn, usualOn, type CafePlace, type ShiftPlan, type ShiftRule,
+  DEFAULT_RADIUS_M, dayForOut, riyadhClock, repeatOf, earlyMinutesAt, judgeCheckin, lateMinutesAt, MAX_SHIFT_MINUTES, riyadhDay, checkinCounts, CHECKIN_COUNTS_FROM, COUNTS_FROM_START, shiftOn, usualOn, type CafePlace, type ShiftPlan, type ShiftRule,
 } from "@/lib/payroll/attendance";
 import { addDays, formatDay, monthEndDay, todayInRiyadh } from "@/lib/riyadh-time";
 import { silencedKeys } from "@/lib/signal-decisions";
@@ -34,6 +34,7 @@ import {
   damageCapMinor, isViolationCode, loanCapMinor, monthViolations, REPEAT_WINDOW_DAYS, type AssessedViolation,
 } from "@/lib/payroll/saudi-rules";
 import { pgErrorCode } from "@/lib/pg-error";
+import { buildDayBoard, type DayBoard } from "@/lib/payroll/day-board";
 import { measureOvertime, overtimeHourMinor, overtimeMinor, type OvertimeDay } from "@/lib/payroll/overtime";
 import { countNoun, MINUTE } from "@/lib/arabic";
 import { assertMonthsOpen } from "./month-guard";
@@ -1514,6 +1515,21 @@ export async function loadCheckins(fromDay: string, toDay: string, conn: Conn = 
     .where(and(gte(attendanceCheckins.day, fromDay), lte(attendanceCheckins.day, toDay)))
     .orderBy(attendanceCheckins.at);
   return rows.map(toCheckinView);
+}
+
+/**
+ * لوحُ يومٍ — من يُفترض أن يداوم ومن حضر ومن لم يسجّل (`day-board.ts`). يومٌ واحد بثلاثة استعلامات،
+ * لا مسيّرُ الشهر كلّه: تقرؤه الصفحةُ الأولى كلَّ صباح.
+ */
+export async function loadDayBoard(day: string, now = new Date(), conn: Conn = db): Promise<DayBoard<EmployeeView, CheckinView>> {
+  const [list, checkins, attendance] = await Promise.all([
+    loadEmployees(conn),
+    loadCheckins(day, day, conn),
+    conn.select({ employeeId: payrollAttendance.employeeId, day: payrollAttendance.day, kind: payrollAttendance.kind, minutes: payrollAttendance.minutes, source: payrollAttendance.source })
+      .from(payrollAttendance).where(and(eq(payrollAttendance.day, day), isNull(payrollAttendance.voidedAt))),
+  ]);
+  const today = riyadhDay(now);
+  return buildDayBoard({ day, today, clock: day === today ? riyadhClock(now) : "24:00", employees: list, checkins, attendance });
 }
 
 /** تسجيلاتٌ بلا شاهدٍ (بعيدة أو بلا موقع) لم يُبَتّ فيها. */
