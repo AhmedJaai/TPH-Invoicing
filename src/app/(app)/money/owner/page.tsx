@@ -48,7 +48,10 @@ export default async function OwnerPage({ searchParams }: { searchParams: Promis
 
   const p = await searchParams;
   const kind = p.kind && Object.hasOwn(OWNER_ENTRY_LABEL, p.kind) ? (p.kind as OwnerEntryKind) : null;
-  const month = p.month && a.months.some((m) => m.month === p.month) ? p.month : null;
+  /* كانت كلُّ الحركات تُعرض (٤٣ شاشةً على الجوّال) والجدولُ فوقها يفتح كلَّ شهر.
+     فالافتراضيُّ آخرُ شهر، و«كل الأشهر» (`?month=all`) يعيدها كلَّها للبحث فيها. */
+  const all = p.month === "all";
+  const month = p.month && a.months.some((m) => m.month === p.month) ? p.month : all ? null : (a.months[0]?.month ?? null);
   const owed = a.balanceMinor > 0;
   /* «من تحويلات المقهى» يُخصم من تحويلاتك في قائمة الدخل — قرارُ من يملك السداد */
   const canDecide = can(user.role, "payment:approve");
@@ -62,7 +65,7 @@ export default async function OwnerPage({ searchParams }: { searchParams: Promis
     const k = next.kind === undefined ? kind : next.kind;
     const m = next.month === undefined ? month : next.month;
     if (k) q.set("kind", k);
-    if (m) q.set("month", m);
+    q.set("month", m ?? "all");
     const qs = q.toString();
     return `/money/owner${qs ? `?${qs}` : ""}#lines`;
   };
@@ -145,7 +148,7 @@ export default async function OwnerPage({ searchParams }: { searchParams: Promis
         icon={UserRound}
         count={shown.length}
         hint="الأحدث أولاً، والرصيد بعد كل حركة. اضغط السطر لتفتح الحركة في البنك أو صفحة المورّد."
-        action={month ? <LinkButton href={href({ month: null })} size="sm" variant="quiet" icon={X}>كل الأشهر</LinkButton> : undefined}
+        action={month ? <LinkButton href={href({ month: null })} size="sm" variant="quiet">كل الأشهر</LinkButton> : <LinkButton href={href({ month: a.months[0]?.month ?? null })} size="sm" variant="quiet" icon={X}>آخر شهر</LinkButton>}
       >
         <div className="mb-3">
           <LinkTabs

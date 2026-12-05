@@ -9,7 +9,7 @@ import { can } from "@/lib/permissions";
 import { PageShell } from "@/components/page-shell";
 import { Money } from "@/components/money";
 import { formatRiyalsDisplay } from "@/lib/money";
-import { Badge, Callout, Card, DataTable, EmptyState, KeyFigure, LinkTabs, NoAccess, Section, type Column } from "@/components/ui";
+import { Badge, Callout, Card, DataTable, EmptyState, KeyFigure, LinkTabs, NoAccess, Section, type Column, Fold as UiFold } from "@/components/ui";
 import { VatBulk, VatCashField, VatFilePanel, VatTxToggle, VatVoidFiling } from "@/components/vat-choice";
 import { SalesWitnessPanel, SalesWitnessSkeleton } from "@/components/sales-witness";
 import { loadFoodicsCashByMonth } from "@/services/sales-witness.service";
@@ -909,13 +909,5 @@ const reviewColumns = (filed: boolean): Column<VatInvoiceRow>[] => [
  * نفسُه، كي لا يطول الإقرارُ بما لا قرارَ فيه.
  */
 function Fold({ summary, minor, className, children }: { summary: React.ReactNode; minor: number; className?: string; children: React.ReactNode }) {
-  return (
-    <details className={`group rounded-xl border border-line bg-raised shadow-raised ${className ?? ""}`}>
-      <summary className="flex min-h-11 cursor-pointer items-center justify-between gap-3 px-4 py-3 text-sm font-bold sm:px-5">
-        <span>{summary}</span>
-        <Money minor={minor} currency />
-      </summary>
-      <div className="border-t border-line-soft p-3">{children}</div>
-    </details>
-  );
+  return <UiFold summary={summary} aside={<Money minor={minor} currency />} className={className}>{children}</UiFold>;
 }

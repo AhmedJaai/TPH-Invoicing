@@ -7,8 +7,7 @@ import { PageShell } from "@/components/page-shell";
 import { Money } from "@/components/money";
 import { PostAction } from "@/components/post-action";
 import { Badge, Callout, EmptyState, LinkButton, NoAccess, Section } from "@/components/ui";
-import { ITEM, RULE, countNoun } from "@/lib/arabic";
-import { T } from "@/components/i18n/t";
+import { ITEM, countNoun } from "@/lib/arabic";
 import {
   CHOICE_GROUP_HINT, CHOICE_GROUP_LABEL, CHOICE_STATE_LABEL, type ChoiceRow, type ChoiceState,
 } from "@/lib/choices";
@@ -119,22 +118,36 @@ export default async function ChoicesPage() {
               اخترتها لكنها لا تعمل اليوم. سبب كل منها في أول قسمه أدناه. اختيارك محفوظ كما هو، فاسحبه أو عالج السبب.
             </Callout>
           )}
-          {idleRules.length > 0 && (
-            <p className="mt-3 text-xs leading-relaxed text-muted">
-              <T s="و{0} لم تطابق أي حركة بعد. لا أثر لها ولا ضرر، وتعمل حين تصل حركة بوصفها. تجدها في {1}." a={[countNoun(idleRules.length, RULE), <a key="1" href="#rule" className="font-bold text-accent hover:underline">قواعد التصنيف</a>]} />
-            </p>
-          )}
           {notWorking.length > 0 ? null : (
             <Callout tone="ok" icon={CircleCheck} title={`${countNoun(ledger.total, ITEM)}: كلها تعمل كما اخترت، أو مقفلة بإقرار سابق`} />
           )}
 
-          {ledger.byGroup.map((g) => (
-            <Section key={g.group} id={g.group} title={CHOICE_GROUP_LABEL[g.group]} hint={CHOICE_GROUP_HINT[g.group]} count={g.rows.length}>
-              <ul className="divide-y divide-line-soft overflow-hidden rounded-xl border border-line bg-raised shadow-raised">
-                {g.rows.map((r) => <Row key={r.id} row={r} role={user.role} />)}
-              </ul>
-            </Section>
-          ))}
+          {/*
+            كانت الأبوابُ كلُّها مفتوحةً بـ١٩١ بنداً (٤٧ شاشةً على الجوّال) وأغلبُها يعمل كما اختير.
+            فالبابُ سطرٌ بعدده وحاله، ويُفتح وحده ما فيه اختيارٌ لا يعمل. لا يُحذف بندٌ ولا زرُّ سحب.
+          */}
+          <div className="mt-5 space-y-2.5">
+            {ledger.byGroup.map((g) => {
+              const broken = g.group === "rule" ? 0 : g.rows.filter((r) => r.state === "NOT_APPLIED").length;
+              return (
+                <details key={g.group} id={g.group} open={broken > 0} className="group scroll-mt-20 rounded-xl border border-line bg-raised shadow-raised">
+                  <summary className="flex min-h-11 cursor-pointer flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3 sm:px-5">
+                    <span className="min-w-0 flex-1 text-sm font-bold">{CHOICE_GROUP_LABEL[g.group]}</span>
+                    <span className="nums text-xs text-muted">{countNoun(g.rows.length, ITEM)}</span>
+                    {/* «يعمل» يقوله السطرُ الأخضر أعلاه مرّةً واحدة؛ والشارةُ لما يختلف وحده */}
+                    {broken > 0 && <Badge tone="warn" dot>{`${countNoun(broken, ITEM)} لا تعمل`}</Badge>}
+                    {g.group === "rule" && idleRules.length > 0 && <Badge tone="muted">{`${idleRules.length} لم تطابق حركة بعد`}</Badge>}
+                  </summary>
+                  <div className="border-t border-line-soft">
+                    <p className="px-4 pt-3 text-xs leading-relaxed text-muted sm:px-5">{CHOICE_GROUP_HINT[g.group]}</p>
+                    <ul className="divide-y divide-line-soft">
+                      {g.rows.map((r) => <Row key={r.id} row={r} role={user.role} />)}
+                    </ul>
+                  </div>
+                </details>
+              );
+            })}
+          </div>
 
           {ledger.olderVatChoices.count > 0 && (
             <Section title="اختيارات إقرارات سابقة" hint="أرباع سابقة لا يُعاد حسابها هنا، وتُفتح من صفحة إقرارها.">

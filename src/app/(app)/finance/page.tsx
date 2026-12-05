@@ -14,7 +14,7 @@ import { PrintButton } from "@/components/print-button";
 import { PostAction } from "@/components/post-action";
 import { FinanceReading } from "@/components/finance-reading";
 import { MaybeMoney, MonthTabs, ProfitTrend, Unknown, type TrendMonth } from "@/components/finance-bits";
-import { Badge, Callout, Card, KeyFigure, LinkButton, NoAccess, Section } from "@/components/ui";
+import { Badge, Callout, Card, KeyFigure, LinkButton, NoAccess, Section, Fold } from "@/components/ui";
 import { formatShare } from "@/lib/finance/format";
 import { EMPLOYEE, INVOICE, PRODUCT, countNoun } from "@/lib/arabic";
 import { currentMonthRiyadh, formatDay, formatMoment, formatMonth } from "@/lib/riyadh-time";
@@ -208,7 +208,8 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
         </Card>
       </div>
 
-      {outstanding && (
+      {/* حين لا يبقى شيءٌ يُطرح يساوي «بعد كل ما عليك» الربحَ أعلاه — فيتكرّر الرقمُ نفسُه ثالثةً بلا جديد */}
+      {outstanding && (outstanding.lines.length > 0 || outstanding.unknownPeople > 0) && (
         <Section
           title="الربح بعد كل ما عليك لهذا الشهر"
           icon={Wallet}
@@ -255,7 +256,13 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
         </Section>
       )}
 
+      {/* المعتمدةُ منها سطرٌ في القائمة أعلاه؛ والمقارنةُ تشخيصٌ يُفتح حين يُسأل «لماذا؟» */}
       <Section title="تكلفة المبيعات بثلاث طرق" icon={Scale} hint="تُحسب الطرق الثلاث وتُعرض معاً، والفرق بينها يساعدك على كشف هدر أو تسريب أو فاتورة ناقصة.">
+        <Fold
+          summary={p.cogsMethod === null ? "لا طريقة معتمدة بعد" : p.unexplainedMinor !== null && p.unexplainedMinor > 0
+            ? <T s="المعتمدة {0}، وخرج من الرف أكثر من الوصفات بـ{1}" a={[p.cogsMethod === "STOCK" ? "بالجرد" : "بالمشتريات", <Money key="1" minor={p.unexplainedMinor} />]} />
+            : <T s="المعتمدة {0}، وقارنها بالوصفات وبفودكس" a={[p.cogsMethod === "STOCK" ? "بالجرد" : "بالمشتريات"]} />}
+        >
         <div className="grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-2 xl:grid-cols-4">
           <Card tone={p.cogsMethod === "STOCK" ? "accent" : undefined} href={`/finance/rows?month=${month}&line=cogs`}>
             <p className="flex items-center justify-between gap-2 text-xs font-bold"><T s="بالجرد {0}" a={[p.cogsMethod === "STOCK" && <Badge key="0" tone="accent">المعتمدة</Badge>]} /></p>
@@ -291,6 +298,7 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
             </p>
           </Card>
         </div>
+        </Fold>
       </Section>
 
       <SectionBoundary what="الميزانية">

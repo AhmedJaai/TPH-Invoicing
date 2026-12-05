@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Suspense, ViewTransition, useId } from "react";
-import { ArrowDown, ArrowUp, Check, Inbox, Minus, TriangleAlert, type LucideIcon } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, ChevronDown, Inbox, Minus, TriangleAlert, type LucideIcon } from "lucide-react";
 import { Money, Prose } from "./money";
 import { LiveMoney } from "./live-money";
 import { ScrollStrip, ScrollX } from "./scroll-x";
@@ -580,6 +580,37 @@ export function Callout({
       </div>
       {action && <div className="flex max-w-full shrink-0 flex-wrap gap-2">{action}</div>}
     </div>
+  );
+}
+
+/**
+ * ما لا قرارَ فيه: سطرٌ بعدده ومبلغه، ويُفتح بضغطة (قاعدة ٥ ديسمبر ٢٠٢٦: «اطوِ ولا تحذف»).
+ * السطرُ المطويّ يحمل الرقمَ نفسَه الذي في رأس الصفحة، فلا يُفتح ليُعرف ما فيه.
+ */
+export function Fold({
+  summary,
+  aside,
+  open,
+  id,
+  className = "",
+  children,
+}: {
+  summary: React.ReactNode;
+  aside?: React.ReactNode;
+  open?: boolean;
+  id?: string;
+  className?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <details id={id} open={open} className={`group scroll-mt-20 rounded-xl border border-line bg-raised shadow-raised ${className}`}>
+      <summary className="flex min-h-11 cursor-pointer list-none items-center gap-3 px-4 py-3 text-sm font-bold sm:px-5 [&::-webkit-details-marker]:hidden">
+        <ChevronDown className="h-4 w-4 shrink-0 text-muted transition-transform duration-200 group-open:rotate-180 motion-reduce:transition-none" strokeWidth={2} aria-hidden />
+        <span className="min-w-0 flex-1">{summary}</span>
+        {aside !== undefined && <span className="shrink-0">{aside}</span>}
+      </summary>
+      <div className="border-t border-line-soft p-3 sm:p-4">{children}</div>
+    </details>
   );
 }
 

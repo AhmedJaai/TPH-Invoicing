@@ -9,7 +9,7 @@ import { PageShell } from "@/components/page-shell";
 import { Money } from "@/components/money";
 import { MaybeMoney } from "@/components/finance-bits";
 import { SignalControls } from "@/components/signal-controls";
-import { Callout, DataTable, EmptyState, KeyFigure, LinkButton, LinkTabs, NoAccess, Section, type Column } from "@/components/ui";
+import { Callout, DataTable, EmptyState, KeyFigure, LinkButton, LinkTabs, NoAccess, Section, type Column, Fold } from "@/components/ui";
 import { BALANCE_NOTE_LABEL, COVER_WARN_DAYS, PURCHASE_SOURCE_LABEL, runningOut as runningOutItems, type BalanceItem } from "@/lib/finance/stock-balance";
 import { readableQuantity } from "@/lib/finance/quantity";
 import { formatRiyalsDisplay } from "@/lib/money";
@@ -201,7 +201,7 @@ export default async function FinanceStockPage({ searchParams }: { searchParams:
         />
         <KeyFigure
           icon={Scale}
-          label="المفقود"
+          label={b.countDay ? `المفقود حتى عدّ ${formatDay(b.countDay)}` : "المفقود"}
           tone={(t.lostMinor ?? 0) > 0 ? "warn" : undefined}
           value={t.lostMinor === null ? <span className="text-xl text-muted">لا يوجد جرد يقيسه</span> : <Money minor={t.lostMinor} currency />}
           sub={b.countDay
@@ -284,14 +284,14 @@ export default async function FinanceStockPage({ searchParams }: { searchParams:
         />
       </Section>
 
-      <Callout tone="info" icon={Info} className="mt-6" title="كيف تقرأ الأرقام">
-        <ul className="list-disc space-y-0.5 ps-4">
+      <Fold className="mt-6" summary={<span className="inline-flex items-center gap-1.5"><Info className="h-4 w-4 text-info" strokeWidth={2} aria-hidden />كيف تقرأ الأرقام</span>}>
+        <ul className="list-disc space-y-0.5 ps-4 text-xs leading-relaxed text-ink-soft">
           <li><T s="{0}، منذ البداية، ولا يحتاج إلى جرد." a={[<strong key="0" className="text-ink">المتوقع بقاؤه = كل ما اشتريته − كل ما بيع منه − الهدر المسجّل</strong>]} /></li>
           <li><T s="{0}. قد يكون هدراً لم يُسجَّل، أو كمية أكبر من الوصفة، أو تسريباً، والبيانات وحدها لا تحدد السبب." a={[<strong key="0" className="text-ink">المفقود = المتوقع يوم العدّ − ما عُدّ على الرف</strong>]} /></li>
           <li><T s="تُحسب المشتريات من {0} ومن {1} معاً، ويُعتمد الأكمل منهما، لأن المشتريات قد تسقط من أحد السجلين لكنها لا تظهر فيه من لا شيء. يعرض عمود «فواتيرنا / فودكس» الرقمين منذ البداية، والرقم الغامق هو المعتمد." a={[<strong key="0" className="text-ink">فواتيرنا المربوطة</strong>, <strong key="1" className="text-ink">ما أُدخل في فودكس</strong>]} /></li>
           <li>الوحدة والعبوة من كتالوج فودكس، وكل بند فاتورة تربطه يُكمل سجل صنفه.</li>
         </ul>
-      </Callout>
+      </Fold>
     </PageShell>
   );
 }
