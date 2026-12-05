@@ -212,6 +212,12 @@ export async function correctInvoice(tx: Tx, input: InvoiceCorrection, actorId: 
     await buildSupplierProducts(tx, row.id);
   }
 
+  /*
+    شهرُ المستند يتبع شهرَ فاتورته: نادك قُرئت «٠٣-١٢» ١٢ مارس، فصُحّح تاريخُ الفاتورة وبقي
+    المستندُ في مارس — في قائمة المستندات والبحث وإقفال الشهر (أربعةُ مستندات، ديسمبر ٢٠٢٦).
+  */
+  await tx.update(documents).set({ periodMonth }).where(eq(documents.id, row.documentId));
+
   const totalRose = next.totalMinor > (row.totalMinor ?? 0);
   if (supplierId && (supplierChanged || totalRose)) {
     await applySupplierCredit(tx, supplierId, { forwardDays: SETTLEMENT_FORWARD_DAYS });

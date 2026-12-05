@@ -196,6 +196,9 @@ export async function createInvoice(tx: Tx, input: CreateInvoiceInput): Promise<
     .returning({ id: invoices.id });
 
   /* كشفٌ سبق الفاتورة وفيه سطرُها — يُطابَق الآن ولا ينتظر «أعِد المطابقة» */
+  /* المستندُ في شهر فاتورته — لا شهرِ مجلّده ولا ما خُمّن عند رفعه */
+  if (inv) await tx.update(documents).set({ periodMonth }).where(eq(documents.id, input.documentId));
+
   if (inv && input.sellerVat) await learnSupplierVat(tx, input.supplierId);
   if (inv) {
     await matchLateInvoice(tx, {

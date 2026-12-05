@@ -46,8 +46,10 @@ describe("تصحيح مورّد الفاتورة وتاريخها", () => {
       const s = await makeSupplier(tx);
       const inv = await makeInvoice(tx, s, 100_00, "2026-09-02");
       await correctInvoice(tx, { invoiceId: inv, invoiceDate: "2026-08-28" }, await someone(tx));
-      const [r] = (await tx.execute<{ m: string }>(sql`select period_month as m from invoices where id = ${inv}`)).rows;
-      expect(r.m).toBe("2026-08");
+      const [r] = (await tx.execute<{ m: string; d: string }>(sql`
+        select i.period_month as m, d.period_month as d from invoices i join documents d on d.id = i.document_id where i.id = ${inv}
+      `)).rows;
+      expect(r).toEqual({ m: "2026-08", d: "2026-08" });
     }));
 });
 
