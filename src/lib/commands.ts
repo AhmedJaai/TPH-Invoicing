@@ -220,7 +220,8 @@ function pageCommands(): Command[] {
       push({ id: `p:${area.href}`, label: area.label, group: "PAGE", href: area.href, needs: area.needs });
       continue;
     }
-    for (const child of area.children) {
+    /* اللسانُ المدموج تُعرض أجزاؤه بأسماء صفحاتها — «تقويم الالتزامات» يُبحث عنه باسمه */
+    for (const child of area.children.flatMap((c) => c.parts ?? [c])) {
       push({
         id: `p:${child.href}`,
         // لسانٌ اسمُه اسمُ مساحته يُقال مرّةً: «الجرد الحالي» لا «الجرد · الجرد الحالي»
@@ -243,7 +244,7 @@ function pageCommands(): Command[] {
 /** كلُّ أمرٍ يملكه الدور — الأفعالُ أوّلاً ثمّ الصفحات. */
 export function commandsFor(role: Role): Command[] {
   const pages = pageCommands();
-  const areaNeeds = new Map(AREAS.flatMap((a) => a.children.map((c) => [c.href, a.needs] as const)));
+  const areaNeeds = new Map(AREAS.flatMap((a) => a.children.flatMap((c) => c.parts ?? [c]).map((c) => [c.href, a.needs] as const)));
   return [...ACTIONS, ...pages, ...VIEW].filter((c) => {
     if (c.needs && !can(role, c.needs)) return false;
     // فعلٌ يقع في لسانٍ من مساحةٍ مغلقة لا يُعرض وإن ملك الفعلَ نفسه

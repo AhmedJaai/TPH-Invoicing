@@ -13,7 +13,7 @@ const t = new Translator(dict);
 
 describe("قاموس الواجهة الإنجليزيّة", () => {
   it("كلّ اسمٍ في التنقّل له ترجمة", () => {
-    const labels = AREAS.flatMap((a) => [a.label, a.short, a.question, ...a.children.map((c) => c.label)]);
+    const labels = AREAS.flatMap((a) => [a.label, a.short, a.question, ...a.children.flatMap((c) => [c.label, ...(c.parts ?? []).map((p) => p.label)])]);
     for (const g of Object.values(GROUP_LABEL)) if (g) labels.push(g);
     const missing = labels.filter((l) => hasArabic(t.translate(l)));
     expect(missing).toEqual([]);

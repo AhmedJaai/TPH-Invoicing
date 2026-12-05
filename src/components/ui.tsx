@@ -4,7 +4,7 @@ import { ArrowDown, ArrowUp, Check, ChevronDown, Inbox, Minus, TriangleAlert, ty
 import { Money, Prose } from "./money";
 import { LiveMoney } from "./live-money";
 import { ScrollStrip, ScrollX } from "./scroll-x";
-import { LinkPending, RowLink, SelectAll, SelectBox, SortHeader, SortSelect, TableFilter } from "./ui-client";
+import { HintBody, HintButton, HintScope, LinkPending, RowLink, SelectAll, SelectBox, SortHeader, SortSelect, TableFilter } from "./ui-client";
 import { parseSort, sortRows, type SortValue } from "@/lib/table-sort";
 
 /**
@@ -104,21 +104,25 @@ export function Section({
 }) {
   return (
     <section id={id} className={`mt-10 scroll-mt-24 first:mt-0 ${className}`}>
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <h2 className="flex items-center gap-2 text-[15px] font-bold leading-tight sm:text-base">
-          {Icon && <Icon className="h-[18px] w-[18px] text-muted" strokeWidth={1.75} aria-hidden />}
-          {title}
-          {count !== undefined && (
-            <span className="nums nums-count rounded-full bg-sunken px-2 py-0.5 text-[11px] font-bold text-ink-soft">{count}</span>
-          )}
-        </h2>
-        {action && <div className="flex max-w-full shrink-0 flex-wrap items-center gap-2">{action}</div>}
-      </div>
-      {hint && (
-        <p className="-mt-1 mb-3 max-w-3xl text-xs leading-relaxed text-muted">
-          <Prose text={hint} />
-        </p>
-      )}
+      <HintScope>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+          <h2 className="flex items-center gap-2 text-[15px] font-bold leading-tight sm:text-base">
+            {Icon && <Icon className="h-[18px] w-[18px] text-muted" strokeWidth={1.75} aria-hidden />}
+            {title}
+            {count !== undefined && (
+              <span className="nums nums-count rounded-full bg-sunken px-2 py-0.5 text-[11px] font-bold text-ink-soft">{count}</span>
+            )}
+            {hint && <HintButton />}
+          </h2>
+          {action && <div className="flex max-w-full shrink-0 flex-wrap items-center gap-2">{action}</div>}
+        </div>
+        {/* الشرحُ خلف «؟» — العنوانُ والرقمُ يُقرآن أوّلاً */}
+        {hint && (
+          <HintBody className="-mt-1 mb-3 max-w-3xl text-xs leading-relaxed text-muted">
+            <Prose text={hint} />
+          </HintBody>
+        )}
+      </HintScope>
       {children}
     </section>
   );

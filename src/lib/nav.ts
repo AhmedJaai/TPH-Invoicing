@@ -21,6 +21,12 @@ export interface NavLink {
   href: string;
   label: string;
   needs?: Capability;
+  /**
+   * لسانٌ يجمع صفحاتٍ تجيب سؤالاً واحداً (أحمد، ٥ ديسمبر ٢٠٢٦: «شاشات وألسنة كثيرة»).
+   * أوّلُها صفحةُ اللسان نفسه، والباقي يُنتقل إليه بمفتاحٍ صغير تحت الألسنة. كلُّ صفحةٍ
+   * باقيةٌ بعنوانها ومسارها — فلا ينكسر رابطٌ من تنبيه أو إشعار. واسمُ كلّ جزءٍ عنوانُ صفحته.
+   */
+  parts?: readonly NavLink[];
 }
 
 export type NavGroup = "today" | "money" | "ops";
@@ -84,14 +90,14 @@ export const AREAS: readonly NavArea[] = [
     group: "today",
     question: "ما وصلك من فواتير وكشوف وإيصالات",
     chord: "d",
-    owns: [],
+    /* «ارفع مستنداً» زرٌّ في الرأس وفي الكاميرا — لا لسانٌ ثالث (٥ ديسمبر ٢٠٢٦) */
+    owns: ["/upload"],
     /*
       الدرايف لسانٌ باسمه لا قسمٌ أسفل «ارفع»: سأل صاحبُ المقهى «ما أشوفها،
       هل صارت تلقائيّة؟» والمزامنةُ تعمل وحدها بلا أثرٍ يُرى (٢٥ سبتمبر ٢٠٢٦).
     */
     children: [
       { href: "/documents", label: "المستندات" },
-      { href: "/upload", label: "ارفع مستنداً", needs: "document:upload" },
       { href: "/documents/drive", label: "الدرايف", needs: "document:upload" },
     ],
   },
@@ -127,16 +133,24 @@ export const AREAS: readonly NavArea[] = [
     needs: "amounts:view",
     owns: ["/finance/rows", "/finance/report", "/finance/inputs"],
     children: [
-      { href: "/finance", label: "الربح" },
-      /* كلُّ جانبٍ بنسبته بجانب المعتاد — والمستشارُ يجيب ويخطّط فوقه (٣١ أكتوبر ٢٠٢٦) */
-      { href: "/finance/performance", label: "الأداء" },
-      { href: "/finance/advisor", label: "المستشار", needs: "month:close" },
+      { href: "/finance", label: "الربح", parts: [
+        { href: "/finance", label: "الربح" },
+        /* كلُّ جانبٍ بنسبته بجانب المعتاد (٣١ أكتوبر ٢٠٢٦) — جزءٌ من «هل ربحت؟» لا لسانٌ وحده */
+        { href: "/finance/performance", label: "الأداء" },
+      ] },
+      /*
+        أربعُ نظراتٍ بالساعة كانت في ثلاثة ألسنة ومساحتين: ما بيع، وما يُباع عادةً، وما يُتوقَّع.
+        فصارت لساناً واحداً (٥ ديسمبر ٢٠٢٦). والتوقّعُ يبقى صفحةً منعزلة لا تقرّر (٢٥ نوفمبر ٢٠٢٦).
+      */
+      { href: "/finance/sales", label: "المبيعات", parts: [
+        { href: "/finance/sales", label: "المبيعات" },
+        { href: "/inventory/habit", label: "نمط البيع" },
+        { href: "/finance/forecast", label: "التوقّع" },
+      ] },
       { href: "/finance/position", label: "الوضع الآن" },
-      { href: "/finance/sales", label: "المبيعات" },
-      /* صفحةٌ منعزلة تعرض المتوقَّع ولا تقرّر شيئاً (أحمد، ٢٥ نوفمبر ٢٠٢٦) */
-      { href: "/finance/forecast", label: "التوقّع" },
       /* لكلّ صنف مخزون: كم اشتُري، كم بِيع منه، وأين ذهب الباقي */
       { href: "/finance/stock", label: "المشترى والمباع" },
+      { href: "/finance/advisor", label: "المستشار", needs: "month:close" },
     ],
   },
   {
@@ -153,12 +167,16 @@ export const AREAS: readonly NavArea[] = [
       /* حاجةُ اللسان حاجةُ صفحته — لسانٌ يفتح «خارج صلاحيتك» طريقٌ مسدود */
       { href: "/suppliers", label: "الحسابات", needs: "supplier:view" },
       { href: "/purchases/invoices", label: "الفواتير", needs: "amounts:view" },
-      { href: "/statements", label: "الكشوف", needs: "amounts:view" },
       { href: "/analysis", label: "الأصناف والأسعار", needs: "amounts:view" },
-      /* شاهدٌ ثانٍ على المشتريات: ما أُدخل في فودكس أمام ما في الدرايف */
-      { href: "/purchases/foodics", label: "فودكس والفواتير", needs: "amounts:view" },
-      /* الشهودُ كلُّهم على الفاتورة الغائبة: كشفُ المورّد وفودكس والبنك — ومن لا شاهدَ عليه */
-      { href: "/purchases/missing", label: "فواتير غائبة", needs: "amounts:view" },
+      /*
+        ثلاثةُ شهودٍ على السؤال نفسه — «هل وصلتني كلُّ فاتورة؟»: كشفُ المورّد، وفودكس، وقرائنُ
+        الغياب. كانت ثلاثةَ ألسنة، فصارت لساناً واحداً بأجزائه (٥ ديسمبر ٢٠٢٦).
+      */
+      { href: "/statements", label: "الكشوف والتحقّق", needs: "amounts:view", parts: [
+        { href: "/statements", label: "الكشوف", needs: "amounts:view" },
+        { href: "/purchases/missing", label: "فواتير غائبة", needs: "amounts:view" },
+        { href: "/purchases/foodics", label: "فودكس والفواتير", needs: "amounts:view" },
+      ] },
     ],
   },
   {
@@ -174,10 +192,15 @@ export const AREAS: readonly NavArea[] = [
       «تقويم الالتزامات» الوقائعُ نفسُها التي في «النقد القادم» يوماً بيوم، فخرج من الألسنة
       (٥ ديسمبر ٢٠٢٦) وبقي صفحةً يفتحها «التقويم الكامل» في النقد القادم ولوحةُ الأوامر.
     */
-    owns: ["/cash/calendar"],
+    owns: [],
     children: [
       { href: "/payments", label: "دفعة الشهر", needs: "payment:approve" },
-      { href: "/cash", label: "النقد القادم", needs: "bank:view" },
+      /* ما سيخرج ومتى: يوماً بيوم، وفي تقويم، وما يُخصم كلَّ شهر — سؤالٌ واحد (٥ ديسمبر ٢٠٢٦) */
+      { href: "/cash", label: "النقد القادم", needs: "bank:view", parts: [
+        { href: "/cash", label: "النقد القادم", needs: "bank:view" },
+        { href: "/cash/calendar", label: "تقويم الالتزامات", needs: "bank:view" },
+        { href: "/money/recurring", label: "الخصومات المتكررة", needs: "bank:view" },
+      ] },
     ],
   },
   {
@@ -193,11 +216,11 @@ export const AREAS: readonly NavArea[] = [
     children: [
       { href: "/bank", label: "حركة البنك" },
       { href: "/money", label: "أين ذهب" },
-      /* من الكشف نفسه: ما تأخذه الشبكة وما لم يصل، وما يتكرّر خصمُه كلَّ شهر */
-      { href: "/money/pos", label: "تسويات الشبكة" },
-      { href: "/money/recurring", label: "الخصومات المتكررة" },
-      /* ما قبضه فودكس بطاقةً ونقداً أمام ما دخل الحساب */
-      { href: "/money/foodics", label: "فودكس والبنك" },
+      /* هل وصل البنكَ ما بعناه؟ — من جهة فودكس ومن جهة الشبكة، لسانٌ واحد (٥ ديسمبر ٢٠٢٦) */
+      { href: "/money/foodics", label: "المبيعات والبنك", parts: [
+        { href: "/money/foodics", label: "فودكس والبنك" },
+        { href: "/money/pos", label: "تسويات الشبكة" },
+      ] },
     ],
   },
   {
@@ -228,17 +251,22 @@ export const AREAS: readonly NavArea[] = [
       «الاستيراد» طريقٌ بديل حين تتعطّل واجهةُ فودكس (تُقرأ كلَّ ساعة)، فخرج من الألسنة
       (٥ ديسمبر ٢٠٢٦) وبقي يفتحه كلُّ زرٍّ «ارفع الكتالوج/المبيعات» ولوحةُ الأوامر.
     */
-    owns: ["/inventory/counts", "/inventory/trend", "/inventory/mapping", "/inventory/import"],
+    owns: ["/inventory/counts", "/inventory/import"],
     children: [
       { href: "/inventory", label: "الجرد الحالي" },
       /* السجلُّ جوابُه بالريال — فمن لا يرى المبالغ لا يُفتَح له */
-      { href: "/inventory/history", label: "سجل الجرد", needs: "amounts:view" },
-      { href: "/inventory/recipes", label: "الوصفات", needs: "recipe:edit" },
-      { href: "/inventory/items", label: "الأصناف" },
+      { href: "/inventory/history", label: "سجل الجرد", needs: "amounts:view", parts: [
+        { href: "/inventory/history", label: "سجل الجرد", needs: "amounts:view" },
+        { href: "/inventory/trend", label: "اتجاه الجرد", needs: "amounts:view" },
+      ] },
+      /* الصنفُ ووصفتُه وربطُه بمنتج فودكس — شيءٌ واحد يُضبط في مكانٍ واحد (٥ ديسمبر ٢٠٢٦) */
+      { href: "/inventory/items", label: "الأصناف", parts: [
+        { href: "/inventory/items", label: "الأصناف" },
+        { href: "/inventory/recipes", label: "الوصفات", needs: "recipe:edit" },
+        { href: "/inventory/mapping", label: "منتجات تحتاج إلى ربط" },
+      ] },
       /* ما ينفد قريباً مجموعاً بمورّده، ورسالةُ طلبٍ تُنسخ — لا يُرسَل شيء (`lib/inventory/order-list.ts`) */
       { href: "/inventory/order", label: "قائمة الطلب" },
-      /* وسيطُ ما يُباع في كلّ يومٍ من الأسبوع — عادةٌ لا توقّع (`lib/sales/weekday-habit.ts`) */
-      { href: "/inventory/habit", label: "عادة البيع" },
     ],
   },
   /*
@@ -259,10 +287,11 @@ export const AREAS: readonly NavArea[] = [
       { href: "/payroll", label: "مسيّر الرواتب" },
       { href: "/payroll/attendance", label: "الحضور" },
       { href: "/payroll/employees", label: "الموظفون" },
-      /* ما يرسله الفريقُ من «TPH Team»: اقتراحٌ أو شكوى (098) */
-      { href: "/payroll/messages", label: "رسائل الفريق" },
-      /* المرجعُ الذي يقرؤه الفريق، وطلباتُهم (100) */
-      { href: "/payroll/team", label: "المرجع والطلبات" },
+      /* كلُّ ما بينك وبين تطبيق الفريق: ما يقرؤونه وما يطلبونه وما يرسلونه (٥ ديسمبر ٢٠٢٦) */
+      { href: "/payroll/team", label: "تطبيق الفريق", parts: [
+        { href: "/payroll/team", label: "المرجع والطلبات" },
+        { href: "/payroll/messages", label: "رسائل الفريق" },
+      ] },
     ],
   },
 ];
@@ -282,6 +311,27 @@ export const MOBILE_TABS = 3;
 
 function allowed(role: Role, link: NavLink): boolean {
   return !link.needs || can(role, link.needs);
+}
+
+/** مساراتُ اللسان: نفسُه وأجزاؤه. */
+function hrefsOf(link: NavLink): string[] {
+  return [link.href, ...(link.parts ?? []).map((p) => p.href)];
+}
+
+/** أجزاءُ اللسان الظاهرة للدور — وجزءٌ واحد ليس مفتاحاً. */
+export function visibleParts(role: Role, link: NavLink): NavLink[] {
+  const parts = (link.parts ?? []).filter((p) => allowed(role, p));
+  return parts.length > 1 ? parts : [];
+}
+
+/** الجزءُ المفتوح داخل اللسان — أطولُ بادئة. */
+export function activePart(pathname: string, link: NavLink): NavLink | undefined {
+  const path = normalize(pathname);
+  let best: NavLink | undefined;
+  for (const p of link.parts ?? []) {
+    if ((path === p.href || path.startsWith(`${p.href}/`)) && p.href.length > (best?.href.length ?? -1)) best = p;
+  }
+  return best;
 }
 
 export function visibleAreas(role: Role): NavArea[] {
@@ -348,7 +398,7 @@ export function activeArea(pathname: string): NavArea | undefined {
   let bestLength = 0;
 
   for (const area of AREAS) {
-    for (const base of [area.href, ...area.owns, ...area.children.map((c) => c.href)]) {
+    for (const base of [area.href, ...area.owns, ...area.children.flatMap(hrefsOf)]) {
       if (base === "/") continue;
       if (path === base || path.startsWith(`${base}/`)) {
         if (base.length > bestLength) {
@@ -400,6 +450,9 @@ export function tabCounts(hrefs: readonly string[]): Record<string, number> {
     const child = activeChild(path, area);
     if (!child) continue;
     out[child.href] = (out[child.href] ?? 0) + 1;
+    /* والجزءُ داخل اللسان المدموج بمفتاحه (`part:`) — أوّلُ جزءٍ يشارك اللسانَ مسارَه */
+    const part = activePart(path, child);
+    if (part) out[`part:${part.href}`] = (out[`part:${part.href}`] ?? 0) + 1;
   }
   return out;
 }
@@ -411,10 +464,10 @@ export function activeChild(pathname: string, area: NavArea): NavLink | undefine
   let bestLength = -1;
 
   for (const child of area.children) {
-    if (path === child.href || path.startsWith(`${child.href}/`)) {
-      if (child.href.length > bestLength) {
+    for (const href of hrefsOf(child)) {
+      if ((path === href || path.startsWith(`${href}/`)) && href.length > bestLength) {
         best = child;
-        bestLength = child.href.length;
+        bestLength = href.length;
       }
     }
   }

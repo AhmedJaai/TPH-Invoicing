@@ -14,6 +14,8 @@ import {
   mobileTabs,
   visibleAccountLinks,
   visibleChildren,
+  visibleParts,
+  activePart,
   type NavArea,
 } from "@/lib/nav";
 import { queueCapture } from "@/lib/capture-queue";
@@ -181,8 +183,11 @@ export function AreaTabs({ role }: { role: Role }) {
   const children = visibleChildren(role, area);
   if (children.length === 0) return null;
   const child = activeChild(pathname, area);
+  const parts = child ? visibleParts(role, child) : [];
+  const part = child ? activePart(pathname, child) : undefined;
 
   return (
+    <>
     <ScrollStrip
       className="-mb-px flex items-center gap-6 overflow-x-auto border-b border-line"
       aria-label={area.label}
@@ -211,6 +216,30 @@ export function AreaTabs({ role }: { role: Role }) {
         );
       })}
     </ScrollStrip>
+    {/* لسانٌ يجمع صفحات: مفتاحٌ صغير بينها تحت الألسنة — الصفحةُ وأخواتُها في موضعٍ واحد */}
+    {parts.length > 0 && (
+      /* شريطٌ موصول (لا حبّاتٌ متفرّقة) كي لا يُشبه مرشّحَ الأشهر الذي تحته في الصفحة */
+      <ScrollStrip className="mt-3 flex w-fit max-w-full items-center gap-0.5 overflow-x-auto rounded-xl border border-line bg-sunken/70 p-1" aria-label={child?.label}>
+        {parts.map((p) => {
+          const on = part?.href === p.href;
+          return (
+            <Link
+              key={p.href}
+              href={p.href}
+              aria-current={on ? "page" : undefined}
+              className={`inline-flex min-h-10 shrink-0 items-center rounded-lg px-3.5 text-[13px] transition-colors sm:min-h-8 ${
+                on ? "bg-raised font-bold text-ink shadow-raised" : "text-muted hover:text-ink"
+              }`}
+            >
+              {p.label}
+              <TabCount href={`part:${p.href}`} />
+              <LinkPending />
+            </Link>
+          );
+        })}
+      </ScrollStrip>
+    )}
+    </>
   );
 }
 
