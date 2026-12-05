@@ -162,9 +162,10 @@ describe("visibleChildren و entryHref", () => {
     الدرايف لسانٌ في «المستندات» لا قسمٌ أسفل «ارفع»: سأل صاحبُ المقهى «ما
     أشوفها، هل صارت تلقائيّة؟» والمزامنةُ تعمل وحدها بلا أثرٍ يُرى.
   */
-  it("المستندات تظهر الرفع والدرايف لساناً لمن يرفع", () => {
+  it("المستندات تظهر الدرايف لساناً، والرفع زرٌّ لا لسان", () => {
     const docs = AREAS.find((a) => a.href === "/documents")!;
-    expect(visibleChildren("OWNER", docs).map((c) => c.href)).toEqual(["/documents", "/upload", "/documents/drive"]);
+    expect(visibleChildren("OWNER", docs).map((c) => c.href)).toEqual(["/documents", "/documents/drive"]);
+    expect(activeArea("/upload")?.href).toBe("/documents");
     expect(activeChild("/documents/drive", docs)?.href).toBe("/documents/drive");
     expect(activeChild("/documents", docs)?.href).toBe("/documents");
     expect(entryHref("OWNER", docs)).toBe("/documents");
@@ -247,7 +248,12 @@ describe("سلامة البنية", () => {
     const labels = new Map(AREAS.flatMap((a) => a.children.map((c) => [c.href, c.label] as const)));
     expect(labels.get("/payments")).toBe("دفعة الشهر");
     expect(labels.get("/cash")).toBe("النقد القادم");
-    expect(labels.get("/statements")).toBe("الكشوف");
+    // اللسانُ المدموج اسمُه سؤالُه، وكلُّ جزءٍ فيه اسمُه عنوانُ صفحته
+    expect(labels.get("/statements")).toBe("الكشوف والتحقّق");
+    const parts = new Map(AREAS.flatMap((a) => a.children.flatMap((c) => c.parts ?? [])).map((p) => [p.href, p.label] as const));
+    expect(parts.get("/statements")).toBe("الكشوف");
+    expect(parts.get("/inventory/habit")).toBe("نمط البيع");
+    expect(parts.get("/cash/calendar")).toBe("تقويم الالتزامات");
     expect(labels.get("/bank")).toBe("حركة البنك");
     // الإقفالُ مساحةٌ بلا ألسنة — واسمُها عنوانُ صفحتها
     expect(AREAS.find((a) => a.href === "/close")?.label).toBe("إقفال الشهر");
@@ -256,11 +262,12 @@ describe("سلامة البنية", () => {
     /* الاستيرادُ والتقويمُ صفحتان تُفتحان من مواضعهما، لا لسانان — وتبقيان في مساحتهما */
     expect(labels.has("/inventory/import")).toBe(false);
     expect(labels.has("/cash/calendar")).toBe(false);
+    expect(activeArea("/money/recurring")?.href).toBe("/payments");
+    expect(activeArea("/inventory/habit")?.href).toBe("/finance");
     expect(activeArea("/inventory/import")?.href).toBe("/inventory");
     expect(activeArea("/cash/calendar")?.href).toBe("/payments");
     // الدرايف لسانٌ يُرى — لا قسمٌ أسفل «ارفع» يُظنّ غائباً
     expect(labels.get("/documents/drive")).toBe("الدرايف");
-    expect(labels.get("/upload")).toBe("ارفع مستنداً");
     // ولا لسان يحمل اسم «التدفّق وقائمة الدخل» — صار التدفّق في «المال»
     expect([...labels.values()]).not.toContain("التدفّق وقائمة الدخل");
   });
@@ -409,6 +416,7 @@ describe("صفحةُ المساحة تسمّي ما وراء عددها", () => 
 describe("عددُ البنود في كلّ لسان", () => {
   it("البندُ يُنسب إلى اللسان الذي يفتحه رابطُه، والرابطُ بلا لسانٍ لا يُعدّ", () => {
     const n = tabCounts(["/bank#queue", "/bank?x=1", "/money/pos", "/money/recurring", "/attention?item=x", "/"]);
-    expect(n).toEqual({ "/bank": 2, "/money/pos": 1, "/money/recurring": 1 });
+    // الجزءُ يُعدّ للسانه المدموج، ولنفسه بمفتاح `part:` — فلا يحمل أوّلُ جزءٍ عددَ اللسان كلّه
+    expect(n).toEqual({ "/bank": 2, "/money/foodics": 1, "part:/money/pos": 1, "/cash": 1, "part:/money/recurring": 1 });
   });
 });

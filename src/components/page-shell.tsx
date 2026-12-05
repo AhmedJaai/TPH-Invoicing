@@ -11,7 +11,7 @@ import { UserMenu } from "./user-menu";
 import { ViewControls } from "./view-controls";
 import { KeyboardShortcuts } from "./keyboard";
 import { Topbar, DropAnywhere } from "./topbar";
-import { Toaster } from "./ui-client";
+import { HintBody, HintButton, HintScope, Toaster } from "./ui-client";
 import { InspectorLauncher } from "./inspector";
 import { Tooltips } from "./tooltips";
 import { ServiceWorkerRegistration } from "./service-worker";
@@ -132,6 +132,9 @@ export function mainClass(width: ShellWidth = "page"): string {
  * رأسُ الصفحة ومحتواها: عنوانٌ واضح، وسطرٌ يقول ما الصفحة، وأفعالُها
  * بجانبه، وألسنةُ المساحة تحته على كلّ مقاس.
  */
+/** سطرٌ بهذا الطول يُقرأ بنظرة فيبقى ظاهراً؛ وما زاد فقرةٌ تُفتح بـ«؟». */
+const INTRO_SHOWN_CHARS = 70;
+
 export function PageShell({
   user,
   title,
@@ -169,19 +172,30 @@ export function PageShell({
         <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
           <div className="page-title min-w-0">
             {eyebrow && <p className="mb-1.5 text-xs font-medium text-muted">{eyebrow}</p>}
-            <h1
-              dir="auto"
-              className={
-                display
-                  ? "font-display text-[2.1rem] font-bold leading-[1.15] tracking-tight sm:text-[2.7rem]"
-                  : "font-display text-[1.8rem] font-bold leading-[1.2] tracking-tight sm:text-[2.2rem]"
-              }
-            >
-              {title}
-            </h1>
-            {intro && (
-              <p className="mt-1.5 max-w-2xl text-sm leading-relaxed text-ink-soft">{intro}</p>
-            )}
+            {/*
+              سطرُ الصفحة القصير يبقى؛ والفقرةُ تحت العنوان خلف «؟» (أحمد، ٥ ديسمبر ٢٠٢٦: «كلام وشرح كثير»).
+            */}
+            <HintScope>
+              <div className="flex items-center gap-1">
+                <h1
+                  dir="auto"
+                  className={
+                    display
+                      ? "font-display text-[2.1rem] font-bold leading-[1.15] tracking-tight sm:text-[2.7rem]"
+                      : "font-display text-[1.8rem] font-bold leading-[1.2] tracking-tight sm:text-[2.2rem]"
+                  }
+                >
+                  {title}
+                </h1>
+                {intro && intro.length > INTRO_SHOWN_CHARS && <HintButton />}
+              </div>
+              {intro && intro.length <= INTRO_SHOWN_CHARS && (
+                <p className="mt-1.5 max-w-2xl text-sm leading-relaxed text-ink-soft">{intro}</p>
+              )}
+              {intro && intro.length > INTRO_SHOWN_CHARS && (
+                <HintBody className="mt-1.5 max-w-2xl text-sm leading-relaxed text-ink-soft">{intro}</HintBody>
+              )}
+            </HintScope>
           </div>
           {actions && <div className="flex max-w-full shrink-0 flex-wrap items-center gap-2">{actions}</div>}
         </div>

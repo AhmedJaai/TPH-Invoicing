@@ -3,8 +3,8 @@
 import Link, { useLinkStatus } from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { catchError, type ErrorInfo } from "next/error";
-import { useCallback, useDeferredValue, useEffect, useId, useLayoutEffect, useRef, useState, Fragment } from "react";
-import { ArrowDown, ArrowUp, ChevronsUpDown, CircleAlert, CircleCheck, Info, RotateCw, Search, TriangleAlert, Undo2, X } from "lucide-react";
+import { createContext, use, useCallback, useDeferredValue, useEffect, useId, useLayoutEffect, useRef, useState, Fragment } from "react";
+import { ArrowDown, ArrowUp, ChevronsUpDown, CircleAlert, CircleCheck, CircleHelp, Info, RotateCw, Search, TriangleAlert, Undo2, X } from "lucide-react";
 import { buttonClass, fieldClass, type ButtonVariant } from "./ui-tokens";
 import { normalizeArabic, normalizeDigits } from "@/lib/search";
 import { SECOND, countNoun } from "@/lib/arabic";
@@ -1295,4 +1295,43 @@ export function BulkBar({ children }: {
       )}
     </div>
   );
+}
+
+/* ─────────────────────────── الشرح خلف «؟» ─────────────────────────── */
+
+/*
+  «كلام وشرح كثير» (أحمد، ٥ ديسمبر ٢٠٢٦): تحت كلّ عنوانٍ فقرة، فتضيع الأرقام بين النصوص.
+  فالعنوانُ وحده يُرى، وبجانبه «؟» يفتح شرحَه في موضعه. الزرُّ والنصُّ في موضعين من الرأس
+  (العنوانُ في سطر، والشرحُ تحته)، فيتشاركان الحالَ بسياقٍ صغير لا بخاصّيّة.
+*/
+const HintCtx = createContext<{ open: boolean; toggle: () => void; id: string } | null>(null);
+
+export function HintScope({ children }: { children: React.ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  return <HintCtx value={{ open, toggle: () => setOpen((o) => !o), id }}>{children}</HintCtx>;
+}
+
+export function HintButton() {
+  const c = use(HintCtx);
+  if (!c) return null;
+  return (
+    <button
+      type="button"
+      aria-expanded={c.open}
+      aria-controls={c.id}
+      aria-label={c.open ? "أخفِ الشرح" : "ما هذا؟"}
+      title={c.open ? "أخفِ الشرح" : "ما هذا؟"}
+      onClick={c.toggle}
+      className={`no-print -my-2 inline-grid h-11 w-11 shrink-0 place-items-center rounded-full transition-colors sm:h-8 sm:w-8 ${c.open ? "text-accent" : "text-muted hover:bg-hover hover:text-ink"}`}
+    >
+      <CircleHelp className="h-4 w-4" strokeWidth={2} aria-hidden />
+    </button>
+  );
+}
+
+export function HintBody({ children, className = "" }: { children: React.ReactNode; className?: string }) {
+  const c = use(HintCtx);
+  if (!c?.open) return null;
+  return <div id={c.id} className={`animate-fade ${className}`}>{children}</div>;
 }
