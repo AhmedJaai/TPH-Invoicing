@@ -14,6 +14,7 @@
 | `systematic-debugging` · `verification-before-completion` | obra/superpowers @ `2ce8aa1` (MIT) | — |
 | `tdd` · `improve-codebase-architecture` · `codebase-design` · `domain-modeling` · `writing-for-agents` | mattpocock/skills @ `4ae2317` (MIT) | لا «grilling» (بطلب أحمد)، والقراراتُ في `docs/decisions/` لا `docs/adr/` |
 | `find-skills` | vercel-labs/skills @ `92a9a34` (MIT) | يبحث ويعرض ولا يثبّت |
+| `break` · `state-machine` · `better-layout` | jakubkrehel/skills @ `672ae44` (MIT) | — (٥ ديسمبر ٢٠٢٦؛ صفحاتُ التجربة تُحذف ولا تُرفع) |
 
 **وحارسُ git** (`.claude/hooks/block-dangerous-git.sh`) من mattpocock/skills `git-guardrails-claude-code`، معدَّلاً:
 يمنع الدفعَ القسريّ والحذفَ من البعيد و`reset --hard` و`clean -f` و`branch -D` و`checkout .`/`restore .`

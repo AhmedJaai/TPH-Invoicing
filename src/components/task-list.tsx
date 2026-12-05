@@ -48,10 +48,10 @@ export function TaskRow({ item }: { item: AttentionItem }) {
       </span>
 
       <span className="min-w-0 flex-1">
-        <Link href={detailHref} className="line-clamp-2 text-[14px] font-bold leading-snug text-pretty hover:text-accent">
+        <Link href={detailHref} className="line-clamp-2 text-[14px] font-bold leading-snug text-pretty wrap-anywhere hover:text-accent">
           {item.title}
         </Link>
-        <span className="mt-0.5 line-clamp-2 text-xs leading-relaxed text-muted">{item.detail}</span>
+        <span className="mt-0.5 line-clamp-2 text-xs leading-relaxed text-muted wrap-anywhere">{item.detail}</span>
         <span className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-2 sm:hidden">
           <Link href={item.href} className={buttonClass("secondary", "sm")}>{action}</Link>
           {amount && (
@@ -64,7 +64,8 @@ export function TaskRow({ item }: { item: AttentionItem }) {
 
       {amount && (
         <span className="hidden w-32 shrink-0 text-end sm:block">
-          <span className="nums-col block text-[14px] font-bold"><Money minor={amountMinor} /></span>
+          {/* بلا `nums-col`: كان يصفّ المبلغَ يميناً وتسميتُه تحته يساراً */}
+          <span className="block text-[14px] font-bold"><Money minor={amountMinor} /></span>
           <span className="block text-[11px] text-muted">{IMPACT_LABEL[kind]}</span>
         </span>
       )}
