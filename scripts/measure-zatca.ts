@@ -28,6 +28,7 @@
  *      أيستحقّ قارئ UBL أن يُبنى.
  *   ٤. كم ملفّاً «نصّيّاً» نصُّه في الحقيقة طبقةُ ماسحٍ مخفيّة.
  */
+import "./lib/node20-pdf";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { sql } from "drizzle-orm";
 import { db } from "@/db";

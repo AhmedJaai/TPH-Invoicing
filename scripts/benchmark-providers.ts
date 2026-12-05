@@ -5,6 +5,8 @@
  *   npm run bench:extraction -- --limit 20
  *   npm run bench:extraction -- --kind TAX_INVOICE
  *   npm run bench:extraction -- --no-suppliers   ← بلا قائمة المورّدين في الموجِّه (للمقارنة)
+ *   npm run bench:extraction -- --stored-only    ← **مجّاناً**: القراءاتُ المحفوظة وحدها وبنودُها،
+ *                                                  بلا نموذجٍ ولا تنزيل
  *   npm run bench:extraction -- --all            ← وما قُيِّد آلياً أيضاً — **ليس حقيقةً بشريّة**
  *
  * ── لماذا لا يحتاج هذا القياس أن يُوسَم شيءٌ بيد ──
@@ -43,10 +45,11 @@ import { sql } from "drizzle-orm";
 import { downloadFile, driveFromEnv } from "@/lib/drive";
 import { extractDocument, activeProviderName } from "@/lib/extraction";
 import {
-  formatBenchmark, predictionFromReading, scoreProvider,
-  type GroundTruth, type Prediction,
+  formatBenchmark, formatLineScore, predictionFromReading, scoreLines, scoreProvider,
+  type GroundTruth, type LineFacts, type Prediction,
 } from "@/lib/extraction/benchmark";
 import { PROMPT_VERSION, SCHEMA_VERSION } from "@/lib/extraction/versions";
+import { parseLineQuantity } from "@/lib/line-pricing";
 import { parseRiyals } from "@/lib/money";
 import { estimateCostUsd } from "@/lib/ai/models";
 import { mapWithConcurrency } from "@/lib/ai/deepseek";
@@ -60,6 +63,7 @@ interface Row {
   kind: string | null;
   extraction_json: unknown;
   extraction_model: string | null;
+  invoice_id: string;
   invoice_number: string | null;
   invoice_date: string | null;
   subtotal_minor: number | null;
@@ -67,6 +71,7 @@ interface Row {
   total_minor: number | null;
   supplier_name_ar: string | null;
   supplier_name_en: string | null;
+  supplier_aliases: string[] | null;
 }
 
 function truthOf(row: Row): GroundTruth {
@@ -74,13 +79,52 @@ function truthOf(row: Row): GroundTruth {
     documentId: row.id,
     kind: row.kind ?? "",
     supplierName: row.supplier_name_ar ?? row.supplier_name_en ?? undefined,
-    supplierAliases: row.supplier_name_ar && row.supplier_name_en ? [row.supplier_name_en] : [],
+    supplierAliases: [row.supplier_name_en, ...(row.supplier_aliases ?? [])].filter((n): n is string => !!n),
     invoiceNumber: row.invoice_number ?? undefined,
     invoiceDate: row.invoice_date?.slice(0, 10),
     subtotalMinor: row.subtotal_minor ?? undefined,
     vatMinor: row.vat_minor ?? undefined,
     totalMinor: row.total_minor ?? undefined,
   };
+}
+
+/** ما حُفظ من قراءاتٍ مقابل المقيَّد — بلا نداءٍ ولا تنزيل ولا كلفة. */
+async function measureStored(rows: Row[], includeAuto: boolean) {
+  if (rows.length === 0) {
+    console.log("لا يُقاس: لا فاتورةَ بحقيقةٍ بشريّة.");
+    return;
+  }
+  const truthLines = (
+    await db.execute(sql`select invoice_id, qty::text as qty, line_total_minor from invoice_lines`)
+  ).rows as unknown as { invoice_id: string; qty: string | null; line_total_minor: number }[];
+  const byInvoice = new Map<string, LineFacts[]>();
+  for (const l of truthLines) {
+    const list = byInvoice.get(l.invoice_id) ?? [];
+    list.push({ qty: l.qty, totalMinor: l.line_total_minor });
+    byInvoice.set(l.invoice_id, list);
+  }
+  const readLines = (reading: unknown): LineFacts[] => {
+    const lines: unknown = reading && typeof reading === "object" ? Reflect.get(reading, "lines") : null;
+    if (!Array.isArray(lines)) return [];
+    return lines.map((l: unknown) => {
+      const get = (k: string) => {
+        const v: unknown = l && typeof l === "object" ? Reflect.get(l, k) : null;
+        return typeof v === "string" ? v : null;
+      };
+      const total = get("lineTotal");
+      return { qty: parseLineQuantity(get("quantity")), totalMinor: total ? parseRiyals(total) : null };
+    });
+  };
+  const predictions = rows.map((row) => predictionFromReading(row.extraction_json, {
+    documentId: row.id, provider: "المحفوظ", model: row.extraction_model ?? "غير معروف",
+    promptVersion: "وقت القراءة", schemaVersion: "وقت القراءة", durationMs: 0,
+  }, parseRiyals));
+  const truths = rows.map(truthOf);
+  const truthKind = includeAuto ? "كلُّ المقيَّد (ومنه الآليّ)" : "ما أقرّه إنسان وحده";
+  console.log(formatBenchmark(`القراءات المحفوظة · ${truthKind} · ${rows.length}`, scoreProvider(truths, predictions)));
+  console.log(formatLineScore(truthKind, scoreLines(rows.map((r) => ({
+    truth: byInvoice.get(r.invoice_id) ?? [], got: readLines(r.extraction_json),
+  })))));
 }
 
 async function main() {
@@ -90,6 +134,7 @@ async function main() {
   const kindAt = args.indexOf("--kind");
   const kind = kindAt >= 0 ? args[kindAt + 1] : null;
   const includeAuto = args.includes("--all");
+  const storedOnly = args.includes("--stored-only");
   const withSuppliers = !args.includes("--no-suppliers");
 
   /*
@@ -100,9 +145,10 @@ async function main() {
     await db.execute(sql`
       select d.id, d.file_name, d.drive_file_id, d.mime_type, d.kind::text as kind,
              d.extraction_json, d.extraction_model,
-             i.invoice_number, i.invoice_date::text as invoice_date,
+             i.id as invoice_id, i.invoice_number, i.invoice_date::text as invoice_date,
              i.subtotal_minor, i.vat_minor, i.total_minor,
-             s.name_ar as supplier_name_ar, s.name_en as supplier_name_en
+             s.name_ar as supplier_name_ar, s.name_en as supplier_name_en,
+             (select json_agg(a.value) from supplier_aliases a where a.supplier_id = s.id) as supplier_aliases
       from documents d
       join invoices i on i.document_id = d.id
       left join suppliers s on s.id = i.supplier_id
@@ -116,13 +162,18 @@ async function main() {
               (a.entity_type = 'document' and a.entity_id = d.id
                  and a.action in ('DOCUMENT_ARCHIVED', 'DOCUMENT_RECORDED_BY_HAND'))
               or (a.entity_type = 'invoice' and a.entity_id = i.id
-                 and a.action = 'INVOICE_FIELDS_CORRECTED')
+                 and a.action in ('INVOICE_FIELDS_CORRECTED', 'INVOICE_LINE_CORRECTED'))
             )
         )`}
       order by d.created_at desc
       limit ${limit}
     `)
   ).rows as unknown as Row[];
+
+  if (storedOnly) {
+    await measureStored(rows, includeAuto);
+    return;
+  }
 
   console.log(
     `المستندات المقيسة: ${rows.length} · المزوّد قيد القياس: ${activeProviderName()} · ` +

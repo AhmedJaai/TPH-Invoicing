@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  CONFIDENT, formatBenchmark, predictionFromReading, rankProviders, scoreProvider,
+  CONFIDENT, formatBenchmark, predictionFromReading, rankProviders, scoreLines, scoreProvider,
   type GroundTruth, type Prediction,
 } from "./benchmark";
 
@@ -190,5 +190,33 @@ describe("scoreProvider — قواعد المقارنة التي كانت في �
     /* خطآن، وواحدٌ منهما فقط واثق */
     expect(r.fields.find((f) => f.field === "totalMinor")!.wrong).toBe(2);
     expect(formatBenchmark("x", r)).toContain("الخطأ الواثق");
+  });
+});
+
+describe("scoreLines", () => {
+  it("يقابل بالمجموع لا بالترتيب، ويُظهر كمّيّةَ الكرتون المقروءةَ خطأً", () => {
+    const s = scoreLines([{
+      truth: [{ qty: "15.000", totalMinor: 13650 }, { qty: "2", totalMinor: 500 }],
+      got: [{ qty: "2", totalMinor: 500 }, { qty: "6", totalMinor: 13650 }],
+    }]);
+    expect(s).toMatchObject({ truthLines: 2, found: 2, qtyJudged: 2, qtyCorrect: 1, perfect: 0, countMatches: 1 });
+  });
+
+  it("لا يستعمل بنداً مقروءاً مرّتين، ولا يحكم على كمّيّةٍ مجهولة", () => {
+    const s = scoreLines([{
+      truth: [{ qty: null, totalMinor: 100 }, { qty: "1", totalMinor: 100 }],
+      got: [{ qty: "1", totalMinor: 100 }],
+    }]);
+    expect(s).toMatchObject({ found: 1, countMatches: 0, perfect: 0 });
+  });
+});
+
+describe("scoreLines والضريبة", () => {
+  it("بندٌ قُرئ بضريبته وقُيّد صافياً ليس خطأً، وغيرُه خطأ", () => {
+    const s = scoreLines([{
+      truth: [{ qty: "1", totalMinor: 10000 }, { qty: "1", totalMinor: 700 }],
+      got: [{ qty: "1", totalMinor: 11500 }, { qty: "1", totalMinor: 900 }],
+    }]);
+    expect(s).toMatchObject({ found: 1, qtyCorrect: 1 });
   });
 });

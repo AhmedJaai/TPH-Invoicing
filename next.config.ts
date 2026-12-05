@@ -16,7 +16,7 @@ const nextConfig: NextConfig = {
     `node_modules` حاضرة.
   */
   /* وكذا لوحةُ رسم الصفحة (`@napi-rs/canvas`): ثنائيٌّ لكلّ منصّة — يُحمَّل ولا يُحزَم */
-  serverExternalPackages: ["pdfjs-dist", "@napi-rs/canvas"],
+  serverExternalPackages: ["pdfjs-dist", "@napi-rs/canvas", "zxing-wasm"],
 
   /*
     قسيمةُ الراتب PDF تقرأ خطَّها وشعارَها من القرص، وعلى Vercel لا يُنسخ ملفٌّ لم يُطلب.
@@ -24,6 +24,8 @@ const nextConfig: NextConfig = {
     (`payslip-pdf.guard.test.ts`).
   */
   outputFileTracingIncludes: {
+    /* قارئُ رمز الفاتورة يقرأ ملفَّ wasm من القرص (`zatca-qr.ts`) */
+    "/api/**/*": ["./node_modules/zxing-wasm/dist/reader/zxing_reader.wasm"],
     "/payroll/slip/\\[id\\]/pdf": ["./src/fonts/thmanyahsans-Regular.woff2", "./src/fonts/thmanyahsans-Bold.woff2", "./public/icons/icon-192.png"],
   },
 

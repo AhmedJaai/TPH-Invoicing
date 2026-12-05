@@ -1,14 +1,19 @@
 /**
  * قراءة رمز الفاتورة الضريبيّ (QR) من الملفّ نفسه — حتميّاً، وبلا نموذج.
  *
- * الصفحة تُرسَم (أو الصورة تُفتَح) ثمّ يُفكّ الرمز بحزمة `qr` — جافاسكربت
- * خالصة بلا تبعيّات، فلا ثنائيّ يوافق المنصّة ولا ملفّ wasm يُتتبَّع — ثمّ
- * يُحلَّل TLV في `zatca-tlv.ts`. ولا يخرج الملفّ من الخادم.
+ * الصفحة تُرسَم (أو الصورة تُفتَح) ثمّ يُفكّ الرمز بـ`zxing-wasm` (ZXing C++ مجمَّعاً،
+ * MIT) ثمّ يُحلَّل TLV في `zatca-tlv.ts`. ولا يخرج الملفّ من الخادم: ملفُّ wasm يُقرأ
+ * من `node_modules` لا من شبكة توزيع (`outputFileTracingIncludes` ينسخه إلى Vercel).
+ *
+ * كان القارئُ حزمةَ `qr` الخالصة: على ٤٦٥ فاتورةً من الأرشيف فكّت ١٧٦ وفكّ ZXing ٢٠٢،
+ * ولم تنفرد هي بواحدة (ديسمبر ٢٠٢٦).
  *
  * **ولا يرمي ولا يُعطّل**: هو شاهدٌ يُضاف إلى القراءة، فإن تعذّر قيل
  * «لم يُقرأ رمز» ومضت القراءة كما كانت. وعدمُ القراءة ليس عدمَ الوجود:
  * الرمز الباهت أو المطويّ قد لا يُفكّ وهو على الورقة.
  */
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { isDeepseekImageType } from "@/lib/ai/models";
 import { assertHeifOpenable, MAX_IMAGE_PIXELS } from "@/lib/file-signature";
 import { parseZatcaQrText, type ZatcaQrFacts } from "./zatca-tlv";
@@ -42,18 +47,31 @@ const HEIF_TYPES = new Set(["image/heic", "image/heif"]);
 const QR_RENDER_SCALE = 4;
 /** أطول ضلعٍ يُفحص — يحدّ الذاكرة والزمن */
 const MAX_QR_SIDE = 3600;
-/** ما يُمنَح لمحاولات الفكّ الإضافيّة في الصورة الواحدة (مِلّي ثانية) */
-const DECODE_TIME_LIMIT_MS = 1200;
+const WASM_PATH = "node_modules/zxing-wasm/dist/reader/zxing_reader.wasm";
 
-/** يفكّ أوّل رمزٍ في صورة RGBA — `null` إن لم يُعثر على رمز. */
+let zxing: Promise<typeof import("zxing-wasm/reader")> | null = null;
+
+function loadZxing() {
+  zxing ??= import("zxing-wasm/reader").then((reader) => {
+    const wasm = readFileSync(join(process.cwd(), WASM_PATH));
+    reader.prepareZXingModule({ overrides: { wasmBinary: new Uint8Array(wasm).buffer } });
+    return reader;
+  });
+  return zxing;
+}
+
+/**
+ * يفكّ رمزاً في صورة RGBA — `null` إن لم يُعثر على رمز. وإن حملت الصورةُ أكثرَ من
+ * رمز (دفعٌ وفاتورة) قُدِّم رمزُ الفاتورة.
+ */
 export async function decodeQrText(image: RgbaImage): Promise<string | null> {
-  const { default: decodeQR } = await import("qr/decode.js");
-  try {
-    return decodeQR(image, { timeLimit: DECODE_TIME_LIMIT_MS });
-  } catch {
-    /* الحزمة ترمي حين لا رمز — وذلك جوابٌ لا عطب */
-    return null;
-  }
+  const { readBarcodes } = await loadZxing();
+  const found = await readBarcodes(
+    { data: new Uint8ClampedArray(image.data), width: image.width, height: image.height, colorSpace: "srgb" },
+    { formats: ["QRCode"], tryHarder: true, maxNumberOfSymbols: 4 },
+  );
+  const texts = found.map((r) => r.text).filter((t) => t !== "");
+  return texts.find((t) => parseZatcaQrText(t).ok) ?? texts[0] ?? null;
 }
 
 async function toRgba(data: Buffer, mimeType: string): Promise<RgbaImage> {

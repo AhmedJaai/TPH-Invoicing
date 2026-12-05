@@ -9,6 +9,7 @@
  * قراءةٌ خاطئة بثقةٍ عالية أخطر من فراغٍ معلَن — لأنّ الفراغ يُراجَع
  * والخطأ الواثق يمرّ.
  */
+import { grossOfNetExact } from "@/lib/vat";
 
 export interface GroundTruth {
   documentId: string;
@@ -283,6 +284,77 @@ export function predictionFromReading(
     lineCount: Array.isArray(lines) && lines.length > 0 ? lines.length : undefined,
     confidence,
   };
+}
+
+/** بندٌ بما يُقاس: كمّيّتُه بالنصّ المطبَّع ومجموعُه بالهللة. */
+export interface LineFacts { qty: string | null; totalMinor: number | null }
+
+export interface LineScore {
+  /** فواتيرُ لها بنودٌ مقيَّدة. */
+  invoices: number;
+  /** عددُ بنودها المقروء = المقيَّد. */
+  countMatches: number;
+  /** البنودُ المقيَّدة. */
+  truthLines: number;
+  /** وُجد لها بندٌ مقروءٌ بالمجموع نفسه. */
+  found: number;
+  /** ممّا وُجد وله كمّيّةٌ مقيَّدة. */
+  qtyJudged: number;
+  qtyCorrect: number;
+  /** فواتيرُ كلُّ بنودها بمجموعها وكمّيّتها وعددها. */
+  perfect: number;
+}
+
+/** المبلغان واحدٌ بضريبة ١٥٪ على أحدهما، بهللتين للتقريب. */
+function sameWithVat(a: number | null, b: number | null): boolean {
+  if (a === null || b === null) return false;
+  return Math.abs(grossOfNetExact(b) - a) <= 2 || Math.abs(grossOfNetExact(a) - b) <= 2;
+}
+
+/**
+ * يقابل بنودَ كلِّ فاتورةٍ بمجموعها (هللةً بهللة) لا بترتيبها ولا بوصفها: الوصفُ يختلف
+ * رسمُه بين قراءتين، والمجموعُ هو ما يدخل الدفتر. وكلُّ بندٍ مقروءٍ يُستعمَل مرّةً.
+ */
+export function scoreLines(pairs: readonly { truth: readonly LineFacts[]; got: readonly LineFacts[] }[]): LineScore {
+  const s: LineScore = { invoices: 0, countMatches: 0, truthLines: 0, found: 0, qtyJudged: 0, qtyCorrect: 0, perfect: 0 };
+  const sameQty = (a: string | null, b: string | null) => a !== null && b !== null && Number(a) === Number(b);
+  for (const { truth, got } of pairs) {
+    if (truth.length === 0) continue;
+    s.invoices++;
+    const countOk = truth.length === got.length;
+    if (countOk) s.countMatches++;
+    const free = got.map((g) => ({ ...g, used: false }));
+    let allRight = countOk;
+    for (const t of truth) {
+      s.truthLines++;
+      const open = free.filter((g) => !g.used && g.totalMinor !== null);
+      const exact = open.filter((g) => g.totalMinor === t.totalMinor);
+      /* البندُ يُقيَّد صافياً والورقةُ قد تطبعه بضريبته (أو العكس) — قولٌ واحد لا خطأ. */
+      const candidates = exact.length > 0 ? exact : open.filter((g) => sameWithVat(g.totalMinor, t.totalMinor));
+      const match = candidates.find((g) => sameQty(t.qty, g.qty)) ?? candidates[0];
+      if (!match) { allRight = false; continue; }
+      match.used = true;
+      s.found++;
+      if (t.qty === null) continue;
+      s.qtyJudged++;
+      if (sameQty(t.qty, match.qty)) s.qtyCorrect++;
+      else allRight = false;
+    }
+    if (allRight) s.perfect++;
+  }
+  return s;
+}
+
+export function formatLineScore(label: string, s: LineScore): string {
+  const pct = (a: number, b: number) => (b === 0 ? "لا يُقاس" : `${((a / b) * 100).toFixed(1)}%`);
+  return [
+    `\n── البنود: ${label} ──`,
+    `  فواتير ببنود          : ${s.invoices}`,
+    `  عددُ البنود مطابق      : ${s.countMatches} → ${pct(s.countMatches, s.invoices)}`,
+    `  بنودٌ وُجد مجموعُها     : ${s.found} من ${s.truthLines} → ${pct(s.found, s.truthLines)}`,
+    `  كمّيّتُها صحيحة         : ${s.qtyCorrect} من ${s.qtyJudged} → ${pct(s.qtyCorrect, s.qtyJudged)}`,
+    `  فاتورةٌ بنودُها كلُّها صحيحة : ${s.perfect} → ${pct(s.perfect, s.invoices)}`,
+  ].join("\n");
 }
 
 /** جدولُ نتيجةٍ للطباعة — نصٌّ خالص، بلا لون. */
