@@ -107,6 +107,13 @@ export default async function VatPage({ searchParams }: { searchParams: Promise<
   /* الردُّ لعميل يُنقص المبيعات، فمكانُه بينها لا بين ما يُسترَدّ */
   const refunds = view.txs.filter(isCustomerRefund);
   const credits = [...refunds, ...view.txs.filter((t) => t.direction === "CREDIT")];
+  /*
+    تسويةُ الشبكة تُحسب مبيعاتٍ من نفسها، وهي مئاتُ الحركات في الربع (٤٣١ في الثالث): كانت
+    مفتوحةً كلُّها فصار الإقرار ١٤١ شاشةً على الجوّال، وما يحتاج قرارك (واردٌ من غير الشبكة،
+    وردٌّ لعميل، وما اخترتَه بيدك) مدفونٌ بينها. تُطوى في سطرٍ بمجموعها، ويبقى ما يُحكم عليه ظاهراً.
+  */
+  const autoSales = credits.filter((t) => t.category === "POS_SETTLEMENT" && t.choice === null && !isCustomerRefund(t));
+  const creditsToJudge = credits.filter((t) => !autoSales.includes(t));
   const vatLines = view.txs.filter((t) => t.direction === "DEBIT" && (t.category === "POS_VAT" || t.category === "BANK_VAT"));
   const debits = view.txs.filter((t) => t.direction === "DEBIT" && !vatLines.includes(t) && !isCustomerRefund(t));
   /* ما قُرئت ضريبتُه صفراً مشترياتٌ بلا ضريبة — لا «ركنٌ نقص»، فلا تزاحم ما يُنتظر فيه قرار */
@@ -488,14 +495,25 @@ export default async function VatPage({ searchParams }: { searchParams: Promise<
                 ))}
               </div>
             )}
-            <DataTable
-              columns={txColumns("debit", locked)}
-              rows={debits}
-              keyOf={(t) => t.id}
-              searchOf={(t) => `${t.label} ${t.categoryLabel}`}
-              searchLabel="ابحث في المبالغ الخارجة"
-              empty={<EmptyState compact title="لا توجد مبالغ خارجة في الفترة." hint="تظهر هنا المبالغ الخارجة من الحساب بعد استيراد الكشف." />}
-            />
+            {/* بعد التقديم لا اختيارَ يُغيَّر، فالجدولُ مرجعٌ يُطوى؛ وقبله هو العملُ نفسُه فيبقى مفتوحاً */}
+            {locked && debits.length > 0 ? (
+              <Fold
+                /* العددُ والضريبةُ من الإقرار نفسه (`selected`) — السطرُ الذي في «كيف حُسب الرقم» حرفاً بحرف */
+                summary={<T s="{0} محسوبة في الاسترداد من أصل {1}" a={[countNoun(r.input.selected.count, TRANSACTION), debits.length]} />}
+                minor={r.input.selected.vatMinor}
+              >
+                <DataTable columns={txColumns("debit", locked)} rows={debits} keyOf={(t) => t.id} searchOf={(t) => `${t.label} ${t.categoryLabel}`} searchLabel="ابحث في المبالغ الخارجة" />
+              </Fold>
+            ) : (
+              <DataTable
+                columns={txColumns("debit", locked)}
+                rows={debits}
+                keyOf={(t) => t.id}
+                searchOf={(t) => `${t.label} ${t.categoryLabel}`}
+                searchLabel="ابحث في المبالغ الخارجة"
+                empty={<EmptyState compact title="لا توجد مبالغ خارجة في الفترة." hint="تظهر هنا المبالغ الخارجة من الحساب بعد استيراد الكشف." />}
+              />
+            )}
           </Section>
 
           {/* ── الوارد: المبيعات ── */}
@@ -505,14 +523,31 @@ export default async function VatPage({ searchParams }: { searchParams: Promise<
             count={credits.length}
             hint="تُحسب تسويات الشبكة مبيعاتٍ تلقائياً. أما المبالغ الداخلة من مصادر أخرى (تطبيق توصيل أو حوالة من عميل) فاخترها لتُحسب، واستبعد ما ليس بيعاً (مثل استرداد من مورّد أو إيداع من المالك). وما رددته لعميل يظهر هنا بالسالب: اختره بعد أن تصل تسويته ليُخصم من المبيعات."
           >
-            <DataTable
-              columns={txColumns("credit", locked)}
-              rows={credits}
-              keyOf={(t) => t.id}
-              searchOf={(t) => `${t.label} ${t.categoryLabel}`}
-              searchLabel="ابحث في المبالغ الداخلة"
-              empty={<EmptyState compact title="لا توجد مبالغ داخلة في الفترة." hint="تظهر هنا المبالغ الداخلة إلى الحساب بعد استيراد الكشف." />}
-            />
+            {credits.length === 0 ? (
+              <EmptyState compact title="لا توجد مبالغ داخلة في الفترة." hint="تظهر هنا المبالغ الداخلة إلى الحساب بعد استيراد الكشف." />
+            ) : (
+              <>
+                {creditsToJudge.length > 0 && (
+                  <DataTable
+                    columns={txColumns("credit", locked)}
+                    rows={creditsToJudge}
+                    keyOf={(t) => t.id}
+                    searchOf={(t) => `${t.label} ${t.categoryLabel}`}
+                    searchLabel="ابحث في المبالغ الداخلة"
+                  />
+                )}
+                {autoSales.length > 0 && (
+                  <Fold
+                    className={creditsToJudge.length > 0 ? "mt-3" : undefined}
+                    /* المبلغُ لا الضريبة: ضريبةُ الإقرار تُحسب على المجموع، ومجموعُ ضرائب الحركات مقرَّبةً واحدةً واحدة يخالفها بهللات */
+                    summary={<T s="تسويات الشبكة: {0} محسوبة مبيعاتٍ تلقائياً، بمبلغ" a={[countNoun(autoSales.length, TRANSACTION)]} />}
+                    minor={autoSales.reduce((s, t) => s + t.amountMinor, 0)}
+                  >
+                    <DataTable columns={txColumns("credit", locked)} rows={autoSales} keyOf={(t) => t.id} searchOf={(t) => `${t.label} ${t.categoryLabel}`} searchLabel="ابحث في تسويات الشبكة" />
+                  </Fold>
+                )}
+              </>
+            )}
           </Section>
 
           {/* ── ضريبة الرسوم: تُحسب كلُّها، والتفصيلُ عند الطلب ── */}
@@ -610,14 +645,17 @@ export default async function VatPage({ searchParams }: { searchParams: Promise<
               hint={`ضريبتها في الخصم ${riyalsText(r.input.invoices.confirmed.vatMinor)}${r.input.invoices.confirmed.derivedCount > 0 ? `، منها ${countNoun(r.input.invoices.confirmed.derivedCount, INVOICE)} حُسبت ضريبتها بنسبة 15/115 من إجماليها لأنها لم تُقرأ` : ""}. وهذه الإضافة مسجّلة في سجل التدقيق باسمك.`}
               action={filing ? undefined : <VatBulk kind="invoice" ids={confirmed.map((i) => i.id)} included={null} variant="quiet">تراجع عنها كلها</VatBulk>}
             >
-              <DataTable
-                columns={confirmedColumns(Boolean(filing))}
-                rows={confirmed}
-                keyOf={(i) => i.id}
-                hrefOf={(i) => `/purchases/invoices/${i.id}`}
-                searchOf={(i) => `${i.supplier} ${i.number}`}
-                searchLabel="ابحث في الفواتير"
-              />
+              {/* أقررتَها مرّةً فلا عملَ فيها — مرجعٌ يُطوى كـ«الفواتير المحسوبة» تحتها */}
+              <Fold summary={<T s="{0} أضفتها إلى الخصم" a={[countNoun(confirmed.length, INVOICE)]} />} minor={r.input.invoices.confirmed.vatMinor}>
+                <DataTable
+                  columns={confirmedColumns(Boolean(filing))}
+                  rows={confirmed}
+                  keyOf={(i) => i.id}
+                  hrefOf={(i) => `/purchases/invoices/${i.id}`}
+                  searchOf={(i) => `${i.supplier} ${i.number}`}
+                  searchLabel="ابحث في الفواتير"
+                />
+              </Fold>
             </Section>
           )}
 
@@ -865,3 +903,19 @@ const reviewColumns = (filed: boolean): Column<VatInvoiceRow>[] => [
   { key: "vat", header: "الضريبة المخصومة", numeric: true, cell: (i) => <Money minor={i.vatUsedMinor} /> },
   { key: "act", header: "", wrap: true, cell: (i) => filed ? null : <VatBulk kind="invoice" ids={[i.id]} included={false} variant="quiet">أخرجها</VatBulk> },
 ];
+
+/**
+ * قائمةٌ مرجعيّة تُطوى في سطرٍ بعددها ومجموع ضريبتها — شكلُ «ضريبة الرسوم» و«الفواتير المحسوبة»
+ * نفسُه، كي لا يطول الإقرارُ بما لا قرارَ فيه.
+ */
+function Fold({ summary, minor, className, children }: { summary: React.ReactNode; minor: number; className?: string; children: React.ReactNode }) {
+  return (
+    <details className={`group rounded-xl border border-line bg-raised shadow-raised ${className ?? ""}`}>
+      <summary className="flex min-h-11 cursor-pointer items-center justify-between gap-3 px-4 py-3 text-sm font-bold sm:px-5">
+        <span>{summary}</span>
+        <Money minor={minor} currency />
+      </summary>
+      <div className="border-t border-line-soft p-3">{children}</div>
+    </details>
+  );
+}

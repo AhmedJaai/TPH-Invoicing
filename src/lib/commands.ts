@@ -200,6 +200,8 @@ const SECONDARY: readonly Command[] = [
   { id: "p:obligations", label: "الوثائق والتراخيص", hint: "ما له تاريخ انتهاء: رخصة، أو شهادة، أو إقامة، أو عقد", group: "PAGE", href: "/settings/obligations", needs: "reports:view", keywords: ["رخصه", "سجل", "تجاري", "بلديه", "اقامه", "شهاده", "صحيه", "عقد", "ايجار", "انتهاء", "تجديد", "licence", "expiry"] },
   { id: "p:owner", label: "بينك وبين المقهى", hint: "ما دفعته من مالك الخاص، وما سحبته", group: "PAGE", href: "/money/owner", needs: "bank:view", keywords: ["مالك", "سحب", "مسحوبات", "شخصي", "جاري", "owner", "drawings"] },
   { id: "p:trend", label: "اتجاه الجرد", hint: "الجرد", group: "PAGE", href: "/inventory/trend", needs: "amounts:view", keywords: ["فرق", "اتجاه", "trend"] },
+  { id: "p:calendar", label: "تقويم الالتزامات", hint: "الدفعات", group: "PAGE", href: "/cash/calendar", needs: "bank:view", keywords: ["تقويم", "موعد", "التزام", "calendar"] },
+  { id: "p:import", label: "استيراد فودكس من ملف", hint: "الجرد", group: "PAGE", href: "/inventory/import", needs: "inventory:count", keywords: ["استيراد", "ملف", "كتالوج", "import"] },
   { id: "p:mapping", label: "منتجات تحتاج إلى ربط", hint: "الجرد", group: "PAGE", href: "/inventory/mapping", needs: "inventory:view", keywords: ["ربط", "منتج", "mapping"] },
 ];
 

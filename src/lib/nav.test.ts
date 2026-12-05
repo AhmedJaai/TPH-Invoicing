@@ -143,8 +143,9 @@ describe("visibleAreas", () => {
 describe("visibleChildren و entryHref", () => {
   it("تحجب اللسان الذي لا يملك الدور صلاحيته", () => {
     const payments = AREAS.find((a) => a.href === "/payments")!;
-    // المحاسب لا يعتمد الدفعات — فلا يرى «دفعة الشهر»، ويبقى له النقدُ القادم وتقويمُه
-    expect(visibleChildren("ACCOUNTANT", payments).map((c) => c.href)).toEqual(["/cash", "/cash/calendar"]);
+    // المحاسب لا يعتمد الدفعات — فلا يرى «دفعة الشهر»، ويبقى له النقدُ القادم وحده، ولسانٌ واحد ليس تفريعاً
+    expect(visibleChildren("ACCOUNTANT", payments)).toEqual([]);
+    expect(visibleChildren("OWNER", payments).map((c) => c.href)).toEqual(["/payments", "/cash"]);
     // ومدخلُه إلى المساحة النقدُ القادم لا صفحةٌ تردّه
     expect(entryHref("ACCOUNTANT", payments)).toBe("/cash");
     expect(entryHref("OWNER", payments)).toBe("/payments");
@@ -252,8 +253,11 @@ describe("سلامة البنية", () => {
     expect(AREAS.find((a) => a.href === "/close")?.label).toBe("إقفال الشهر");
     expect(labels.get("/inventory")).toBe("الجرد الحالي");
     expect(labels.get("/inventory/history")).toBe("سجل الجرد");
-    /* والصفحةُ تحمل المبيعاتِ والكتالوجَ معاً، فاسمُها اسمُ الفعل لا أحدِ مفعوليه */
-    expect(labels.get("/inventory/import")).toBe("الاستيراد");
+    /* الاستيرادُ والتقويمُ صفحتان تُفتحان من مواضعهما، لا لسانان — وتبقيان في مساحتهما */
+    expect(labels.has("/inventory/import")).toBe(false);
+    expect(labels.has("/cash/calendar")).toBe(false);
+    expect(activeArea("/inventory/import")?.href).toBe("/inventory");
+    expect(activeArea("/cash/calendar")?.href).toBe("/payments");
     // الدرايف لسانٌ يُرى — لا قسمٌ أسفل «ارفع» يُظنّ غائباً
     expect(labels.get("/documents/drive")).toBe("الدرايف");
     expect(labels.get("/upload")).toBe("ارفع مستنداً");

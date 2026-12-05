@@ -62,7 +62,8 @@ export default async function TeamAdminPage() {
               </ul>
             )}
             {canEdit && (
-              <details className="rounded-xl border border-line bg-raised" open={items.length === 0 && kind !== "ANNOUNCEMENT"}>
+              /* كانت تُفتح فارغةً: خمسةُ نماذج مفتوحةٍ معاً تطيل الصفحة ثلاثَ شاشاتٍ بلا شيءٍ يُقرأ */
+              <details className="rounded-xl border border-line bg-raised">
                 <summary className="cursor-pointer px-4 py-3 text-sm font-bold">أضف {BOARD_LABEL[kind]}</summary>
                 <div className="border-t border-line p-4"><BoardEditor kind={kind} /></div>
               </details>

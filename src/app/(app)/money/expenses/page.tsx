@@ -36,6 +36,7 @@ import { ExpenseDelete } from "@/components/expense-delete";
 import type { LucideIcon } from "lucide-react";
 import { txHref } from "@/lib/inspector";
 import { T } from "@/components/i18n/t";
+import { loadPnl } from "@/services/profit.service";
 
 export const dynamic = "force-dynamic";
 
@@ -111,7 +112,7 @@ export default async function ExpensesPage({
     );
   }
 
-  const [rows, recurring, supplierRows, pending, recent] = await Promise.all([
+  const [rows, recurring, supplierRows, pending, recent, pnlView] = await Promise.all([
     db.select().from(expenses).where(eq(expenses.periodMonth, month)).orderBy(desc(expenses.occurredOn)),
     activeRecurring(),
     db.select({ id: suppliers.id, nameAr: suppliers.nameAr }).from(suppliers),
@@ -124,6 +125,12 @@ export default async function ExpensesPage({
     */
     db.select().from(expenses)
       .where(sql`${expenses.occurredOn} >= to_char(now() - interval '120 days', 'YYYY-MM-DD')`),
+    /*
+      ثلاثُ شاشاتٍ كانت تقول «مصروفات نوفمبر» بثلاثة أرقام (٢١٬٩٩١ هنا · ١٧٬٧٩١ في «أين ذهب» ·
+      ٤٩٬٢٥٧ في «الربح»)، وكلُّها صحيحٌ بما يشمله. فيُذكر رقمُ الربح هنا بمصدره الواحد
+      (`loadPnl`) وسببِ الفرق، لا رقماً رابعاً. والفشلُ يُسقط السطرَ لا الصفحة.
+    */
+    can(user.role, "amounts:view") ? loadPnl(month).catch(() => null) : Promise.resolve(null),
   ]);
 
   const toExpense = (r: (typeof rows)[number]): Expense => ({
@@ -280,6 +287,13 @@ export default async function ExpensesPage({
           salaryMinor > 0 && <span key="1"><T s="، والرواتب {0}" a={[<Money key="0" minor={salaryMinor} />]} /></span>,
         ]} />
       </p>
+
+      {pnlView && pnlView.pnl.opexMinor !== actualTotal && (
+        <p className="mt-1 text-xs leading-relaxed text-muted">
+          <T s="وفي «الربح» مصروفات {0} التشغيلية {1}، لأنها تضيف رواتب دفعتها من حسابك، وتحويلاتك الشخصية كما اخترت، وما أضفته مما لا يظهر في الكشف، وتوزّع الإيجار على أشهره، ولا تعدّ ضريبة الرسوم مصروفاً. " a={[formatMonth(month), <Money key="1" minor={pnlView.pnl.opexMinor} />]} />
+          <Link href={`/finance/rows?month=${month}&view=expenses`} className="font-bold text-ink underline-offset-2 hover:underline">قارن بنودهما</Link>
+        </p>
+      )}
 
       {/* ── ما يُنقص صدقَ الرقم — ولكلٍّ فعلُه بجانبه ── */}
       {(incomplete || duplicates.length > 0 || suspects.length > 0 || unmet.length > 0) && (

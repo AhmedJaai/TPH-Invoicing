@@ -197,7 +197,7 @@ export default async function MoneyPage({
                 <dd className="mt-0.5 text-sm font-bold"><Money minor={v.outMinor} /></dd>
               </div>
               <div>
-                <dt className="text-muted">منه مصروفات تشغيل ورسوم</dt>
+                <dt className="text-muted">منه مصروفات ورسوم خرجت من البنك</dt>
                 <dd className="mt-0.5 text-sm font-bold"><Money minor={expenseTotal} /></dd>
               </div>
             </dl>
