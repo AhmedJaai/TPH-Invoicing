@@ -170,12 +170,14 @@ export const AREAS: readonly NavArea[] = [
     question: "ماذا تدفع، ومتى، وهل يكفي النقد",
     chord: "p",
     needs: "amounts:view",
-    owns: [],
+    /*
+      «تقويم الالتزامات» الوقائعُ نفسُها التي في «النقد القادم» يوماً بيوم، فخرج من الألسنة
+      (٥ ديسمبر ٢٠٢٦) وبقي صفحةً يفتحها «التقويم الكامل» في النقد القادم ولوحةُ الأوامر.
+    */
+    owns: ["/cash/calendar"],
     children: [
       { href: "/payments", label: "دفعة الشهر", needs: "payment:approve" },
       { href: "/cash", label: "النقد القادم", needs: "bank:view" },
-      /* الوقائعُ نفسُها يوماً بيوم، ومعها موعدُ الإقرار وانتهاءُ الوثائق */
-      { href: "/cash/calendar", label: "تقويم الالتزامات", needs: "bank:view" },
     ],
   },
   {
@@ -222,11 +224,13 @@ export const AREAS: readonly NavArea[] = [
     question: "أين ذهب ما اشتريته",
     chord: "i",
     needs: "inventory:view",
-    owns: ["/inventory/counts", "/inventory/trend", "/inventory/mapping"],
+    /*
+      «الاستيراد» طريقٌ بديل حين تتعطّل واجهةُ فودكس (تُقرأ كلَّ ساعة)، فخرج من الألسنة
+      (٥ ديسمبر ٢٠٢٦) وبقي يفتحه كلُّ زرٍّ «ارفع الكتالوج/المبيعات» ولوحةُ الأوامر.
+    */
+    owns: ["/inventory/counts", "/inventory/trend", "/inventory/mapping", "/inventory/import"],
     children: [
       { href: "/inventory", label: "الجرد الحالي" },
-      /* أسبوعيٌّ كالجرد نفسِه: ملفُّ المبيعات، والكتالوجُ مرّةً ثمّ عند تغيّره */
-      { href: "/inventory/import", label: "الاستيراد", needs: "inventory:count" },
       /* السجلُّ جوابُه بالريال — فمن لا يرى المبالغ لا يُفتَح له */
       { href: "/inventory/history", label: "سجل الجرد", needs: "amounts:view" },
       { href: "/inventory/recipes", label: "الوصفات", needs: "recipe:edit" },
