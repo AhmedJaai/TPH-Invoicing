@@ -7,7 +7,7 @@ import { PageShell } from "@/components/page-shell";
 import { Money } from "@/components/money";
 import { FoodicsStatusBar } from "@/components/foodics-status";
 import { SignalControls } from "@/components/signal-controls";
-import { Badge, Callout, DataTable, EmptyState, KeyFigure, LinkButton, NoAccess, Section } from "@/components/ui";
+import { Badge, Callout, DataTable, EmptyState, Fold, KeyFigure, LinkButton, NoAccess, Section } from "@/components/ui";
 import { addDays, currentMonthRiyadh, formatDay, formatMoment, formatMonth, todayInRiyadh } from "@/lib/riyadh-time";
 import { CARD_LOOKBACK_DAYS } from "@/services/foodics-attention.service";
 import { DAY, countNoun } from "@/lib/arabic";
@@ -122,13 +122,13 @@ export default async function FoodicsBankPage() {
         />
       </div>
 
-      <Callout tone="info" icon={Info} className="mt-4" title="كيف تقرأ هذه الصفحة">
-        <ul className="list-disc space-y-0.5 ps-4">
+      <Fold className="mt-4" summary={<span className="inline-flex items-center gap-1.5"><Info className="h-4 w-4 text-info" strokeWidth={2} aria-hidden />كيف تقرأ هذه الصفحة</span>}>
+        <ul className="list-disc space-y-0.5 ps-4 text-xs leading-relaxed text-ink-soft">
           <li><T s="{0}: سجّل فودكس مدفوعات بطاقة لم يصل بعضها، كعملية مرفوضة سُجّلت مدفوعة، أو دفعة لم تُودَع بعد." a={[<strong key="0" className="text-ink">دخل البنك أقل</strong>]} /></li>
           <li><T s="{0}: دخلت أموال بطاقة لم يسجّلها فودكس بطاقةً، كبيع سُجّل نقداً وهو مدفوع بالبطاقة، أو عملية على الجهاز بلا طلب." a={[<strong key="0" className="text-ink">دخل البنك أكثر</strong>]} /></li>
           <li><T s="اعتمد على فرق {0}. أما فرق الدفعة الواحدة فتقريبي، لأن وقت إقفال الجهاز يختلف كل ليلة، فقد تحسب عملية قريبة من الإقفال زيادةً في دفعة ونقصاً في التي تليها." a={[<strong key="0" className="text-ink">الشهر</strong>]} /></li>
         </ul>
-      </Callout>
+      </Fold>
 
       {/* ── دفعاتٌ فرقُها ظاهر ── */}
       <Section
@@ -247,6 +247,8 @@ export default async function FoodicsBankPage() {
         count={shown.length}
         hint={`كل دفعة دخلت البنك وما يقابلها من بطاقات فودكس، من إقفال الجهاز إلى الإقفال الذي بعده. آخر ${CARD_RECENT_DAYS} أيام في الكشف قد تكون ناقصة لأن بعض الشبكات تودع متأخرة، فلا يُحكم عليها بعد.`}
       >
+        {/* ما يختلف منها مرفوعٌ أعلاه؛ فالجدولُ كلُّه تفصيلٌ يُفتح بضغطة (كان ١٠ شاشات على الجوّال) */}
+        <Fold summary={batchSummary(shown)}>
         <DataTable<CardBatchRow>
           rows={shown}
           keyOf={(b) => b.day}
@@ -285,6 +287,7 @@ export default async function FoodicsBankPage() {
             { key: "window", header: "آخر عملية فيها", secondary: true, cell: (b) => (b.toMs === null ? <span className="text-muted">غير معروف</span> : <bdi className="text-xs text-muted">{formatMoment(new Date(b.toMs))}</bdi>) },
           ]}
         />
+        </Fold>
       </Section>
 
       {/* ── النقد ── */}
@@ -319,28 +322,42 @@ export default async function FoodicsBankPage() {
           <T s="{0} هذه مبيعات تخضع للضريبة، والإقرار يأخذ قيمتها مما تكتبه أنت شهراً بشهر. العمود «النقد المسجّل في فودكس» هو الرقم الذي تكتبه في الإقرار، ولا تنقل هذه الصفحة إليه شيئاً من تلقاء نفسها. أما «فرق عدّ الصندوق» فهو ما عُدّ عند الإقفال مطروحاً منه ما توقّعه فودكس." a={[<strong key="0" className="text-ink"><T s="سجّل فودكس نقداً {0} منذ {1}، ولا أثر لإيداعه في الكشف." a={[<Money key="0" minor={cashTotal} />, <bdi key="1">{formatDay(t.firstDay)}</bdi>]} /></strong>]} /></Callout>
       </Section>
 
-      {/* ── مشروباتُ الموظّفين ── */}
+      {/* ── مشروباتُ الموظّفين: لا قرار فيها، فسطرٌ بمجموعها ويُفتح جدولُها ── */}
       <Section
         id="staff"
         title="مشروبات الموظفين"
         icon={Coffee}
         hint="ما سُجّل في فودكس على «House Account» بسعر القائمة. ليست مبيعات ولا ديناً على أحد، فلا تدخل في الإيراد ولا في ضريبة المبيعات. وما صُنع منها يُخصم من المخزون في الجرد كأي مشروب آخر."
       >
-        <DataTable<CashMonth>
-          rows={t.cash}
-          keyOf={(m) => m.month}
-          columns={[
-            { key: "month", header: "الشهر", primary: true, cell: (m) => <span className="font-bold">{formatMonth(m.month)}</span> },
-            { key: "staff", header: "بسعر القائمة", numeric: true, cell: (m) => <Money minor={m.staffDrinksMinor} /> },
-          ]}
-        />
-        <p className="mt-3 text-xs text-muted"><T s="المجموع منذ {0}: {1} بسعر القائمة. تكلفتها الفعلية أقل من ذلك، وتظهر في الجرد." a={[<bdi key="0">{formatDay(t.firstDay)}</bdi>, <Money key="1" minor={staffTotal} />]} /></p>
+        <Fold summary={<T s="المجموع منذ {0} بسعر القائمة، شهراً بشهر" a={[<bdi key="0">{formatDay(t.firstDay)}</bdi>]} />} aside={<Money minor={staffTotal} />}>
+          <DataTable<CashMonth>
+            rows={t.cash}
+            keyOf={(m) => m.month}
+            columns={[
+              { key: "month", header: "الشهر", primary: true, cell: (m) => <span className="font-bold">{formatMonth(m.month)}</span> },
+              { key: "staff", header: "بسعر القائمة", numeric: true, cell: (m) => <Money minor={m.staffDrinksMinor} /> },
+            ]}
+          />
+          <p className="mt-3 text-xs text-muted">تكلفتها الفعلية أقل من سعر القائمة، وتظهر في الجرد.</p>
+        </Fold>
       </Section>
     </PageShell>
   );
 }
 
 /** الفرقُ بالكلمات: من أين زاد وبكم — لا رقمٌ بإشارةٍ يُسأل عن معناها. */
+/** سطرُ الجدول المطويّ: كم دفعةً بكلّ حكم — بالعدد الحقيقيّ لا «كلُّها متطابقة». */
+function batchSummary(rows: readonly CardBatchRow[]): string {
+  const n = (v: CardBatchRow["verdict"]) => rows.filter((b) => b.verdict === v).length;
+  const parts = [
+    n("AGREES") > 0 && `${n("AGREES")} متطابقة`,
+    n("SMALL_GAP") > 0 && `${n("SMALL_GAP")} بفرق صغير`,
+    n("BANK_SHORT") + n("BANK_OVER") > 0 && `${n("BANK_SHORT") + n("BANK_OVER")} بفرق واضح`,
+    n("RECENT") > 0 && `${n("RECENT")} أحدث من أن يُحكم عليها`,
+  ].filter((x): x is string => typeof x === "string");
+  return `آخر ${rows.length} دفعة: ${parts.join("، ")}`;
+}
+
 function GapWords({ gapMinor, agrees, quiet = false }: { gapMinor: number; agrees: boolean; quiet?: boolean }) {
   if (agrees) return <span className="inline-flex items-center gap-1 text-xs font-bold text-ok"><T s="{0}متطابقان" a={[<CircleCheck key="0" className="h-3.5 w-3.5" strokeWidth={2} aria-hidden />]} /></span>;
   const cls = quiet ? "text-muted" : gapMinor > 0 ? "font-bold text-danger" : "font-bold text-warn";
