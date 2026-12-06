@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { CircleAlert, CircleCheck, CircleHelp, Percent, Repeat, ShieldAlert, Store, TrendingDown, TriangleAlert, Upload, Users, type LucideIcon } from "lucide-react";
 import { Money } from "./money";
+import { ColumnChart } from "./column-chart";
+import { formatRiyalsDisplay } from "@/lib/money";
 import { Badge, LinkButton, type Tone } from "./ui";
 import { formatDay, formatMonth, formatWeekday } from "@/lib/riyadh-time";
 import type { AnswerDay, CashAnswer, Confidence } from "@/lib/cash-answer";
@@ -131,6 +133,38 @@ function Fact({ label, value, note, href }: { label: string; value: React.ReactN
 }
 
 /** الأيّامُ يوماً بيوم — ما يخرج، والرصيدُ بعده، وأضيقُها معلَّم. */
+/**
+ * الرصيدُ بعد كلّ يومٍ يخرج فيه مال — «إلى أين ينزل؟» بنظرةٍ قبل الجدول: عمودٌ لكلّ يوم بدءاً من آخر
+ * رصيدٍ معروف، وأضيقُ يومٍ مكتوبٌ رقمُه، وما تحت الصفر بلون الخطر. والداخلُ (المبيعات) غير مرسوم: حدٌّ أدنى.
+ */
+export function CashBalanceChart({ a }: { a: CashAnswer }) {
+  if (a.balanceMinor === null || a.days.length < 2) return null;
+  return (
+    <div className="mb-3">
+      <ColumnChart
+        unit="money"
+        negativeDanger
+        height={150}
+        label="الرصيد بعد كل يوم يخرج فيه مال"
+        series={[{ name: "يبقى بعده على الأقل" }]}
+        active={a.tightest?.day ?? null}
+        summary={<span className="font-bold text-ink">الرصيد بعد كل يوم، حدّاً أدنى (الداخل غير محسوب)</span>}
+        points={[
+          { key: "start", label: "الآن", title: a.balanceAsOf ? `آخر رصيد معروف (${formatDay(a.balanceAsOf)})` : "آخر رصيد معروف", values: [a.balanceMinor] },
+          ...a.days.map((d) => ({
+            key: d.day,
+            label: d.day === "now" ? "فات" : `${Number(d.day.slice(8, 10))}/${Number(d.day.slice(5, 7))}`,
+            title: dayLabel(d.day),
+            values: [d.afterMinor],
+            extra: [{ label: "يخرج فيه", value: formatRiyalsDisplay(d.outMinor) }],
+            note: d.unknownCount > 0 ? "فيه بند مبلغه غير معروف" : undefined,
+          })),
+        ]}
+      />
+    </div>
+  );
+}
+
 export function CashDays({ a, hrefFor }: { a: CashAnswer; hrefFor: (c: Commitment) => string | null }) {
   return (
     <ol className="divide-y divide-line-soft overflow-hidden rounded-2xl border border-line bg-raised shadow-raised">

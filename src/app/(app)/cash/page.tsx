@@ -13,7 +13,7 @@ import { formatDay, formatMonth, todayInRiyadh } from "@/lib/riyadh-time";
 import { COMMITMENT_MONTHS, loadCashOutlook } from "@/services/cash-outlook.service";
 import { buildCommitments, type Commitment } from "@/lib/commitments";
 import { buildCashAnswer } from "@/lib/cash-answer";
-import { CashAnswerHero, CashDays, SkippedPast, dayLabel } from "@/components/cash-answer";
+import { CashAnswerHero, CashBalanceChart, CashDays, SkippedPast, dayLabel } from "@/components/cash-answer";
 import { CashTimeline } from "@/components/cash-timeline";
 import { CashFloor } from "@/components/cash-floor";
 import { T } from "@/components/i18n/t";
@@ -115,7 +115,10 @@ export default async function CashPage({ searchParams }: { searchParams: Promise
             action={<LinkButton href="/settings#recurring" variant="primary" icon={Plus}>سجّل مصروفاً متكرراً</LinkButton>}
           />
         ) : (
-          <CashDays a={answer} hrefFor={hrefFor} />
+          <>
+            <CashBalanceChart a={answer} />
+            <CashDays a={answer} hrefFor={hrefFor} />
+          </>
         )}
         <SkippedPast items={answer.skippedPast} />
       </Section>
