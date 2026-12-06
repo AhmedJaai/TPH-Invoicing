@@ -1,22 +1,24 @@
 import { redirect } from "next/navigation";
-import { ArrowRight, CheckCircle2, ChevronLeft, CircleDashed, HandCoins, ListChecks, Plus } from "lucide-react";
+import { ArrowRight, CheckCircle2, ChevronLeft, CircleDashed, HandCoins, ListChecks, Plus, Zap } from "lucide-react";
 import { currentUser } from "@/lib/session";
 import { can } from "@/lib/permissions";
 import { PageShell } from "@/components/page-shell";
 import { Money } from "@/components/money";
 import { PostAction } from "@/components/post-action";
 import { DeclarationForm, type SpreadCandidate } from "@/components/finance-declaration-form";
+import { UtilityMonths } from "@/components/utility-months";
 import { Badge, EmptyState, LinkButton, NoAccess, Section } from "@/components/ui";
 import { CATEGORY_LABEL, isTxCategory, type TxCategory } from "@/lib/bank/rules";
 import { monthsBetween, spreadShare } from "@/lib/finance/pnl";
 import { formatRiyalsDisplay } from "@/lib/money";
 import { countNoun, MONTH } from "@/lib/arabic";
 import { currentMonthRiyadh, formatDay, formatMonth } from "@/lib/riyadh-time";
-import { DECLARABLE_CATEGORIES, loadDeclarations, loadPnlSeries, loadSpreadCandidates } from "@/services/profit.service";
+import { DECLARABLE_CATEGORIES, loadDeclarations, loadPnlSeries, loadSpreadCandidates, loadUnassignedUtilityBills } from "@/services/profit.service";
 import { loadCashCustody } from "@/services/app-settings.service";
 import { CashCustodyChoice } from "@/components/cash-custody";
 import Link from "next/link";
 import { closedMonthsAmong } from "@/services/month-guard";
+import { addMonths } from "@/lib/filing";
 import { db } from "@/db";
 import { T } from "@/components/i18n/t";
 
@@ -42,9 +44,12 @@ export default async function FinanceInputsPage({ searchParams }: { searchParams
   const category: TxCategory = q.category && isTxCategory(q.category) && CATEGORIES.includes(q.category) ? q.category : "RENT";
   const canEdit = can(user.role, "month:close");
 
-  const [declarations, series, custody, ...lists] = await Promise.all([loadDeclarations(), loadPnlSeries(), loadCashCustody(), ...CATEGORIES.map((c) => loadSpreadCandidates(c))]);
+  const [declarations, series, custody, utilityBills, ...lists] = await Promise.all([loadDeclarations(), loadPnlSeries(), loadCashCustody(), loadUnassignedUtilityBills(), ...CATEGORIES.map((c) => loadSpreadCandidates(c))]);
   /* ما يغطّي شهراً مقفلاً لا يُسحب (٠٩٦) — يُقال قبل الضغط لا بعده */
   const closed = await closedMonthsAmong(db, declarations.flatMap((d) => monthsBetween(d.fromMonth, d.toMonth)));
+  /* أشهرُ كلّ دفعةٍ يصحّ نسبتُها إليها (شهرُها وستّةٌ قبله) — ما أُقفل منها يُقال قبل الضغط */
+  const utilityMonths = new Set(utilityBills.flatMap((b) => Array.from({ length: 7 }, (_, i) => addMonths(b.day.slice(0, 7), -i))));
+  const utilityClosed = [...(await closedMonthsAmong(db, [...utilityMonths]))].sort();
   const candidates: Record<string, SpreadCandidate[]> = {};
   CATEGORIES.forEach((c, i) => {
     candidates[c] = lists[i].map((t) => ({ id: t.id, day: t.day, dayLabel: formatDay(t.day), amountText: formatRiyalsDisplay(t.amountMinor), label: t.label, spread: t.spread }));
@@ -138,6 +143,18 @@ export default async function FinanceInputsPage({ searchParams }: { searchParams
         )}
       </Section>
 
+      {utilityBills.length > 0 && (
+        <Section id="utilities" title="فواتير المرافق: لأي شهر دُفعت كل دفعة؟" icon={Zap} count={utilityBills.length}
+          hint="الكهرباء والاتصالات تُدفع بعد شهر استهلاكها. انسب كل دفعة إلى شهرها فيحملها ربحُ ذلك الشهر لا شهر الدفع. الشهر المقترح من تواريخ الدفع وحدها، فراجعه على الفاتورة.">
+          {canEdit
+            ? <UtilityMonths
+                closed={utilityClosed}
+                bills={utilityBills.map((b) => ({ id: b.id, dayLabel: formatDay(b.day), payMonth: b.day.slice(0, 7), amountText: formatRiyalsDisplay(b.amountMinor), account: b.account, suggested: b.suggested, twin: b.twin }))}
+              />
+            : <p className="text-xs text-muted">ينسبها من لديه صلاحية إقفال الشهر.</p>}
+        </Section>
+      )}
+
       {canEdit && (
         <details className="group mt-10" open={askedElsewhere || undefined}>
           <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 text-[15px] font-bold">
@@ -171,7 +188,9 @@ export default async function FinanceInputsPage({ searchParams }: { searchParams
                       {d.kind === "SPREAD" && (d.fromDay && d.toDay
                         /* بالأيّام: حصّةُ كلّ شهرٍ تختلف — تُسرد لا «بواقع» واحد */
                         ? <> <T s=" · {0} موزّعة: {1}" a={[<Money key="0" minor={d.amountMinor} />, months.map((m) => `${formatMonth(m)} ${formatRiyalsDisplay(spreadShare(d.amountMinor, d.fromMonth, d.toMonth, m, { fromDay: d.fromDay!, toDay: d.toDay! }))}`).join(" · ")]} /></>
-                        : <> <T s=" · {0} موزّعة، بواقع {1} شهرياً" a={[<Money key="0" minor={d.amountMinor} />, <Money key="1" minor={spreadShare(d.amountMinor, d.fromMonth, d.toMonth, d.fromMonth)} />]} /></>)}
+                        : months.length === 1
+                          ? <> <T s=" · {0} مدفوعة، تُحسب في هذا الشهر" a={[<Money key="0" minor={d.amountMinor} />]} /></>
+                          : <> <T s=" · {0} موزّعة، بواقع {1} شهرياً" a={[<Money key="0" minor={d.amountMinor} />, <Money key="1" minor={spreadShare(d.amountMinor, d.fromMonth, d.toMonth, d.fromMonth)} />]} /></>)}
                       {d.kind === "OFF_BOOK" && <> <T s=" · {0} شهرياً" a={[<Money key="0" minor={d.amountMinor} />]} /></>}
                     </p>
                   </div>

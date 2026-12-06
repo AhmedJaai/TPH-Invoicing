@@ -61,6 +61,24 @@ describe("قائمة الدخل", () => {
     expect(p.complete).toBe(false);
     expect(p.profitLabel).toBe("صافي الربح — غير مكتمل");
   });
+  it("كهرباءُ الشهر لم تُدفع بعد: «الربح قبل مرافق الشهر» وسطرُها غير معروف لا صفر", () => {
+    const p = buildPnl({ ...base, pendingUtilities: ["Saudi Energy 30151604771"] });
+    expect(p.profitLabel).toBe("الربح قبل مرافق الشهر");
+    expect(p.complete).toBe(false);
+    expect(p.gaps.map((g) => g.id)).toEqual(["UTILITY_PENDING"]);
+    expect(p.gaps[0].label).toContain("Saudi Energy 30151604771");
+    expect(p.lines.find((l) => l.id === "op-UTILITY-PENDING")?.amountMinor).toBeNull();
+    /* ولا يتغيّر رقمٌ: النقصُ يُسمّى لا يُخمَّن */
+    expect(p.profitMinor).toBe(buildPnl(base).profitMinor);
+  });
+  it("وثلاثةُ حساباتٍ تُعدّ ولا تُسرد", () => {
+    const p = buildPnl({ ...base, pendingUtilities: ["أ", "ب", "ج"] });
+    expect(p.gaps[0].label).toContain("3 حسابات مرافق");
+  });
+  it("ويجتمع مع الإيجار الناقص في اسمٍ واحد", () => {
+    const p = buildPnl({ ...base, opex: base.opex.filter((o) => o.category !== "RENT"), pendingUtilities: ["كهرباء"] });
+    expect(p.profitLabel).toBe("الربح قبل الإيجار ومرافق الشهر");
+  });
   it("فرق سالب يسمّى خطأ بيانات لا ربحاً", () => {
     const p = buildPnl({ ...base, cogs: { ...base.cogs, theoreticalMinor: 3_500_000 } });
     expect(p.unexplainedMinor).toBe(-600_000);

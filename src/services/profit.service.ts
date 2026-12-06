@@ -26,12 +26,13 @@ import { isTxCategory, type TxCategory } from "@/lib/bank/rules";
 import { computeConsumption, type SoldLineInput } from "@/lib/inventory/consumption";
 import { varianceCostMinor } from "@/lib/inventory/purchases";
 import { indexRecipeVersions, type RecipeVersionInput } from "@/lib/inventory/recipe";
-import { assertMonthsOpen } from "./month-guard";
+import { assertMonthsOpen, closedMonthsAmong } from "./month-guard";
 import {
   buildPnl, isRecoverableVat, isTaxSettlement, monthsBetween, ownerPaidDeduction, spreadShare,
   type ExcludedRow, type OpexRow, type Pnl, type PnlInput, type StockCogs, type PnlMemo,
 } from "@/lib/finance/pnl";
 import { suspectCountJump } from "@/lib/finance/stock-flow";
+import { billAccount, pendingUtilityAccounts, suggestServiceMonths, type CoveredBill } from "@/lib/finance/service-month";
 import { previousMonth, stockWindow, type StockWindow } from "@/lib/finance/stock-window";
 import { addDays, currentMonthRiyadh, daysBetween, daysInMonth, monthEndDay, todayInRiyadh } from "@/lib/riyadh-time";
 import type { StoredUnit } from "@/lib/unit-conversion";
@@ -290,6 +291,60 @@ export async function loadSpreadCandidates(category: TxCategory, conn: Conn = db
      order by bt.value_date desc limit 60
   `);
   return rows.rows.map((r) => ({ id: r.id, day: r.day, amountMinor: r.amount_minor, label: r.label ?? "حركة بنك", spread: Boolean(r.spread) }));
+}
+
+/* ─────────────────────────── فواتيرُ المرافق: لأيّ شهرٍ دُفعت؟ ─────────────────────────── */
+
+interface UtilityPaymentRow { id: string; day: string; amountMinor: number; account: string; fromMonth: string | null; toMonth: string | null }
+
+/** دفعاتُ المرافق من الكشف، بحسابها ونسبتِها إلى شهرها إن نُسبت. */
+async function utilityPayments(conn: Conn): Promise<UtilityPaymentRow[]> {
+  const rows = await conn.execute<{ id: string; day: string; amount_minor: number; description: string | null; beneficiary: string; from_month: string | null; to_month: string | null }>(sql`
+    select bt.id, to_char(bt.value_date at time zone 'Asia/Riyadh', 'YYYY-MM-DD') as day, bt.amount_minor, bt.description,
+           coalesce(nullif(bt.beneficiary_raw, ''), left(bt.description, 40), 'مرفق') as beneficiary, d.from_month, d.to_month
+      from bank_transactions bt
+      left join finance_declarations d on d.bank_transaction_id = bt.id and d.voided_at is null and d.kind = 'SPREAD'
+     where bt.direction = 'DEBIT' and bt.category = 'UTILITY'
+     order by bt.value_date desc
+  `);
+  return rows.rows.map((r) => ({ id: r.id, day: r.day, amountMinor: r.amount_minor, account: billAccount(r.description, r.beneficiary), fromMonth: r.from_month, toMonth: r.to_month }));
+}
+
+/** ما نُسب من فواتير المرافق إلى أشهرها — منه يُعرف أيُّ حسابٍ بلا فاتورةٍ في شهرٍ ما. */
+export async function loadCoveredUtilityBills(conn: Conn = db): Promise<CoveredBill[]> {
+  return (await utilityPayments(conn)).flatMap((p) => (p.fromMonth && p.toMonth ? [{ account: p.account, fromMonth: p.fromMonth, toMonth: p.toMonth }] : []));
+}
+
+export interface UtilityBill {
+  id: string;
+  day: string;
+  amountMinor: number;
+  account: string;
+  /** الشهرُ المقترَح من تواريخ الدفع — اقتراحٌ يُقرّه صاحبُه. */
+  suggested: string;
+  /** المكرَّرةُ: المبلغُ واليومُ نفساهما لأختها، فالأرجح أنّها رصيدٌ للشهر التالي. */
+  twin: boolean;
+  /** شهرٌ مقفلٌ يمنع نسبتَها الآن — شهرُ دفعها أو المقترَح. */
+  closedMonths: string[];
+}
+
+/** دفعاتُ المرافق التي لم تُنسب إلى شهرٍ بعد، مقترحةً أشهرُها. */
+export async function loadUnassignedUtilityBills(conn: Conn = db): Promise<UtilityBill[]> {
+  const all = await utilityPayments(conn);
+  const taken = new Map<string, Set<string>>();
+  for (const p of all) {
+    if (p.fromMonth && p.toMonth) taken.set(p.account, new Set([...(taken.get(p.account) ?? []), ...monthsBetween(p.fromMonth, p.toMonth)]));
+  }
+  const open = all.filter((p) => !p.fromMonth);
+  const suggested = suggestServiceMonths(open, taken);
+  const closed = await closedMonthsAmong(conn, open.flatMap((p) => [p.day.slice(0, 7), suggested.get(p.id)?.month]));
+  return open.map((p) => {
+    const s = suggested.get(p.id)!;
+    return {
+      id: p.id, day: p.day, amountMinor: p.amountMinor, account: p.account, suggested: s.month, twin: s.twin,
+      closedMonths: [...new Set([p.day.slice(0, 7), s.month])].filter((m) => closed.has(m)).sort(),
+    };
+  });
 }
 
 /* ─────────────────────────── الاستهلاكُ النظريّ يوماً بيوم ─────────────────────────── */
@@ -607,14 +662,17 @@ interface Shared {
   lastSaleDay: string | null;
   declarations: Declaration[];
   closed: Set<string>;
+  /** فواتيرُ المرافق المنسوبةُ إلى أشهرها — لما ينقص شهراً منها. */
+  utilityCovered: CoveredBill[];
 }
 
 async function loadShared(conn: Conn): Promise<Shared> {
-  const [revenue, basics, versions, days, last, declarations, closes] = await Promise.all([
+  const [revenue, basics, versions, days, last, declarations, closes, utilityCovered] = await Promise.all([
     loadRevenue(conn), loadStockBasics(conn), loadRecipeVersions(conn), loadCountDays(conn),
     conn.execute<{ day: string | null }>(sql`select max(business_date)::text as day from sales`),
     loadDeclarations(conn),
     conn.select({ month: monthCloses.month }).from(monthCloses).where(eq(monthCloses.status, "CLOSED")),
+    loadCoveredUtilityBills(conn),
   ]);
   return {
     revenue, basics, versions: indexRecipeVersions(versions), rawVersions: versions,
@@ -622,6 +680,7 @@ async function loadShared(conn: Conn): Promise<Shared> {
     countDays: [...new Set([...days.ours, ...days.foodics])],
     lastSaleDay: last.rows[0]?.day ?? null, declarations,
     closed: new Set(closes.map((c) => c.month)),
+    utilityCovered,
   };
 }
 
@@ -689,6 +748,7 @@ async function computePnl(month: string, shared: Shared, conn: Conn): Promise<Om
       returnedMinor: hasSales ? sumDays(theoretical, monthStart, monthEnd, (v) => v.returnedMinor) : null,
     },
     opex: opexData.opex, excluded: opexData.excluded, declaredNone: opexData.declaredNone, memos: opexData.memos,
+    pendingUtilities: pendingUtilityAccounts(month, shared.utilityCovered),
     bankGapDays: coverage[0]?.gapDays ?? null,
   };
   return {
@@ -798,6 +858,9 @@ export const MAX_MEMO_MONTHS = 60;
  */
 export const DECLARABLE_CATEGORIES: readonly TxCategory[] = ["RENT", "SALARY", "UTILITY", "GOVERNMENT", "OTHER"];
 
+/** أبوابٌ تُدفع فواتيرُها بعد شهرها — فتُنسب دفعتُها إلى ما قبله (`lib/finance/service-month.ts`). */
+export const ARREARS_CATEGORIES: readonly TxCategory[] = ["UTILITY"];
+
 export async function createDeclaration(raw: NewDeclaration, actorId: string, conn?: Tx): Promise<string> {
   const DAY = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
   const days = raw.fromDay || raw.toDay ? { fromDay: raw.fromDay ?? "", toDay: raw.toDay ?? "" } : null;
@@ -832,7 +895,13 @@ export async function createDeclaration(raw: NewDeclaration, actorId: string, co
       `)).rows[0];
       if (!tx || tx.direction !== "DEBIT") throw new DeclarationRefused("الحركة غير موجودة، أو ليست خارجة.");
       if (tx.category !== input.category) throw new DeclarationRefused("فئة الحركة في كشف الحساب غير الفئة المختارة. صنّف الحركة أولاً.");
-      if (tx.month < input.fromMonth || tx.month > input.toMonth) throw new DeclarationRefused("شهر الدفع خارج المدة التي تغطيها. راجع الشهرين.");
+      /*
+        المرافقُ تُدفع بعد شهرها: فاتورةُ أكتوبر تخرج من الحساب في نوفمبر (أحمد، ٦ ديسمبر ٢٠٢٦).
+        فتُنسب إلى ما قبل دفعها، ويخرج مبلغُها من شهر الدفع — فيلزم أن يكون ذلك الشهرُ مفتوحاً أيضاً.
+      */
+      const inArrears = ARREARS_CATEGORIES.includes(input.category) && tx.month > input.toMonth;
+      if (!inArrears && (tx.month < input.fromMonth || tx.month > input.toMonth)) throw new DeclarationRefused("شهر الدفع خارج المدة التي تغطيها. راجع الشهرين.");
+      if (inArrears) await assertMonthsOpen(t, [tx.month]);
       amountMinor = tx.amount_minor;
       const [taken] = await t.select({ id: financeDeclarations.id }).from(financeDeclarations)
         .where(and(eq(financeDeclarations.bankTransactionId, input.bankTransactionId), eq(financeDeclarations.kind, "SPREAD"), isNull(financeDeclarations.voidedAt))).limit(1);
@@ -863,10 +932,14 @@ export async function createDeclaration(raw: NewDeclaration, actorId: string, co
 export async function voidDeclaration(id: string, actorId: string, conn?: Tx): Promise<boolean> {
   const run = async (t: Tx): Promise<boolean> => {
     /* والسحبُ كذلك: يعيد أشهرَه إلى ما في الكشف — فلا يقع على شهرٍ مقفل */
-    const [d] = await t.select({ fromMonth: financeDeclarations.fromMonth, toMonth: financeDeclarations.toMonth })
+    const [d] = await t.select({ fromMonth: financeDeclarations.fromMonth, toMonth: financeDeclarations.toMonth, bankTransactionId: financeDeclarations.bankTransactionId })
       .from(financeDeclarations).where(and(eq(financeDeclarations.id, id), isNull(financeDeclarations.voidedAt))).for("update");
     if (!d) return false;
-    await assertMonthsOpen(t, monthsBetween(d.fromMonth, d.toMonth));
+    /* وشهرُ الدفع يعود إليه مبلغُه — قد يكون خارج المدّة (مرفقٌ دُفع بعد شهره) */
+    const paid = d.bankTransactionId
+      ? (await t.execute<{ month: string }>(sql`select to_char(value_date at time zone 'Asia/Riyadh', 'YYYY-MM') as month from bank_transactions where id = ${d.bankTransactionId}`)).rows[0]?.month
+      : undefined;
+    await assertMonthsOpen(t, [...monthsBetween(d.fromMonth, d.toMonth), ...(paid ? [paid] : [])]);
     const done = await t.update(financeDeclarations).set({ voidedAt: new Date(), voidedById: actorId })
       .where(and(eq(financeDeclarations.id, id), isNull(financeDeclarations.voidedAt)))
       .returning({ label: financeDeclarations.label, amountMinor: financeDeclarations.amountMinor });

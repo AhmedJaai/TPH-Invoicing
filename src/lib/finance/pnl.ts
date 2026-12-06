@@ -29,7 +29,7 @@ export const OPEX_SOURCE_LABEL: Record<OpexSource, string> = {
   BANK: "من كشف البنك",
   INVOICE: "من فاتورة",
   MANUAL: "مسجّل يدوياً",
-  SPREAD: "حصة هذا الشهر من دفعة تغطي عدة أشهر، كما أضافها المالك",
+  SPREAD: "دفعة في الكشف حدّد المالك الشهر أو الأشهر التي تخصّها",
   OFF_BOOK: "خارج كشف البنك، كما أضافه المالك",
   OWNER_PAID: "فواتير مورّدين سدّدتها من مالك، محسوبة في المشتريات",
 };
@@ -163,9 +163,14 @@ export interface PnlInput {
   declaredNone: readonly TxCategory[];
   /** أيّامٌ بلا كشف بنك — `null` لا كشفَ للشهر. */
   bankGapDays: number | null;
+  /**
+   * حساباتُ مرافقَ تُحسَب فواتيرُها بشهر استهلاكها ولم تُنسَب فاتورةٌ منها إلى هذا الشهر — لم
+   * تُدفع بعدُ أو لم يُحدَّد شهرُها. غائبٌ في لقطةٍ أقدم.
+   */
+  pendingUtilities?: readonly string[];
 }
 
-export type PnlGapId = "NO_REVENUE" | "SALES_DAYS" | "OPEN" | "COGS_IS_PURCHASES" | "RENT" | "SALARY" | "RENT_LUMP" | "BANK_DAYS" | "NO_BANK";
+export type PnlGapId = "NO_REVENUE" | "SALES_DAYS" | "OPEN" | "COGS_IS_PURCHASES" | "RENT" | "SALARY" | "RENT_LUMP" | "UTILITY_PENDING" | "BANK_DAYS" | "NO_BANK";
 
 export interface PnlGap {
   id: PnlGapId;
@@ -305,6 +310,14 @@ export function buildPnl(input: PnlInput): Pnl {
       action: `أدخل ${e.name}`, href: `/finance/inputs?month=${month}&category=${e.category}`,
     });
   }
+  const pendingUtilities = input.pendingUtilities ?? [];
+  if (pendingUtilities.length > 0) {
+    gaps.push({
+      id: "UTILITY_PENDING",
+      label: `${pendingUtilities.length > 2 ? `فواتير ${pendingUtilities.length} حسابات مرافق` : `فاتورة ${pendingUtilities.join(" و")}`} لهذا الشهر لم تُدفع بعد أو لم يُحدَّد شهرُها، فمرافقه ناقصة هنا`,
+      action: "حدّد شهر دفعات المرافق", href: "/finance/inputs#utilities",
+    });
+  }
   /* إيجارٌ خرج من الكشف دفعةً ولم يُقَل كم شهراً يغطّي: شهرُه يحمله كلَّه وجيرانُه بلا إيجار */
   const rentLump = input.opex.filter((o) => o.category === "RENT" && o.source === "BANK").reduce((s, o) => s + o.amountMinor, 0);
   if (rentLump > 0) {
@@ -326,11 +339,14 @@ export function buildPnl(input: PnlInput): Pnl {
   for (const e of missingEssentials) {
     lines.push({ id: `op-${e.category}`, label: CATEGORY_LABEL[e.category], amountMinor: null, kind: "item", negative: true, note: "لا شيء مسجّل: القيمة غير معروفة، لا صفر" });
   }
+  if (pendingUtilities.length > 0) {
+    lines.push({ id: "op-UTILITY-PENDING", label: "مرافق هذا الشهر (فاتورة لم تُنسب إليه)", amountMinor: null, kind: "item", negative: true, note: "لم تُدفع أو لم يُحدَّد شهرها: القيمة غير معروفة، لا صفر" });
+  }
   lines.push({ id: "opex", label: "مجموع المصروفات التشغيلية المعروفة", amountMinor: opexMinor, kind: "item", negative: true });
 
   /* ── الربح واسمُه ── */
   const profitMinor = grossProfitMinor !== null ? grossProfitMinor - opexMinor : null;
-  const before = missingEssentials.map((e) => e.name);
+  const before = [...missingEssentials.map((e) => e.name), ...(pendingUtilities.length > 0 ? ["مرافق الشهر"] : [])];
   const otherGaps = gaps.some((g) => g.id === "SALES_DAYS" || g.id === "BANK_DAYS" || g.id === "NO_BANK" || g.id === "RENT_LUMP");
   const complete = profitMinor !== null && before.length === 0 && !otherGaps && !input.open && cogsMethod === "STOCK";
   let profitLabel = profitMinor === null ? "الربح" : before.length > 0 ? `الربح قبل ${before.join(" و")}` : "صافي الربح";
