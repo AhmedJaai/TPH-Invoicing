@@ -71,6 +71,7 @@ EVENTS: list[tuple[str, str, str, str]] = [
     ("2026-10-02", "concert", "Tul8te (FAWERHA) — جدة سوبردوم", "https://english.ahram.org.eg/News/577547.aspx"),
     ("2026-10-03", "bigmatch", "كأس الخليج: السعودية × قطر (ترجيح)", "https://www.espn.com/soccer/team/results/_/id/655/saudi-arabia"),
     ("2026-10-06", "bigmatch", "كأس الخليج: الإمارات × السعودية", "https://www.espn.com/soccer/team/results/_/id/655/saudi-arabia"),
+    ("2026-10-06", "bigmatch", "نهائي كأس الخليج: السعودية × الإمارات (جدّة)", "https://www.aljazeera.com/sports/2026/10/7/saudi-arabia-beat-uae-2-0-to-end-22-year-wait-for-arabian-gulf-cup-crown"),
     ("2026-10-09", "bigmatch", "مباراة للهلال أو النصر", "https://www.espn.com/soccer/team/results/_/id/817/al-nassr"),
     ("2026-10-09", "football", "الأهلي × الفتح", "https://www.espn.com/soccer/team/results/_/id/8346/al-ahli"),
     ("2026-10-10", "bigmatch", "الهلال × الاتحاد", "https://www.espn.com/soccer/team/results/_/id/929/al-hilal"),
@@ -88,6 +89,7 @@ EVENTS: list[tuple[str, str, str, str]] = [
     ("2026-10-23", "football", "الدرعية × الاتحاد · الخليج × الأهلي", "https://www.espn.com/soccer/team/results/_/id/2276/al-ittihad"),
     ("2026-10-23", "bigmatch", "مباراة للهلال أو النصر", "https://www.espn.com/soccer/team/results/_/id/929/al-hilal"),
     ("2026-10-24", "festival", "Pink Run على حلبة الكورنيش", DESTKSA),
+    ("2026-10-25", "bigmatch", "الكلاسيكو: برشلونة × ريال مدريد", "https://www.fcbarcelona.com/en/football/first-team/news/4570226/date-and-kickoff-time-of-laliga-clsico-at-the-spotify-camp-nou-confirmed"),
     ("2026-10-26", "football", "الاتحاد × نفط فرغانة · الغرافة × الأهلي (آسيا)", "https://www.espn.com/soccer/team/results/_/id/2276/al-ittihad"),
     ("2026-10-27", "bigmatch", "مباراة للهلال أو النصر", "https://www.espn.com/soccer/team/results/_/id/929/al-hilal"),
     ("2026-10-29", "bigmatch", "مباراة للهلال أو النصر", "https://www.espn.com/soccer/team/results/_/id/817/al-nassr"),
@@ -128,9 +130,11 @@ EVENTS: list[tuple[str, str, str, str]] = [
     ("2026-12-16", "bigmatch", "مباراة للهلال أو النصر", "https://www.espn.com/soccer/team/fixtures/_/id/817/al-nassr"),
     ("2026-12-17", "football", "الاتحاد × الرياض", "https://www.espn.com/soccer/team/fixtures/_/id/2276/al-ittihad"),
     ("2026-12-17", "bigmatch", "مباراة للهلال أو النصر", "https://www.espn.com/soccer/team/fixtures/_/id/929/al-hilal"),
+    ("2026-12-19", "football", "القادسية × الأهلي (نصف نهائي كأس السوبر السعودي، الكويت)", "https://saudigazette.com.sa/article/664560/sports/kuwait-to-host-2026-27-saudi-super-cup-from-dec-19-23"),
     ("2026-12-20", "bigmatch", "النصر × الخلود (نصف نهائي كأس السوبر السعودي)", "https://www.so3ody.com/news/226525/%D9%85%D8%A8%D8%A7%D8%B1%D9%8A%D8%A7%D8%AA-%D8%A7%D9%84%D9%86%D8%B5%D8%B1-%D9%81%D9%8A-%D8%AF%D9%8A%D8%B3%D9%85%D8%A8%D8%B1-2026-7-%D9%85%D9%88%D8%A7%D8%AC%D9%87%D8%A7%D8%AA-%D8%AD%D8%A7%D8%B3%D9%85%D8%A9-%D9%81%D9%8A-%D8%A7%D9%84%D8%AF%D9%88%D8%B1%D9%8A-%D9%88%D8%A2%D8%B3%D9%8A%D8%A7-%D9%88%D8%A7%D9%84%D8%B3%D9%88%D8%A8%D8%B1-%D8%A7%D9%84%D8%B3%D8%B9%D9%88%D8%AF%D9%8A/%D8%AA%D9%82%D8%A7%D8%B1%D9%8A%D8%B1"),
     ("2026-12-21", "bigmatch", "مباراة للهلال أو النصر", "https://www.espn.com/soccer/team/fixtures/_/id/929/al-hilal"),
     ("2026-12-21", "football", "الشباب × الاتحاد", "https://www.espn.com/soccer/team/fixtures/_/id/2276/al-ittihad"),
+    ("2026-12-23", "bigmatch", "نهائي كأس السوبر السعودي (الكويت)", "https://saudigazette.com.sa/article/664560/sports/kuwait-to-host-2026-27-saudi-super-cup-from-dec-19-23"),
     ("2026-12-27", "bigmatch", "مباراة للهلال أو النصر", "https://www.espn.com/soccer/team/fixtures/_/id/817/al-nassr"),
 ]
 
