@@ -9,6 +9,8 @@ export const ISSUE = {
   MISSING_INVOICE_NUMBER: "MISSING_INVOICE_NUMBER",
   ZERO_VAT: "ZERO_VAT",
   NOT_A_TAX_INVOICE: "NOT_A_TAX_INVOICE",
+  /* لم يتعرّف النموذجُ على نوع الورقة — فلا تُؤرشف حتى يقول إنسانٌ ما هي (شباك، ٦ ديسمبر ٢٠٢٦) */
+  UNKNOWN_DOCUMENT_KIND: "UNKNOWN_DOCUMENT_KIND",
   DELIVERY_NOTE: "DELIVERY_NOTE",
   VAT_MATH_MISMATCH: "VAT_MATH_MISMATCH",
   POSSIBLE_FIXED_ASSET: "POSSIBLE_FIXED_ASSET",
@@ -44,6 +46,10 @@ export const ISSUE_TEXT: Record<IssueCode, { severity: Severity; message: string
   MISSING_INVOICE_NUMBER: { severity: "WARN", message: "لا رقم فاتورة" },
   ZERO_VAT: { severity: "WARN", message: "لا ضريبة على الفاتورة، فلا يُخصم منها شيء" },
   NOT_A_TAX_INVOICE: { severity: "BLOCKER", message: "عرض سعر أو طلبية مبدئية، فلا تُسجَّل فاتورةً" },
+  UNKNOWN_DOCUMENT_KIND: {
+    severity: "BLOCKER",
+    message: "لم يُعرف نوع المستند. اختر نوعه من أعلى البطاقة: فاتورة ضريبية أو مبسطة فتُسجَّل في المستحقات، أو سند تسليم أو عرض سعر فيُحفظ ولا يُسجَّل",
+  },
   DELIVERY_NOTE: { severity: "INFO", message: "سند تسليم أو أمر توريد: يُحفظ في الأرشيف ولا يُسجَّل فاتورةً، وتُسجَّل فاتورته الضريبية حين تصل" },
   VAT_MATH_MISMATCH: { severity: "WARN", message: "الأرقام غير متطابقة: الإجمالي لا يساوي الصافي مع الضريبة" },
   POSSIBLE_FIXED_ASSET: { severity: "WARN", message: "قد تكون أصلاً ثابتاً (فوق 3,000 ريال)، فتُرسمَل ولا تُسجَّل مصروفاً" },

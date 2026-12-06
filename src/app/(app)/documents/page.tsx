@@ -587,9 +587,17 @@ export default async function DocumentsPage({
                     cell: (r) => {
                       const st = STATUS_BADGE[r.status] ?? { text: r.status, tone: "muted" as Tone };
                       const j = rejections.get(r.id);
+                      /* مؤرشفٌ فاتورةً أو «غير محدّد» ولا فاتورةَ قُيِّدت له: ليس «مؤرشفاً» بالأخضر — لا يراه المورّدُ ولا المستحقّات */
+                      const unrecorded = r.status === "ARCHIVED" && !r.invoiceId
+                        && (r.kind === "TAX_INVOICE" || r.kind === "SIMPLIFIED_INVOICE" || r.kind === "UNKNOWN");
                       return (
                         <span className="block space-y-1.5">
-                          <Badge tone={st.tone} dot>{st.text}</Badge>
+                          <Badge tone={unrecorded ? "warn" : st.tone} dot>{unrecorded ? "مؤرشف بلا فاتورة" : st.text}</Badge>
+                          {unrecorded && (
+                            <Link href={documentHref(r.id, "fix")} className="relative block text-[11px] font-bold text-accent hover:underline">
+                              سجّلها ←
+                            </Link>
+                          )}
                           {r.status === "ARCHIVED" && r.taxStatus === "INVALID" && (
                             <span className="block text-[11px] text-danger">لا يصلح لخصم الضريبة</span>
                           )}

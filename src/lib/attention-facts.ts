@@ -102,7 +102,8 @@ export async function gatherAttentionFacts(): Promise<AttentionFacts> {
       left join invoices i on i.document_id = d.id
       left join statements st on st.document_id = d.id
       left join suppliers s on s.id = d.supplier_id
-     where d.status = 'ARCHIVED' and d.kind in ('TAX_INVOICE', 'SIMPLIFIED_INVOICE')
+     /* «غير محدّد» منها: ورقةٌ لم يعرفها النموذجُ فأُرشفت بلا فاتورة (شباك، ٦ ديسمبر ٢٠٢٦) — لا تُرى في المورّدين ولا في المستحقّات */
+     where d.status = 'ARCHIVED' and d.kind in ('TAX_INVOICE', 'SIMPLIFIED_INVOICE', 'UNKNOWN')
        and i.id is null and st.id is null
      order by d.created_at desc
      limit 20

@@ -4,6 +4,7 @@ import type { ExtractionResult } from "./schema";
 import type { SupplierRecord } from "@/lib/supplier-match";
 import { ISSUE } from "@/lib/issue-codes";
 import { parseFileName } from "@/lib/naming";
+import { applyEdits } from "./apply-edits";
 
 const COMPANY_VAT = "310007971600003";
 
@@ -237,5 +238,35 @@ describe("فاتورةٌ قُيِّدت من كشف المورّد بلا ملف
     const r = run({}, { existingInvoiceNumbers: ["260302"], awaitingFileNumbers: [] });
     expect(codes(r)).toContain("DUPLICATE_INVOICE");
     expect(r.completesStatementInvoice).toBeUndefined();
+  });
+});
+
+/*
+  وكالة شباك (٦ ديسمبر ٢٠٢٦): قُرئت صورةُ PDF فقيل «غير محدّد» وكلُّ حقلٍ فارغ، فكتب صاحبُها
+  الرقمَ والمبلغَ بيده — فأُرشفت بلا فاتورة والشاشةُ تقول «أُرشف». ولا تُؤرشف حتى يُسمّى نوعُها.
+*/
+describe("نوعٌ لم يُعرف (غير محدّد)", () => {
+  const unread: Partial<ExtractionResult> = {
+    documentKind: "UNKNOWN", invoiceNumber: "", invoiceDate: "2026-12-06",
+    subtotalAmount: "", vatAmount: "", totalAmount: "", buyerVatNumber: "",
+    confidence: { documentKind: 0.9, supplierName: 0, invoiceNumber: 0, invoiceDate: 0, amounts: 0, vatNumbers: 0 },
+  };
+
+  it("يمنع الأرشفة ويقول السبب بكلمة «نوع»", () => {
+    const r = run({ ...unread, invoiceNumber: "85", totalAmount: "4312.50", vatAmount: "562.50" });
+    expect(codes(r)).toContain(ISSUE.UNKNOWN_DOCUMENT_KIND);
+    expect(r.canArchive).toBe(false);
+    expect(r.findings.find((f) => f.code === ISSUE.UNKNOWN_DOCUMENT_KIND)?.message).toContain("نوع");
+  });
+
+  it("وما كتبه صاحبُه بيده لا يرفع المانع — النوعُ وحده يرفعه", () => {
+    const typed = applyEdits({ ...base, ...unread }, { invoiceNumber: "85", total: "4312.50", vat: "562.50" });
+    const stillUnknown = run(typed);
+    expect(stillUnknown.canArchive).toBe(false);
+    expect(codes(stillUnknown)).toContain(ISSUE.UNKNOWN_DOCUMENT_KIND);
+
+    const named = run(applyEdits(typed, { documentKind: "TAX_INVOICE" }));
+    expect(codes(named)).not.toContain(ISSUE.UNKNOWN_DOCUMENT_KIND);
+    expect(named.canArchive).toBe(true);
   });
 });

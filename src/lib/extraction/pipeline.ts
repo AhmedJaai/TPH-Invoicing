@@ -179,6 +179,14 @@ export function runPipeline(input: PipelineInput): PipelineResult {
     findings.push({ code: ISSUE.DUPLICATE_FILE, ...ISSUE_TEXT.DUPLICATE_FILE });
   }
 
+  /*
+    نوعٌ لم يُعرف يُؤرشف ولا فاتورةَ له: كان من يكتب الرقمَ والمبلغَ بيده يقرأ «أُرشف» والفاتورةُ
+    لم تُسجَّل ولا مكانَ يُقال له فيه (وكالة شباك، ٦ ديسمبر ٢٠٢٦). فيُسأل عن النوع قبل الأرشفة.
+  */
+  if (x.documentKind === "UNKNOWN") {
+    findings.push({ code: ISSUE.UNKNOWN_DOCUMENT_KIND, ...ISSUE_TEXT.UNKNOWN_DOCUMENT_KIND });
+  }
+
   const completesStatementInvoice = invoiceNumber
     ? input.awaitingFileNumbers?.find((n) => sameInvoiceNumber(n, invoiceNumber))
     : undefined;

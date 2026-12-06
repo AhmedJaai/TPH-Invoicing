@@ -377,6 +377,8 @@ async function archive(request: Request, staged: (url: string) => void): Promise
       vatAmount: body.vat ?? "",
     });
     let ownerPaid: { amountMinor: number; fromTransfers: boolean } | null = null;
+    /* قُيِّدت فاتورةٌ (أو رُبط الملفُّ بقيدٍ سابق)؟ — ما يقوله الردّ لمن يقرأ «أُرشف» */
+    let invoiceRecorded = false;
     const documentId = await db.transaction(async (tx) => {
       const docId = await createDocument(tx, {
         driveFileId: uploaded.fileId,
@@ -419,6 +421,7 @@ async function archive(request: Request, staged: (url: string) => void): Promise
 
       if (attachOnly) {
         await attachFileToStatementInvoice(tx, attachOnly, docId);
+        invoiceRecorded = true;
       } else if (review.canCreateInvoice && body.supplierId && invoiceDate && totalMinor !== null) {
         const invoiceId = await createInvoice(tx, {
           documentId: docId,
@@ -439,6 +442,7 @@ async function archive(request: Request, staged: (url: string) => void): Promise
         });
 
         if (invoiceId) {
+          invoiceRecorded = true;
           await replaceLines(tx, {
             invoiceId,
             supplierId: body.supplierId,
@@ -592,6 +596,11 @@ async function archive(request: Request, staged: (url: string) => void): Promise
       webViewLink: uploaded.webViewLink,
       taxStatus: review.taxStatus,
       needsReview,
+      /*
+        ملفُّ فاتورةٍ أُرشف ولم تُقيَّد له فاتورة — يُقال للشاشة كي لا يقرأ صاحبُه «أُرشف» وكفى.
+        كان هذا صامتاً: المستندُ يصير مؤرشفاً بلا فاتورة فلا يجده في المورّدين ولا في المستحقّات.
+      */
+      invoiceMissing: (body.documentKind === "TAX_INVOICE" || body.documentKind === "SIMPLIFIED_INVOICE") && !invoiceRecorded,
       correctedFields: Object.keys(corrections),
       /* ويُعاد إلى الشاشة كي يراه من رفع، لا يُصحَّح خلف ظهره */
       periodMonth,

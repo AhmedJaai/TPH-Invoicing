@@ -14,6 +14,7 @@ import { and, eq, isNull } from "drizzle-orm";
 import { db } from "@/db";
 import { documents, invoices, monthCloses } from "@/db/schema";
 import { OVERRIDABLE_BLOCKERS, reviewConfirmed, type ConfirmedFields, type ConfirmReview } from "@/lib/confirm";
+import { ISSUE_TEXT } from "@/lib/issue-codes";
 import { companyConfig } from "@/config/drive";
 import { supplierContext, type SupplierContext } from "./supplier.service";
 
@@ -76,6 +77,14 @@ const INVOICE_KINDS = new Set(["TAX_INVOICE", "SIMPLIFIED_INVOICE", "UTILITY"]);
 export async function reviewForArchive(fields: ConfirmedFields, acknowledged: readonly string[] = []): Promise<ReviewResult> {
   const supplier = await supplierContext(fields.supplierId);
   if (fields.supplierId && !supplier) throw new InvalidInputError("المورّد المحدد غير موجود");
+
+  /*
+    نوعٌ لم يُعرف لا يُؤرشف: بلا نوعٍ لا فاتورةَ تُقيَّد، والمستخدمُ يقرأ «أُرشف» وقد كتب رقمها
+    ومبلغها (وكالة شباك، ٦ ديسمبر ٢٠٢٦). والخادمُ يمنع ولو أرسل متصفّحٌ قديمٌ غيرَ ما تمنعه البطاقة.
+  */
+  if (fields.documentKind === "UNKNOWN") {
+    throw new BlockedError([ISSUE_TEXT.UNKNOWN_DOCUMENT_KIND.message]);
+  }
 
   /*
     الإجماليّ صفرٌ أو سالب لا يُقيَّد فاتورة.

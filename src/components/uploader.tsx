@@ -16,6 +16,7 @@ import { NETWORK_ERROR, postJson, readResponse, request } from "@/lib/http-clien
 import { SimilarSuppliers, readSimilar, type SimilarSupplier } from "./similar-suppliers";
 import { FIELD, FILE, countNoun } from "@/lib/arabic";
 import { ISSUE } from "@/lib/issue-codes";
+import { documentHref } from "@/lib/document-labels";
 import { buttonClass, fieldClass } from "./ui-tokens";
 import { createLimiter } from "@/lib/async-pool";
 import { MAX_STAGED_BYTES, stagingPathname } from "@/lib/blob-staging-policy";
@@ -85,6 +86,9 @@ interface Archived {
   renamed: boolean;
   /** رفعه من لا يرى المبالغ — ينتظر من يؤكّدها. */
   needsReview: boolean;
+  /** ملفُّ فاتورةٍ أُرشف ولم تُقيَّد له فاتورة — يُقال ولا يُسكَت عنه */
+  invoiceMissing: boolean;
+  documentId?: string;
 }
 
 /**
@@ -967,7 +971,7 @@ export function Uploader({
             : undefined,
         }),
       });
-      const read = await readResponse<{ fileName: string; webViewLink?: string; renamed?: boolean; needsReview?: boolean; ownerPaid?: { amountMinor: number; fromTransfers: boolean } | null; ownerPaidSkipped?: boolean }>(res);
+      const read = await readResponse<{ fileName: string; documentId?: string; webViewLink?: string; renamed?: boolean; needsReview?: boolean; invoiceMissing?: boolean; ownerPaid?: { amountMinor: number; fromTransfers: boolean } | null; ownerPaidSkipped?: boolean }>(res);
 
       if (read.ok) {
         const json = read.data;
@@ -977,6 +981,8 @@ export function Uploader({
           link: json.webViewLink,
           renamed: Boolean(json.renamed),
           needsReview: Boolean(json.needsReview),
+          invoiceMissing: Boolean(json.invoiceMissing),
+          documentId: json.documentId,
         };
         /* البطاقةُ أدّت غرضها: تصير سطراً مختصراً وتُخلي الشاشة للملفّ التالي */
         setItems((prev) =>
@@ -986,7 +992,14 @@ export function Uploader({
               : x,
           ),
         );
-        if (!bulk) toast({
+        /* الملفُّ في الأرشيف والفاتورةُ لم تُقيَّد: لا يُقال «أُرشف» وكفى (الخبرُ نفسُه في الصفّ بعد ذلك، فلا يضيع في الجماعيّ) */
+        if (done.invoiceMissing) toast({
+          tone: "warn",
+          title: "أُرشف الملف ولم تُسجَّل فاتورته",
+          body: "لن تظهر عند المورّد ولا في المستحقّات حتى تُسجَّل. افتح المستند وأكمِل بياناته.",
+          link: done.documentId ? { label: "افتح المستند", href: documentHref(done.documentId, "fix") } : undefined,
+        });
+        else if (!bulk) toast({
           tone: json.ownerPaidSkipped ? "warn" : "ok",
           title: "أُرشف المستند",
           body: json.ownerPaidSkipped
@@ -1386,12 +1399,20 @@ export function Uploader({
       <Row name={item.archived.fileName} steps={["done", "done", "done"]} tone="ok" mono>
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
           <p className="min-w-0 text-ink-soft">
-            <span className="font-bold text-ok">أُرشف</span>
+            <span className={`font-bold ${item.archived.invoiceMissing ? "text-warn" : "text-ok"}`}>
+              {item.archived.invoiceMissing ? "أُرشف الملف ولم تُسجَّل فاتورته" : "أُرشف"}
+            </span>
             {item.archived.folder && <> <T s=" في {0}" a={[<bdi key="0" dir="ltr" className="text-muted">{item.archived.folder}</bdi>]} /></>}
+            {item.archived.invoiceMissing && (
+              <span className="block text-[11px] text-warn">لن تظهر عند المورّد ولا في المستحقّات حتى تُسجَّل. افتح المستند وأكمِل بياناته.</span>
+            )}
             {item.archived.renamed && <span className="block text-[11px] text-warn">أُضيف إلى الاسم رقم نسخة، ولم يُستبدل أي ملف موجود.</span>}
             {item.archived.needsReview && <span className="block text-[11px] text-warn">ينتظر من يملك صلاحية رؤية المبالغ ليؤكدها.</span>}
           </p>
           <span className="flex gap-1.5">
+            {item.archived.invoiceMissing && item.archived.documentId && (
+              <Link href={documentHref(item.archived.documentId, "fix")} className={buttonClass("secondary", "sm")}>أكمِل تسجيلها</Link>
+            )}
             {item.archived.link && (
               <a href={item.archived.link} target="_blank" rel="noreferrer" className={buttonClass("quiet", "sm")}>
                 <T s="{0}الدرايف" a={[<ExternalLink key="0" className="h-3.5 w-3.5" strokeWidth={2} aria-hidden />]} /></a>
@@ -1764,13 +1785,17 @@ function ReviewCard({
       <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-line-soft px-4 py-3 sm:px-5">
         <div className="flex min-w-0 items-center gap-2">
           {/* نوعُ الورقة يصحّحه من يرفعها: سندُ التسليم (أمرُ التوريد) يُحفظ ولا يُقيَّد فاتورة */}
-          {RECLASSIFIABLE.has(r.documentKind) && !item.archiving ? (
+          {/* «غير محدّد» يُسأل عنه لا يُترك: ورقةٌ لم يعرفها النموذجُ تُسمّى بيد صاحبها وإلّا لم تُسجَّل فاتورتُها */}
+          {(RECLASSIFIABLE.has(r.documentKind) || r.documentKind === "UNKNOWN") && !item.archiving ? (
             <select
               aria-label="نوع المستند"
               value={r.documentKind}
               onChange={(e) => onEdit("documentKind", e.target.value)}
-              className="min-h-11 shrink-0 rounded-full border border-line bg-sunken px-2 text-[11px] font-bold text-ink-soft sm:min-h-7"
+              className={`min-h-11 shrink-0 rounded-full border px-2 text-[11px] font-bold sm:min-h-7 ${
+                r.documentKind === "UNKNOWN" ? "border-warn bg-warn-bg text-warn" : "border-line bg-sunken text-ink-soft"
+              }`}
             >
+              {r.documentKind === "UNKNOWN" && <option value="UNKNOWN" disabled>اختر نوع المستند…</option>}
               {[...RECLASSIFIABLE].map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}
             </select>
           ) : (
