@@ -82,7 +82,12 @@ export function CashNeedPanel({ need }: { need: CashNeed }) {
 
       <DataTable rows={rows} columns={columns} keyOf={(r) => r.key} />
 
-      <ul className="space-y-1.5 text-xs leading-relaxed text-ink-soft">
+      {/* أربعُ فقراتٍ تشرح الحساب تحت الجدول في كلّ زيارة — صارت سطراً يُفتح لمن يسأل «كيف؟» */}
+      <details className="group text-xs">
+        <summary className="inline-flex min-h-11 cursor-pointer list-none items-center gap-1 font-bold text-ink-soft hover:text-ink sm:min-h-8 [&::-webkit-details-marker]:hidden">
+          كيف حُسب هذا الرقم، وما الذي لا يشمله؟
+        </summary>
+      <ul className="mt-1 space-y-1.5 leading-relaxed text-ink-soft">
         <li>
           {averages.depositsPerMonthMinor !== null
             ? <T s="الرقم مبلغٌ يخرج فقط، ولا يدخله ما سيدخل من المبيعات. للمقارنة: أُودع من مبيعات الشبكة نحو {0} شهرياً في آخر ثلاثة أشهر." a={[<Money key="0" minor={averages.depositsPerMonthMinor} />]} />
@@ -96,6 +101,7 @@ export function CashNeedPanel({ need }: { need: CashNeed }) {
         )}
         <li>المورّدون والمعتاد غير المسجّل بمتوسط آخر ثلاثة أشهر من كشف البنك، فتتأثر بالدفعات الكبيرة فيها. والرواتب بالراتب المكتوب قبل أي خصم أو إضافة لم تقع بعد.</li>
       </ul>
+      </details>
 
       {plan.beyond.length > 0 && (
         <Callout tone="accent" icon={CalendarClock} title="بعد الأشهر الثلاثة مباشرة">

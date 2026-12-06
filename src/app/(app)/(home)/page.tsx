@@ -271,7 +271,7 @@ export default async function HomePage() {
               </SectionBoundary>
             )}
 
-            <Section title="ما الجديد" icon={Sparkles} hint="منذ الأسبوع الماضي." className="mt-0!">
+            <Section title="ما تغيّر هذا الأسبوع" icon={Sparkles} className="mt-0!">
               <SectionBoundary what="ما الجديد">
                 <Suspense fallback={<ChangesSkeleton />}>
                   <ChangesList factsP={factsP} />

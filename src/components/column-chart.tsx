@@ -205,9 +205,12 @@ export function ColumnChart({
             {tip !== null && points[tip] && <Tooltip point={points[tip]} index={tip} n={n} series={series} unit={unit} />}
           </div>
 
+          {/* التسميةُ تفيض على جارتيها الفارغتين ولا تُقصّ («…2» لا تُقرأ)، وعلى الجوّال تُرقّق مرّةً أخرى */}
           <div className="mt-1.5 flex">
             {points.map((p, i) => (
-              <span key={p.key} className={`min-w-0 flex-1 truncate text-center text-[10px] leading-4 ${i === activeIdx ? "font-bold text-ink" : "text-muted"}`}>
+              <span key={p.key} className={`flex min-w-0 flex-1 justify-center whitespace-nowrap text-[10px] leading-4 ${i === activeIdx ? "font-bold text-ink" : "text-muted"} ${
+                n > 12 && i !== activeIdx && (n - 1 - i) % (every * 2) !== 0 ? "max-sm:invisible" : ""
+              }`}>
                 {shownLabel(i) ? p.label : ""}
               </span>
             ))}
