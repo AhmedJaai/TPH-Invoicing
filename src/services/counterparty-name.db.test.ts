@@ -11,9 +11,13 @@ import { confirmCounterparty, UNNAMED_COUNTERPARTY } from "./counterparty.servic
  * كان عمّالٌ في الرواتب «جهة بلا اسم» وأسماؤهم في الكشف:
  * الاسمُ يُكتب مرّةً من أوّل حركة ولا يُعاد.
  */
+/*
+ * وصفٌ بلا اسم: في صيغة الأهليّ ما يسبق «BEN ID» هو الاسم، فـ«تحويل BEN ID:…» تُقرأ جهةً
+ * اسمُها «تحويل» — وكان الاختبار يفشل بذلك منذ كُتب. والاسمُ هنا من عمود المستفيد وحده.
+ */
 const row = (over: Partial<RawBankRow>) => toCanonical({
   valueDate: new Date("2026-08-27T00:00:00Z"), amountMinor: 3_000_00, direction: "DEBIT",
-  description: "تحويل BEN ID:1000000001 مرجع1", ...over,
+  description: "رسوم تحويل مرجع1000000001", ...over,
 });
 
 describe("اسم الجهة", () => {

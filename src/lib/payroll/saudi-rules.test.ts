@@ -102,6 +102,17 @@ describe("مخالفات الشهر من الحضور", () => {
     expect(oct.items.map((v) => v.day)).toEqual(["2026-10-26"]);
     expect(nov.items.map((v) => v.day)).toEqual(["2026-10-27"]);
   });
+  it("مَن ترك بعد ٢٦: يُحسم جزاءُ أيّامه الأخيرة في شهره الأخير، ولا يُعاد في الذي بعده", () => {
+    /* ترك يوم ٢٩ نوفمبر — النافذتان كما يبنيهما `payroll.service.ts` */
+    const history = [late("a", "2026-11-26", 12), late("b", "2026-11-28", 12), late("c", "2026-11-30", 12)];
+    const base = { monthlyMinor: SALARY, graceMinutes: 5, daysOff: "", history, manual: [] };
+    const plain = monthViolations({ ...base, month: "2026-11" });
+    const last = monthViolations({ ...base, month: "2026-11", window: { from: "2026-10-27", to: "2026-11-29" } });
+    const after = monthViolations({ ...base, month: "2026-12", window: { from: "2026-11-30", to: "2026-12-26" } });
+    expect(plain.items.map((v) => v.day)).toEqual(["2026-11-26"]);
+    expect(last.items.map((v) => v.day)).toEqual(["2026-11-26", "2026-11-28"]);
+    expect(after.items.map((v) => v.day)).toEqual(["2026-11-30"]);
+  });
   it("غياب أكثر من عشرة أيام متصلة: المادة ٨٠ لا جزاء مالي", () => {
     const days = Array.from({ length: 11 }, (_, i) => absent(`a${i}`, `2026-10-${String(i + 1).padStart(2, "0")}`));
     const r = monthViolations({ month: "2026-10", monthlyMinor: SALARY, graceMinutes: 0, daysOff: "", history: days, manual: [] });
