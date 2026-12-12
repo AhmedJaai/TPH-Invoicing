@@ -8,6 +8,7 @@
  */
 import { and, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
+import { INVENTORY_TX_POSTED } from "@/lib/foodics/types";
 import { products } from "@/db/schema";
 import { computeConsumption, type SoldLineInput } from "@/lib/inventory/consumption";
 import { summarisePurchases, type PurchaseLineInput } from "@/lib/inventory/purchases";
@@ -95,6 +96,7 @@ async function load(to: string, conn: Conn): Promise<Loaded> {
              sum(case when p.type = 4 then -i.cost_minor else i.cost_minor end)::text as minor
         from foodics_purchase_items i join foodics_purchases p on p.id = i.purchase_id
        where i.sku is not null and p.business_date <= ${to}
+         and p.status = ${INVENTORY_TX_POSTED}
        group by i.sku, p.business_date
     `),
     conn.execute<{ product_id: string; day: string; quantity_milli: string; unit: StoredUnit }>(sql`
