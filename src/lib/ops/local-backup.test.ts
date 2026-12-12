@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   daysToPrune, disambiguate, errorSummary, failedDaysToPrune, isTransient, mirrorVersion, needsDownload, safeSegment,
-  shouldNotify, pendingParts, coreComplete, buildHeartbeat, parseHeartbeat, backupVerdict, reportCoreOk, copyEntries,
+  shouldNotify, pendingParts, coreComplete, buildHeartbeat, parseHeartbeat, backupVerdict, reportCoreOk, copyEntries, failureForOwner,
 } from "./local-backup";
 
 function range(from: string, n: number): string[] {
@@ -168,5 +168,37 @@ describe("النسخةُ الثانية خارج الحاسوب في نبض ال
     const old = { ...hb } as Record<string, unknown>;
     delete old.offDisk;
     expect(parseHeartbeat(JSON.stringify(old))?.offDisk).toEqual({ configured: false, lastSuccess: null });
+  });
+});
+
+describe("سببُ العطل كما يقرؤه المالك", () => {
+  it("انقطاعُ الاتّصال (نومُ الجهاز) يُقال بسببه ومطلوبِه، بلا مسارٍ من الجهاز ولا اسمِ مضيف", () => {
+    for (const raw of [
+      "spawnSync /Users/aj/.nvm/versions/node/v20.20.2/bin/node ETIMEDOUT",
+      "read ECONNRESET",
+      "getaddrinfo ENOTFOUND ep-wandering-bread-ael4pgk9-pooler.c-2.us-east-2.aws.neon.tech",
+      "Client network socket disconnected before secure TLS connection was established",
+    ]) {
+      const out = failureForOwner(raw);
+      expect(out).toContain("الشاحن");
+      expect(out).not.toContain("/Users/");
+      expect(out).not.toContain("neon.tech");
+    }
+    expect(failureForOwner("spawnSync /x/node ETIMEDOUT")).toContain("(ETIMEDOUT)");
+  });
+
+  it("غيرُ العابر يبقى بنصّه: التفويضُ المرفوض يحتاج فعلاً لا انتظاراً", () => {
+    const grant = "تفويض الدرايف مرفوض (invalid_grant). ادخل إلى التطبيق بحساب المالك مرة واحدة ليتجدّد، أو شغّل: npm run drive:auth";
+    expect(failureForOwner(grant)).toBe(grant);
+    expect(failureForOwner("ملفّ data/x.json.gz لا يطابق بصمته")).toBe("ملفّ data/x.json.gz لا يطابق بصمته");
+  });
+
+  it("النبضُ يحمل السببَ المقروء، وتقريرُ last-run يحفظ الخام (النصُّ لا يمرّ به)", () => {
+    const hb = buildHeartbeat(new Date("2026-12-12T22:00:00Z"), "2026-12-12", {
+      "القاعدة": { ok: false, detail: "spawnSync /Users/aj/.nvm/versions/node/v20.20.2/bin/node ETIMEDOUT" },
+      "الشيفرة": { ok: true, detail: "" }, "الأسرار": { ok: true, detail: "" },
+    }, {});
+    expect(hb.failed).toHaveLength(1);
+    expect(hb.failed[0].detail).toMatch(/^انقطع الاتصال أثناء النسخ/);
   });
 });

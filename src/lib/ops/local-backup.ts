@@ -141,7 +141,7 @@ export function buildHeartbeat(
     driveOk,
     lastCoreSuccess: coreOk ? now.toISOString() : last.lastCoreSuccess ?? null,
     lastFullSuccess: coreOk && driveOk ? now.toISOString() : last.lastSuccess ?? null,
-    failed: Object.entries(results).filter(([, r]) => !r.ok).map(([part, r]) => ({ part, detail: r.detail.slice(0, 200) })),
+    failed: Object.entries(results).filter(([, r]) => !r.ok).map(([part, r]) => ({ part, detail: failureForOwner(r.detail).slice(0, 200) })),
     offDisk,
   };
 }
@@ -240,6 +240,20 @@ export function errorSummary(output: string): string {
 /** أخطاءُ شبكةٍ عابرة — تُعاد المحاولة لها. وغيرُها (سرٌّ خاطئ، مخطّطٌ تغيّر) لا تُعاد. */
 export function isTransient(message: string): boolean {
   return /ECONNRESET|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|ECONNREFUSED|EPIPE|socket hang up|Connection terminated|timeout|invalid authentication credentials|\b5\d\d\b|rate ?limit/i.test(message);
+}
+
+/**
+ * السببُ كما يقرؤه المالك في «الإعدادات ← النسخة الاحتياطية». «spawnSync /Users/…/node ETIMEDOUT» لا يقول
+ * شيئاً، وسببُه في الواقع نومُ الجهاز على البطّارية أثناء النسخ (DarkWake) فينقطع الاتّصال — أسبوعٌ بلا نسخةٍ
+ * للقاعدة (٦–١٢ ديسمبر ٢٠٢٦) كلُّه ECONNRESET وETIMEDOUT. فيُقال السببُ والمطلوب، ويبقى رمزُ الخطأ للمطوّر.
+ * وغيرُ العابر (تفويضٌ مرفوض، مخطّطٌ تغيّر) يُترك بنصّه: هو مقروءٌ ويحتاج فعلاً.
+ */
+export function failureForOwner(detail: string): string {
+  if (/invalid_grant|invalid_client|unauthorized_client/i.test(detail)) return detail;
+  const code = detail.match(/\b(ECONNRESET|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|ECONNREFUSED|EPIPE)\b/)?.[1]
+    ?? (/socket disconnected|TLS connection|socket hang up|Connection terminated|timeout expired/i.test(detail) ? "network" : null);
+  if (!code) return detail;
+  return `انقطع الاتصال أثناء النسخ — غالباً نام الجهاز أو انقطعت الشبكة، فاتركه على الشاحن. يُعاد تلقائياً كلَّ ساعة. (${code})`;
 }
 
 /**
