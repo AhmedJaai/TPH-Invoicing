@@ -3,9 +3,12 @@ import { kufiArabic, plexArabic, tajawal, thmanyahDisplay, thmanyahSans } from "
 import "./globals.css";
 /* بعد الأصل: اختياراتُ المظهر تكتب فوق رموزه (`src/lib/appearance.ts`) */
 import "./appearance.css";
+/* طبقةُ الحركة الثانية: انتقالٌ باتّجاه، وتمريرٌ يحرّك، وما تحت الفأرة — تقف مع «الهادئة» وتقليل الحركة */
+import "./motion.css";
 import { cookies } from "next/headers";
 import { ThemePrimer } from "@/components/theme-primer";
 import { EnglishRuntime } from "@/components/i18n/english-runtime";
+import { MotionLayer } from "@/components/motion-layer";
 import { asLocale, DICTIONARY_URL, LOCALE_COOKIE } from "@/lib/i18n/locale";
 
 export const metadata: Metadata = {
@@ -45,6 +48,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
       </head>
       <body className={`${thmanyahSans.variable} ${thmanyahDisplay.variable} ${plexArabic.variable} ${tajawal.variable} ${kufiArabic.variable} font-sans antialiased`}>
         {children}
+        <MotionLayer />
         {en && <EnglishRuntime />}
       </body>
     </html>

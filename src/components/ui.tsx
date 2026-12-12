@@ -67,9 +67,11 @@ export function Card({
     tone ? TONE_SURFACE[tone] : "border-line bg-raised"
   } ${className}`;
 
-  if (!href) return <div className={base}>{children}</div>;
+  /* `data-spot`: يضيء حول الفأرة على الحاسوب (`motion.css` · `MotionLayer`) */
+  if (!href) return <div data-spot className={base}>{children}</div>;
   return (
     <Link
+      data-spot
       href={href}
       className={`${base} block transition-[border-color,box-shadow,transform] duration-150 hover:-translate-y-px hover:border-accent-line hover:shadow-lifted`}
     >
@@ -401,7 +403,7 @@ export function Meter({
     >
       {/* يتحرّك بالتحويل لا بالعرض — لا يُعاد تخطيطُ الصفحة مع كلّ إطار */}
       <div
-        className={`h-full w-full rounded-full ${TONE_DOT[tone]} origin-right transition-transform duration-(--dur-4) ease-(--ease-standard) ltr:origin-left`}
+        className={`meter-fill h-full w-full rounded-full ${TONE_DOT[tone]} origin-right transition-transform duration-(--dur-4) ease-(--ease-standard) ltr:origin-left`}
         style={{ transform: `scaleX(${pct / 100})` }}
       />
     </div>
