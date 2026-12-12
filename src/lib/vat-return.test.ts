@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   computeVatReturn, filingDeadline, isIncluded, monthsBefore, nextQuarter, parseVatPeriod, periodBounds, periodKey, periodMonths,
-  invoiceIncluded, previousQuarter, quarterOfMonth, txBlocked, txCaution, txVat, untypedFoodicsCash, type VatInvoice, type VatTx,
+  invoiceIncluded, previousQuarter, quarterOfMonth, txBlocked, txCaution, txVat, untypedFoodicsCash, vatDay, type VatInvoice, type VatTx,
 } from "./vat-return";
 import { vatInsideGross, vatOnNet } from "./vat";
 
@@ -258,5 +258,30 @@ describe("ردّ مبلغ لعميل", () => {
 
   it("والمرتدّة لا تخصم ولو اختيرت", () => {
     expect(isIncluded({ ...refund, choice: true, bounced: true })).toBe(false);
+  });
+});
+
+describe("تسويةُ الشبكة في ربع يوم البيع", () => {
+  const settle = (day: string, saleDay: string | null) =>
+    vatDay({ day, direction: "CREDIT", category: "POS_SETTLEMENT", saleDay });
+
+  it("مبيعاتُ ٣١ ديسمبر الواصلةُ في يناير تُعدّ في ديسمبر", () => {
+    expect(settle("2027-01-02", "2026-12-31")).toBe("2026-12-31");
+  });
+  it("وما وصل في أكتوبر عن مبيعات سبتمبر يبقى في أكتوبر — الربع الثالث قُدّم بيوم الوصول", () => {
+    expect(settle("2026-10-01", "2026-09-30")).toBe("2026-10-01");
+  });
+  it("وقبل الربع الرابع لا يتغيّر شيء", () => {
+    expect(settle("2026-09-30", "2026-09-28")).toBe("2026-09-30");
+  });
+  it("يومُ بيعٍ لا يُقرأ أو لا يُصدَّق يُبقي يومَ الوصول", () => {
+    expect(settle("2026-11-05", null)).toBe("2026-11-05");
+    expect(settle("2026-11-05", "2026-11-07")).toBe("2026-11-05");
+    expect(settle("2026-11-25", "2026-11-10")).toBe("2026-11-25");
+    expect(settle("2026-11-15", "2026-11-05")).toBe("2026-11-05");
+  });
+  it("وغيرُ التسوية على يومها", () => {
+    expect(vatDay({ day: "2027-01-02", direction: "DEBIT", category: "POS_VAT", saleDay: "2026-12-31" })).toBe("2027-01-02");
+    expect(vatDay({ day: "2027-01-02", direction: "CREDIT", category: "OTHER_SALES", saleDay: "2026-12-31" })).toBe("2027-01-02");
   });
 });

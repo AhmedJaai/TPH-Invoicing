@@ -24,7 +24,7 @@
  * 15/115 من الوارد كلِّه. صنفٌ بنسبة صفر أو قسيمةٌ تُستحقّ ضريبتُها عند استعمالها يكسره.
  */
 import type { InputVatStatus } from "./validation";
-import { monthEndDay } from "@/lib/riyadh-time";
+import { addDays, monthEndDay } from "@/lib/riyadh-time";
 import { netOfVat, vatInsideGross } from "./vat";
 
 /* ───────────── الفترة: شهرٌ أو ربعٌ ميلاديّ ───────────── */
@@ -198,6 +198,32 @@ export function txBlocked(tx: Pick<VatTx, "direction" | "category" | "coveredByI
 
 /** ما مبلغُه هو الضريبة نفسُها، لا مبلغٌ شاملُها. */
 const VAT_ITSELF: ReadonlySet<string> = new Set(["POS_VAT", "BANK_VAT"]);
+
+/* ───────────── يومُ تسوية الشبكة في الإقرار ───────────── */
+
+/**
+ * من أيّ يومٍ تُعدّ تسويةُ الشبكة: يومِ البيع لا يومِ وصولها إلى البنك.
+ *
+ * الضريبةُ تُستحقّ يومَ البيع، والتسويةُ تصل بعده بيومٍ أو أيّام — فمبيعاتُ آخر
+ * يومٍ في الربع تصل في الربع التالي، وكانت تُعدّ فيه. ويومُ البيع مكتوبٌ في وصف
+ * الحركة (تاريخُ الدفعة).
+ *
+ * ومن الربع الرابع ٢٠٢٦ وحده (أحمد، ١٢ ديسمبر ٢٠٢٦): إقرارُ الربع الثالث قُدّم
+ * بيوم الوصول ويبقى كما قُدّم، فما وصل من أكتوبر عن مبيعات سبتمبر يبقى في الرابع
+ * — لا يُعدّ في الثالث ولا يسقط من الاثنين.
+ *
+ * ويومُ بيعٍ بعد الوصول، أو قبله بأكثر من `SETTLEMENT_MAX_LAG_DAYS`، وصفٌ لم
+ * يُقرأ صحيحاً — فيبقى يومُ الوصول.
+ */
+const CARD_SALE_DAY_FROM = "2026-10-01";
+export const SETTLEMENT_MAX_LAG_DAYS = 10;
+
+export function vatDay(tx: { day: string; direction: "DEBIT" | "CREDIT"; category: string; saleDay: string | null }): string {
+  if (tx.direction !== "CREDIT" || tx.category !== "POS_SETTLEMENT") return tx.day;
+  if (tx.day < CARD_SALE_DAY_FROM || tx.saleDay === null || tx.saleDay < CARD_SALE_DAY_FROM) return tx.day;
+  if (tx.saleDay > tx.day || tx.saleDay < addDays(tx.day, -SETTLEMENT_MAX_LAG_DAYS)) return tx.day;
+  return tx.saleDay;
+}
 
 export type TxRole =
   /** واردٌ شاملُ الضريبة — مبيعات */

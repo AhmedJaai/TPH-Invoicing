@@ -22,12 +22,12 @@ async function someone(tx: Tx): Promise<string> {
 
 async function bankTx(tx: Tx, o: {
   iso: string; amountMinor: number; direction?: "DEBIT" | "CREDIT"; category?: "SUPPLIER" | "SALARY" | "RENT" | "POS_SETTLEMENT" | "CUSTOMER_REFUND" | "BANK_FEE";
-  supplierId?: string; paymentId?: string; at?: Date; transactionType?: string;
+  supplierId?: string; paymentId?: string; at?: Date; transactionType?: string; description?: string;
 }): Promise<string> {
   const [imp] = await tx.insert(bankImports).values({ fileName: `vat-${Math.random()}.xlsx` }).returning({ id: bankImports.id });
   const [row] = await tx.insert(bankTransactions).values({
     bankImportId: imp.id, valueDate: o.at ?? day(o.iso), amountMinor: o.amountMinor, direction: o.direction ?? "DEBIT",
-    category: o.category ?? "SUPPLIER", supplierId: o.supplierId, transactionType: o.transactionType,
+    category: o.category ?? "SUPPLIER", supplierId: o.supplierId, transactionType: o.transactionType, description: o.description,
     ...(o.paymentId ? { matchedPaymentId: o.paymentId, matchStatus: "MATCHED" as const } : {}),
   }).returning({ id: bankTransactions.id });
   return row.id;
@@ -136,6 +136,18 @@ describe("ما لا يدخل الخصم", () => {
       expect(q3.txs.some((t) => t.id === inside)).toBe(true);
       expect(q3.txs.some((t) => t.id === late)).toBe(false);
       expect((await loadVatReturn(parseVatPeriod("2098-Q4")!, tx)).txs.some((t) => t.id === late)).toBe(true);
+    }));
+
+  it("تسويةٌ وصلت في أكتوبر عن مبيعات ٣٠ سبتمبر تُعدّ في الربع الثالث — يومُ البيع لا يومُ الوصول", () =>
+    withRollback(async (tx) => {
+      const settled = await bankTx(tx, {
+        iso: "2098-10-02", amountMinor: 115_00, direction: "CREDIT", category: "POS_SETTLEMENT",
+        description: "81140155-980930-POS MC Se ttlem 125207",
+      });
+      const q3 = await loadVatReturn(Q, tx);
+      expect(q3.txs.find((t) => t.id === settled)?.day).toBe("2098-09-30");
+      expect((await loadVatReturn(parseVatPeriod("2098-Q4")!, tx)).txs.some((t) => t.id === settled)).toBe(false);
+      expect((await loadVatReturn(parseVatPeriod("2098-09")!, tx)).txs.some((t) => t.id === settled)).toBe(true);
     }));
 });
 
