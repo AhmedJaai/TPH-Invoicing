@@ -10,7 +10,7 @@
  * الملفّ قد يكون الأحدث أوّلاً أو الأقدم أوّلاً، فيُختار الاتّجاه الذي
  * تستقيم عليه السلسلة. وما لا يستقيم يبقى مجهولاً — لا صفراً.
  */
-import { monthEndDay } from "@/lib/riyadh-time";
+import { isoDay } from "@/lib/riyadh-time";
 import { monthOf } from "@/lib/filing";
 
 export interface BalanceRow {
@@ -68,10 +68,17 @@ export function monthBalancesFromStatement(rows: readonly BalanceRow[]): MonthBa
     if (steps.some((s) => !s)) continue;
     const first = list[0];
     const last = list[list.length - 1];
+    /*
+      الفترةُ أيّامُ الكشف في هذا الشهر لا الشهرُ كلُّه: كشفٌ مقطوعٌ في منتصف
+      الشهر (١٥ نوفمبر – ١٤ ديسمبر) كان يُحفَظ لديسمبر «من ١ إلى ٣١»، فيصير
+      رصيدُ ١٥ ديسمبر افتتاحيَّ الشهر، ويصطدم الكشفُ التالي بالمفتاح نفسه فيمحو
+      أحدُهما الآخر. و`balancesByAccount` يأخذ أوّلَ افتتاحيٍّ وآخرَ ختاميٍّ،
+      فتلتئم الفترات الجزئيّة شهراً واحداً.
+    */
     out.push({
       month,
-      periodStart: `${month}-01`,
-      periodEnd: monthEndDay(month),
+      periodStart: isoDay(first.valueDate),
+      periodEnd: isoDay(last.valueDate),
       openingMinor: (first.balanceMinor as number) - signed(first),
       closingMinor: last.balanceMinor as number,
       rows: list.length,

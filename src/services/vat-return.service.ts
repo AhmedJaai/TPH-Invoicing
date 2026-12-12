@@ -14,6 +14,7 @@ import { recordAudit } from "@/lib/audit";
 import { coverageStartFor, monthGapDays } from "@/lib/bank/coverage";
 import { categoryLabel } from "@/lib/accountant-pack";
 import { recognizePos } from "@/lib/bank/pos";
+import { batchDay } from "@/lib/bank/pos-watch";
 import { isBankVatType } from "@/lib/finance/pnl";
 import { isValidSaudiVat, type InputVatStatus } from "@/lib/validation";
 import { companyConfig } from "@/config/drive";
@@ -21,7 +22,7 @@ import { TOTAL_ROUNDING_TOLERANCE_MINOR } from "@/lib/money";
 import {
   computeVatReturn, includedByDefault, invoiceIncluded, invoiceVat, isIncluded, machineEligible, monthsBefore,
   nextQuarter, parseVatPeriod, periodBounds, periodKey, periodMonths, previousQuarter, quarterOfMonth,
-  txBlocked, txCaution, txVat,
+  SETTLEMENT_MAX_LAG_DAYS, txBlocked, txCaution, txVat, vatDay,
   type VatInvoice, type VatPeriod, type VatQuarter, type VatReturn, type VatTx,
 } from "@/lib/vat-return";
 import { todayInRiyadh, monthEndDay } from "@/lib/riyadh-time";
@@ -337,7 +338,10 @@ export async function loadVatReturn(period: VatPeriod, conn: Conn = db): Promise
     left join counterparties cp on cp.id = bt.counterparty_id
     left join vat_tx_choices c on c.bank_transaction_id = bt.id
     where (bt.value_date at time zone 'Asia/Riyadh')::date >= ${from}::date
-      and (bt.value_date at time zone 'Asia/Riyadh')::date < ${until}::date
+      and ((bt.value_date at time zone 'Asia/Riyadh')::date < ${until}::date
+           /* تسويةُ مبيعات آخر الفترة تصل بعدها — ويحسم \`vatDay\` أيّها لهذه الفترة */
+           or (bt.category::text = 'POS_SETTLEMENT' and bt.direction = 'CREDIT'
+               and (bt.value_date at time zone 'Asia/Riyadh')::date < ${until}::date + ${SETTLEMENT_MAX_LAG_DAYS}::int))
       and (bt.category::text <> 'BANK_FEE' or bt.transaction_type ~ 'ضريب[ةه]\\s*القيم[ةه]\\s*المضاف[ةه]')
       and (bt.category::text <> 'POS_FEE' or bt.description like 'REFERENCE%')
     order by bt.value_date, bt.id
@@ -346,13 +350,19 @@ export async function loadVatReturn(period: VatPeriod, conn: Conn = db): Promise
   const rows: VatTxRow[] = txs.flatMap((r) => {
     const category = vatCategory(r);
     if (category === null) return [];
+    /* تسويةُ الشبكة في ربع يوم البيع لا يوم الوصول (`vatDay`) */
+    const day = vatDay({
+      day: r.day, direction: r.direction, category,
+      saleDay: batchDay(recognizePos(r.description, r.direction, r.transaction_type)?.batchDate),
+    });
+    if (day < from || day >= until) return [];
     const base: VatTx = {
       id: r.id, direction: r.direction, category, amountMinor: r.amount_minor,
       choice: r.choice, coveredByInvoice: r.covered, bounced: r.bounced,
     };
     return [{
       ...base,
-      day: r.day,
+      day,
       supplierHasInvoices: r.supplier_has_invoices && !r.covered,
       label: r.category === "POS_SETTLEMENT" ? posLabel("تسوية الشبكة", r.description, r.direction)
         : category === "POS_VAT" ? posLabel("ضريبة رسوم الشبكة", r.description, r.direction)

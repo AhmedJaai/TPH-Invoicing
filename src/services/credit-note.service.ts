@@ -10,14 +10,18 @@
  * كشفٌ ولا إيصال، ولا تُعدّ مالاً خرج.
  */
 import { eq, sql } from "drizzle-orm";
-import { invoices, suppliers } from "@/db/schema";
+import { invoices, products, suppliers } from "@/db/schema";
 import { recordAudit } from "@/lib/audit";
 import { CREDIT_NOTE_LABEL_PREFIX } from "@/lib/credit-notes";
 import { formatRiyalsDisplay } from "@/lib/money";
 import { formatDay } from "@/lib/riyadh-time";
 import { allocate, createPayment } from "./payment.service";
 import { applySupplierCredit } from "./supplier-credit.service";
-import type { Tx } from "./types";
+import { MovementRefused, recordMovement } from "./inventory-movement.service";
+import { milliToDecimal } from "@/lib/inventory/units";
+import { storedUnitLabel } from "@/lib/unit-conversion";
+import { db } from "@/db";
+import type { Conn, Tx } from "./types";
 
 /**
  * من أين جاء الإشعار حين لا يُكتب بيد — سطرُ كشف المورّد بنصّه. يُحفظ مع القيد في سجلّ التدقيق
@@ -43,6 +47,49 @@ export function creditNoteLabel(reference: string | null): string {
   return reference ? `${CREDIT_NOTE_LABEL_PREFIX} ${reference}` : CREDIT_NOTE_LABEL_PREFIX;
 }
 
+/**
+ * بضاعةٌ رُدّت للمورّد مع الإشعار — تخرج من المخزون بحركة «تسوية بالنقص».
+ *
+ * كان الإشعارُ مالاً فقط: الحليبُ المنتهي يُردّ ويُخصم ثمنُه، ويبقى في الجرد
+ * «مشترىً» لم يُبَع ولم يُهدَر — فيظهر في «الفرق غير المفسَّر» ناقصاً. والكمّيّةُ
+ * بوحدة الصنف المخزّنة، وتُكتب في معاملة الإشعار نفسِها: يُحفظان معاً أو لا شيء.
+ */
+interface ReturnedGoods {
+  productId: string;
+  quantityMilli: number;
+}
+
+async function takeOutReturned(
+  tx: Tx, returned: ReturnedGoods, issuedOn: string, label: string, actorId: string,
+): Promise<{ product: string; quantity: string }> {
+  const [product] = await tx.select({ nameAr: products.nameAr, baseUnit: products.baseUnit })
+    .from(products).where(eq(products.id, returned.productId)).limit(1);
+  if (!product) throw new CreditNoteRefused("الصنف المرتجع غير موجود. حدّث الصفحة");
+  try {
+    await recordMovement({
+      productId: returned.productId, kind: "ADJUST_OUT", quantityMilli: returned.quantityMilli,
+      unit: product.baseUnit, occurredOn: issuedOn, note: `مرتجع للمورّد · ${label}`, actorId,
+    }, tx);
+  } catch (e) {
+    if (e instanceof MovementRefused) throw new CreditNoteRefused(e.message);
+    throw e;
+  }
+  return { product: product.nameAr, quantity: `${milliToDecimal(returned.quantityMilli)} ${storedUnitLabel(product.baseUnit)}` };
+}
+
+/** أصنافُ المورّد المخزّنة — ما يُختار منه المرتجعُ في نموذج الإشعار. */
+export async function returnableProducts(
+  supplierId: string, conn: Conn = db,
+): Promise<{ id: string; name: string; unitLabel: string }[]> {
+  const rows = (await conn.execute<{ id: string; name: string; unit: "KG" | "G" | "L" | "ML" | "PIECE" | "PACK" }>(sql`
+    select distinct p.id, p.name_ar as name, p.base_unit::text as unit
+      from supplier_products sp join products p on p.id = sp.product_id
+     where sp.supplier_id = ${supplierId} and p.is_stock_item
+     order by p.name_ar
+  `)).rows;
+  return rows.map((r) => ({ id: r.id, name: r.name, unitLabel: storedUnitLabel(r.unit) }));
+}
+
 export async function recordCreditNote(
   tx: Tx,
   input: {
@@ -50,6 +97,7 @@ export async function recordCreditNote(
     /** أُقِرّ أنّه إشعارٌ آخر غيرُ المقيَّد الذي يشبهه. */
     acknowledgeDuplicate?: boolean;
     origin?: CreditNoteOrigin;
+    returned?: ReturnedGoods;
   },
   actorId: string,
 ): Promise<{ paymentId: string; remainingMinor: number }> {
@@ -121,6 +169,9 @@ export async function recordCreditNote(
   if (out.allocatedMinor !== input.amountMinor) {
     throw new CreditNoteRefused("تعذّر توزيع الإشعار كله على الفاتورة، فلم يُسجَّل شيء");
   }
+  const returned = input.returned
+    ? await takeOutReturned(tx, input.returned, input.issuedOn, `${creditNoteLabel(input.reference)} على فاتورة ${inv.number}`, actorId)
+    : null;
 
   await recordAudit({
     actorId,
@@ -136,6 +187,7 @@ export async function recordCreditNote(
       التاريخ: input.issuedOn,
       الدفعة: paymentId,
       ...(input.origin ? { "من كشف المورّد": input.origin } : {}),
+      ...(returned ? { "بضاعة مرتجعة": returned } : {}),
     },
   }, tx);
   return { paymentId, remainingMinor: outstanding - input.amountMinor };
@@ -157,6 +209,7 @@ export async function recordAccountCreditNote(
     supplierId: string; amountMinor: number; issuedOn: string; reference: string | null; reason: string | null;
     acknowledgeDuplicate?: boolean;
     origin?: CreditNoteOrigin;
+    returned?: ReturnedGoods;
   },
   actorId: string,
 ): Promise<{ paymentId: string; appliedMinor: number; creditLeftMinor: number }> {
@@ -204,6 +257,9 @@ export async function recordAccountCreditNote(
   });
   const out = await applySupplierCredit(tx, sup.id, { forwardDays: null, paymentIds: [paymentId] });
   const creditLeftMinor = input.amountMinor - out.appliedMinor;
+  const returned = input.returned
+    ? await takeOutReturned(tx, input.returned, input.issuedOn, `${creditNoteLabel(input.reference)} على حساب ${sup.name}`, actorId)
+    : null;
 
   await recordAudit({
     actorId,
@@ -221,6 +277,7 @@ export async function recordAccountCreditNote(
       التاريخ: input.issuedOn,
       الدفعة: paymentId,
       ...(input.origin ? { "من كشف المورّد": input.origin } : {}),
+      ...(returned ? { "بضاعة مرتجعة": returned } : {}),
     },
   }, tx);
   return { paymentId, appliedMinor: out.appliedMinor, creditLeftMinor };

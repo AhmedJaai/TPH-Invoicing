@@ -5,6 +5,7 @@ import { db } from "@/db";
 import { issues, suppliers } from "@/db/schema";
 import { todayInRiyadh } from "@/lib/riyadh-time";
 import { CreditNoteForm } from "@/components/credit-note-form";
+import { returnableProducts } from "@/services/credit-note.service";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import {
@@ -124,12 +125,13 @@ export async function InvoiceView({
     ? await previewInvoiceRemoval(inv.id, { mode: "release", reallocate: false }, user.id).catch(() => null)
     : null;
   /* الجارتان وقائمةُ المورّدين لا يعتمد أحدُهما على الآخر — يُطلَبان معاً */
-  const [nav, supplierOptions] = await Promise.all([
+  const [nav, supplierOptions, returnables] = await Promise.all([
     neighbours(supplier.id, inv.date, inv.id),
     canEdit
       ? db.select({ id: suppliers.id, name: suppliers.nameAr }).from(suppliers)
         .where(or(eq(suppliers.isActive, true), eq(suppliers.id, supplier.id))).orderBy(asc(suppliers.nameAr))
       : Promise.resolve([]),
+    canPay ? returnableProducts(supplier.id) : Promise.resolve([]),
   ]);
 
   const verdict = evaluateInvoice(
@@ -304,7 +306,7 @@ export async function InvoiceView({
               <p className="mt-3 text-[11px] leading-relaxed text-muted">
                 إن سُدّدت بحوالة من حساب المقهى وكشفها في الطريق، فانتظر الكشف لتُطابَق الدفعة تلقائياً.
               </p>
-              <CreditNoteForm invoiceId={inv.id} today={todayInRiyadh()} />
+              <CreditNoteForm invoiceId={inv.id} today={todayInRiyadh()} returnables={returnables} />
             </>
           ) : (
             <p className="text-sm leading-relaxed text-ink-soft">
