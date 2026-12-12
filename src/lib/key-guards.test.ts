@@ -72,8 +72,9 @@ describe("مصفوفةُ `<T a>` بمفاتيح", () => {
     expect(found).toHaveLength(2);
   });
 
+  /* يحلّل كلَّ ملفّ — ٣٫٤ ثمّ ٤٫٨ ثوانٍ في CI تحت التغطية، ثمّ تجاوز الخمسَ الافتراضيّة في ٦ ديسمبر بلا عطب */
   it("لا عنصرَ بلا مفتاح في أيّ `<T a>`", () => {
     const found = files(ROOT).flatMap((f) => findUnkeyedSlots(f, readFileSync(f, "utf8")));
     expect(found).toEqual([]);
-  });
+  }, 30_000);
 });
