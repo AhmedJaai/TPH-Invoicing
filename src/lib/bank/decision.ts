@@ -75,6 +75,12 @@ export function decide(a: Assignment): Decision {
     return { disposition: "SUGGEST", reasons };
   }
 
+  /* فاتورةٌ بعد الدفعة بأكثر من أسبوع: الصحيحةُ قد لم تُرفَع بعد (`futureDateConflict`) */
+  if (a.candidate.dateConflict) {
+    reasons.push(a.candidate.dateConflict);
+    return { disposition: "SUGGEST", reasons };
+  }
+
   if (score < AUTO_SCORE - SCORE_EPSILON) {
     reasons.push(`درجة التطابق ${Math.round(score * 100)} من مئة، وهي دون حد المطابقة التلقائية`);
     return { disposition: "SUGGEST", reasons };
