@@ -11,6 +11,7 @@
  */
 import { and, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
+import { INVENTORY_TX_POSTED } from "@/lib/foodics/types";
 import { products } from "@/db/schema";
 import { computeConsumption } from "@/lib/inventory/consumption";
 import { summarisePurchases, unitCostMilliMinor, type PurchaseGap } from "@/lib/inventory/purchases";
@@ -140,6 +141,7 @@ export async function loadStockFlow(window: StockWindow, conn: Conn = db): Promi
       select i.sku, sum(case when p.type = 4 then -i.quantity_milli else i.quantity_milli end)::text as milli
         from foodics_purchase_items i join foodics_purchases p on p.id = i.purchase_id
        where p.business_date >= ${window.from} and p.business_date <= ${window.to}
+         and p.status = ${INVENTORY_TX_POSTED}
        group by i.sku
     `),
   ]);
