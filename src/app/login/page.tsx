@@ -48,15 +48,16 @@ export default async function LoginPage({
     <main className="grid min-h-dvh grid-cols-[minmax(0,1fr)] lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
       <title>الدخول · ذا بوبليك هاوس</title>
       {/* ── العلامة: إطارٌ داكن يقول ما هذا النظام قبل أن يُطلب الدخول ── */}
-      <section className="relative hidden overflow-hidden bg-frame p-12 text-frame-ink lg:flex lg:flex-col">
-        <div className="flex items-center gap-3">
+      {/* `data-depth`: الطبقاتُ تميل قليلاً مع الفأرة بأعماقٍ مختلفة (`motion.css` §٣) */}
+      <section data-depth className="relative hidden overflow-hidden bg-frame p-12 text-frame-ink lg:flex lg:flex-col">
+        <div className="depth-layer flex items-center gap-3 [--depth:6px]">
           <BrandMark className="h-10 w-auto text-frame-accent" />
           <div>
             <p className="text-lg font-bold leading-tight">ذا بوبليك هاوس</p>
             <p className="text-xs text-frame-muted">المال والتشغيل</p>
           </div>
         </div>
-        <div className="mt-auto max-w-md">
+        <div className="depth-layer mt-auto max-w-md [--depth:12px]">
           <p className="font-display text-[2.6rem] font-bold leading-[1.15]">
             كل صباح: ماذا تحتاج أن تعرف، وماذا تفعل.
           </p>
@@ -73,11 +74,11 @@ export default async function LoginPage({
             ))}
           </ul>
         </div>
-        <span aria-hidden className="pointer-events-none absolute -bottom-40 -end-40 h-[28rem] w-[28rem] rounded-full bg-frame-accent/10 blur-3xl" />
+        <span aria-hidden className="depth-layer pointer-events-none absolute -bottom-40 -end-40 h-[28rem] w-[28rem] rounded-full bg-frame-accent/10 blur-3xl [--depth:-28px]" />
       </section>
 
       <section className="flex flex-col justify-center px-6 pb-[calc(2.5rem+var(--safe-bottom))] pt-[calc(2.5rem+var(--safe-top))] sm:px-12 lg:py-16">
-        <div className="mx-auto w-full max-w-sm">
+        <div className="depth-intro mx-auto w-full max-w-sm">
           <div className="mb-8 flex items-center gap-3 lg:hidden">
             <BrandMark className="h-9 w-auto text-accent" />
             <p className="text-base font-bold">ذا بوبليك هاوس</p>

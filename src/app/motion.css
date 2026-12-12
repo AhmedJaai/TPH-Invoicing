@@ -1,0 +1,370 @@
+/*
+ * ── طبقةُ الحركة الثانية (ديسمبر ٢٠٢٦) ──
+ *
+ * فوق رموز `globals.css` (المدد والمنحنيات و`--travel`) لا بجانبها. والقاعدة:
+ * الحركةُ تخدم القراءة ولا تسابقها — لا شيء يتحرّك في جدول أرقام أو حقل إدخال،
+ * وكلُّ ما يُقرأ ظاهرٌ كاملاً قبل أن تصل إليه العين.
+ *
+ *   ١. أقسامٌ تتسلّم من بعضها (`.handoff`) — بالتمرير نفسه، في «اليوم» واللوحة.
+ *   ٢. انتقالٌ باتّجاه (`html[data-nav]`) — الصفحةُ تنزلق من جهة التقدّم أو الرجوع.
+ *   ٣. عمقٌ خفيف (`.hero-depth` · `[data-depth]`) — رأسُ «اليوم» وشاشةُ الدخول.
+ *   ٤. حركةٌ بتقدّم التمرير — خطُّ القراءة تحت الشريط، والأعمدةُ والمقاييسُ تمتلئ حين تُرى.
+ *   ٥. ما تحت الفأرة (`[data-lit]`) — البطاقةُ والزرُّ يضيئان حول المؤشّر.
+ *   ٦. الورقةُ في مقامها (`.paper-frame` · `.paper-stage`) — صورةُ الفاتورة تتّسع إلى المسرح.
+ *   ٧. تفاعلاتٌ صغيرة — سهمٌ يتقدّم، علامةٌ تنبض، بطاقةٌ تنضغط.
+ *
+ * وكلُّها تقف لمن طلب حركةً أقلّ في جهازه أو اختار «الهادئة» في المظهر (آخرُ الملفّ).
+ */
+
+:root {
+  /* جهةُ «التالي» على الشاشة: اليسار في العربيّة، واليمين في الإنجليزيّة */
+  --flow: -1;
+}
+:root:dir(ltr) {
+  --flow: 1;
+}
+
+/* ── ١. أقسامٌ تتسلّم من بعضها ──
+ * القسمُ الداخل يصعد إلى مكانه في أوّل ١٦٠ بكسلاً من ظهوره — أو حين يظهر كلُّه إن
+ * كان أقصر — وأبناؤه بفارقٍ صغير بينهم؛ والقسمُ الخارج من أعلى يخفت قليلاً فتنتقل
+ * العينُ إلى التالي. لا ملءَ بعد المدى (`backwards`): القسمُ المستقرّ بلا تحويلٍ ولا
+ * طبقة. وما في الشاشة كلُّه عند الفتح ظاهرٌ كما هو — مداه انقضى قبل أن يبدأ التمرير.
+ */
+@supports (animation-timeline: view()) {
+  .handoff {
+    animation:
+      handoff-in linear backwards,
+      handoff-out linear forwards;
+    animation-timeline: view(), view();
+    animation-range: entry 0% entry min(160px, 100%), exit 60% exit 100%;
+  }
+  .handoff-items > * {
+    animation: handoff-in linear backwards;
+    animation-timeline: view();
+    animation-range: entry 0% entry min(140px, 100%);
+  }
+  /* فارقٌ صغيرٌ بين الأبناء، ولا يتجاوز تمامَ الدخول: البطاقةُ الظاهرة كاملةً ظاهرةٌ كاملة */
+  .handoff-items > :nth-child(2) { animation-range: entry 0% entry min(170px, 100%); }
+  .handoff-items > :nth-child(n + 3) { animation-range: entry 0% entry min(200px, 100%); }
+}
+@keyframes handoff-in {
+  from {
+    opacity: 0;
+    translate: 0 calc(28px * var(--travel));
+  }
+}
+@keyframes handoff-out {
+  to { opacity: 0.7; }
+}
+
+/* ── ٢. انتقالٌ باتّجاه ──
+ * يكمّل `page-in` و`page-out` في `globals.css`: حين يُعرف الاتّجاه تنزلق الصفحةُ
+ * الجديدة من جهته والقديمةُ تتنحّى قليلاً إلى الجهة الأخرى — سطحٌ واحد يتحرّك،
+ * لا صفحةٌ تختفي وأخرى تظهر. ‎--nav-sign‎ يقلب الجهة للرجوع، و‎--flow‎ للّغة.
+ */
+:root[data-nav="forward"] { --nav-sign: 1; }
+:root[data-nav="back"] { --nav-sign: -1; }
+
+:root[data-nav]::view-transition-new(.page-in) {
+  animation: vt-slide-in var(--dur-4) var(--ease-emphasized) both;
+}
+:root[data-nav]::view-transition-old(.page-out) {
+  animation: vt-slide-out var(--dur-3) var(--ease-exit) both;
+}
+@keyframes vt-slide-in {
+  from {
+    opacity: 0;
+    transform: translateX(calc(40px * var(--flow) * var(--nav-sign) * var(--travel)));
+  }
+}
+@keyframes vt-slide-out {
+  to {
+    opacity: 0;
+    transform: translateX(calc(-20px * var(--flow) * var(--nav-sign) * var(--travel)));
+  }
+}
+
+/* ── ٣. العمق ──
+ * رأسُ «اليوم»: طبقتان خلف التحيّة تتأخّران عن التمرير بقدرين — العلامةُ أبطأ
+ * من الوهج — فيُرى العمقُ ولا يُقرأ. وفي `aria-hidden` لا تلمسها الفأرةُ ولا القارئ.
+ */
+.hero-depth {
+  position: relative;
+  isolation: isolate;
+}
+.hero-depth-layers {
+  position: absolute;
+  inset: -1.5rem 0 auto;
+  height: 15rem;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: -1;
+  mask-image: linear-gradient(to bottom, black 55%, transparent);
+}
+.hero-glow {
+  position: absolute;
+  top: -6rem;
+  inset-inline-end: -4rem;
+  width: 26rem;
+  height: 20rem;
+  border-radius: 999px;
+  background: radial-gradient(closest-side, color-mix(in oklab, var(--accent) 14%, transparent), transparent);
+}
+.hero-mark {
+  position: absolute;
+  top: 0.5rem;
+  inset-inline-end: 1.5rem;
+  height: 9rem;
+  width: auto;
+  color: var(--accent);
+  opacity: 0.06;
+}
+@supports (animation-timeline: scroll()) {
+  .hero-glow,
+  .hero-mark {
+    animation: parallax-drift linear both;
+    animation-timeline: scroll(root);
+    animation-range: 0 360px;
+  }
+  .hero-glow { --depth: 150px; }
+  .hero-mark { --depth: 90px; }
+  @keyframes parallax-drift {
+    to { translate: 0 calc(var(--depth) * var(--travel)); }
+  }
+}
+
+/* شاشةُ الدخول: ميلٌ يتبع الفأرة (`MotionLayer` يكتب ‎--px‎ و‎--py‎)، والطبقاتُ بأعماقٍ مختلفة */
+[data-depth] {
+  --px: 0;
+  --py: 0;
+}
+[data-depth] .depth-layer {
+  transition: translate 600ms var(--ease-emphasized);
+  translate:
+    calc(var(--px) * var(--depth, 0px) * var(--travel))
+    calc(var(--py) * var(--depth, 0px) * var(--travel));
+}
+/* دخولُ الشاشة: العلامةُ ثمّ الجملةُ ثمّ السطور، مرّةً عند الفتح */
+.depth-intro > * {
+  animation: rise var(--dur-4) var(--ease-emphasized) both;
+}
+.depth-intro > :nth-child(2) { animation-delay: 60ms; }
+.depth-intro > :nth-child(3) { animation-delay: 120ms; }
+.depth-intro > :nth-child(n + 4) { animation-delay: 160ms; }
+
+/* ── ٤. حركةٌ بتقدّم التمرير ──
+ * خطٌّ رفيع تحت الشريط العلويّ يقول كم بقي من الصفحة — يمتدّ مع التمرير نفسه،
+ * ولا يظهر في صفحةٍ لا تُمرَّر.
+ */
+@supports (animation-timeline: scroll()) {
+  .topbar::after {
+    content: "";
+    position: absolute;
+    inset-inline: 0;
+    bottom: -1px;
+    height: 2px;
+    background: var(--accent);
+    opacity: 0.55;
+    transform: scaleX(0);
+    transform-origin: right;
+    pointer-events: none;
+    animation: read-progress linear both;
+    animation-timeline: scroll(root);
+  }
+  :root:dir(ltr) .topbar::after { transform-origin: left; }
+  @keyframes read-progress {
+    from { transform: scaleX(0); }
+    to { transform: scaleX(1); }
+  }
+}
+
+/* الأعمدةُ تنمو من خطّ الصفر وهو يدخل الشاشة، والمقاييسُ تمتلئ — بالتمرير لا بمؤقّت.
+   والمدى ينتهي بتمام الدخول: رسمٌ ظاهرٌ كلُّه أعمدتُه كاملة، فلا يُقرأ عمودٌ ناقصاً. */
+@supports (animation-timeline: view()) {
+  .chart-plot {
+    view-timeline-name: --chart;
+  }
+  .chart-bar {
+    transform-origin: bottom;
+    animation: bar-grow linear backwards;
+    animation-timeline: --chart;
+    animation-range: entry 0% entry 100%;
+  }
+  .chart-bar[data-neg] { transform-origin: top; }
+  .meter-fill {
+    animation: meter-grow linear backwards;
+    animation-timeline: view();
+    animation-range: entry 0% entry 100%;
+  }
+}
+@keyframes bar-grow {
+  from { scale: 1 0.08; }
+}
+@keyframes meter-grow {
+  from { scale: 0 1; }
+}
+
+/* ── ٥. ما تحت الفأرة ──
+ * على الحاسوب وحده. البطاقةُ تضيء دائرةً ناعمة حول المؤشّر، والزرُّ لمعةً صغيرة —
+ * طبقةُ صورةٍ فوق لون الخلفيّة، فلا يتغيّر تخطيطٌ ولا موضع.
+ */
+@media (hover: hover) and (pointer: fine) {
+  [data-spot] {
+    background-repeat: no-repeat;
+  }
+  [data-spot][data-lit] {
+    background-image: radial-gradient(
+      360px circle at var(--mx, 50%) var(--my, 50%),
+      color-mix(in oklab, var(--accent) 8%, transparent),
+      transparent 70%
+    );
+  }
+  .btn[data-lit]:not(:disabled):not([aria-busy="true"]) {
+    background-image: radial-gradient(
+      80px circle at var(--mx, 50%) var(--my, 50%),
+      color-mix(in oklab, currentColor 12%, transparent),
+      transparent 70%
+    );
+  }
+}
+
+/* ── ٦. الورقةُ في مقامها ──
+ * صورةُ الفاتورة تستقرّ في إطارها كورقةٍ على مكتب، وتتّسع منه إلى مسرحٍ داكن
+ * يملأ الشاشة (`view-transition-name: paper-stage` — الصورةُ نفسها تنتقل).
+ */
+.paper-frame {
+  animation: paper-settle var(--dur-4) var(--ease-emphasized) both;
+  box-shadow:
+    0 1px 2px rgb(30 24 12 / 0.06),
+    0 12px 32px -16px rgb(30 24 12 / 0.28);
+}
+@keyframes paper-settle {
+  from {
+    opacity: 0;
+    scale: calc(1 - 0.02 * var(--travel));
+    translate: 0 calc(6px * var(--travel));
+  }
+}
+.paper-zoomable {
+  cursor: zoom-in;
+}
+
+.paper-stage {
+  width: 100vw;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: calc(3.5rem + var(--safe-top, 0px)) 1rem calc(1rem + var(--safe-bottom, 0px));
+  border: 0;
+  background: transparent;
+  color: #f6f4ef;
+  overflow: hidden;
+}
+.paper-stage[open] {
+  display: grid;
+  place-items: center;
+}
+.paper-stage-close {
+  position: fixed;
+  top: calc(0.75rem + var(--safe-top, 0px));
+  inset-inline-end: 0.75rem;
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 999px;
+  color: #f6f4ef;
+  background: rgb(255 255 255 / 0.1);
+  transition: background-color var(--dur-2) var(--ease-standard);
+}
+.paper-stage-close:hover { background: rgb(255 255 255 / 0.18); }
+.paper-stage-close:active { scale: 0.94; }
+.paper-stage::backdrop {
+  background: rgb(14 13 11 / 0.92);
+  transition: opacity var(--dur-4) var(--ease-standard), display var(--dur-4) allow-discrete, overlay var(--dur-4) allow-discrete;
+}
+@starting-style {
+  .paper-stage[open]::backdrop { opacity: 0; }
+}
+.paper-stage img {
+  display: block;
+  margin: auto;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  border-radius: 6px;
+  box-shadow: 0 24px 80px -24px rgb(0 0 0 / 0.7);
+  cursor: zoom-out;
+}
+::view-transition-group(paper-stage) {
+  animation-duration: var(--dur-4);
+  animation-timing-function: var(--ease-drawer);
+}
+
+/* ── ٧. تفاعلاتٌ صغيرة ── */
+
+/* السهمُ في رابط «التالي» يتقدّم خطوةً نحو وجهته (يساراً في العربيّة) */
+@media (hover: hover) {
+  a :is(.lucide-arrow-left, .lucide-chevron-left) {
+    transition: translate var(--dur-2) var(--ease-emphasized);
+  }
+  a:hover :is(.lucide-arrow-left, .lucide-chevron-left) {
+    translate: calc(3px * var(--flow) * var(--travel)) 0;
+  }
+}
+
+/* البطاقةُ الرابط تنضغط قليلاً تحت الإصبع، كالزرّ */
+a[data-spot]:active {
+  scale: 0.995;
+  transition: scale var(--dur-1) var(--ease-standard);
+}
+
+/* مربّعُ الاختيار ينبض حين يُعلَّم بيدٍ (فيه التركيز) — لا كلُّ مربّعٍ معلَّمٍ عند الرسم */
+input[type="checkbox"]:checked:focus,
+input[type="radio"]:checked:focus {
+  animation: tick-pop var(--dur-3) var(--ease-spring);
+}
+@keyframes tick-pop {
+  from { scale: calc(1 - 0.25 * var(--travel)); }
+}
+
+/* أيقونةُ المساحة في الشريط الجانبيّ ترتفع قليلاً تحت الفأرة */
+@media (hover: hover) and (pointer: fine) {
+  .app-frame a svg {
+    transition: translate var(--dur-2) var(--ease-emphasized);
+  }
+  .app-frame a:hover svg {
+    translate: 0 calc(-1px * var(--travel));
+  }
+}
+
+/* ── تقليلُ الحركة و«الهادئة»: كلُّ ما سبق يقف، ويبقى ما يُقرأ ظاهراً كاملاً ── */
+@media (prefers-reduced-motion: reduce) {
+  .handoff,
+  .handoff-items > *,
+  .hero-glow,
+  .hero-mark,
+  .chart-bar,
+  .meter-fill,
+  .paper-frame,
+  .depth-intro > *,
+  input:checked:focus {
+    animation: none;
+  }
+  [data-depth] .depth-layer { translate: none; }
+}
+:root[data-motion="calm"] :is(
+  .handoff,
+  .handoff-items > *,
+  .hero-glow,
+  .hero-mark,
+  .chart-bar,
+  .meter-fill,
+  .paper-frame,
+  .depth-intro > *,
+  input:checked:focus
+) {
+  animation: none;
+}
+:root[data-motion="calm"] [data-depth] .depth-layer { translate: none; }

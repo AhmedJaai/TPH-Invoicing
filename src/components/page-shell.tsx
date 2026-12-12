@@ -7,6 +7,7 @@ import { ShellWatch } from "./shell-watch";
 import { HydrationSignal } from "./i18n/hydration-signal";
 import { HashScroll } from "./hash-scroll";
 import { TrialBanner } from "./trial-banner";
+import { BrandMark } from "./icons";
 import { UserMenu } from "./user-menu";
 import { ViewControls } from "./view-controls";
 import { KeyboardShortcuts } from "./keyboard";
@@ -168,7 +169,14 @@ export function PageShell({
       <HydrationSignal />
       {/* React 19 يرفع `<title>` إلى الترويسة أينما رُسم */}
       <title>{`${title} · ذا بوبليك هاوس`}</title>
-      <header>
+      <header className={display ? "hero-depth" : undefined}>
+        {/* رأسُ «اليوم»: وهجٌ وعلامةٌ خلف التحيّة يتأخّران عن التمرير بقدرين (`motion.css`) — زينةٌ لا تُقرأ */}
+        {display && (
+          <div className="hero-depth-layers" aria-hidden>
+            <span className="hero-glow" />
+            <BrandMark className="hero-mark" />
+          </div>
+        )}
         <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
           <div className="page-title min-w-0">
             {eyebrow && <p className="mb-1.5 text-xs font-medium text-muted">{eyebrow}</p>}

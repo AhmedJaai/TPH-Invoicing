@@ -146,7 +146,8 @@ export function ColumnChart({
         )}
 
         <div className="relative min-w-0 flex-1">
-          <div className="relative" style={{ height }}>
+          {/* `chart-plot`: الأعمدةُ تنمو من خطّ الصفر حين يدخل الرسمُ الشاشة (`motion.css`) */}
+          <div className="chart-plot relative" style={{ height }}>
             {!compact && scale.ticks.map((t) => (
               <span key={t} className={`absolute inset-x-0 border-t ${t === 0 ? "border-line-input" : "border-chart-grid"}`} style={{ top: `${topPct(scale, t)}%` }} />
             ))}
@@ -170,7 +171,8 @@ export function ColumnChart({
                         <span className="absolute inset-x-0 h-1.5 -translate-y-full rounded-[3px] border border-dashed border-line-input" style={{ top: `${zero}%` }} />
                       ) : v === 0 ? null : (
                         <span
-                          className={`absolute inset-x-0 transition-opacity duration-150 ${v > 0 ? "rounded-t-[4px]" : "rounded-b-[4px]"} ${
+                          data-neg={v < 0 ? "" : undefined}
+                          className={`chart-bar absolute inset-x-0 transition-opacity duration-150 ${v > 0 ? "rounded-t-[4px]" : "rounded-b-[4px]"} ${
                             negativeDanger && v < 0 ? "bg-danger" : SERIES_BG[s] ?? SERIES_BG[0]
                           } ${p.faded && fadeShown ? `opacity-45 ${HATCH}` : dim ? "opacity-35 group-hover:opacity-70" : ""}`}
                           style={v > 0 ? { top: `${topPct(scale, v)}%`, height: `${zero - topPct(scale, v)}%` } : { top: `${zero}%`, height: `${topPct(scale, v) - zero}%` }}
@@ -241,7 +243,7 @@ export function ColumnChart({
     </figure>
   );
 
-  return framed ? <div className="rounded-2xl border border-line bg-raised p-4 shadow-raised sm:p-5">{body}</div> : body;
+  return framed ? <div data-spot className="rounded-2xl border border-line bg-raised p-4 shadow-raised sm:p-5">{body}</div> : body;
 }
 
 function Tooltip({ point: p, index, n, series, unit }: { point: ChartPoint; index: number; n: number; series: readonly ChartSeries[]; unit: ChartUnit }) {

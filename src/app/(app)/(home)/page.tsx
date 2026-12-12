@@ -244,7 +244,8 @@ export default async function HomePage() {
       {brief && <div className="mt-4 flex justify-center sm:hidden">{brief}</div>}
 
       {!start.knowsNothing && (
-        <div className="mt-10 grid grid-cols-[minmax(0,1fr)] gap-x-8 gap-y-10 xl:grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)]">
+        /* `handoff-items`: العمودان يصعدان إلى مكانهما بالتمرير، بفارقٍ صغير بينهما (`motion.css`) */
+        <div className="handoff-items mt-10 grid grid-cols-[minmax(0,1fr)] gap-x-8 gap-y-10 xl:grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)]">
           {/* اليومُ ساعةً بساعة وربحُ الشهر — يصل بعد الصفحة ولا يؤخّرها */}
           <div className="min-w-0">
             <SectionBoundary what="مبيعات اليوم">
@@ -284,7 +285,7 @@ export default async function HomePage() {
 
       {/* المستحقُّ وتفصيلُ الأسبوع والمشتريات — ورصيدُ البنك صار في «البنك وهذا الأسبوع» أعلاه */}
       {!start.knowsNothing && (
-        <div className="mt-10">
+        <div className="handoff mt-10">
           <StatGrid>
             <KeyFigure
               icon={Store}
@@ -339,7 +340,7 @@ export default async function HomePage() {
       )}
       {/* «الجديد في النظام» آخرَ الصفحة — خبرٌ عن التطبيق لا عملٌ ينتظر، فلا يسبق القائمة */}
       {!start.knowsNothing && (
-        <div className="mt-10">
+        <div className="handoff mt-10">
           <WhatsNew allowed={NEWS_CAPABILITIES.filter((c) => can(user.role, c))} />
         </div>
       )}
