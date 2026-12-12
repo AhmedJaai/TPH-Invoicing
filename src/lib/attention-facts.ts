@@ -12,6 +12,7 @@ import { currentMonthRiyadh, daysSinceRiyadh, formatDay, isoDay } from "./riyadh
 import { findReversals, reversalKey } from "./bank/reversal";
 import { analyzeCoverage } from "./bank/coverage";
 import { checkBalance } from "./bank/balance-equation";
+import { monthBalances } from "./month-close";
 import { findDuplicateExpenses, type Expense } from "./expenses";
 import { findDoublePaid, partitionDoublePaid, recoverableMinor, type DoublePaidGroup, type DoublePaidTx } from "./bank/double-paid";
 import { detectAnomalies } from "./bank/lifecycle";
@@ -258,9 +259,10 @@ export async function gatherAttentionFacts(): Promise<AttentionFacts> {
                coalesce(sum(amount_minor) filter (where direction = 'DEBIT'), 0)::bigint  as debits
         from bank_transactions
       `),
-    db.execute<{ opening: number | null; closing: number | null }>(sql`
-        select sum(opening_balance_minor)::bigint as opening,
-               sum(closing_balance_minor)::bigint as closing
+    db.execute<{ account: string; ps: string; pe: string; opening: number | null; closing: number | null; reviewed: boolean }>(sql`
+        select bank_account_id as account, period_start as ps, period_end as pe,
+               opening_balance_minor as opening, closing_balance_minor as closing,
+               (reviewed_at is not null) as reviewed
         from reconciliation_periods
       `),
     db.execute<{
@@ -456,13 +458,21 @@ export async function gatherAttentionFacts(): Promise<AttentionFacts> {
     q8
   ).rows;
 
-  const [balances] = (
-    q9
-  ).rows;
+  /*
+    أوّلُ افتتاحيٍّ وآخرُ ختاميٍّ لكلّ حساب — لا جمعُ أرصدة الشهور كلِّها.
+    الجمعُ لا يصحّ إلّا إن سُجّلت الشهور متّصلةً، فشهرٌ واحدٌ ناقصٌ كان
+    يُظهر صافيَه فرقاً حرجاً في «رصيد البنك لا يطابق».
+  */
+  const balances = monthBalances(q9.rows.map((p) => ({
+    bankAccountId: p.account, periodStart: String(p.ps), periodEnd: String(p.pe),
+    openingMinor: p.opening === null ? null : Number(p.opening),
+    closingMinor: p.closing === null ? null : Number(p.closing),
+    reviewed: Boolean(p.reviewed),
+  })));
 
   const balance = checkBalance({
-    openingMinor: balances?.opening == null ? null : Number(balances.opening),
-    closingMinor: balances?.closing == null ? null : Number(balances.closing),
+    openingMinor: balances.openingMinor,
+    closingMinor: balances.closingMinor,
     creditsMinor: Number(totals?.credits ?? 0),
     debitsMinor: Number(totals?.debits ?? 0),
   });
