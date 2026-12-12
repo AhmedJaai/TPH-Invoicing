@@ -141,3 +141,20 @@ describe("المبلغ بإشارته في نصّ", () => {
     expect(formatSignedRiyalsDisplay(25_00)).toBe("⁦25.00⁩");
   });
 });
+
+describe("parseRiyals — فاصلةٌ في غير موضع الآلاف", () => {
+  it("لا تُقرأ «12,50» ألفاً ومئتين وخمسين", () => {
+    expect(parseRiyals("12,50")).toBeNull();
+    expect(parseRiyals("12,5")).toBeNull();
+    expect(parseRiyals("250,00")).toBeNull();
+    expect(parseRiyals("١٢٬٥٠")).toBeNull();
+    expect(parseRiyals("1,2345")).toBeNull();
+  });
+  it("وتبقى فاصلةُ الآلاف الصحيحة مقبولة", () => {
+    expect(parseRiyals("1,151.15")).toBe(115_115);
+    expect(parseRiyals("12,345,678.90")).toBe(1_234_567_890);
+    expect(parseRiyals("-1,000")).toBe(-100_000);
+    expect(parseRiyals("1 151.15")).toBe(115_115);
+    expect(parseRiyals("١٬٢٣٤٫٥٠")).toBe(123_450);
+  });
+});

@@ -147,8 +147,20 @@ export function parseRiyals(input: string): number | null {
       CLAUDE.md، فتُتجنَّب هنا بالمطابقة المباشرة.
     */
     .replace(/(?:ريالات|ريالاً|ريالا|ريال|ر\.?\s?س|﷼)/g, "")
+    .replace(/\s/g, "");
+
+  /*
+    فاصلةُ الآلاف تُقبل في موضعها وحده: كلُّ مجموعةٍ بعدها ثلاثُ خانات.
+
+    كان كلُّ «,» يُسقَط، فـ«12,50» (فاصلةٌ عشرية في لوحة جوّالٍ أوروبيّ
+    الإعداد، أو في فاتورة مورّدٍ أجنبيّ) تُقرأ ١٬٢٥٠٫٠٠ ريالاً — مئة ضعف
+    بلا رسالة. فما لا تصحّ مجموعاته يُردّ `null`: المجهول يُعلَن ولا يُخمَّن.
+  */
+  const grouped = normalized.replace(/٬/g, ",");
+  if (grouped.includes(",") && !/^-?\d{1,3}(?:,\d{3})+(?:[.٫]\d+)?$/.test(grouped)) return null;
+  const ungrouped = grouped
     // فاصلة الآلاف العربية واللاتينية
-    .replace(/[,٬\s]/g, "")
+    .replace(/,/g, "")
     // الفاصلة العشرية العربية
     .replace(/٫/g, ".");
 
@@ -160,8 +172,8 @@ export function parseRiyals(input: string): number | null {
     ويُردّ ما سواها: «437.005» مبلغٌ لا يُمثَّل بالهللات، وحسمُه تخمين
     — والمجهول يُعلَن ولا يُقرَّب.
   */
-  const threeDecimals = /^(-?\d+\.\d{2})0$/.exec(normalized);
-  const cleaned = threeDecimals ? threeDecimals[1] : normalized;
+  const threeDecimals = /^(-?\d+\.\d{2})0$/.exec(ungrouped);
+  const cleaned = threeDecimals ? threeDecimals[1] : ungrouped;
 
   if (!/^-?\d+(\.\d{1,2})?$/.test(cleaned)) return null;
 
