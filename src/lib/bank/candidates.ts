@@ -74,6 +74,13 @@ export interface Candidate {
    * (`decide`): تُقترَح بسببها ويُقرّها صاحبُها بضغطة.
    */
   ambiguity?: string;
+  /**
+   * فاتورةٌ في المرشّح مؤرّخةٌ بعد الدفعة بأكثر من `FUTURE_WINDOW_DAYS`.
+   *
+   * الوزنُ للتاريخ عُشرٌ وحده، فكانت فاتورةُ الشهر القادم بالمبلغ نفسه من مورّدٍ معروف
+   * تُطابَق تلقائياً بدفعة هذا الشهر — والصحيحةُ لم تُرفَع بعد. فتُقترَح ولا تُحسَم (`decide`).
+   */
+  dateConflict?: string;
 }
 
 /* ─────────────────── الحدود ─────────────────── */
@@ -434,6 +441,14 @@ export interface CandidateSearch {
   subsetSearchExhausted: boolean;
 }
 
+/** سببُ ألّا يُحسَم المرشّح تلقائياً إن كانت إحدى فواتيره بعد الدفعة بأكثر من أسبوع، وإلّا `undefined`. */
+function futureDateConflict(txDate: Date, subset: readonly OpenInvoice[]): string | undefined {
+  const tx = riyadhDayNumber(txDate);
+  const lead = Math.max(...subset.map((i) => riyadhDayNumber(i.invoiceDate) - tx));
+  if (lead <= FUTURE_WINDOW_DAYS) return undefined;
+  return `الفاتورة مؤرّخة بعد الدفعة بـ${countNoun(lead, DAY)}، فلا تُطابَق تلقائياً. أكّدها إن كان تاريخها خطأً`;
+}
+
 export function generateCandidates(
   tx: MatchInput,
   invoices: readonly OpenInvoice[],
@@ -583,6 +598,7 @@ export function searchCandidates(
       ),
       evidence,
       ambiguity: twinAmbiguity([inv]),
+      dateConflict: futureDateConflict(tx.valueDate, [inv]),
     });
   }
 
@@ -656,6 +672,7 @@ export function searchCandidates(
       ),
       evidence,
       ambiguity: twinAmbiguity(subset),
+      dateConflict: futureDateConflict(tx.valueDate, subset),
     });
   }
 
