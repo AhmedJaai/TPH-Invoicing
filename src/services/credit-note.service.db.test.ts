@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { sql } from "drizzle-orm";
 import { caught, day, makeInvoice, makeSupplier, withRollback } from "@/test/db";
-import { users } from "@/db/schema";
-import { CreditNoteRefused, recordAccountCreditNote, recordCreditNote } from "./credit-note.service";
+import { products, supplierProducts, users } from "@/db/schema";
+import { CreditNoteRefused, recordAccountCreditNote, recordCreditNote, returnableProducts } from "./credit-note.service";
 import { loadUnbackedPayments } from "./supplier-followups.service";
 import { findPaymentTwin } from "./payment.service";
 import { loadSupplierBalances } from "./supplier-balance.service";
@@ -87,5 +87,46 @@ describe("الإشعار الدائن على حساب المورّد — لا ع
       expect((e as CreditNoteRefused).duplicate).toBe(true);
       const ok = await recordAccountCreditNote(tx, { supplierId: s, amountMinor: 150_00, issuedOn: "2026-09-22", reference: "CN-9", reason: null, acknowledgeDuplicate: true }, actor);
       expect(ok.creditLeftMinor).toBe(150_00);
+    }));
+});
+
+describe("بضاعةٌ رُدّت مع الإشعار تخرج من المخزون", () => {
+  async function milk(tx: Tx, supplierId: string, isStockItem = true): Promise<string> {
+    const [p] = await tx.insert(products).values({ nameAr: `حليب ${Math.random()}`, baseUnit: "L", isStockItem })
+      .returning({ id: products.id });
+    await tx.insert(supplierProducts).values({
+      supplierId, productId: p.id, normalizedDescription: `milk-${Math.random()}`, displayName: "حليب طازج",
+    });
+    return p.id;
+  }
+
+  it("تسويةٌ بالنقص بكمّيّتها ويوم الإشعار — ويُعرض الصنف في النموذج", () =>
+    withRollback(async (tx) => {
+      const s = await makeSupplier(tx);
+      const product = await milk(tx, s);
+      expect((await returnableProducts(s, tx)).map((r) => r.id)).toEqual([product]);
+
+      const inv = await makeInvoice(tx, s, 500_00, "2026-09-10");
+      await recordCreditNote(tx, {
+        invoiceId: inv, amountMinor: 120_00, issuedOn: "2026-09-15", reference: "CN-7", reason: "حليب منتهي",
+        returned: { productId: product, quantityMilli: 12_000 },
+      }, await someone(tx));
+
+      const rows = (await tx.execute<{ kind: string; quantity_milli: number; unit: string; occurred_on: string }>(sql`
+        select kind::text as kind, quantity_milli::int as quantity_milli, unit::text as unit, occurred_on from inventory_movements where product_id = ${product}
+      `)).rows;
+      expect(rows).toEqual([{ kind: "ADJUST_OUT", quantity_milli: 12_000, unit: "L", occurred_on: "2026-09-15" }]);
+    }));
+
+  it("صنفٌ لا يُخزَّن لا يُعرض ويُرفض — فتُلغى معاملةُ الإشعار كلُّها", () =>
+    withRollback(async (tx) => {
+      const s = await makeSupplier(tx);
+      const product = await milk(tx, s, false);
+      expect(await returnableProducts(s, tx)).toEqual([]);
+      const e = await caught(recordAccountCreditNote(tx, {
+        supplierId: s, amountMinor: 50_00, issuedOn: "2026-09-15", reference: null, reason: null,
+        returned: { productId: product, quantityMilli: 1_000 },
+      }, await someone(tx)));
+      expect(e).toBeInstanceOf(CreditNoteRefused);
     }));
 });

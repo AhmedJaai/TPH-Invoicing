@@ -12,6 +12,7 @@ import { guard, respondTo } from "@/services/guard";
 import { CreditNoteRefused, recordAccountCreditNote, recordCreditNote } from "@/services/credit-note.service";
 import { MonthClosedError } from "@/services/validation.service";
 import { formatRiyalsDisplay, parseRiyals } from "@/lib/money";
+import { ambiguousThousandsMessage, decimalToMilli, isAmbiguousThousands } from "@/lib/inventory/units";
 
 export const runtime = "nodejs";
 
@@ -28,6 +29,9 @@ const Body = z.object({
   reason: z.string().trim().max(200).optional(),
   /** «إشعارٌ آخر» — بعد ردّ 409 `duplicate`. */
   acknowledgeDuplicate: z.boolean().optional(),
+  /** بضاعةٌ رُدّت معه (اختياريّ): الصنفُ وكمّيّتُه نصّاً بوحدته المخزّنة — تخرج من المخزون. */
+  returnedProductId: z.string().trim().min(1).max(64).optional(),
+  returnedQuantity: z.string().trim().max(30).optional(),
 }).strict().refine((b) => Boolean(b.invoiceId) !== Boolean(b.supplierId), { message: "حدّد الفاتورة أو المورّد، لا الاثنين" });
 
 export async function POST(request: Request) {
@@ -41,6 +45,18 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "تعذّر فهم مبلغ الإشعار. اكتبه رقماً بالريال." }, { status: 400 });
     }
 
+    let returned: { productId: string; quantityMilli: number } | undefined;
+    if (parsed.data.returnedProductId) {
+      const q = parsed.data.returnedQuantity ?? "";
+      if (isAmbiguousThousands(q)) return NextResponse.json({ error: ambiguousThousandsMessage(q) }, { status: 400 });
+      const quantityMilli = decimalToMilli(q);
+      if (quantityMilli === null || quantityMilli <= 0) {
+        return NextResponse.json({ error: "اكتب كمية المرتجع أكبر من صفر، أو اترك الصنف فارغاً" }, { status: 400 });
+      }
+      returned = { productId: parsed.data.returnedProductId, quantityMilli };
+    }
+    const outOfStock = returned ? "، وخرجت البضاعة المرتجعة من المخزون" : "";
+
     if (parsed.data.supplierId) {
       const acc = await db.transaction((tx) => recordAccountCreditNote(tx, {
         supplierId: parsed.data.supplierId!,
@@ -49,14 +65,15 @@ export async function POST(request: Request) {
         reference: parsed.data.reference || null,
         reason: parsed.data.reason || null,
         acknowledgeDuplicate: parsed.data.acknowledgeDuplicate === true,
+        returned,
       }, user.id));
       return NextResponse.json({
         ok: true,
-        message: acc.creditLeftMinor > 0
+        message: (acc.creditLeftMinor > 0
           ? acc.appliedMinor > 0
             ? `سُجّل الإشعار: خُصم ${formatRiyalsDisplay(acc.appliedMinor)} من فواتيره المفتوحة، وبقي ${formatRiyalsDisplay(acc.creditLeftMinor)} رصيداً لك عنده`
             : `سُجّل الإشعار رصيداً لك عنده (${formatRiyalsDisplay(acc.creditLeftMinor)})، ويُخصم من فاتورته القادمة`
-          : `سُجّل الإشعار، وخُصم كله من فواتيره المفتوحة`,
+          : `سُجّل الإشعار، وخُصم كله من فواتيره المفتوحة`) + outOfStock,
       });
     }
 
@@ -67,12 +84,13 @@ export async function POST(request: Request) {
       reference: parsed.data.reference || null,
       reason: parsed.data.reason || null,
       acknowledgeDuplicate: parsed.data.acknowledgeDuplicate === true,
+      returned,
     }, user.id));
     return NextResponse.json({
       ok: true,
       message: out.remainingMinor > 0
-        ? `سُجّل الإشعار. المتبقي على الفاتورة ${formatRiyalsDisplay(out.remainingMinor)}`
-        : "سُجّل الإشعار، والفاتورة مسدّدة بالكامل",
+        ? `سُجّل الإشعار${outOfStock}. المتبقي على الفاتورة ${formatRiyalsDisplay(out.remainingMinor)}`
+        : `سُجّل الإشعار${outOfStock}، والفاتورة مسدّدة بالكامل`,
     });
   } catch (e) {
     if (e instanceof CreditNoteRefused) {

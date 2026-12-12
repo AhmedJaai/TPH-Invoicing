@@ -52,6 +52,7 @@ import { formatRiyals } from "@/lib/money";
 import { AccountReview } from "@/components/account-review";
 import { SupplierSettleCredit } from "@/components/supplier-settle-credit";
 import { CreditNoteForm } from "@/components/credit-note-form";
+import { returnableProducts } from "@/services/credit-note.service";
 import { StatementCreditAction } from "@/components/statement-credit-action";
 import { SupplierHandDuplicates } from "@/components/hand-duplicate";
 import { loadDuplicateHandPayments } from "@/services/hand-duplicate.service";
@@ -340,6 +341,7 @@ export async function SupplierView({
     }
   }
   const canApprove = can(user.role, "payment:approve");
+  const returnables = canApprove ? await returnableProducts(s.id) : [];
   const findings: FindingView[] = findingsRaw.map((f) => ({
     id: f.id, supplierId: f.supplierId, supplierName: f.supplierName, supplierSlug: f.supplierSlug,
     kind: f.kind, severity: f.severity, title: f.title, explanation: f.explanation,
@@ -559,7 +561,7 @@ export async function SupplierView({
               </Suspense>
             )}
             {/* إشعارٌ على الحساب لا على فاتورة — مرتجعٌ من أكثر من فاتورة أو خصمٌ على الشهر */}
-            {canApprove && <CreditNoteForm supplierId={s.id} today={todayInRiyadh()} />}
+            {canApprove && <CreditNoteForm supplierId={s.id} today={todayInRiyadh()} returnables={returnables} />}
 
             {balance > 0 && (
               <div className="mt-5">

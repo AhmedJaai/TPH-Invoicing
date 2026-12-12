@@ -5,7 +5,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { ReceiptText } from "lucide-react";
 import { postJson } from "@/lib/http-client";
-import { buttonClass } from "./ui-tokens";
+import { buttonClass, fieldClass } from "./ui-tokens";
 import { Field, Input, MoneyInput, ReadySubmit, toast } from "./ui-client";
 import { T } from "@/components/i18n/t";
 
@@ -15,8 +15,13 @@ import { T } from "@/components/i18n/t";
  * ليس سداداً: لم يخرج مال. يُنقص ما بقي على الفاتورة ويبقى في سجلّ سدادها
  * «إشعار دائن»، ولا يُطابَق بحوالة. والخادمُ يرفض ما يتجاوز المتبقّي.
  */
-export function CreditNoteForm(props: { invoiceId: string; today: string } | { supplierId: string; today: string }) {
-  const { today } = props;
+/** صنفٌ مخزَّنٌ من أصناف المورّد — يُختار منه ما رُدّ مع الإشعار. */
+type Returnable = { id: string; name: string; unitLabel: string };
+
+export function CreditNoteForm(
+  props: ({ invoiceId: string } | { supplierId: string }) & { today: string; returnables?: readonly Returnable[] },
+) {
+  const { today, returnables = [] } = props;
   /* على فاتورةٍ بعينها، أو على حساب المورّد — يُخصم بالأقدم أوّلاً وما بقي رصيدٌ له */
   const target = "invoiceId" in props ? { invoiceId: props.invoiceId } : { supplierId: props.supplierId };
   const onAccount = "supplierId" in props;
@@ -26,6 +31,9 @@ export function CreditNoteForm(props: { invoiceId: string; today: string } | { s
   const [issuedOn, setIssuedOn] = useState(today);
   const [reference, setReference] = useState("");
   const [reason, setReason] = useState("");
+  /* بضاعةٌ رُدّت (اختياريّ) — تخرج من المخزون فلا تظهر في الجرد «ناقصة» */
+  const [returnedId, setReturnedId] = useState("");
+  const [returnedQty, setReturnedQty] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   /* على الفاتورة إشعارٌ يشبهه — يُسأل ولا يُمنَع */
@@ -52,6 +60,7 @@ export function CreditNoteForm(props: { invoiceId: string; today: string } | { s
       ...(reference.trim() ? { reference: reference.trim() } : {}),
       ...(reason.trim() ? { reason: reason.trim() } : {}),
       ...(acknowledgeDuplicate ? { acknowledgeDuplicate: true } : {}),
+      ...(returnedId ? { returnedProductId: returnedId, returnedQuantity: returnedQty.trim() } : {}),
     });
     setBusy(false);
     if (!r.ok) {
@@ -65,6 +74,8 @@ export function CreditNoteForm(props: { invoiceId: string; today: string } | { s
     setAmount("");
     setReference("");
     setReason("");
+    setReturnedId("");
+    setReturnedQty("");
     router.refresh();
   }
 
@@ -124,9 +135,51 @@ export function CreditNoteForm(props: { invoiceId: string; today: string } | { s
           />
         )}
       </Field>
+      {returnables.length > 0 && (
+        <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3">
+          <Field label="بضاعة رُدّت معه (اختياري)" className="col-span-2">
+            {({ invalid, ...p }) => (
+              <select
+                {...p}
+                aria-label="بضاعة رُدّت مع الإشعار"
+                value={returnedId}
+                onChange={(e) => setReturnedId(e.target.value)}
+                disabled={busy}
+                className={fieldClass("md", invalid)}
+              >
+                <option value="">لا شيء، خصم بلا مرتجع</option>
+                {returnables.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+              </select>
+            )}
+          </Field>
+          {returnedId && (
+            <Field label={`الكمية (${returnables.find((r) => r.id === returnedId)?.unitLabel ?? ""})`} required>
+              {({ invalid, ...p }) => (
+                <Input
+                  {...p}
+                  invalid={invalid}
+                  type="text"
+                  inputMode="decimal"
+                  dir="ltr"
+                  className="nums"
+                  enterKeyHint="done"
+                  value={returnedQty}
+                  onChange={(e) => setReturnedQty(e.target.value)}
+                  disabled={busy}
+                  maxLength={30}
+                  placeholder="2"
+                />
+              )}
+            </Field>
+          )}
+          <p className="col-span-2 text-[11px] leading-relaxed text-muted sm:col-span-3">
+            تخرج الكمية من المخزون، فلا يظهر المرتجع في الجرد ناقصاً.
+          </p>
+        </div>
+      )}
       {error && <p role="alert" className="mt-2 text-xs text-danger">{error}</p>}
       <div className="mt-3 flex gap-2">
-        <ReadySubmit ready={amount.trim() !== ""} busy={busy} size="sm" missing="اكتب مبلغ الإشعار كما على ورقته.">
+        <ReadySubmit ready={amount.trim() !== "" && (!returnedId || returnedQty.trim() !== "")} busy={busy} size="sm" missing="اكتب مبلغ الإشعار كما على ورقته.">
           <span>{duplicate ? "سجّل إشعاراً آخر" : "سجّل الإشعار"}</span>
         </ReadySubmit>
         <button type="button" onClick={() => { setOpen(false); setError(null); }} disabled={busy} className={buttonClass("quiet", "sm")}>
