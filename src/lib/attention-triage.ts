@@ -20,6 +20,7 @@ export const ATTENTION_IDS = [
   "open-blockers",
   "vat-at-risk",
   "vat-return-due",
+  "customer-refund-unchosen",
   "overdue",
   "unclassified-bank",
   "held-bank-rows",

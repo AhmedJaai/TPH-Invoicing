@@ -37,7 +37,7 @@ const PRICE_RISE_RECENT_DAYS = 120;
 import { loadPriceLines } from "@/services/price-watch.service";
 import { loadLineReview, type QtySuspectRow } from "@/services/line-review.service";
 import { todayInRiyadh } from "./riyadh-time";
-import { filingDeadline, periodBounds, periodKey, previousQuarter, quarterLabel, quarterOfMonth } from "./vat-return";
+import { SETTLEMENT_TAIL_DAYS, filingDeadline, periodBounds, periodKey, previousQuarter, quarterLabel, quarterOfMonth } from "./vat-return";
 
 interface Row {
   [key: string]: unknown;
@@ -183,8 +183,9 @@ export async function gatherAttentionFacts(): Promise<AttentionFacts> {
        where (v.invoice_date at time zone 'Asia/Riyadh')::date > ${todayInRiyadh()}::date
        order by v.invoice_date desc limit 20`),
     loadLineReview(),
+    unchosenCustomerRefunds(),
   ]);
-  const [[q0, q1, q2, q3, q4, q5, q6, q7, q8, q9, q10, q11, q12, q13, q14, q15], [silencedRows, supplierNameRows, unrecorded, settlements, vatDue, statementMissing, statementGaps, monthsLeftOpen, qtyMisreads, foodicsUnconsumed, openBlocker, misplaced, missingFiles, futureInvoices, lineReview]] = await Promise.all([Promise.all([
+  const [[q0, q1, q2, q3, q4, q5, q6, q7, q8, q9, q10, q11, q12, q13, q14, q15], [silencedRows, supplierNameRows, unrecorded, settlements, vatDue, statementMissing, statementGaps, monthsLeftOpen, qtyMisreads, foodicsUnconsumed, openBlocker, misplaced, missingFiles, futureInvoices, lineReview, customerRefunds]] = await Promise.all([Promise.all([
     db.execute<Row>(sql`
         select
           (select count(*)::int from issues where status='OPEN' and severity='BLOCKER')      as open_blockers,
@@ -629,6 +630,7 @@ export async function gatherAttentionFacts(): Promise<AttentionFacts> {
     bankLastDay,
     bankStaleDays,
     vatReturnDue: vatDue,
+    customerRefundsUnchosen: customerRefunds,
     openBlockers: Number(counts?.open_blockers ?? 0),
     pendingDocuments: Number(counts?.pending_docs ?? 0),
     teamCaptures: Number(counts?.team_captures ?? 0),
@@ -768,6 +770,29 @@ function doublePaidEvidence(g: DoublePaidGroup): AttentionEvidence {
       + (g.distinctOperations ? " · بمراجع سداد مختلفة" : " · بلا مرجع يميّز بينهما"),
     amountMinor: g.excessMinor,
   };
+}
+
+/**
+ * ردودُ العملاء التي لم يختَرها صاحبُها في إقرارٍ لم يُقدَّم.
+ *
+ * مرّت أربعةُ أيّامٍ على الحوالة (`SETTLEMENT_TAIL_DAYS`) فوصلت تسويةُ مبلغها، وربعُها غيرُ مقدَّم — فالاختيارُ ممكن.
+ * ولا يُحفَظ في `vat_tx_choices` اختيارٌ يوافق الأصلَ («لا تُخصم»)، فمن قرّر ألّا يخصم يضغط «علمت».
+ */
+async function unchosenCustomerRefunds(): Promise<NonNullable<AttentionFacts["customerRefundsUnchosen"]>> {
+  const rows = (await db.execute<{ id: string; day: string; amount_minor: number; who: string | null }>(sql`
+    select bt.id, to_char(bt.value_date at time zone 'Asia/Riyadh', 'YYYY-MM-DD') as day, bt.amount_minor, cp.display_name as who
+      from bank_transactions bt
+      left join vat_tx_choices c on c.bank_transaction_id = bt.id
+      left join counterparties cp on cp.id = bt.counterparty_id
+     where bt.category::text = 'CUSTOMER_REFUND' and bt.direction = 'DEBIT' and coalesce(c.included, false) = false
+       and (bt.value_date at time zone 'Asia/Riyadh')::date <= ${addDays(todayInRiyadh(), -SETTLEMENT_TAIL_DAYS)}::date
+     order by bt.value_date desc
+     limit 20`)).rows;
+  if (rows.length === 0) return [];
+  const filed = new Set((await db.execute<{ k: string }>(sql`select period_key as k from vat_filings where voided_at is null`)).rows.map((r) => r.k));
+  return rows
+    .map((r) => ({ id: r.id, label: (r.who ?? "مستفيد غير معروف").slice(0, 45), day: r.day, amountMinor: Number(r.amount_minor), periodKey: periodKey(quarterOfMonth(r.day.slice(0, 7))) }))
+    .filter((r) => !filed.has(r.periodKey));
 }
 
 /** إقرارُ الربع المنقضي إن لم يُسجَّل تقديمُه وفي الربع حركةُ بنك — وإلّا `null`. */

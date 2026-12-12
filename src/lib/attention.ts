@@ -5,6 +5,7 @@ import { OVERDUE_DAYS } from "./invoice-filter";
 import type { Capability } from "./permissions";
 import { formatDay, formatMonth, formatWeekday } from "./riyadh-time";
 import { formatRiyalsDisplay } from "./money";
+import { vatInsideGross } from "./vat";
 import { schemeLabel } from "./bank/pos-watch";
 import type { BankOverCause, UnusualScheme } from "./foodics/takings";
 import { txHref } from "@/lib/inspector";
@@ -375,6 +376,12 @@ export interface AttentionFacts {
    */
   vatReturnDue?: { periodKey: string; label: string; deadline: string; daysLeft: number } | null;
 
+  /**
+   * ردودٌ لعملاء في ربعٍ لم يُقدَّم لم يختَرها صاحبُها في الإقرار — فمبالغُها الذي دفعه الزبائنُ بالبطاقة
+   * باقٍ في مبيعاته وضريبتُه تُدفع عن بيعٍ لم يقع. وغيابُه: لا شيء.
+   */
+  customerRefundsUnchosen?: { id: string; label: string; day: string; amountMinor: number; periodKey: string }[];
+
   /** أصناف ارتفع سعرها عند مورّدها */
   priceRises: AttentionEvidence[];
   priceRiseAnnualMinor: number;
@@ -412,6 +419,39 @@ export function buildAttention(f: AttentionFacts): AttentionItem[] {
       count: f.bankGapDays,
       impact: { kind: "BLOCKED", amountMinor: null },
       evidence: f.bankGapRanges,
+    });
+  }
+
+  /*
+    ردٌّ لعميل لم يُختر في الإقرار. زبونٌ دفع ١٠٬٤٠٠ ريال بالبطاقة زيادةً بالغلط وأُعيدت إليه يومَه (٢٦ نوفمبر
+    ٢٠٢٦): الحوالةُ مسجَّلةٌ «ردّاً لعميل» وتسويةُ الفيزا بالمبلغ كلِّه محسوبةٌ مبيعاتٍ، والردُّ لا يُخصم من نفسه
+    (يختاره صاحبُه بعد أن يرى مبلغَه في تسوية فترته) — فبقيت ١٬٣٥٦٫٥٢ ريالاً ضريبةً زائدةً في الربع الرابع، ولم يقل شيءٌ.
+  */
+  const refundsOpen = f.customerRefundsUnchosen ?? [];
+  if (refundsOpen.length > 0) {
+    const total = refundsOpen.reduce((s, r) => s + r.amountMinor, 0);
+    const first = refundsOpen[0];
+    out.push({
+      id: "customer-refund-unchosen",
+      area: "VAT",
+      severity: "MEDIUM",
+      title: refundsOpen.length === 1
+        ? `ردٌّ لعميل بـ${formatRiyalsDisplay(total)} لم يُخصم من مبيعات الإقرار`
+        : `ردودٌ لعملاء (${countNoun(refundsOpen.length, TRANSACTION)}) بـ${formatRiyalsDisplay(total)} لم تُخصم من مبيعات الإقرار`,
+      detail: "ما دفعه الزبون بالبطاقة محسوبٌ مبيعاتٍ في تسوية الشبكة، وما رُدّ إليه لا يُنقصها من نفسه — فضريبتُه تُدفع عن بيعٍ لم يقع.",
+      action: "افتح الإقرار واختر الردّ ليُخصم من المبيعات. وإن كان ردّاً لبيعٍ من ربعٍ مقدَّم فاضغط «علمت».",
+      actionLabel: "افتح الإقرار",
+      href: `/close/vat?period=${first.periodKey}`,
+      count: refundsOpen.length,
+      amountMinor: total,
+      impact: { kind: "RECOVERABLE", amountMinor: vatInsideGross(total) },
+      evidence: refundsOpen.slice(0, 8).map((r) => ({
+        label: r.label,
+        sub: `حوالةٌ يوم ${formatDay(r.day)}`,
+        amountMinor: r.amountMinor,
+        href: txHref(r.id),
+      })),
+      needs: "amounts:view",
     });
   }
 

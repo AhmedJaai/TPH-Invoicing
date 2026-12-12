@@ -585,6 +585,28 @@ describe("موعد إقرار الضريبة", () => {
   });
 });
 
+describe("ردٌّ لعميل لم يُخصم من مبيعات الإقرار", () => {
+  const refund = { id: "tx1", label: "عبدالعزيز ضيف الله صالح ا ل شعل", day: "2026-11-26", amountMinor: 10_400_00, periodKey: "2026-Q4" };
+  const find = (facts: Partial<AttentionFacts>) => buildAttention({ ...quiet, ...facts }).find((i) => i.id === "customer-refund-unchosen");
+
+  it("يقول المبلغَ والضريبةَ الزائدة (١٥/١١٥) ويفتح إقرار ربعه", () => {
+    const item = find({ customerRefundsUnchosen: [refund] });
+    expect(item).toMatchObject({ area: "VAT", severity: "MEDIUM", href: "/close/vat?period=2026-Q4", count: 1, amountMinor: 10_400_00 });
+    expect(item?.title).toContain("لم يُخصم من مبيعات الإقرار");
+    expect(item?.impact).toEqual({ kind: "RECOVERABLE", amountMinor: 135_652 });
+    expect(item?.evidence[0]).toMatchObject({ label: refund.label, amountMinor: 10_400_00 });
+  });
+  it("ويجمع ردَّين في بندٍ واحد بمجموعهما", () => {
+    const item = find({ customerRefundsUnchosen: [refund, { ...refund, id: "tx2", amountMinor: 50_00 }] });
+    expect(item?.count).toBe(2);
+    expect(item?.amountMinor).toBe(10_450_00);
+  });
+  it("وبلا ردٍّ أو بغياب الحقيقة لا بند", () => {
+    expect(find({ customerRefundsUnchosen: [] })).toBeUndefined();
+    expect(find({})).toBeUndefined();
+  });
+});
+
 describe("ملاحظات الشبكة والمتكرّر", () => {
   const base = (): AttentionFacts => ({
     openBlockers: 0, pendingDocuments: 0, duplicatePayments: 0, duplicatePaymentAmountMinor: 0, duplicatePaymentEvidence: [],
