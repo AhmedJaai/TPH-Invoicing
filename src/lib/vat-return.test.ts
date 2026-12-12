@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   computeVatReturn, filingDeadline, isIncluded, monthsBefore, nextQuarter, parseVatPeriod, periodBounds, periodKey, periodMonths,
-  invoiceIncluded, previousQuarter, quarterOfMonth, txBlocked, txCaution, txVat, untypedFoodicsCash, vatDay, type VatInvoice, type VatTx,
+  invoiceIncluded, previousQuarter, quarterOfMonth, txBlocked, txCaution, txVat, untypedFoodicsCash, vatDay, settlementTail, SETTLEMENT_TAIL_DAYS, type VatInvoice, type VatTx,
 } from "./vat-return";
 import { vatInsideGross, vatOnNet } from "./vat";
 
@@ -283,5 +283,40 @@ describe("تسويةُ الشبكة في ربع يوم البيع", () => {
   it("وغيرُ التسوية على يومها", () => {
     expect(vatDay({ day: "2027-01-02", direction: "DEBIT", category: "POS_VAT", saleDay: "2026-12-31" })).toBe("2027-01-02");
     expect(vatDay({ day: "2027-01-02", direction: "CREDIT", category: "OTHER_SALES", saleDay: "2026-12-31" })).toBe("2027-01-02");
+  });
+});
+
+describe("ذيلُ الكشف بعد نهاية الفترة", () => {
+  const stmt = (end: string) => [{ start: "2026-10-01", end }];
+
+  it("كشفٌ ينتهي بنهاية الشهر ناقصٌ بعده، وعدُّ الأيام يقف عند أمس", () => {
+    /* أكتوبر ينتهي ٣١، واليومُ ١٠ نوفمبر: أربعةُ أيّامٍ لازمة (١–٤) وكلُّها مضت */
+    expect(settlementTail(stmt("2026-10-31"), "2026-10-31", "2026-11-10")).toEqual({ requiredTo: "2026-11-04", missingDays: 4, pendingDays: 0 });
+  });
+  it("وكشفٌ يبلغ اليومَ الرابع كامل", () => {
+    expect(settlementTail(stmt("2026-11-04"), "2026-10-31", "2026-11-10")).toBeNull();
+    expect(settlementTail(stmt("2026-11-09"), "2026-10-31", "2026-11-10")).toBeNull();
+  });
+  it("وما نقص منه يُعدّ بالأيام: كشفٌ يبلغ ٢ نوفمبر ينقصه يومان", () => {
+    expect(settlementTail(stmt("2026-11-02"), "2026-10-31", "2026-11-10")?.missingDays).toBe(2);
+  });
+  it("وما لم يأتِ بعدُ يُنتظَر لا يُطلَب: اليومُ ١ نوفمبر لا يكون بعدُ في كشفٍ", () => {
+    expect(settlementTail(stmt("2026-10-31"), "2026-10-31", "2026-11-01")).toEqual({ requiredTo: "2026-11-04", missingDays: 0, pendingDays: 4 });
+    /* وفي ٣ نوفمبر: يومان مضيا بلا كشف (١ و٢) ويومان بعدُ (٣ و٤) */
+    expect(settlementTail(stmt("2026-10-31"), "2026-10-31", "2026-11-03")).toEqual({ requiredTo: "2026-11-04", missingDays: 2, pendingDays: 2 });
+  });
+  it("وكشفُ أمسٍ كاملٌ لا غائب", () => {
+    expect(settlementTail(stmt("2026-11-02"), "2026-10-31", "2026-11-03")).toEqual({ requiredTo: "2026-11-04", missingDays: 0, pendingDays: 2 });
+  });
+  it("وبلا كشفٍ أصلاً كلُّ الأيام المضيّة غائبة", () => {
+    expect(settlementTail([], "2026-10-31", "2026-11-20")?.missingDays).toBe(SETTLEMENT_TAIL_DAYS);
+  });
+  it("ولا شيء والفترةُ لم تنتهِ، ولا قبل الربع الرابع (يومُ الوصول هناك)", () => {
+    expect(settlementTail([], "2026-12-31", "2026-12-20")).toBeNull();
+    expect(settlementTail([], "2026-12-31", "2026-12-31")).toBeNull();
+    expect(settlementTail([], "2026-09-30", "2026-11-20")).toBeNull();
+  });
+  it("ونهايةُ السنة: ٣١ ديسمبر يلزمه كشفٌ يبلغ ٤ يناير", () => {
+    expect(settlementTail(stmt("2026-12-31"), "2026-12-31", "2027-01-20")?.requiredTo).toBe("2027-01-04");
   });
 });

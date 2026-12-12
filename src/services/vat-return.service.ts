@@ -14,7 +14,7 @@ import { recordAudit } from "@/lib/audit";
 import { coverageStartFor, monthGapDays } from "@/lib/bank/coverage";
 import { categoryLabel } from "@/lib/accountant-pack";
 import { recognizePos } from "@/lib/bank/pos";
-import { batchDay } from "@/lib/bank/pos-watch";
+import { batchSaleDay } from "@/lib/bank/pos-watch";
 import { isBankVatType } from "@/lib/finance/pnl";
 import { isValidSaudiVat, type InputVatStatus } from "@/lib/validation";
 import { companyConfig } from "@/config/drive";
@@ -22,7 +22,8 @@ import { TOTAL_ROUNDING_TOLERANCE_MINOR } from "@/lib/money";
 import {
   computeVatReturn, includedByDefault, invoiceIncluded, invoiceVat, isIncluded, machineEligible, monthsBefore,
   nextQuarter, parseVatPeriod, periodBounds, periodKey, periodMonths, previousQuarter, quarterOfMonth,
-  SETTLEMENT_MAX_LAG_DAYS, txBlocked, txCaution, txVat, vatDay,
+  SETTLEMENT_MAX_LAG_DAYS, settlementTail, txBlocked, txCaution, txVat, vatDay,
+  type SettlementTail,
   type VatInvoice, type VatPeriod, type VatQuarter, type VatReturn, type VatTx,
 } from "@/lib/vat-return";
 import { todayInRiyadh, monthEndDay } from "@/lib/riyadh-time";
@@ -175,6 +176,11 @@ export interface VatMonthCoverage {
   gapDays: number | null;
   /** الشهرُ لم ينتهِ بعد. */
   open: boolean;
+  /**
+   * ما ينقص الكشفَ بعد نهاية الشهر ليكتمل ما فيه من تسوية الشبكة — لآخر شهرٍ في الفترة وحده
+   * (ما قبله ذيلُه داخل الفترة، فتسدّه أيامُها). `null` لا ينقص ولا يلزم.
+   */
+  tail: SettlementTail | null;
 }
 
 export interface VatFilingView {
@@ -353,7 +359,7 @@ export async function loadVatReturn(period: VatPeriod, conn: Conn = db): Promise
     /* تسويةُ الشبكة في ربع يوم البيع لا يوم الوصول (`vatDay`) */
     const day = vatDay({
       day: r.day, direction: r.direction, category,
-      saleDay: batchDay(recognizePos(r.description, r.direction, r.transaction_type)?.batchDate),
+      saleDay: batchSaleDay(recognizePos(r.description, r.direction, r.transaction_type)?.batchDate),
     });
     if (day < from || day >= until) return [];
     const base: VatTx = {
@@ -551,14 +557,19 @@ export async function coverageOf(months: readonly string[], conn: Conn = db): Pr
     select min(opened_on) as d from bank_accounts where is_active`)).rows;
   const today = todayInRiyadh();
 
-  return months.map((month) => {
+  return months.map((month, i) => {
     const start = `${month}-01`;
     const monthEnd = monthEndDay(month);
     const open = today <= monthEnd;
     const end = open ? today : monthEnd;
+    /*
+      مبيعاتُ آخر الشهر تُقفَل في دفعة اليوم التالي وتصل بعدها بأيّام — فالشهرُ لا يكتمل بكشفٍ ينتهي
+      بنهايته (`settlementTail`). ولآخر شهرٍ في الفترة وحده: ذيلُ ما قبله أيّامٌ من الفترة نفسِها.
+    */
+    const tail = i === months.length - 1 ? settlementTail(periods, monthEnd, today) : null;
     const from = coverageStartFor(start, end, opened?.d);
-    if (from === null || start > today) return { month, gapDays: from === null ? 0 : null, open };
-    return { month, gapDays: monthGapDays(periods, from, end), open };
+    if (from === null || start > today) return { month, gapDays: from === null ? 0 : null, open, tail };
+    return { month, gapDays: monthGapDays(periods, from, end), open, tail };
   });
 }
 

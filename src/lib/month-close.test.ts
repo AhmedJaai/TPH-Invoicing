@@ -205,6 +205,34 @@ describe("تغطية البنك ومعادلته", () => {
   });
 });
 
+describe("ذيلُ الكشف: مبيعات آخر الشهر تصل بعده", () => {
+  const month = { ...clean, month: "2026-10", currentMonth: "2026-11" };
+
+  it("كشفٌ لا يبلغ أيام الوصول يمنع الإقفال بعدد ما نقص", () => {
+    const r = buildMonthClose({ ...month, bankSettlementTail: { requiredTo: "2026-11-04", missingDays: 4, pendingDays: 0 } });
+    expect(state(r, "bank-settlement-tail")).toBe("BLOCK");
+    expect(r.canClose).toBe(false);
+    expect(r.items.find((i) => i.id === "bank-settlement-tail")?.detail).toContain("4 أيّام");
+  });
+  it("وأيامٌ لم تأتِ بعدُ تمنع كذلك وتقول إنّ الإقفال بعدها", () => {
+    const r = buildMonthClose({ ...month, bankSettlementTail: { requiredTo: "2026-11-04", missingDays: 0, pendingDays: 3 } });
+    expect(state(r, "bank-settlement-tail")).toBe("BLOCK");
+    expect(r.items.find((i) => i.id === "bank-settlement-tail")?.detail).toContain("فيُقفَل الشهر بعده");
+  });
+  it("واكتمالُه أو غيابُه لا يضيف بنداً", () => {
+    expect(state(buildMonthClose({ ...month, bankSettlementTail: null }), "bank-settlement-tail")).toBeUndefined();
+    expect(state(buildMonthClose(month), "bank-settlement-tail")).toBeUndefined();
+  });
+  it("وبلا كشفٍ أصلاً لا يُسأل عنه — الغيابُ نفسُه مانع", () => {
+    const r = buildMonthClose({ ...month, bankImportCoversMonth: false, bankSettlementTail: { requiredTo: "2026-11-04", missingDays: 4, pendingDays: 0 } });
+    expect(state(r, "bank-settlement-tail")).toBeUndefined();
+  });
+  it("ولبنده موضعُ إصلاحٍ", () => {
+    const r = buildMonthClose({ ...month, bankSettlementTail: { requiredTo: "2026-11-04", missingDays: 4, pendingDays: 0 } });
+    expect(r.items.find((i) => i.id === "bank-settlement-tail")?.href).toBe("/bank");
+  });
+});
+
 describe("لكلّ بند غير ناجح موضع إصلاحه", () => {
   it("كلّ WARN وBLOCK يحمل رابطاً", () => {
     const r = buildMonthClose({

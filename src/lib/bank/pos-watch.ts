@@ -14,7 +14,7 @@
  * وما لا مقامَ له `null` لا صفر: شهرٌ بلا تسوياتٍ لا «نسبتُه ٠».
  */
 import { groupBatches, recognizePos, type PosDetails } from "./pos";
-import { isoDay } from "@/lib/riyadh-time";
+import { addDays, isoDay } from "@/lib/riyadh-time";
 
 export type PosKind = PosDetails["kind"];
 
@@ -52,6 +52,21 @@ export function batchDay(batchDate: string | undefined): string | null {
   const dd = Number(batchDate.slice(4, 6));
   if (mm < 1 || mm > 12 || dd < 1 || dd > 31) return null;
   return `20${batchDate.slice(0, 2)}-${batchDate.slice(2, 4)}-${batchDate.slice(4, 6)}`;
+}
+
+/**
+ * يومُ بيعِ ما في الدفعة: اليومُ الذي قبل تاريخها.
+ *
+ * الدفعةُ المؤرّخةُ بيومٍ تُقفَل بعد منتصف ليله (دفعةُ ١ أغسطس: من ٣١ يوليو ٠٠:٠٨ إلى
+ * ١ أغسطس ٠٠:٠٨)، فتحمل مبيعاتِ اليوم الذي قبله — وقد قال أحمد هذا في «البطاقات شهراً بشهر»
+ * (٣١ أكتوبر ٢٠٢٦). وقيس على فودكس (أكتوبر–نوفمبر ٢٠٢٦، مدى): دفعةُ اليوم د تطابق مبيعاتِ
+ * د−١ بخطأٍ مطلقٍ ٨٫٦٪ من اليوم، ومبيعاتِ د نفسِه ٣٦٫٨٪؛ وأكتوبرُ كلُّه بفرق ٠٫٠٥٪ عن فودكس
+ * (مقابلَ ١٫٤٪ إن أُخذ تاريخُ الدفعة يومَ بيع). فكان الإقرار يعدّ مبيعاتِ آخر الشهر في الشهر
+ * التالي ولو أخذ «يومَ البيع» من الوصف.
+ */
+export function batchSaleDay(batchDate: string | undefined): string | null {
+  const day = batchDay(batchDate);
+  return day === null ? null : addDays(day, -1);
 }
 
 /** نسبةٌ بنقاط الأساس — `null` حين لا مقام. */

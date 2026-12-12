@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  batchDay, feeRose, missingSettlementKey, missingSettlements, monthlyFees, rateBp, schemeLabel, settlementDays,
+  batchDay, batchSaleDay, feeRose, missingSettlementKey, missingSettlements, monthlyFees, rateBp, schemeLabel, settlementDays,
   type PosTx,
 } from "./pos-watch";
 
@@ -49,6 +49,18 @@ describe("batchDay · rateBp · schemeLabel", () => {
     expect(schemeLabel("MC")).toBe("ماستركارد (MC)");
     expect(schemeLabel("SM")).toBe("رمز SM");
     expect(schemeLabel(undefined)).toBe("رمز غير مقروء");
+  });
+});
+
+describe("batchSaleDay — الدفعةُ تحمل مبيعاتِ اليوم الذي قبلها", () => {
+  it("يومُ البيع قبل تاريخ الدفعة بيوم، وعبر الشهر والسنة", () => {
+    expect(batchSaleDay("261028")).toBe("2026-10-27");
+    expect(batchSaleDay("261101")).toBe("2026-10-31");
+    expect(batchSaleDay("270101")).toBe("2026-12-31");
+  });
+  it("وما ليس تاريخاً null", () => {
+    expect(batchSaleDay("261340")).toBeNull();
+    expect(batchSaleDay(undefined)).toBeNull();
   });
 });
 

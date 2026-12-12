@@ -9,7 +9,7 @@ import { can } from "@/lib/permissions";
 import { PageShell } from "@/components/page-shell";
 import { Money } from "@/components/money";
 import { formatRiyalsDisplay } from "@/lib/money";
-import { Badge, Callout, Card, DataTable, EmptyState, KeyFigure, LinkTabs, NoAccess, Section, type Column, Fold as UiFold } from "@/components/ui";
+import { Badge, Callout, Card, DataTable, EmptyState, KeyFigure, LinkButton, LinkTabs, NoAccess, Section, type Column, Fold as UiFold } from "@/components/ui";
 import { VatBulk, VatCashField, VatFilePanel, VatTxToggle, VatVoidFiling } from "@/components/vat-choice";
 import { SalesWitnessPanel, SalesWitnessSkeleton } from "@/components/sales-witness";
 import { loadFoodicsCashByMonth } from "@/services/sales-witness.service";
@@ -102,6 +102,8 @@ export default async function VatPage({ searchParams }: { searchParams: Promise<
   const locked = filing ? `قُدّم إقرار ${quarterLabel(quarter)}، واختياراته مقفلة` : undefined;
   const open = view.coverage.some((c) => c.open);
   const gaps = view.coverage.filter((c) => c.gapDays === null || c.gapDays > 0);
+  /* مبيعاتُ آخر الفترة تصل بعدها بأيّام — فكشفٌ ينتهي بنهايتها ناقصٌ ولو لم يفقد يوماً منها */
+  const tail = view.coverage.find((c) => c.tail !== null)?.tail ?? null;
   const nothing = view.txs.length === 0 && view.invoices.length === 0;
 
   /* الردُّ لعميل يُنقص المبيعات، فمكانُه بينها لا بين ما يُسترَدّ */
@@ -250,6 +252,24 @@ export default async function VatPage({ searchParams }: { searchParams: Promise<
                 <T s="{0} الضريبة هنا أقل من الفعلية بقدر مبيعات تلك الأيام. استورد كشفها من صفحة «البنك»." a={[gaps.map((g) => g.gapDays === null
                   ? `${formatMonth(g.month)}: لا يوجد كشف لهذا الشهر.`
                   : `${formatMonth(g.month)}: ${countNoun(g.gapDays, DAY)} بلا كشف.`).join(" ")]} /></Callout>
+            )}
+            {tail && (
+              <Callout
+                tone={tail.missingDays > 0 ? "warn" : "info"}
+                icon={tail.missingDays > 0 ? TriangleAlert : CalendarClock}
+                title={tail.missingDays > 0 ? "الكشف لا يبلغ أيام وصول تسوية آخر الفترة" : "تسوية مبيعات آخر الفترة في الطريق"}
+                action={tail.missingDays > 0 ? <LinkButton href="/bank#import" size="sm">استورد كشفاً</LinkButton> : undefined}
+              >
+                <T
+                  s="مبيعاتُ آخر يومٍ في الفترة تُقفَل في دفعة اليوم التالي وتصل البنك بعدها بأيام، حتى {0}. {1}"
+                  a={[
+                    formatDay(tail.requiredTo),
+                    tail.missingDays > 0
+                      ? `${countNoun(tail.missingDays, DAY)} من ذلك لم يُستورَد كشفها، فضريبة المخرجات هنا أقل من الفعلية بقدر ما بيع في آخر الفترة. استورد كشفاً يبلغ ذلك اليوم قبل أن تقدّم.`
+                      : "انتظرها ثم استورد كشفاً يبلغ ذلك اليوم قبل أن تقدّم: الرقم هنا سيزيد.",
+                  ]}
+                />
+              </Callout>
             )}
             {whole && filing && (
               <Callout

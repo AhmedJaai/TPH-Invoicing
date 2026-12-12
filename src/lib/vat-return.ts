@@ -24,7 +24,8 @@
  * 15/115 من الوارد كلِّه. صنفٌ بنسبة صفر أو قسيمةٌ تُستحقّ ضريبتُها عند استعمالها يكسره.
  */
 import type { InputVatStatus } from "./validation";
-import { addDays, monthEndDay } from "@/lib/riyadh-time";
+import { addDays, daysBetween, monthEndDay } from "@/lib/riyadh-time";
+import { monthGapDays, type Period } from "./bank/coverage";
 import { netOfVat, vatInsideGross } from "./vat";
 
 /* ───────────── الفترة: شهرٌ أو ربعٌ ميلاديّ ───────────── */
@@ -205,8 +206,10 @@ const VAT_ITSELF: ReadonlySet<string> = new Set(["POS_VAT", "BANK_VAT"]);
  * من أيّ يومٍ تُعدّ تسويةُ الشبكة: يومِ البيع لا يومِ وصولها إلى البنك.
  *
  * الضريبةُ تُستحقّ يومَ البيع، والتسويةُ تصل بعده بيومٍ أو أيّام — فمبيعاتُ آخر
- * يومٍ في الربع تصل في الربع التالي، وكانت تُعدّ فيه. ويومُ البيع مكتوبٌ في وصف
- * الحركة (تاريخُ الدفعة).
+ * يومٍ في الربع تصل في الربع التالي، وكانت تُعدّ فيه. ويُقرأ يومُ البيع من وصف
+ * الحركة: اليومُ الذي **قبل** تاريخ الدفعة (`batchSaleDay`) — الدفعةُ تُقفَل بعد
+ * منتصف الليل فتحمل مبيعاتِ الأمس. وكان الدمجُ الأوّل يأخذ تاريخَ الدفعة نفسَه فيُسقط
+ * يوماً من كلّ شهر (١٢ ديسمبر ٢٠٢٦: أكتوبر +٧٬٠٩٥٫٦٩ ريالاً مبيعاتٍ، وفودكس يقول غير ذلك).
  *
  * ومن الربع الرابع ٢٠٢٦ وحده (أحمد، ١٢ ديسمبر ٢٠٢٦): إقرارُ الربع الثالث قُدّم
  * بيوم الوصول ويبقى كما قُدّم، فما وصل من أكتوبر عن مبيعات سبتمبر يبقى في الرابع
@@ -223,6 +226,44 @@ export function vatDay(tx: { day: string; direction: "DEBIT" | "CREDIT"; categor
   if (tx.day < CARD_SALE_DAY_FROM || tx.saleDay === null || tx.saleDay < CARD_SALE_DAY_FROM) return tx.day;
   if (tx.saleDay > tx.day || tx.saleDay < addDays(tx.day, -SETTLEMENT_MAX_LAG_DAYS)) return tx.day;
   return tx.saleDay;
+}
+
+/**
+ * أيّامٌ بعد نهاية الفترة يلزم أن يغطّيها الكشفُ ليكتمل ما فيها من تسوية الشبكة.
+ *
+ * مبيعاتُ آخر يومٍ في الفترة تُقفَل في دفعة اليوم التالي، وتصل البنكَ بعدها بيومٍ إلى ثلاثة
+ * (الخميسُ يصل الأحد) — فأربعةُ أيّام: يومٌ للدفعة وثلاثةٌ لوصولها (من ٦٩١ تسويةً منذ أغسطس:
+ * ٦٦٦ بيومٍ و٧ بيومين و١٨ بثلاثة). وكشفٌ ينتهي بنهاية الفترة ينقصه ما بيع في آخرها، فتخرج
+ * الضريبةُ أقلَّ بلا أن يقول أحد: كشفٌ يقف عند ٣١ أكتوبر كان يُخرج ١٨٬٩٦٨٫٤٢ والصحيحُ أكثر.
+ */
+export const SETTLEMENT_TAIL_DAYS = 4;
+
+export interface SettlementTail {
+  /** آخرُ يومٍ يلزم أن يبلغه الكشف. */
+  requiredTo: string;
+  /** أيّامٌ مضت ولم يغطّها كشف — يُصلحها الاستيراد. */
+  missingDays: number;
+  /** أيّامٌ لم تأتِ بعد (من اليوم) — لا يملك أحدٌ استيرادَها، فيُنتظَر. */
+  pendingDays: number;
+}
+
+/**
+ * ما ينقص الكشفَ بعد نهاية الفترة، أو `null` إن اكتمل أو لم يلزم.
+ *
+ * لا يلزم قبل الربع الرابع ٢٠٢٦ (هناك يومُ الوصول، فلا شيء بعد النهاية)، ولا والفترةُ لم تنتهِ
+ * (تُعامَل كالشهر الجاري). واليومُ نفسُه لا يُحسب غائباً — كشفٌ بآخر حركةِ أمسٍ كاملٌ — بل
+ * مُنتظَراً. والتسويةُ تصل كلَّ يوم حتى الجمعة والسبت (٦٠ و٣١ تسويةً منذ أكتوبر)، فخلوُّ يومٍ
+ * من الحركات في الكشف يعني أنّه لم يُقرأ، لا أنّه فارغ.
+ */
+export function settlementTail(periods: readonly Period[], periodEnd: string, today: string): SettlementTail | null {
+  if (periodEnd < CARD_SALE_DAY_FROM || today <= periodEnd) return null;
+  const from = addDays(periodEnd, 1);
+  const requiredTo = addDays(periodEnd, SETTLEMENT_TAIL_DAYS);
+  const lastGone = addDays(today, -1) < requiredTo ? addDays(today, -1) : requiredTo;
+  const missingDays = lastGone < from ? 0 : monthGapDays(periods, from, lastGone) ?? daysBetween(from, lastGone) + 1;
+  const firstPending = today > from ? today : from;
+  const pendingDays = requiredTo < firstPending ? 0 : daysBetween(firstPending, requiredTo) + 1;
+  return missingDays === 0 && pendingDays === 0 ? null : { requiredTo, missingDays, pendingDays };
 }
 
 export type TxRole =

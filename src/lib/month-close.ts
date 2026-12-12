@@ -14,7 +14,7 @@
 import type { BalanceStatus } from "@/lib/bank/balance-equation";
 import { DAY, DOCUMENT, INVOICE, SUPPLIER, TRANSACTION, WARNING, countNoun, countNounGen } from "./arabic";
 import { formatDay, formatMonth } from "./riyadh-time";
-import { filingDeadline, periodKey, periodMonths, quarterLabel, quarterOfMonth } from "./vat-return";
+import { filingDeadline, periodKey, periodMonths, quarterLabel, quarterOfMonth, type SettlementTail } from "./vat-return";
 import { formatRiyalsDisplay } from "./money";
 
 export type CheckState = "PASS" | "WARN" | "BLOCK";
@@ -69,6 +69,11 @@ export interface MonthFacts {
    * ولا يشكو أحد، لأنّ الغائب لا يظهر في قائمة.
    */
   bankGapDays: number;
+  /**
+   * ما ينقص الكشفَ بعد نهاية الشهر ليكتمل ما فيه من تسوية الشبكة (مبيعاتُ آخر يومٍ تصل بعده بأيام).
+   * `null` لا ينقص، وغيابُه «لم يُسأل» فلا يُعرض البند.
+   */
+  bankSettlementTail?: SettlementTail | null;
   /** حركاتٌ في الشهر لا يُعرف ما هي — لا مطابَقة ولا مصنَّفة. */
   bankUnexplainedCount: number;
   bankUnexplainedMinor: number;
@@ -107,7 +112,7 @@ export function fixHref(id: string, month: string): string | null {
     case "tax-valid": return `/purchases/invoices?tax=INVALID&month=${month}`;
     case "paid": return `/purchases/invoices?paid=OPEN&month=${month}`;
     case "statements": return "/statements";
-    case "bank": case "bank-coverage": return "/bank";
+    case "bank": case "bank-coverage": case "bank-settlement-tail": return "/bank";
     case "bank-balance": return "#balances";
     case "bank-unexplained": return "/attention?item=unclassified-bank";
     case "bank-supplier-unposted": return "/bank";
@@ -295,6 +300,24 @@ export function buildMonthClose(facts: MonthFacts): MonthCloseReport {
       action:
         facts.bankGapDays === 0 ? undefined : "استورد الكشف الذي يغطي الأيام الناقصة",
     });
+
+    /*
+      مبيعاتُ الشبكة من البنك، ومبيعاتُ آخر يومٍ في الشهر تُقفَل في دفعة اليوم التالي وتصل بعدها بأيام.
+      فكشفٌ يقف عند نهاية الشهر لا فجوةَ فيه، وضريبةُ مخرجاته ناقصةٌ بقدر يومٍ من المبيعات — وأكتوبر
+      ٢٠٢٦ كان ١٨٬٩٦٨٫٤٢ بكشفٍ كهذا والصحيحُ أكثر. ويمنع حتى يأتي اليومُ ويُستورَد كشفُه.
+    */
+    const tail = facts.bankSettlementTail ?? null;
+    if (tail) {
+      items.push({
+        id: "bank-settlement-tail",
+        label: "كشف البنك يبلغ وصول تسوية آخر الشهر",
+        state: "BLOCK",
+        detail: tail.missingDays > 0
+          ? `مبيعات آخر الشهر تصل البنك حتى ${formatDay(tail.requiredTo)}، وينقص الكشفَ ${countNoun(tail.missingDays, DAY)} من ذلك، فضريبة المخرجات ناقصة`
+          : `مبيعات آخر الشهر تصل البنك حتى ${formatDay(tail.requiredTo)} ولم يحلّ ذلك اليوم بعد، فيُقفَل الشهر بعده`,
+        action: tail.missingDays > 0 ? "استورد كشفاً يبلغ ذلك اليوم" : "انتظر ثم استورد كشفاً يبلغه",
+      });
+    }
 
     /*
       المعادلة شرطُ التسوية، لا المطابقة.

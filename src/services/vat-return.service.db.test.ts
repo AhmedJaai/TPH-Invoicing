@@ -138,11 +138,11 @@ describe("ما لا يدخل الخصم", () => {
       expect((await loadVatReturn(parseVatPeriod("2098-Q4")!, tx)).txs.some((t) => t.id === late)).toBe(true);
     }));
 
-  it("تسويةٌ وصلت في أكتوبر عن مبيعات ٣٠ سبتمبر تُعدّ في الربع الثالث — يومُ البيع لا يومُ الوصول", () =>
+  it("تسويةٌ وصلت في أكتوبر عن دفعة ١ أكتوبر (مبيعات ٣٠ سبتمبر) تُعدّ في الربع الثالث — يومُ البيع لا يومُ الدفعة ولا الوصول", () =>
     withRollback(async (tx) => {
       const settled = await bankTx(tx, {
         iso: "2098-10-02", amountMinor: 115_00, direction: "CREDIT", category: "POS_SETTLEMENT",
-        description: "81140155-980930-POS MC Se ttlem 125207",
+        description: "81140155-981001-POS MC Se ttlem 125207",
       });
       const q3 = await loadVatReturn(Q, tx);
       expect(q3.txs.find((t) => t.id === settled)?.day).toBe("2098-09-30");

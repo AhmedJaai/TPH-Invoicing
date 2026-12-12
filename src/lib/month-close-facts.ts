@@ -13,9 +13,9 @@ import { coverageStartFor, monthGapDays } from "./bank/coverage";
 import { checkBalance } from "./bank/balance-equation";
 import { monthBalances, type MonthFacts } from "./month-close";
 import { ISSUE } from "./issue-codes";
-import { periodKey, quarterOfMonth } from "./vat-return";
+import { periodKey, quarterOfMonth, settlementTail } from "./vat-return";
 import { SETTLED_TOLERANCE_MINOR } from "./supplier-balances";
-import { MS_PER_DAY, currentMonthRiyadh, isoDay } from "@/lib/riyadh-time";
+import { MS_PER_DAY, currentMonthRiyadh, isoDay, todayInRiyadh } from "@/lib/riyadh-time";
 
 export async function gatherMonthFacts(month: string): Promise<MonthFacts> {
   const start = new Date(`${month}-01T00:00:00Z`);
@@ -143,8 +143,8 @@ export async function gatherMonthFacts(month: string): Promise<MonthFacts> {
   const monthEndIso = isoDay(new Date(end.getTime() - MS_PER_DAY));
 
   const importPeriodsP = db.execute<{ start: string | null; end: string | null }>(sql`
-    select to_char(min(value_date), 'YYYY-MM-DD') as start,
-           to_char(max(value_date), 'YYYY-MM-DD') as end
+    select to_char(min(value_date at time zone 'Asia/Riyadh'), 'YYYY-MM-DD') as start,
+           to_char(max(value_date at time zone 'Asia/Riyadh'), 'YYYY-MM-DD') as end
     from bank_transactions
     group by bank_import_id
   `);
@@ -190,6 +190,7 @@ export async function gatherMonthFacts(month: string): Promise<MonthFacts> {
     .filter((r): r is { start: string; end: string } => r.start !== null && r.end !== null);
   const coverageStart = coverageStartFor(monthStartIso, monthEndIso, opened?.d);
   const gapDays = coverageStart === null ? 0 : monthGapDays(importPeriods, coverageStart, monthEndIso) ?? 0;
+  const bankSettlementTail = settlementTail(importPeriods, monthEndIso, todayInRiyadh());
 
   const period = monthBalances(periods.map((p) => ({
     bankAccountId: p.account, periodStart: p.ps, periodEnd: p.pe,
@@ -224,6 +225,7 @@ export async function gatherMonthFacts(month: string): Promise<MonthFacts> {
     suppliersWithStatementIssues: Number(stmtIssues?.n ?? 0),
     bankImportCoversMonth: Number(bank?.n ?? 0) > 0,
     bankGapDays: gapDays,
+    bankSettlementTail,
     bankUnexplainedCount: Number(bank?.unexplained ?? 0),
     bankUnexplainedMinor: Number(bank?.unexplainedMinor ?? 0),
     bankSupplierUnpostedCount: Number(bank?.supplierUnposted ?? 0),
