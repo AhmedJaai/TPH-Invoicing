@@ -85,8 +85,7 @@
 }
 
 /* ── ٣. العمق ──
- * رأسُ «اليوم»: طبقتان خلف التحيّة تتأخّران عن التمرير بقدرين — العلامةُ أبطأ
- * من الوهج — فيُرى العمقُ ولا يُقرأ. وفي `aria-hidden` لا تلمسها الفأرةُ ولا القارئ.
+ * رأسُ «اليوم»: وهجٌ خلف التحيّة يتأخّر عن التمرير، فيُرى العمقُ ولا يُقرأ. وفي `aria-hidden` لا تلمسها الفأرةُ ولا القارئ.
  */
 .hero-depth {
   position: relative;
@@ -110,24 +109,13 @@
   border-radius: 999px;
   background: radial-gradient(closest-side, color-mix(in oklab, var(--accent) 14%, transparent), transparent);
 }
-.hero-mark {
-  position: absolute;
-  top: 0.5rem;
-  inset-inline-end: 1.5rem;
-  height: 9rem;
-  width: auto;
-  color: var(--accent);
-  opacity: 0.06;
-}
 @supports (animation-timeline: scroll()) {
-  .hero-glow,
-  .hero-mark {
+  .hero-glow {
     animation: parallax-drift linear both;
     animation-timeline: scroll(root);
     animation-range: 0 360px;
   }
   .hero-glow { --depth: 150px; }
-  .hero-mark { --depth: 90px; }
   @keyframes parallax-drift {
     to { translate: 0 calc(var(--depth) * var(--travel)); }
   }
@@ -344,7 +332,6 @@ input[type="radio"]:checked:focus {
   .handoff,
   .handoff-items > *,
   .hero-glow,
-  .hero-mark,
   .chart-bar,
   .meter-fill,
   .paper-frame,
@@ -358,7 +345,6 @@ input[type="radio"]:checked:focus {
   .handoff,
   .handoff-items > *,
   .hero-glow,
-  .hero-mark,
   .chart-bar,
   .meter-fill,
   .paper-frame,
