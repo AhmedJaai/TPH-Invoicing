@@ -141,6 +141,7 @@ export function CreditNoteForm(
             {({ invalid, ...p }) => (
               <select
                 {...p}
+                aria-label="بضاعة رُدّت مع الإشعار"
                 value={returnedId}
                 onChange={(e) => setReturnedId(e.target.value)}
                 disabled={busy}
