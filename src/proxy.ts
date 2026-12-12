@@ -22,6 +22,11 @@ import { previewAllowed } from "@/lib/preview-mode";
   (`payroll.service.ts` · `resolveCheckinToken`). وهو تطبيقُ «TPH Team» كلُّه: الحضور، وتصويرُ الفواتير
   (`/api/capture/scan/` برمزه)، ورسائلُه للإدارة (`/api/team/`، ولا يملك إلّا إضافةَ رسالة).
 */
+/*
+  `/privacy`: سياسةُ الخصوصيّة — صفحةٌ عامّة تطلبها جوجل لنشر شاشة الموافقة، وتُقرأ قبل الدخول. **مطابقةٌ تامّة** لا
+  بالبادئة: كي لا تفتح صفحةً أخرى اسمُها يبدأ بها يوماً.
+*/
+const PUBLIC_EXACT = new Set(["/privacy"]);
 const PUBLIC_PATHS = ["/login", "/api/auth", "/api/health", "/i18n/", "/c/", "/api/capture/scan/", "/models/", "/ort/", "/a/", "/api/attend", "/api/team/", "/api/cron/"];
 
 const WRITE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
@@ -85,7 +90,7 @@ export function proxy(request: NextRequest) {
   // وضع التجربة يفتح الأبواب عمداً، ولا يعمل في الإنتاج — راجع lib/preview-mode.ts
   if (previewAllowed(process.env)) return NextResponse.next();
 
-  if (PUBLIC_PATHS.some((p) => pathname.startsWith(p))) return NextResponse.next();
+  if (PUBLIC_EXACT.has(pathname) || PUBLIC_PATHS.some((p) => pathname.startsWith(p))) return NextResponse.next();
 
   // وجود كعكة الجلسة فحص مبدئي فقط؛ التحقق الفعلي في الخادم.
   const hasSession = hasSessionCookie(request);

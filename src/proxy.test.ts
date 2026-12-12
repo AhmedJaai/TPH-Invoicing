@@ -115,3 +115,11 @@ describe("التشغيلُ المجدول", () => {
     expect(proxy(post({}, "/api/cronx")).status).toBe(401);
   });
 });
+
+describe("سياسةُ الخصوصيّة صفحةٌ عامّة", () => {
+  it("تُفتح بلا جلسة (تطلبها جوجل لنشر شاشة الموافقة) — وهي وحدها لا ما يبدأ باسمها", () => {
+    expect(proxy(new NextRequest("https://app.example.com/privacy")).status).toBe(200);
+    expect(proxy(new NextRequest("https://app.example.com/privacy-notes")).status).toBe(307);
+    expect(proxy(new NextRequest("https://app.example.com/privacy/anything")).status).toBe(307);
+  });
+});

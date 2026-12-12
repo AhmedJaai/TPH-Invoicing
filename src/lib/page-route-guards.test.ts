@@ -63,6 +63,7 @@ describe("كلّ صفحة يبلغها عنوان تحت المطابقة الص
 
   it("الفاحص يرى الشجرة فعلاً — صفحاتُ الدخول والحضور واللوح بينها", () => {
     expect(pages).toContain("/login/page");
+    expect(pages).toContain("/privacy/page");
     expect(pages).toContain("/a/[token]/page");
     expect(pages).toContain("/(app)/@drawer/[...catchAll]/page");
     expect(defaults).toContain("/(app)/default");
@@ -77,7 +78,7 @@ describe("كلّ صفحة يبلغها عنوان تحت المطابقة الص
   it("وبلا `(app)/default` يسقط الدخولُ ورابطا الحضور — فالحارسُ يعضّ", () => {
     const { unmatchedAppPages } = check(defaults.filter((d) => d !== "/(app)/default"));
     expect(unmatchedAppPages).toEqual(
-      expect.arrayContaining(["/login/page", "/a/[token]/page", "/c/[token]/page"]),
+      expect.arrayContaining(["/login/page", "/privacy/page", "/a/[token]/page", "/c/[token]/page"]),
     );
   });
 });

@@ -1,4 +1,5 @@
 import { SubmitButton } from "@/components/submit-button";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { auth, signIn } from "@/auth";
 import { BrandMark } from "@/components/icons";
@@ -114,6 +115,9 @@ export default async function LoginPage({
 
           <p className="mt-6 text-xs leading-relaxed text-muted">
             سيطلب جوجل صلاحية الوصول إلى الدرايف، لأن الرفع يتم بحسابك أنت لا بحساب مشترك، فيظهر في سجل نشاط الدرايف من رفع كل ملف.
+          </p>
+          <p className="mt-3 text-xs text-muted">
+            <Link href="/privacy" className="underline underline-offset-4 hover:text-ink">سياسة الخصوصية</Link>
           </p>
         </div>
       </section>
