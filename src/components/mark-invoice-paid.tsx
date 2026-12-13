@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Banknote, Coins, Landmark, Wallet } from "lucide-react";
+import { Banknote, Coins, Landmark, Wallet, ArrowLeftRight } from "lucide-react";
 import { formatRiyalsDisplay } from "@/lib/money";
 import { postJson } from "@/lib/http-client";
 import { readDrawn } from "@/lib/drawn-credit";
@@ -22,7 +22,9 @@ import { T } from "@/components/i18n/t";
  *
  * سؤالٌ واحد قبل الحفظ، لأنّ جوابيه يفعلان شيئين مختلفين:
  *
- *   «من حسابي أو نقداً» — لا يظهر في كشف المقهى أبداً. وما كان من
+ *   «من مالي الخاص» و«من حوالات المقهى لي» و«نقداً من الصندوق» — لا تظهر في كشف
+ *   المقهى أبداً. والثانية ما حوّله المقهى إلى حسابك ثمّ دفعتَ به: تُخصم من تحويلاتك
+ *   في «كم ربحت؟» فلا يُحسب المبلغ مرّتين. (سابقاً: «من حسابي».) وما كان من
  *   حوالات المقهى مخصَّصاً عليها يُفَكّ ويُخصم من فواتير المورّد الأخرى.
  *   فتُعرض المعاينة أوّلاً: ما سينتقل، وما يبقى لك عنده.
  *
@@ -55,9 +57,17 @@ function post(body: unknown) {
   return postJson<Record<string, unknown>>("/api/mark-paid", body);
 }
 
-function describePreview(p: Preview, invoiceDay?: string, from: "OWNER" | "TILL" = "OWNER"): string[] {
+type Outside = "OWNER" | "TRANSFERS" | "TILL";
+
+const OUTSIDE_LABEL: Record<Outside, string> = {
+  OWNER: "من مالك الخاصّ",
+  TRANSFERS: "من حوالات المقهى إليك (تُخصم من تحويلاتك)",
+  TILL: "نقداً من الصندوق",
+};
+
+function describePreview(p: Preview, invoiceDay?: string, from: Outside = "OWNER"): string[] {
   /* اليومُ يومُ الفاتورة (`markPaidByOwner`: دفعها صاحبُها عند الشراء) — يُقال قبل الحفظ، فيومُها يحدّد شهرَها */
-  const parts = [`ستُسجَّل دفعة ${from === "TILL" ? "نقداً من الصندوق" : "من حسابك"} بمبلغ ${formatRiyalsDisplay(p.ownerPaymentMinor)}${invoiceDay ? ` بتاريخ الفاتورة ${formatDay(invoiceDay)}` : ""}`];
+  const parts = [`ستُسجَّل دفعة ${OUTSIDE_LABEL[from]} بمبلغ ${formatRiyalsDisplay(p.ownerPaymentMinor)}${invoiceDay ? ` بتاريخ الفاتورة ${formatDay(invoiceDay)}` : ""}`];
   const freed = p.freed.reduce((s, f) => s + f.amountMinor, 0);
   if (freed > 0) {
     const moved = p.reapplied
@@ -94,7 +104,7 @@ export function MarkInvoicePaid({
   const [message, setMessage] = useState<string | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
   /* خارج كشف المقهى بابان: حسابُ المالك، أو نقدُ الصندوق — المعاينةُ واحدة والقيدُ يحمل طريقته */
-  const [outside, setOutside] = useState<"OWNER" | "TILL">("OWNER");
+  const [outside, setOutside] = useState<Outside>("OWNER");
   /*
     يومُ السداد يُسأل ولا يُفترض: كان كلُّ إقرارٍ يُؤرَّخ بيوم الضغط، فيبتعد عن
     حوالته في الكشف (نافذةُ الربط أسبوعان) وتقع الدفعةُ في شهرٍ غير شهرها.
@@ -112,7 +122,7 @@ export function MarkInvoicePaid({
     setState(back);
   }
 
-  async function loadOwnerPreview(from: "OWNER" | "TILL" = "OWNER") {
+  async function loadOwnerPreview(from: Outside = "OWNER") {
     setOutside(from);
     setState("previewing");
     setMessage(null);
@@ -122,12 +132,16 @@ export function MarkInvoicePaid({
     setState("confirm-owner");
   }
 
-  async function run(source: "OWNER" | "TILL" | "BANK", acknowledgeTwin = false) {
+  async function run(source: Outside | "BANK", acknowledgeTwin = false) {
     setState("busy");
     setMessage(null);
     const r = await post(
       source !== "BANK"
-        ? { invoiceIds: [invoiceId], source }
+        ? {
+            invoiceIds: [invoiceId],
+            source: source === "TILL" ? "TILL" : "OWNER",
+            ...(source === "TRANSFERS" ? { fromTransfers: true } : {}),
+          }
         : { invoiceIds: [invoiceId], source, paidOn, ...(acknowledgeTwin ? { acknowledgeTwin: true } : {}) },
     );
     if (!r.ok) {
@@ -205,14 +219,22 @@ export function MarkInvoicePaid({
         panel ? (
           <fieldset className="space-y-2">
             <legend className="mb-2 text-xs font-bold text-ink-soft">من أين دفعت؟</legend>
-            <div className="grid grid-cols-[minmax(0,1fr)] gap-2 sm:grid-cols-3">
+            <div className="grid grid-cols-[minmax(0,1fr)] gap-2 sm:grid-cols-2">
               <Choice
                 icon={Wallet}
-                title="من حسابي"
-                hint="من مالك الخاص، لا يظهر في كشف المقهى. ستظهر لك معاينة قبل الحفظ."
+                title="من مالي الخاص"
+                hint="من مالك لا من مال المقهى، ولا يظهر في كشفه. ستظهر لك معاينة قبل الحفظ."
                 busy={state === "previewing" && outside === "OWNER"}
                 disabled={state === "previewing"}
                 onClick={() => void loadOwnerPreview("OWNER")}
+              />
+              <Choice
+                icon={ArrowLeftRight}
+                title="من حوالات المقهى لي"
+                hint="حوّل المقهى المبلغ إلى حسابك ثمّ دفعتَ به. يُخصم من تحويلاتك في «كم ربحت؟» فلا يُحسب مرّتين."
+                busy={state === "previewing" && outside === "TRANSFERS"}
+                disabled={state === "previewing"}
+                onClick={() => void loadOwnerPreview("TRANSFERS")}
               />
               <Choice
                 icon={Coins}
@@ -224,8 +246,8 @@ export function MarkInvoicePaid({
               />
               <Choice
                 icon={Landmark}
-                title="حوالة من حساب المقهى"
-                hint="تُسجَّل دفعة، وتُطابَق حين يصل كشف البنك."
+                title="حوالة من حساب المقهى إلى المورّد"
+                hint="حوّل المقهى إلى المورّد مباشرةً. تُسجَّل دفعة، وتُطابَق حين يصل كشف البنك."
                 disabled={state === "previewing"}
                 onClick={() => setState("confirm-bank")}
               />
@@ -236,13 +258,16 @@ export function MarkInvoicePaid({
           <>
             <span className="text-[11px] text-muted">من أين دفعت؟</span>
             <button aria-busy={state === "previewing" && outside === "OWNER"} type="button" disabled={state === "previewing"} onClick={() => void loadOwnerPreview("OWNER")} className={buttonClass("secondary", "sm")}>
-              من حسابي
+              من مالي الخاص
+            </button>
+            <button aria-busy={state === "previewing" && outside === "TRANSFERS"} type="button" disabled={state === "previewing"} onClick={() => void loadOwnerPreview("TRANSFERS")} className={buttonClass("secondary", "sm")}>
+              من حوالات المقهى لي
             </button>
             <button aria-busy={state === "previewing" && outside === "TILL"} type="button" disabled={state === "previewing"} onClick={() => void loadOwnerPreview("TILL")} className={buttonClass("secondary", "sm")}>
               نقداً من الصندوق
             </button>
             <button type="button" disabled={state === "previewing"} onClick={() => setState("confirm-bank")} className={buttonClass("secondary", "sm")}>
-              حوالة من حساب المقهى
+              حوالة من المقهى للمورّد
             </button>
             <button type="button" onClick={back("idle")} className={buttonClass("quiet", "sm")}>إلغاء</button>
           </>
@@ -256,7 +281,7 @@ export function MarkInvoicePaid({
           </ul>
           <div className={panel ? "mt-3 flex flex-wrap gap-2" : "flex flex-wrap gap-1.5"}>
             <button aria-busy={state === "busy"} type="button" disabled={state === "busy"} onClick={() => run(outside)} className={buttonClass("primary", "sm")}>
-              {outside === "TILL" ? "سجّلها مدفوعة نقداً من الصندوق" : ACT.paidFromOwner}
+              {outside === "TILL" ? "سجّلها مدفوعة نقداً من الصندوق" : outside === "TRANSFERS" ? "سجّلها مدفوعة من حوالات المقهى لي" : "سجّلها مدفوعة من مالي الخاص"}
             </button>
             <button type="button" onClick={back("choose")} className={buttonClass("quiet", "sm")}>إلغاء</button>
           </div>

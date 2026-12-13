@@ -308,3 +308,18 @@ describe("رسم خدمة الرواتب الشهري", () => {
     expect(classify(tx).kind).toBe("BANK_FEE");
   });
 });
+
+describe("«تحويل داخلي» لا يبتلع حوالةً إلى شخص", () => {
+  it("حوالةٌ داخل الأهليّ إلى شخصٍ بهويّته ليست تحويلاً بين حسابات", () => {
+    const c = classify(row({
+      transactionType: "تحويل داخلي صادر",
+      description: "عبدالله علي عبدالله بامخش ب BEN ID:1072335738 BC:Operating Expenses 11600000011602 الأهلي إي كورب مرجع100025568",
+      amountMinor: 1_658_00,
+    }));
+    expect(c.kind).not.toBe("INTERNAL_TRANSFER");
+  });
+
+  it("وبلا مستفيدٍ مسمّى يبقى تحويلاً بين حسابات", () => {
+    expect(classify(row({ transactionType: "تحويل داخلي صادر", description: "تحويل بين حسابات" })).kind).toBe("INTERNAL_TRANSFER");
+  });
+});

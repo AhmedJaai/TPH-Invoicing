@@ -74,6 +74,8 @@ interface Keyword {
   /** يُشترَط الاتجاه حين يكون فارقاً. */
   direction?: "DEBIT" | "CREDIT";
   label: string;
+  /** لا تنطبق إن سمّت الحركةُ شخصاً مستفيداً (اسمٌ ورقمُ هويّة) — الكلمةُ وحدها لا تكفي دليلاً. */
+  unlessPersonNamed?: boolean;
 }
 
 /**
@@ -138,7 +140,12 @@ const KEYWORDS: readonly Keyword[] = [
   { match: /Saudi\s*Energy|الشركه\s*السعوديه\s*للكهرباء|كهرباء|\bSWCC\b|مياه/i, kind: "UTILITY", direction: "DEBIT", label: "كهرباء أو مياه" },
   { match: /زكاه|صدقه|جمعيه\s*خيريه/i, kind: "ZAKAT", direction: "DEBIT", label: "زكاة أو صدقة" },
   { match: /رسوم\s*تحويل|رسوم\s*شهريه|Service\s*Charge|\bFEE\b/i, kind: "BANK_FEE", direction: "DEBIT", label: "رسم بنكي معروف" },
-  { match: /تحويل\s*داخلي|Internal\s*Transfer|بين\s*حسابات/i, kind: "INTERNAL_TRANSFER", label: "تحويل بين حسابات" },
+  /*
+    «تحويل داخلي صادر» عبارةُ الأهليّ لأيّ حوالةٍ داخل البنك نفسه — لا «بين حسابَي المنشأة».
+    فحوالةُ ١٬٦٥٨ ريالاً إلى عبدالله بامخشب (٩ ديسمبر ٢٠٢٦) سدّد بها الكهرباءَ من حسابه، فقرأها «تحويلاً
+    بين حسابات» وتجاهلها فغابت عن كلّ شاشة. وما سمّى شخصاً بهويّته لا يُعدّ داخلياً بالكلمة وحدها.
+  */
+  { match: /تحويل\s*داخلي|Internal\s*Transfer|بين\s*حسابات/i, kind: "INTERNAL_TRANSFER", label: "تحويل بين حسابات", unlessPersonNamed: true },
 ];
 
 /**
@@ -157,6 +164,11 @@ const GOODS_RE = /شراء\s*بضاعه|شراء\s*بضاعة|قيمه\s*بضا�
  */
 export const SMALL_FEE_MAX_MINOR = 20_00;
 
+
+/** الحركةُ تسمّي مستفيداً شخصاً: اسمٌ مقروء ورقمُ هويّته (`BEN ID`). */
+function namesAPerson(tx: CanonicalTransaction): boolean {
+  return Boolean(tx.beneficiary) && tx.references.some((r) => r.kind === "NATIONAL_ID");
+}
 
 export function classify(
   tx: CanonicalTransaction,
@@ -236,6 +248,7 @@ export function classify(
   for (const k of KEYWORDS) {
     if (k.direction && k.direction !== tx.direction) continue;
     if (!k.match.test(tx.searchText)) continue;
+    if (k.unlessPersonNamed && namesAPerson(tx)) continue;
     return {
       kind: k.kind, layer: "KEYWORD", source: "KEYWORD", ruleId: null,
       reason: k.label, merchantKey: key,
