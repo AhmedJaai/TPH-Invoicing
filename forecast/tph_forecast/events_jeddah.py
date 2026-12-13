@@ -136,6 +136,9 @@ EVENTS: list[tuple[str, str, str, str]] = [
     ("2026-12-21", "football", "الشباب × الاتحاد", "https://www.espn.com/soccer/team/fixtures/_/id/2276/al-ittihad"),
     ("2026-12-23", "bigmatch", "نهائي كأس السوبر السعودي (الكويت)", "https://saudigazette.com.sa/article/664560/sports/kuwait-to-host-2026-27-saudi-super-cup-from-dec-19-23"),
     ("2026-12-27", "bigmatch", "مباراة للهلال أو النصر", "https://www.espn.com/soccer/team/fixtures/_/id/817/al-nassr"),
+    ("2027-01-07", "bigmatch", "كأس آسيا ٢٠٢٧ (افتتاح): السعودية × فلسطين", "https://www.spa.gov.sa/en/N2710627"),
+    ("2027-01-12", "bigmatch", "كأس آسيا ٢٠٢٧: عُمان × السعودية", "https://www.spa.gov.sa/en/N2710627"),
+    ("2027-01-17", "bigmatch", "كأس آسيا ٢٠٢٧: السعودية × الكويت (ملعب مدينة الملك عبدالله الرياضية، جدّة)", "https://asian-cup.com/groups/"),
 ]
 
 KINDS = ("concert", "football", "festival", "bigmatch", "launch")
