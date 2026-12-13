@@ -101,6 +101,7 @@ export type AuditAction =
   | "EXPENSES_DERIVED"
   | "EXPENSE_RECLASSIFIED"
   | "RECONCILIATION_BALANCES_SET"
+  | "RECONCILIATION_PERIOD_FIXED"
   | "DOCUMENT_STATUS_CHANGED"
   /* أُعيدت قراءةُ مستندٍ مؤرشف — بما قُرئ وبعدد ما كُتب من بنود */
   | "DOCUMENT_REREAD"

@@ -124,6 +124,7 @@ export const ACTION_LABEL: Record<AuditAction | LegacyAction, string> = {
   EXPENSES_DERIVED: "اشتقاق المصروفات من البنك",
   EXPENSE_RECLASSIFIED: "مصروف تغيّر بتغيّر تصنيف حركته",
   RECONCILIATION_BALANCES_SET: "رصيدا الشهر في التسوية",
+  RECONCILIATION_PERIOD_FIXED: "تصحيح نهاية فترة تسوية قديمة",
   DOCUMENT_STATUS_CHANGED: "تغيير حالة مستند",
   INVOICE_FIELDS_CORRECTED: "تصحيح حقول فاتورة",
   INVOICE_LINE_CORRECTED: "تصحيح كمية بند في فاتورة",
