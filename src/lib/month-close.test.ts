@@ -341,6 +341,21 @@ describe("monthBalances — افتتاحيّ الأولى وختاميّ الأ�
     expect(pickLatestBalance([])).toBeNull();
   });
 
+  it("فترةٌ وحيدة لا تنغلق تبقى الأحدث — لا يرجع «آخر رصيد» إلى الشهر السابق", () => {
+    const nov = p({ periodStart: "2026-11-01", periodEnd: "2026-11-30", openingMinor: 0, closingMinor: 100, creditsMinor: 100, debitsMinor: 0 });
+    const dec = p({ periodStart: "2026-12-01", periodEnd: "2026-12-11", openingMinor: 100, closingMinor: 500, creditsMinor: 300, debitsMinor: 0 });
+    expect(pickLatestBalance([nov, dec])).toBe(dec);
+  });
+
+  it("نصفا شهرٍ أحدهما لا ينغلق: الافتتاحيّ من الأوّل والختاميّ من الآخر", () => {
+    const h1 = p({ periodEnd: "2026-08-15", openingMinor: 1_000, closingMinor: 1_500, creditsMinor: 400, debitsMinor: 0 });
+    const h2 = p({ periodStart: "2026-08-16", openingMinor: 1_500, closingMinor: 2_000, creditsMinor: 500, debitsMinor: 0 });
+    expect(monthBalances([h1, h2])).toEqual({ openingMinor: 1_000, closingMinor: 2_000 });
+    const h2bad = { ...h2, creditsMinor: 400 };
+    const h1good = { ...h1, creditsMinor: 500 };
+    expect(monthBalances([h1good, h2bad])).toEqual({ openingMinor: 1_000, closingMinor: 2_000 });
+  });
+
   it("بلا فترات أو برصيد لم يقرأ: مجهول لا صفر", () => {
     expect(monthBalances([])).toEqual({ openingMinor: null, closingMinor: null });
     expect(monthBalances([p({ openingMinor: null, closingMinor: 5 })])).toEqual({ openingMinor: null, closingMinor: 5 });
