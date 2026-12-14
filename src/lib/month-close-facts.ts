@@ -12,6 +12,7 @@ import { nextMonth } from "./filing";
 import { coverageStartFor, monthGapDays } from "./bank/coverage";
 import { checkBalance } from "./bank/balance-equation";
 import { monthBalances, type MonthFacts } from "./month-close";
+import { periodTotalsJoin } from "./bank/period-totals";
 import { ISSUE } from "./issue-codes";
 import { periodKey, quarterOfMonth, settlementTail } from "./vat-return";
 import { SETTLED_TOLERANCE_MINOR } from "./supplier-balances";
@@ -163,12 +164,14 @@ export async function gatherMonthFacts(month: string): Promise<MonthFacts> {
   */
   const periodsP = db.execute<{
     account: string; ps: string; pe: string; opening: number | null; closing: number | null; reviewed: boolean;
+    credits: string; debits: string;
   }>(sql`
-    select bank_account_id as account, period_start as ps, period_end as pe,
-           opening_balance_minor as opening, closing_balance_minor as closing,
-           (reviewed_at is not null) as reviewed
-      from reconciliation_periods
-     where period_start >= ${monthStartIso} and period_end <= ${monthEndIso}
+    select rp.bank_account_id as account, rp.period_start as ps, rp.period_end as pe,
+           rp.opening_balance_minor as opening, rp.closing_balance_minor as closing,
+           (rp.reviewed_at is not null) as reviewed, pt.credits, pt.debits
+      from reconciliation_periods rp
+      ${periodTotalsJoin}
+     where rp.period_start >= ${monthStartIso} and rp.period_end <= ${monthEndIso}
   `);
 
   const quarterKey = periodKey(quarterOfMonth(month));
@@ -196,7 +199,7 @@ export async function gatherMonthFacts(month: string): Promise<MonthFacts> {
     bankAccountId: p.account, periodStart: p.ps, periodEnd: p.pe,
     openingMinor: p.opening === null ? null : Number(p.opening),
     closingMinor: p.closing === null ? null : Number(p.closing),
-    reviewed: Boolean(p.reviewed),
+    reviewed: Boolean(p.reviewed), creditsMinor: Number(p.credits), debitsMinor: Number(p.debits),
   })));
 
   const balance = checkBalance({

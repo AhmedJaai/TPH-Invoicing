@@ -68,9 +68,31 @@ export function operationRefs(tx: CanonicalTransaction): string[] {
   for (const m of tx.searchText.matchAll(
     /\b(?=[A-Z0-9]*[A-Z])(?=[A-Z0-9]*\d)[A-Z0-9]{12,}\b/gi,
   )) {
-    out.push(`TOK:${m[0].toUpperCase()}`);
+    const token = m[0].toUpperCase();
+    /*
+      والآيبانُ بالشكل نفسه — لكنّه حسابُ المستفيد لا عمليّتُه، ويتكرّر في كلّ
+      حوالةٍ له. فلو عُدّ مرجعاً لصارت دفعتُه الثانية في الأسبوع «مقيَّدة من قبل»
+      فتسقط، أو «تعارضاً» فتُحتجَز (مراجعة ١٤ ديسمبر ٢٠٢٦، F1).
+    */
+    if (isIban(token)) continue;
+    out.push(`TOK:${token}`);
   }
   return [...new Set(out)];
+}
+
+/**
+ * آيبانٌ صحيحٌ برقم تحقّقه (ISO 13616، باقي ٩٧ = ١) — لا بشكله وحده:
+ * رمزُ حوالةٍ يبدأ بحرفين ورقمين قد يشبهه، والتحقّقُ يفرّقهما إلّا نادراً.
+ */
+export function isIban(token: string): boolean {
+  if (!/^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/.test(token)) return false;
+  const moved = token.slice(4) + token.slice(0, 4);
+  let rest = 0;
+  for (const ch of moved) {
+    const v = ch >= "A" ? String(ch.charCodeAt(0) - 55) : ch;
+    for (const d of v) rest = (rest * 10 + Number(d)) % 97;
+  }
+  return rest === 1;
 }
 
 /**

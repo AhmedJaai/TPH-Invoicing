@@ -16,6 +16,7 @@ import { sql } from "drizzle-orm";
 import { db } from "@/db";
 import { monthSeals } from "@/db/schema";
 import { balancesByAccount } from "@/lib/month-close";
+import { periodTotalsJoin } from "@/lib/bank/period-totals";
 import { monthEndDay } from "@/lib/riyadh-time";
 import { totalBalances } from "@/lib/supplier-balances";
 import {
@@ -43,13 +44,14 @@ export async function computeMonthFigures(month: string, conn: Conn = db): Promi
        group by bt.bank_account_id, ba.label, ba.bank_name
     `),
     /* الفتراتُ نفسُها التي تقرؤها قائمةُ الإقفال (`gatherMonthFacts`) */
-    conn.execute<{ account: string; label: string | null; ps: string; pe: string; opening: number | null; closing: number | null; reviewed: boolean }>(sql`
+    conn.execute<{ account: string; label: string | null; ps: string; pe: string; opening: number | null; closing: number | null; reviewed: boolean; credits: string; debits: string }>(sql`
       select rp.bank_account_id as account, coalesce(nullif(ba.label, ''), ba.bank_name) as label,
              rp.period_start as ps, rp.period_end as pe,
              rp.opening_balance_minor as opening, rp.closing_balance_minor as closing,
-             (rp.reviewed_at is not null) as reviewed
+             (rp.reviewed_at is not null) as reviewed, pt.credits, pt.debits
         from reconciliation_periods rp
         left join bank_accounts ba on ba.id = rp.bank_account_id
+        ${periodTotalsJoin}
        where rp.period_start >= ${monthStart} and rp.period_end <= ${monthEnd}
     `),
     loadVatReturn({ kind: "month", month }, conn),
@@ -66,7 +68,7 @@ export async function computeMonthFigures(month: string, conn: Conn = db): Promi
     bankAccountId: p.account, periodStart: p.ps, periodEnd: p.pe,
     openingMinor: p.opening === null ? null : Number(p.opening),
     closingMinor: p.closing === null ? null : Number(p.closing),
-    reviewed: Boolean(p.reviewed),
+    reviewed: Boolean(p.reviewed), creditsMinor: Number(p.credits), debitsMinor: Number(p.debits),
   })));
   const labels = new Map<string, string>();
   for (const p of periodRows.rows) if (p.label) labels.set(p.account, p.label);

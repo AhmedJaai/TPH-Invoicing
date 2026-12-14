@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildMonthClose, monthBalances, type MonthFacts } from "./month-close";
+import { buildMonthClose, monthBalances, pickLatestBalance, type MonthFacts } from "./month-close";
 
 const clean: MonthFacts = {
   month: "2026-08",
@@ -323,6 +323,22 @@ describe("monthBalances — افتتاحيّ الأولى وختاميّ الأ�
       p({ periodEnd: "2026-08-15", openingMinor: 1, closingMinor: 2 }),
       p({ openingMinor: 7, closingMinor: 9, reviewed: true }),
     ])).toEqual({ openingMinor: 7, closingMinor: 9 });
+  });
+
+  it("فترةٌ تنقض معادلتُها لا تغلب الصحيحة ولو انتهت بعدها (ديسمبر ١–٣١ القديمة)", () => {
+    const stale = p({ periodStart: "2026-12-01", periodEnd: "2026-12-31", openingMinor: 1_000_00, closingMinor: 900_00, creditsMinor: 500_00, debitsMinor: 300_00 });
+    const good = p({ periodStart: "2026-12-01", periodEnd: "2026-12-11", openingMinor: 1_000_00, closingMinor: 1_200_00, creditsMinor: 500_00, debitsMinor: 300_00 });
+    expect(monthBalances([stale, good])).toEqual({ openingMinor: 1_000_00, closingMinor: 1_200_00 });
+    expect(pickLatestBalance([stale, good])).toBe(good);
+  });
+
+  it("إن نقضت كلُّ الفترات معادلتَها بقي الترتيبُ القديم — والمجاميعُ المجهولة لا تُدين أحداً", () => {
+    const a = p({ periodEnd: "2026-12-31", openingMinor: 0, closingMinor: 5, creditsMinor: 0, debitsMinor: 0 });
+    const b = p({ periodEnd: "2026-12-11", openingMinor: 0, closingMinor: 7, creditsMinor: 0, debitsMinor: 0 });
+    expect(pickLatestBalance([b, a])).toBe(a);
+    const unknown = p({ periodEnd: "2026-12-31", openingMinor: 0, closingMinor: 5 });
+    expect(pickLatestBalance([b, unknown])).toBe(unknown);
+    expect(pickLatestBalance([])).toBeNull();
   });
 
   it("بلا فترات أو برصيد لم يقرأ: مجهول لا صفر", () => {

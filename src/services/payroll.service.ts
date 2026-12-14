@@ -25,7 +25,7 @@ import {
   suggestedPayMonth, weekMonth, weekStartOf, workedDays, type Payslip, type ReclassTarget,
 } from "@/lib/payroll/calc";
 import {
-  DEFAULT_RADIUS_M, dayForOut, riyadhClock, repeatOf, earlyMinutesAt, judgeCheckin, lateMinutesAt, MAX_SHIFT_MINUTES, riyadhDay, checkinCounts, CHECKIN_COUNTS_FROM, COUNTS_FROM_START, shiftOn, usualOn, type CafePlace, type ShiftPlan, type ShiftRule,
+  DEFAULT_RADIUS_M, dayForOut, riyadhClock, repeatOf, earlyMinutesAt, judgeCheckin, lateMinutesAt, MAX_SHIFT_MINUTES, riyadhDay, checkinCounts, derivesFromCheckins, CHECKIN_COUNTS_FROM, COUNTS_FROM_START, shiftOn, usualOn, type CafePlace, type ShiftPlan, type ShiftRule,
 } from "@/lib/payroll/attendance";
 import { addDays, formatDay, monthEndDay, todayInRiyadh } from "@/lib/riyadh-time";
 import { silencedKeys } from "@/lib/signal-decisions";
@@ -996,7 +996,8 @@ async function recalcFromCheckins(t: Conn, employeeId: string, fromDay: string, 
   for (const row of derived) {
     const shift = shiftOn(row.day, base, rules);
     let minutes = 0;
-    if (!shift.off && shift.start) {
+    /* من لا يسجّل حضوراً لا يُشتقّ له شيء: ما كُتب عليه يُلغى بتدقيقه */
+    if (derivesFromCheckins(emp) && !shift.off && shift.start) {
       const ins = counted.filter((c) => c.day === row.day && c.kind === "IN");
       const outs = counted.filter((c) => c.day === row.day && c.kind === "OUT");
       if (row.kind === "LATE" && ins.length > 0) minutes = lateMinutesAt(ins[0].at, row.day, shift.start);
@@ -1125,7 +1126,7 @@ export async function removeDayShift(employeeId: string, day: string, actorId: s
  */
 export async function backfillFromCheckins(t: Conn, employeeId: string, today = todayInRiyadh()): Promise<{ late: number; early: number }> {
   const [emp] = await t.select().from(employees).where(eq(employees.id, employeeId)).limit(1);
-  if (!emp || emp.kind !== "MONTHLY") return { late: 0, early: 0 };
+  if (!emp || !derivesFromCheckins(emp)) return { late: 0, early: 0 };
   const { base, rules } = await shiftContext(t, emp);
   const period = deductionPeriod(deductionMonthOf(today));
   const from = [emp.hiredOn, period.from, COUNTS_FROM_START.has(emp.id) ? period.from : CHECKIN_COUNTS_FROM].sort()[2];
@@ -1441,6 +1442,13 @@ export async function setTracksAttendance(employeeId: string, on: boolean, actor
       .where(and(eq(employees.id, employeeId), eq(employees.tracksAttendance, !on))).returning({ id: employees.id });
     if (done.length === 0) return false;
     await recordAudit({ actorId, action: "EMPLOYEE_ATTENDANCE_TRACKING_CHANGED", entityType: "employee", entityId: employeeId, before: { "يسجّل حضوراً": !on }, after: { "يسجّل حضوراً": on } }, t);
+    /*
+      ما اشتُقّ من تسجيلاته في فترة الخصم الجارية يتبع العلَم: يُطفأ فيُلغى بتدقيقه، ويُشعَل
+      فيُحسب ما سُجّل. وما قبل الفترة صُرف فلا يُمسّ.
+    */
+    const today = todayInRiyadh();
+    if (on) await backfillFromCheckins(t, employeeId, today);
+    else await recalcFromCheckins(t, employeeId, deductionPeriod(deductionMonthOf(today)).from, actorId, today);
     return true;
   });
 }
@@ -1601,7 +1609,7 @@ export async function recordCheckin(input: {
     let lateMinutes = 0, earlyMinutes = 0;
     const shift = hasShift ? shiftOn(day, base, rules) : ({ off: true } as const);
     /* من لا يسجّل حضوراً (123) يُكتب تسجيلُه ولا يُحسب منه تأخيرٌ ولا انصرافٌ مبكّر */
-    if (!shift.off && shift.start && emp.kind === "MONTHLY" && emp.tracksAttendance && checkinCounts(day, emp.id)) {
+    if (!shift.off && shift.start && derivesFromCheckins(emp) && checkinCounts(day, emp.id)) {
       const manual = await t.select({ kind: payrollAttendance.kind }).from(payrollAttendance)
         .where(and(eq(payrollAttendance.employeeId, emp.id), eq(payrollAttendance.day, day), eq(payrollAttendance.source, "MANUAL"), isNull(payrollAttendance.voidedAt)));
       const manualKinds = new Set(manual.map((m) => m.kind));

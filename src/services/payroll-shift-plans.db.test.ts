@@ -88,6 +88,24 @@ describe("saveShift — نافذٌ من تاريخ", { timeout: 90_000 }, () => 
       expect(voided.voidedAt).not.toBeNull();
     }));
 
+  it("من لا يسجّل حضوراً (123): حفظُ دوامه لا يكتب عليه تأخيراً من تسجيله، وما كُتب يُلغى", () =>
+    withRollback(async (tx) => {
+      const me = await someone(tx);
+      const id = await barista(tx);
+      await tx.update(employees).set({ tracksAttendance: false }).where(eq(employees.id, id));
+      /* سجّل من رابطه متأخّراً ٣٠ دقيقة في ١٨ و١٩ — ويومُ ١٩ كُتب عليه قبل الإصلاح */
+      for (const d of ["2026-11-18", "2026-11-19"]) {
+        await tx.insert(attendanceCheckins).values({ employeeId: id, kind: "IN", at: new Date(`${d}T13:30:00Z`), day: d, verdict: "IN_PLACE" });
+      }
+      await tx.insert(payrollAttendance).values({ employeeId: id, day: "2026-11-19", kind: "LATE", minutes: 30, source: "CHECKIN" });
+
+      const saved = await saveShift(id, shift("16:00", "2026-11-01"), me, TODAY, tx);
+      expect(saved).toEqual({ late: 0, early: 0, recalculated: 1 });
+      const live = await tx.select().from(payrollAttendance)
+        .where(and(eq(payrollAttendance.employeeId, id), isNull(payrollAttendance.voidedAt)));
+      expect(live).toEqual([]);
+    }));
+
   it("تغييرٌ «من اليوم» يُعيد حسابَ ما حُسب اليومَ بالدوام القديم", () =>
     withRollback(async (tx) => {
       const me = await someone(tx);

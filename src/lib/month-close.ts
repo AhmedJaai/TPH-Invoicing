@@ -11,7 +11,7 @@
  * دالة خالصة: تأخذ حقائق الشهر وتُرجع القائمة.
  */
 
-import type { BalanceStatus } from "@/lib/bank/balance-equation";
+import { checkBalance, type BalanceStatus } from "@/lib/bank/balance-equation";
 import { DAY, DOCUMENT, INVOICE, SUPPLIER, TRANSACTION, WARNING, countNoun, countNounGen } from "./arabic";
 import { formatDay, formatMonth } from "./riyadh-time";
 import { filingDeadline, periodKey, periodMonths, quarterLabel, quarterOfMonth, type SettlementTail } from "./vat-return";
@@ -425,6 +425,32 @@ export interface BalancePeriod {
   closingMinor: number | null;
   /** أدخله أو راجعه إنسان — يغلب ما قُرئ من الكشف. */
   reviewed: boolean;
+  /** وارد الفترة وصادرها من حركاتنا — بلاهما لا تُفحَص معادلتُها ولا تُدان. */
+  creditsMinor?: number | null;
+  debitsMinor?: number | null;
+}
+
+/**
+ * فترةٌ تنقضها حركاتُها: افتتاحيٌّ + وارد − صادر ≠ ختاميّ.
+ *
+ * ديسمبر ٢٠٢٦: فترةٌ قديمة (١–٣١) كُتبت قبل أن يحفظ الاستيرادُ أيّامَ الكشف،
+ * ختاميُّها رصيدُ ٥ ديسمبر، فغلبت الصحيحة (١–١١) لأنّ نهايتها أبعد — وظهر
+ * رصيدٌ قديم على الرئيسيّة وفي الإقفال. والمعادلةُ هي ما يفرّق بينهما.
+ */
+function contradicted(p: BalancePeriod): boolean {
+  if (p.creditsMinor == null || p.debitsMinor == null) return false;
+  return checkBalance({ openingMinor: p.openingMinor, closingMinor: p.closingMinor, creditsMinor: p.creditsMinor, debitsMinor: p.debitsMinor })
+    .status === "UNEXPLAINED";
+}
+
+const byLatest = (a: BalancePeriod, b: BalancePeriod) =>
+  Number(contradicted(a)) - Number(contradicted(b))
+  || b.periodEnd.localeCompare(a.periodEnd) || Number(b.reviewed) - Number(a.reviewed)
+  || a.periodStart.localeCompare(b.periodStart);
+
+/** الفترةُ التي يُؤخَذ منها «آخر رصيد»: ما لا تنقضه حركاتُه أوّلاً، ثمّ الأحدث، ثمّ ما راجعه إنسان. */
+export function pickLatestBalance<P extends BalancePeriod>(periods: readonly P[]): P | null {
+  return [...periods].sort(byLatest)[0] ?? null;
 }
 
 /**
@@ -463,11 +489,10 @@ export function balancesByAccount(
   const out = new Map<string, { openingMinor: number | null; closingMinor: number | null }>();
   for (const [account, list] of byAccount) {
     const first = [...list].sort((a, b) =>
-      a.periodStart.localeCompare(b.periodStart) || Number(b.reviewed) - Number(a.reviewed)
+      Number(contradicted(a)) - Number(contradicted(b))
+      || a.periodStart.localeCompare(b.periodStart) || Number(b.reviewed) - Number(a.reviewed)
       || b.periodEnd.localeCompare(a.periodEnd))[0];
-    const last = [...list].sort((a, b) =>
-      b.periodEnd.localeCompare(a.periodEnd) || Number(b.reviewed) - Number(a.reviewed)
-      || a.periodStart.localeCompare(b.periodStart))[0];
+    const last = [...list].sort(byLatest)[0];
     out.set(account, { openingMinor: first.openingMinor, closingMinor: last.closingMinor });
   }
   return out;

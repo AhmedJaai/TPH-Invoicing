@@ -108,6 +108,17 @@ export const CHECKIN_COUNTS_FROM = "2026-11-08";
  */
 export const COUNTS_FROM_START: ReadonlySet<string> = new Set(["0bf0a8be-8804-47ed-b0e7-627fdbabe537"]);
 
+/**
+ * يُشتقّ من تسجيلاته تأخيرٌ وانصرافٌ مبكّر؟ الشهريُّ الذي يسجّل حضوره وحده.
+ *
+ * ومن لا يسجّل حضوراً (123: مكرم وأحمد وأنس ومنصور) يبقى رابطُه لفواتير الفريق
+ * ورسائله، فقد يسجّل — وكان حفظُ دوامه أو تبديلُه الدائم يكتب عليه تأخيراً من
+ * ذلك التسجيل، لأنّ الحارسَ كان في `recordCheckin` وحده. قاعدةٌ واحدة لكلّ الأبواب.
+ */
+export function derivesFromCheckins(emp: { kind: string; tracksAttendance: boolean }): boolean {
+  return emp.kind === "MONTHLY" && emp.tracksAttendance;
+}
+
 /** يُحسب من تسجيل هذا اليوم تأخيرٌ أو انصراف؟ */
 export function checkinCounts(day: string, employeeId?: string): boolean {
   return day >= CHECKIN_COUNTS_FROM || (employeeId !== undefined && COUNTS_FROM_START.has(employeeId));

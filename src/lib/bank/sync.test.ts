@@ -368,3 +368,31 @@ describe("ي · ما عندنا وليس في الكشف", () => {
     expect(storedMissingFromFile(stored, r, { start: null, end: null }, ACC)).toEqual([]);
   });
 });
+
+describe("الآيبان ليس مرجعَ عمليّة — يتكرّر في كلّ حوالةٍ للمستفيد نفسه", () => {
+  const IBAN = "SA0380000000608010167519";
+  const pay = (tag: string, d: string, amountMinor: number, ref?: string) =>
+    row(tag, { valueDate: day(d), amountMinor, description: `حوالة محلية ${IBAN} AL FALAH TRADING${ref ? ` مرجع${ref}` : ""}` });
+
+  it("لا يُلتقَط رمزاً، ورمزُ الحوالة الحقيقيّ يبقى", () => {
+    expect(operationRefs(toCanonical(pay("a", "2026-09-01", 100)))).not.toContain(`TOK:${IBAN}`);
+    expect(operationRef(toCanonical(pay("a", "2026-09-01", 100)))).toBeNull();
+    expect(operationRefs(toCanonical(row("t", { description: TRF_OLD })))).toContain("TOK:ANCBKNCBK6B82412005390704");
+  });
+
+  for (const [name, second] of [
+    ["بالمبلغ نفسه", pay("b", "2026-09-04", 3_000_00, "222222222")],
+    ["بمبلغٍ آخر", pay("b", "2026-09-04", 4_500_00, "222222222")],
+    ["بلا مرجع", pay("b", "2026-09-04", 3_000_00)],
+  ] as const) {
+    it(`حوالتان للآيبان نفسه ${name} خلال أسبوع: كلتاهما جديدة أيّاً كان الترتيب`, () => {
+      const first = pay("a", "2026-09-01", 3_000_00, "111111111");
+      const later = syncRows(incoming([second]), store([first]), ACC);
+      expect(later.fresh).toHaveLength(1);
+      expect(later.conflict).toHaveLength(0);
+      const earlier = syncRows(incoming([first]), store([second]), ACC);
+      expect(earlier.fresh).toHaveLength(1);
+      expect(earlier.conflict).toHaveLength(0);
+    });
+  }
+});

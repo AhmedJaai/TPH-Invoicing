@@ -107,6 +107,15 @@ describe("الدوام من الساعة كم إلى كم", () => {
   });
 });
 
+describe("من يُشتقّ من تسجيله خصم (123)", () => {
+  it("الشهريُّ الذي يسجّل حضوره وحده", async () => {
+    const { derivesFromCheckins } = await import("./attendance");
+    expect(derivesFromCheckins({ kind: "MONTHLY", tracksAttendance: true })).toBe(true);
+    expect(derivesFromCheckins({ kind: "MONTHLY", tracksAttendance: false })).toBe(false);
+    expect(derivesFromCheckins({ kind: "PART_TIME", tracksAttendance: true })).toBe(false);
+  });
+});
+
 describe("يومُ التجربة لا يُخصم منه", () => {
   it("التأخيرُ من التسجيل يبدأ ٨ نوفمبر ٢٠٢٦", async () => {
     const { checkinCounts } = await import("./attendance");
