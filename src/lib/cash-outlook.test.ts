@@ -64,6 +64,21 @@ describe("buildCashOutlook", () => {
     expect(o.buckets.find((b) => b.id === "rest")).toBeUndefined();
   });
 
+  it("وما فات يومه بعد آخر كشف ولم يُسجَّل دفعه يُخصم متأخّراً — الرصيد لا يعرفه بعد (F5)", () => {
+    const rent10 = { ...rent, startsOn: "2026-01-10" };
+    const lagging = buildCashOutlook({ ...base, recurring: [rent10], balanceMinor: 5_000_000, balanceAsOf: "2026-09-05" });
+    const late = lagging.buckets.find((b) => b.id === "overdue");
+    expect(late?.lines.map((l) => l.id)).toEqual(["rec:r1:2026-09"]);
+    expect(late?.lines[0].sub).toContain("بعد آخر كشف");
+    expect(late?.afterMinor).toBe(5_000_000 - 1_500_000);
+    /* الكشفُ بعد يومه: إن خرج ففي الرصيد — لا يُخصم ثانية */
+    const fresh = buildCashOutlook({ ...base, recurring: [rent10], balanceMinor: 5_000_000, balanceAsOf: "2026-09-12" });
+    expect(fresh.buckets.find((b) => b.id === "overdue")).toBeUndefined();
+    /* ودُفع وسُجّل: لا يُخصم */
+    const paid = buildCashOutlook({ ...base, recurring: [rent10], balanceMinor: 5_000_000, balanceAsOf: "2026-09-05", paidThisMonth: new Set(["r1"]) });
+    expect(paid.buckets.find((b) => b.id === "overdue")).toBeUndefined();
+  });
+
   it("المتكرّر الذي قيّد دفعه هذا الشهر لا يطرح من الرصيد ثانيةً — ويبقى في الشهر القادم", () => {
     const o = buildCashOutlook({ ...base, recurring: [rent], balanceMinor: 5_000_000, paidThisMonth: new Set(["r1"]) });
     expect(o.buckets.map((b) => b.id)).toEqual(["next-month"]);

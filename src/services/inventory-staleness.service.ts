@@ -20,7 +20,7 @@ export interface StaleReason {
 export async function changesSinceFinalise(header: CountHeader, conn: Conn = db): Promise<StaleReason[]> {
   if (header.status !== "FINALISED" || !header.finalisedAt) return [];
   const f = header.finalisedAt;
-  const [r] = (await conn.execute<{ sales: number; invoices: number; linked: number; recipes: number; previous: number }>(sql`
+  const [r] = (await conn.execute<{ sales: number; invoices: number; edited: number; linked: number; recipes: number; previous: number }>(sql`
     select
       (select count(*)::int from sales_imports si
         where si.created_at > ${f} and si.status <> 'FAILED'
@@ -33,6 +33,20 @@ export async function changesSinceFinalise(header: CountHeader, conn: Conn = db)
         where i.created_at > ${f}
           and coalesce(i.received_on, to_char(i.invoice_date at time zone 'Asia/Riyadh', 'YYYY-MM-DD'))
               between ${header.periodStart} and ${header.periodEnd}) as invoices,
+      /*
+        فاتورةٌ قائمة قبل الإقفال عُدّلت بعده (F10) — من سجلّ التدقيق، فعمودُ updated_at لا يُحدَّث في كلّ باب.
+        وتُعدّ إن كان يومُها الآن في الأسبوع، أو كان يومُ وصولها فيه قبل أن يُغيَّر.
+      */
+      (select count(distinct i.id)::int from invoices i
+        join audit_logs al on al.entity_type = 'invoice' and al.entity_id = i.id
+        where al.at > ${f} and i.created_at <= ${f}
+          and al.action in ('INVOICE_FIELDS_CORRECTED', 'INVOICE_LINE_CORRECTED', 'INVOICE_REPLACED', 'INVOICE_MERGED', 'INVENTORY_INVOICE_RECEIVED_SET')
+          and exists (select 1 from invoice_lines il join supplier_products sp on sp.id = il.supplier_product_id
+                       where il.invoice_id = i.id and sp.product_id is not null)
+          and (coalesce(i.received_on, to_char(i.invoice_date at time zone 'Asia/Riyadh', 'YYYY-MM-DD'))
+                 between ${header.periodStart} and ${header.periodEnd}
+               or (al.action = 'INVENTORY_INVOICE_RECEIVED_SET'
+                   and al.before->>'يوم الوصول' between ${header.periodStart} and ${header.periodEnd}))) as edited,
       (select count(distinct sp.id)::int from supplier_products sp
         join invoice_lines il on il.supplier_product_id = sp.id
         join invoices i on i.id = il.invoice_id
@@ -56,6 +70,7 @@ export async function changesSinceFinalise(header: CountHeader, conn: Conn = db)
   const out: StaleReason[] = [];
   if (r.sales > 0) out.push({ label: "استُورد بعد الإقفال ملف مبيعات لأيامه", count: r.sales });
   if (r.invoices > 0) out.push({ label: "سُجّلت بعد الإقفال فاتورة شراء لأسبوعه", count: r.invoices });
+  if (r.edited > 0) out.push({ label: "عُدّلت بعد الإقفال فاتورة شراء لأسبوعه", count: r.edited });
   if (r.linked > 0) out.push({ label: "رُبط بعد الإقفال صنف مورّد من فواتيره بصنف جرد", count: r.linked });
   if (r.recipes > 0) out.push({ label: "فُعّلت بعد الإقفال نسخة وصفة تسري فيه", count: r.recipes });
   if (r.previous > 0) out.push({ label: "أُعيد فتح جرد الأسبوع السابق بعد إقفال هذا الجرد، فقد يتغيّر رصيده الافتتاحي", count: r.previous });

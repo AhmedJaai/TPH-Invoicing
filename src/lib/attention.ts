@@ -374,7 +374,8 @@ export interface AttentionFacts {
    * إقرارُ الربع المنقضي لم يُسجَّل تقديمُه — من أوّل يومٍ بعد الربع حتى «قدّمتُه».
    * `daysLeft` سالبٌ بعد فوات الموعد. وغيابُه: قُدِّم، أو لا بيانات للربع.
    */
-  vatReturnDue?: { periodKey: string; label: string; deadline: string; daysLeft: number } | null;
+  /** كلُّ ربعٍ انقضى ولم يُسجَّل تقديمُه — الأقدمُ أوّلاً (F4). */
+  vatReturnsDue?: { periodKey: string; label: string; deadline: string; daysLeft: number }[];
 
   /**
    * ردودٌ لعملاء في ربعٍ لم يُقدَّم لم يختَرها صاحبُها في الإقرار — فمبالغُها الذي دفعه الزبائنُ بالبطاقة
@@ -459,8 +460,9 @@ export function buildAttention(f: AttentionFacts): AttentionItem[] {
     موعدُ الإقرار عند الهيئة: من لم يفتح صفحتَه لا يعلم أنّ الموعد بعد أيّام، والتأخيرُ غرامة.
     يبقى حتى يُسجَّل «قدّمتُه». والمبلغُ في صفحته — لا يُحسب هنا مع كلّ فتح.
   */
-  if (f.vatReturnDue) {
-    const v = f.vatReturnDue;
+  if (f.vatReturnsDue && f.vatReturnsDue.length > 0) {
+    /* الأقدمُ يقود البند، ومن بعده يُسمّى فيه — فلا يختفي ربعٌ حين يبدأ الذي بعده */
+    const [v, ...others] = f.vatReturnsDue;
     const late = v.daysLeft < 0;
     out.push({
       id: "vat-return-due",
@@ -469,13 +471,14 @@ export function buildAttention(f: AttentionFacts): AttentionItem[] {
       title: late
         ? `فات موعد إقرار ضريبة ${v.label} منذ ${countNounGen(-v.daysLeft, DAY)}`
         : `إقرار ضريبة ${v.label}: آخر موعد له ${formatDay(v.deadline)} (بعد ${countNounGen(v.daysLeft, DAY)})`,
-      detail: late
+      detail: (late
         ? "إن كنت قدّمته فسجّل ذلك ليختفي هذا البند، وإلا فالتأخير عليه غرامة عند الهيئة."
-        : "قدّمه وسدّد المبلغ عبر بوابة هيئة الزكاة والضريبة والجمارك. حسابه وما ينقصه في صفحة الإقرار.",
+        : "قدّمه وسدّد المبلغ عبر بوابة هيئة الزكاة والضريبة والجمارك. حسابه وما ينقصه في صفحة الإقرار.")
+        + (others.length > 0 ? ` ولم يُسجَّل بعده تقديمُ ${others.map((o) => o.label).join(" و")}.` : ""),
       action: "راجع الحساب وقدّمه في البوابة، ثم سجّل «قدّمته».",
       actionLabel: "افتح الإقرار",
       href: `/close/vat?period=${v.periodKey}`,
-      count: 1,
+      count: 1 + others.length,
       impact: { kind: "OWED", amountMinor: null },
       evidence: [],
     });

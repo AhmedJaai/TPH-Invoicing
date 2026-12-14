@@ -90,12 +90,26 @@ export function findRule(
  *
  * والوصف يأتي بالعربية والإنجليزية معاً في كشف الأهلي، فالكلمات باللغتين.
  */
+/** هيئةُ الزكاة والضريبة والجمارك بأسمائها في الكشف — ما يُدفع لها ربعيٌّ أو سنويّ، لا شهريّ. */
+const ZATCA_WORDS = [
+  "zakat tax and customs", "zakat, tax and customs", "zatca", "زاتكا",
+  "هيئة الزكاة والضريبة", "الزكاه والضريبه",
+];
+
+/**
+ * دفعةٌ لهيئة الزكاة والضريبة؟ — بالكلمات نفسها التي تصنّفها «حكوميّة».
+ * فـ«النقد اللازم» يُخرجها من متوسّط المصاريف المعتادة وله صفٌّ للضريبة (F6).
+ */
+export function isZatcaPayment(...texts: readonly (string | null | undefined)[]): boolean {
+  const t = normalizeName(texts.filter(Boolean).join(" "));
+  return ZATCA_WORDS.some((w) => t.includes(normalizeName(w)));
+}
+
 const HINTS: { category: TxCategory; words: string[] }[] = [
   {
     category: "GOVERNMENT",
     words: [
-      "zakat tax and customs", "zakat, tax and customs", "zatca", "زاتكا",
-      "هيئة الزكاة والضريبة", "الزكاه والضريبه",
+      ...ZATCA_WORDS,
       "ministry of municipal", "municipal and rural", "امانه", "بلديه",
       "التامينات", "تامينات", "gosi", "general organization for social",
       "رسوم حكوميه", "جوازات", "مقيم", "ministry of",

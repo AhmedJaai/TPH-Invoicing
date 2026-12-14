@@ -78,6 +78,18 @@ export function bankAverages(
   };
 }
 
+/**
+ * يطرح من مجاميع البنك ما ليس متكرّراً وإن وقع في بابٍ متكرّر (F6): دفعاتُ هيئة الزكاة
+ * والضريبة (للضريبة صفُّها، فعدُّها في المعتاد يضاعفها)، وما وُزّع على أشهرٍ (`SPREAD`).
+ * لا يصير مجموعٌ سالباً.
+ */
+export function withoutOneOffs(rows: readonly BankMonthRow[], oneOffs: readonly BankMonthRow[]): BankMonthRow[] {
+  const key = (r: BankMonthRow) => `${r.month}|${r.category}|${r.direction}`;
+  const less = new Map<string, number>();
+  for (const o of oneOffs) less.set(key(o), (less.get(key(o)) ?? 0) + o.minor);
+  return rows.map((r) => ({ ...r, minor: Math.max(0, r.minor - (less.get(key(r)) ?? 0)) }));
+}
+
 /* ───────────── الخطّة ───────────── */
 
 export type CashNeedRowKey = "SUPPLIERS" | "PAYROLL" | "FIXED" | "VAT" | "USUAL";

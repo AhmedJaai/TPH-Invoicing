@@ -6,7 +6,7 @@ import { sql } from "drizzle-orm";
 import { db } from "@/db";
 import { ORDER_STATUS, PAYMENT_TYPE } from "@/lib/foodics/types";
 import {
-  compareCardTakings, summariseCash, REFUND_BATCH_AFTER_DAYS,
+  compareCardTakings, possibleCashDeposit, summariseCash, REFUND_BATCH_AFTER_DAYS,
   type CardComparison, type CashMonth, type CashMonthInput,
 } from "@/lib/foodics/takings";
 import { silencedKeys } from "@/lib/signal-decisions";
@@ -112,11 +112,11 @@ export async function loadFoodicsTakings(): Promise<FoodicsTakings> {
         from foodics_tills where closed_at is not null and variance_minor is not null
        group by 1
     `),
-    db.execute<{ month: string; total: string }>(sql`
-      select to_char(value_date at time zone 'Asia/Riyadh', 'YYYY-MM') as month, sum(amount_minor)::bigint as total
+    db.execute<{ month: string; amount: string; category: string; description: string | null; beneficiary: string | null }>(sql`
+      select to_char(value_date at time zone 'Asia/Riyadh', 'YYYY-MM') as month, amount_minor as amount,
+             category::text as category, description, beneficiary_raw as beneficiary
         from bank_transactions
        where direction = 'CREDIT' and category <> 'POS_SETTLEMENT'
-       group by 1
     `),
     db.execute<{ month: string; cash_sales_gross_minor: number }>(sql`select month, cash_sales_gross_minor from vat_period_inputs`),
     /* ما قُيّد صرفُه من نقد الصندوق (110): مصروفاتٌ «من الصندوق» وسداداتٌ نقداً لم تُردّ */
@@ -133,7 +133,10 @@ export async function loadFoodicsTakings(): Promise<FoodicsTakings> {
   const firstDay = span.rows[0]?.first ?? null;
   const lastDay = span.rows[0]?.last ?? null;
   const variance = new Map(tills.rows.map((r) => [r.month, r.variance === null ? null : Number(r.variance)]));
-  const other = new Map(bankOther.rows.map((r) => [r.month, Number(r.total)]));
+  const other = new Map<string, number>();
+  for (const r of bankOther.rows) {
+    if (possibleCashDeposit(r.category, r.description, r.beneficiary)) other.set(r.month, (other.get(r.month) ?? 0) + Number(r.amount));
+  }
   const typedBy = new Map(typed.rows.map((r) => [r.month, Number(r.cash_sales_gross_minor)]));
   const spentBy = new Map(tillSpent.rows.map((r) => [r.month, Number(r.total)]));
   const inputs: CashMonthInput[] = monthly.rows.map((r) => ({

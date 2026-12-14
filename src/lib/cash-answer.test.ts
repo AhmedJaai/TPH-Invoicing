@@ -45,6 +45,12 @@ describe("buildCashAnswer", () => {
     expect(a.confidence).toBe("MEDIUM");
   });
 
+  it("وإن مضى يومه بعد آخر كشف فليس في الرصيد: يُطرح الآن (F5)", () => {
+    const a = answer({ recurring: [{ ...rent, startsOn: "2026-01-08" }] }, { balanceAsOf: "2026-10-05" });
+    expect(a.days[0]).toMatchObject({ day: "now", outMinor: 1_500_000, afterMinor: 3_500_000 });
+    expect(a.skippedPast).toHaveLength(0);
+  });
+
   it("بلا يوم يُطرح أوّل شهره احتياطاً", () => {
     const a = answer({ recurring: [{ ...rent, startsOn: null }] });
     expect(a.days.map((d) => [d.day, d.outMinor])).toEqual([["now", 1_500_000], ["2026-11-01", 1_500_000]]);

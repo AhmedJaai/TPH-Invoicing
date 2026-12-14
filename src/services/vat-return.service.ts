@@ -22,7 +22,7 @@ import { TOTAL_ROUNDING_TOLERANCE_MINOR } from "@/lib/money";
 import {
   computeVatReturn, includedByDefault, invoiceIncluded, invoiceVat, isIncluded, machineEligible, monthsBefore,
   nextQuarter, parseVatPeriod, periodBounds, periodKey, periodMonths, previousQuarter, quarterOfMonth,
-  SETTLEMENT_MAX_LAG_DAYS, settlementTail, txBlocked, txCaution, txVat, vatDay,
+  SETTLEMENT_MAX_LAG_DAYS, settlementTail, txBlocked, txCaution, txVat, unfiledPastQuarters, vatDay,
   type SettlementTail,
   type VatInvoice, type VatPeriod, type VatQuarter, type VatReturn, type VatTx,
 } from "@/lib/vat-return";
@@ -277,6 +277,21 @@ export async function loadVatFiling(quarter: VatQuarter, conn: Conn = db): Promi
   const [row] = await conn.select().from(vatFilings)
     .where(and(eq(vatFilings.periodKey, periodKey(quarter)), isNull(vatFilings.voidedAt)));
   return row ? filingView(row) : null;
+}
+
+/**
+ * الأرباعُ المنقضية التي فيها حركةُ بنك ولم يُسجَّل تقديمُها — للتذكير (`attention-facts`)
+ * ولتوقّع النقد (`loadVatDues`) معاً، فلا يختلفان في أيّ إقرارٍ ينتظر.
+ */
+export async function loadUnfiledPastQuarters(today: string = todayInRiyadh(), conn: Conn = db): Promise<VatQuarter[]> {
+  const [withData, filed] = await Promise.all([
+    conn.execute<{ k: string }>(sql`
+      select distinct to_char(bt.value_date at time zone 'Asia/Riyadh', 'YYYY') || '-Q'
+             || extract(quarter from bt.value_date at time zone 'Asia/Riyadh')::int as k
+        from bank_transactions bt`),
+    conn.execute<{ k: string }>(sql`select period_key as k from vat_filings where voided_at is null`),
+  ]);
+  return unfiledPastQuarters(withData.rows.map((r) => r.k), new Set(filed.rows.map((r) => r.k)), quarterOfMonth(today.slice(0, 7)));
 }
 
 export async function loadVatReturn(period: VatPeriod, conn: Conn = db): Promise<VatReturnView> {

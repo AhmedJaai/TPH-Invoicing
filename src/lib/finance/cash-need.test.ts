@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bankAverages, buildCashNeed, coverageOf, type BankMonthRow, type CashNeedInput } from "./cash-need";
+import { bankAverages, buildCashNeed, coverageOf, withoutOneOffs, type BankMonthRow, type CashNeedInput } from "./cash-need";
 import type { RecurringInput } from "../cash-outlook";
 
 const row = (month: string, category: string, minor: number, direction: "DEBIT" | "CREDIT" = "DEBIT"): BankMonthRow => ({ month, category, direction, minor });
@@ -164,5 +164,23 @@ describe("coverageOf", () => {
     expect(coverageOf(100_00, 150_00)).toEqual({ gapMinor: 50_00, covered: true });
     expect(coverageOf(100_00, 40_00)).toEqual({ gapMinor: -60_00, covered: false });
     expect(coverageOf(100_00, null)).toBeNull();
+  });
+});
+
+describe("withoutOneOffs — ضريبةُ الربع والموزَّعُ لا يدخلان المعتاد (F6)", () => {
+  it("يُطرح من مجموع شهره وبابه، ولا يصير سالباً، ولا يمسّ غيره", () => {
+    const rows = [row("2026-10", "GOVERNMENT", 3_000_00), row("2026-10", "UTILITY", 900_00), row("2026-11", "GOVERNMENT", 400_00)];
+    expect(withoutOneOffs(rows, [row("2026-10", "GOVERNMENT", 2_600_00), row("2026-11", "GOVERNMENT", 900_00)])).toEqual([
+      row("2026-10", "GOVERNMENT", 400_00), row("2026-10", "UTILITY", 900_00), row("2026-11", "GOVERNMENT", 0),
+    ]);
+  });
+  it("فيهبط متوسّطُ المعتاد بقدر الضريبة المطروحة", () => {
+    const months = ["2026-09", "2026-10", "2026-11"];
+    /* صفٌّ لكلّ شهرٍ وباب كما يجمعه الاستعلام: أكتوبر فيه ٤٠٠ معتادة و٢٬٦٠٠ ضريبةُ الربع */
+    const rows = months.map((m) => row(m, "GOVERNMENT", m === "2026-10" ? 3_000_00 : 400_00));
+    const before = bankAverages(rows, "2026-12", "2026-11-30", new Set()).usualPerMonthMinor;
+    const after = bankAverages(withoutOneOffs(rows, [row("2026-10", "GOVERNMENT", 2_600_00)]), "2026-12", "2026-11-30", new Set()).usualPerMonthMinor;
+    expect(before).toBe(Math.round((1_200_00 + 2_600_00) / 3));
+    expect(after).toBe(400_00);
   });
 });

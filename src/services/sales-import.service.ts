@@ -45,6 +45,7 @@ import { readWorkbookSafely } from "@/lib/bank/parsers/safe-xlsx";
 import { adapterFor } from "@/lib/sales/foodics-excel";
 import { milliToDecimal } from "@/lib/inventory/units";
 import type { ParsedSale, ParsedSalesFile } from "@/lib/sales/file-import";
+import { FOODICS_API_ADAPTER } from "@/lib/foodics/orders";
 import { recordAudit } from "@/lib/audit";
 import { createId } from "@/lib/id";
 import type { Conn } from "./types";
@@ -317,6 +318,39 @@ export async function importParsedSales(p: ParsedImportInput, conn: Conn = db): 
       const blocked = `أيام هذا الملف مستوردة من قبل من تقرير آخر في فودكس (${kind === "PMIX" ? "أصناف الطلبات" : "مزيج المنتجات"}): `
         + `${clash.slice(0, 5).join("، ")}${clash.length > 5 ? ` و${clash.length - 5} غيرها` : ""}. `
         + "ولو استُورد هذا الملف لحُسبت مبيعاتها مرتين. استورد تقريراً واحداً لكل أسبوع، وتقرير أصناف الطلبات أدق.";
+      return {
+        importId: "", status: "FAILED", adapter: adapterName, shape: file.shape,
+        periodStart: file.periodStart, periodEnd: file.periodEnd,
+        totals: { rows: file.rows.length, parsed: 0, skipped: 0, errors: 0, duplicates: 0, revised: 0, salesWritten: 0, salesRestated: 0, lineCount: 0, unitsMilli: 0 },
+        revisions: [], messages: [blocked], recognisedColumns: file.recognisedColumns, unrecognisedColumns: file.unrecognisedColumns,
+        unmappedProducts: 0, blocked,
+      };
+    }
+  }
+
+  /*
+    ── الطبقة الثالثة: أهذا تصديرٌ مصفّى؟ (F3) ──
+
+    من ملفٍّ رُفع بيدٍ وحده: الواجهةُ تقرأ الطلبَ كاملاً. وقبل أيّ كتابة — فالمجاميعُ
+    تُكتب من بنود الملفّ، والغائبُ يُلغى.
+  */
+  if (adapterName !== FOODICS_API_ADAPTER && kind === "FDX" && file.sales.length > 0) {
+    const priorBySale = new Map<string, string[]>();
+    for (const part of chunks(file.sales.map((x) => x.externalId), 1000)) {
+      const rows = await conn
+        .select({ sale: sales.externalId, line: saleLines.externalId, status: saleLines.sourceStatus })
+        .from(saleLines)
+        .innerJoin(sales, eq(sales.id, saleLines.saleId))
+        .where(and(eq(sales.sourceId, sourceId), inArray(sales.externalId, part)));
+      for (const r of rows) {
+        if (r.sale === null || r.line === null || r.status === REMOVED_STATUS) continue;
+        priorBySale.set(r.sale, [...(priorBySale.get(r.sale) ?? []), r.line]);
+      }
+    }
+    const share = filteredExportShare(file.sales, priorBySale);
+    if (share.filtered) {
+      const blocked = `يبدو هذا الملف مصفّى: غاب عنه ${share.absent} من ${share.live} صنفاً مسجّلاً في الطلبات نفسها، `
+        + "ولو استُورد لأُلغيت من الاستهلاك ونقصت مجاميع الطلبات. لم يُسجَّل شيء. صدّر أصناف الطلبات من فودكس بلا تصفية وارفعه.";
       return {
         importId: "", status: "FAILED", adapter: adapterName, shape: file.shape,
         periodStart: file.periodStart, periodEnd: file.periodEnd,
@@ -752,6 +786,32 @@ interface LineOutcome {
   /** غابت ولم تُلغَ: الملفُّ يبدو مرشَّحاً لا كاملاً. */
   keptDespiteAbsence: number;
 }
+
+/**
+ * أيبدو ملفُّ أصناف الطلبات (FDX) مصفّى؟ (F3)
+ *
+ * الطلبُ في الملفّ كاملٌ عادةً، فسطرٌ غاب عنه يُلغى. لكنّ تصديراً مصفّى بتصنيفٍ («مشروبات
+ * فقط») يحمل الطلباتِ نفسَها ناقصةً — فيُلغى أكلُها من الاستهلاك صامتاً وتنقص مجاميعُها.
+ * وتصحيحُ طلبٍ حقيقيّ يُنقص سطراً أو سطرين لا خُمسَ ما قُيِّد. فإن غاب من أسطر الطلبات
+ * المقيَّدة التي يذكرها الملفّ خمسةٌ فأكثر وخُمسُها فأكثر، رُدّ الملفُّ كلُّه قبل أن يُكتب.
+ */
+export function filteredExportShare(
+  sales: readonly Pick<ParsedSale, "externalId" | "lines">[],
+  priorBySale: ReadonlyMap<string, readonly string[]>,
+): { absent: number; live: number; filtered: boolean } {
+  let absent = 0, live = 0;
+  for (const sale of sales) {
+    if (sale.externalId.startsWith("PMIX:")) continue;
+    const prior = priorBySale.get(sale.externalId);
+    if (!prior || prior.length === 0 || sale.lines.length === 0) continue;
+    const inFile = new Set(sale.lines.map((l) => l.externalId));
+    live += prior.length;
+    absent += prior.filter((x) => !inFile.has(x)).length;
+  }
+  return { absent, live, filtered: absent >= FILTERED_MIN_LINES && absent >= live * FILTERED_SHARE };
+}
+const FILTERED_MIN_LINES = 5;
+const FILTERED_SHARE = 0.2;
 
 /** أقلُّ من نصف أصناف اليوم المقيَّدة ← التقريرُ مرشَّحٌ لا مصحَّح. */
 const PRODUCT_MIX_COMPLETE_SHARE = 0.5;

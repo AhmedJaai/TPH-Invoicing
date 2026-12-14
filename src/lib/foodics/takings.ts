@@ -362,7 +362,7 @@ export interface CashMonthInput {
   otherMinor: number;
   /** مجموعُ فروق إقفال الصندوق (المعدود − المتوقَّع). `null` لا صناديقَ مقفلة. */
   tillVarianceMinor: number | null;
-  /** واردُ البنك من غير تسويات الشبكة — ما قد يكون إيداعَ نقد. */
+  /** واردُ البنك الذي قد يكون إيداعَ نقد (`possibleCashDeposit`). */
   bankOtherCreditsMinor: number;
   /** ما كتبه صاحبُ المقهى نقداً للإقرار — `null` لم يُكتب. */
   typedForVatMinor: number | null;
@@ -380,6 +380,19 @@ export interface CashMonth extends CashMonthInput {
   vatTypedGapMinor: number | null;
   /** ما لم يدخل البنك ولم يُقيَّد صرفُه من الصندوق — قد يكون عند المالك، أو صُرف ولم يُقيَّد. */
   untracedMinor: number;
+}
+
+/** عبارةُ إيداعٍ نقديّ أو قناةُ الصرّاف في وصف البنك. */
+const CASH_DEPOSIT_WORDS = /ايداع\s*نقد|إيداع\s*نقد|CASH\s*DEP|\bATM\b|صراف/i;
+
+/**
+ * واردٌ قد يكون نقدَ الصندوق أُودع (F7)؟ كان كلُّ واردٍ غير الشبكة يُطرح من «لم يُودَع»:
+ * ثمنُ بيعٍ خارج فودكس، وردُّ مورّد، وتحويلٌ داخليّ — فصغرت فجوةُ النقد الحقيقيّة.
+ * فلا يُطرح إلّا ما نصُّه إيداعٌ نقديّ أو من الصرّاف، أو ما لا يُعرف أصلُه (شخصيّ · مجهول · أخرى).
+ */
+export function possibleCashDeposit(category: string, ...texts: readonly (string | null | undefined)[]): boolean {
+  if (CASH_DEPOSIT_WORDS.test(texts.filter(Boolean).join(" "))) return true;
+  return category === "PERSONAL" || category === "UNKNOWN" || category === "OTHER";
 }
 
 /** النقدُ لا يُقابَل يوماً بيوم: الإيداعُ يجمع أيّاماً. فالشهرُ وحدتُه، والفرقُ يُعرَض ولا يُسمّى. */

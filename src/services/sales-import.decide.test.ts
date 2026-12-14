@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { decideLines } from "./sales-import.service";
+import { decideLines, filteredExportShare } from "./sales-import.service";
 import type { ParsedSale, ParsedSaleLine } from "@/lib/sales/file-import";
 
 /**
@@ -71,5 +71,24 @@ describe("decideLines", () => {
     expect(out.changed.map((l) => l.id)).toEqual(["id-m"]);
     expect(out.revised).toEqual([]);
     expect(out.byRow.get(2)?.status).toBe("DUPLICATE");
+  });
+});
+
+describe("filteredExportShare — ملفٌّ مصفّى يُردّ قبل أن يُلغي أكل الطلبات (F3)", () => {
+  const ids = (...skus: string[]) => skus.map((s) => `${s}#P#1`);
+  it("«مشروبات فقط»: غاب أكلُ ستّة طلبات من اثني عشر سطراً ← مصفّى", () => {
+    const orders = Array.from({ length: 6 }, (_, i) => `FDX:${i}`);
+    const file = orders.map((o) => sale(o, [line("latte")]));
+    const prior = new Map(orders.map((o) => [o, ids("latte", "croissant")]));
+    expect(filteredExportShare(file, prior)).toEqual({ absent: 6, live: 12, filtered: true });
+  });
+  it("طلبٌ صُحّح فنقص صنفاً: ليس تصفيةً", () => {
+    const file = [sale("FDX:1", [line("latte")]), ...Array.from({ length: 9 }, (_, i) => sale(`FDX:${i + 2}`, [line("a"), line("b")]))];
+    const prior = new Map<string, string[]>([["FDX:1", ids("latte", "cookie")], ...Array.from({ length: 9 }, (_, i) => [`FDX:${i + 2}`, ids("a", "b")] as [string, string[]])]);
+    expect(filteredExportShare(file, prior).filtered).toBe(false);
+  });
+  it("الطلبُ الجديد ومزيجُ المنتجات لا يُحسبان", () => {
+    expect(filteredExportShare([sale("FDX:new", [line("a")]), sale("PMIX:b:2026-09-13", [line("a")])], new Map([["PMIX:b:2026-09-13", ids("a", "b", "c", "d", "e", "f")]])))
+      .toEqual({ absent: 0, live: 0, filtered: false });
   });
 });

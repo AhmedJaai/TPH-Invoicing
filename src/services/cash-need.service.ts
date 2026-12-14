@@ -6,7 +6,8 @@ import { sql } from "drizzle-orm";
 import { db } from "@/db";
 import { addMonths } from "@/lib/filing";
 import { todayInRiyadh } from "@/lib/riyadh-time";
-import { bankAverages, buildCashNeed, CASH_NEED_MONTHS, coverageOf, type BankAverages, type BankMonthRow, type CashNeedPlan } from "@/lib/finance/cash-need";
+import { isZatcaPayment } from "@/lib/bank/rules";
+import { bankAverages, buildCashNeed, CASH_NEED_MONTHS, coverageOf, withoutOneOffs, type BankAverages, type BankMonthRow, type CashNeedPlan } from "@/lib/finance/cash-need";
 import { loadPayrollDues, loadUpcomingDues, type loadCashOutlook } from "./cash-outlook.service";
 
 export interface CashNeed {
@@ -19,7 +20,7 @@ export interface CashNeed {
 
 async function loadBankMonths(months: readonly string[]): Promise<{ rows: BankMonthRow[]; lastBankDay: string | null; payrollViaOwner: { month: string; minor: number }[] }> {
   const list = sql.join(months.map((m) => sql`${m}`), sql`, `);
-  const [rows, last, viaOwner] = await Promise.all([
+  const [rows, last, viaOwner, oneOffs] = await Promise.all([
     db.execute<{ month: string; category: string; direction: string; minor: string }>(sql`
       select to_char(value_date at time zone 'Asia/Riyadh', 'YYYY-MM') as month, category::text as category,
              direction::text as direction, sum(amount_minor)::bigint as minor
@@ -37,9 +38,29 @@ async function loadBankMonths(months: readonly string[]): Promise<{ rows: BankMo
          and bank_transactions.direction = 'DEBIT' and bank_transactions.category::text = 'PERSONAL'
          and to_char(bank_transactions.value_date at time zone 'Asia/Riyadh', 'YYYY-MM') in (${list})
        group by 1`),
+    /*
+      المرشّحون للطرح من المتوسّط (F6): صادرٌ حكوميّ قد يكون لهيئة الزكاة والضريبة (يُفحص
+      نصُّه بكلمات التصنيف نفسها)، وكلُّ صادرٍ رُبط بتوزيعٍ قائم على أشهر.
+    */
+    db.execute<{ month: string; category: string; minor: string; description: string | null; beneficiary: string | null; spread: boolean }>(sql`
+      select to_char(bt.value_date at time zone 'Asia/Riyadh', 'YYYY-MM') as month, bt.category::text as category,
+             bt.amount_minor as minor, bt.description, bt.beneficiary_raw as beneficiary,
+             exists (select 1 from finance_declarations fd
+                      where fd.bank_transaction_id = bt.id and fd.kind = 'SPREAD' and fd.voided_at is null) as spread
+        from bank_transactions bt
+       where bt.direction = 'DEBIT'
+         and to_char(bt.value_date at time zone 'Asia/Riyadh', 'YYYY-MM') in (${list})
+         and (bt.category::text = 'GOVERNMENT'
+              or exists (select 1 from finance_declarations fd
+                          where fd.bank_transaction_id = bt.id and fd.kind = 'SPREAD' and fd.voided_at is null))`),
   ]);
+  const toRow = (r: { month: string; category: string; direction: string; minor: string }): BankMonthRow[] =>
+    r.direction === "DEBIT" || r.direction === "CREDIT" ? [{ month: r.month, category: r.category, direction: r.direction, minor: Number(r.minor) }] : [];
+  const skip = oneOffs.rows
+    .filter((r) => r.spread || isZatcaPayment(r.description, r.beneficiary))
+    .flatMap((r) => toRow({ ...r, direction: "DEBIT" }));
   return {
-    rows: rows.rows.flatMap((r) => (r.direction === "DEBIT" || r.direction === "CREDIT" ? [{ month: r.month, category: r.category, direction: r.direction, minor: Number(r.minor) } satisfies BankMonthRow] : [])),
+    rows: withoutOneOffs(rows.rows.flatMap(toRow), skip),
     lastBankDay: last.rows[0]?.day ?? null,
     payrollViaOwner: viaOwner.rows.map((r) => ({ month: r.month, minor: Number(r.minor) })),
   };

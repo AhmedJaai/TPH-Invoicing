@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bankOverAdvice, compareCardTakings, summariseCash, type BankBatchDay, type CardPayment } from "./takings";
+import { bankOverAdvice, compareCardTakings, possibleCashDeposit, summariseCash, type BankBatchDay, type CardPayment } from "./takings";
 
 /** لحظةٌ بتوقيت الرياض. */
 const at = (day: string, time: string) => Date.parse(`${day}T${time}:00+03:00`);
@@ -235,5 +235,19 @@ describe("أين ذهب نقدُ فودكس — ما صُرف من الصندو�
   it("صُرف أكثرُ ممّا بقي (أُضيف للصندوق من خارجه) — لا يُقال سالباً", () => {
     const [m] = summariseCash([{ month: "2026-11", cashMinor: 10_000, staffDrinksMinor: 0, otherMinor: 0, tillVarianceMinor: null, bankOtherCreditsMinor: 0, typedForVatMinor: null, tillSpentMinor: 15_000 }]);
     expect(m.untracedMinor).toBe(0);
+  });
+});
+
+describe("possibleCashDeposit — ما يُطرح من «لم يُودَع» (F7)", () => {
+  it("ثمنُ بيعٍ وردُّ مورّدٍ وتحويلٌ داخليّ ليست نقدَ صندوق", () => {
+    expect(possibleCashDeposit("OTHER_SALES", "حوالة واردة · شراء بضاعة")).toBe(false);
+    expect(possibleCashDeposit("SUPPLIER", "استرداد")).toBe(false);
+    expect(possibleCashDeposit("INTERNAL", null)).toBe(false);
+  });
+  it("الإيداعُ النقديّ والصرّافُ يُطرحان أيّاً كان بابه، وما لا يُعرف أصلُه يُطرح", () => {
+    expect(possibleCashDeposit("INTERNAL", "ايداع نقدي")).toBe(true);
+    expect(possibleCashDeposit("OTHER_SALES", "CASH DEPOSIT ATM 0412")).toBe(true);
+    expect(possibleCashDeposit("PERSONAL", "حوالة من أحمد")).toBe(true);
+    expect(possibleCashDeposit("UNKNOWN", null, null)).toBe(true);
   });
 });

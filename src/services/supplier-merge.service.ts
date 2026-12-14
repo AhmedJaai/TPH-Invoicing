@@ -23,6 +23,7 @@ import { sql } from "drizzle-orm";
 import { db } from "@/db";
 import { recordAudit } from "@/lib/audit";
 import { formatMonth } from "@/lib/riyadh-time";
+import { formatRiyalsDisplay } from "@/lib/money";
 import { supplierMerges } from "@/db/schema";
 import {
   deleteBlockers, duplicateHints, mergeConflicts, mergedBalance, MERGE_TABLES,
@@ -103,7 +104,7 @@ export async function previewMerge(sourceId: string, targetId: string, conn: Con
       : target.merged_into_id ? "المورّد الهدف دُمج في غيره. ادمج في الباقي منهما."
         : null;
 
-  const [ids, months, sb, tb, dup] = await Promise.all([
+  const [ids, months, sb, tb, dup, clashes] = await Promise.all([
     idsPointingTo(conn, sourceId),
     monthsOf(conn, sourceId),
     balanceOf(conn, sourceId),
@@ -117,7 +118,23 @@ export async function previewMerge(sourceId: string, targetId: string, conn: Con
         (select count(*)::int from supplier_item_aliases a where a.supplier_id = ${sourceId}
           and exists (select 1 from supplier_item_aliases b where b.supplier_id = ${targetId} and b.alias_normalized = a.alias_normalized)) as item_aliases
     `),
+    /*
+      رقمُ فاتورةٍ واحد عند المورّدَين: الفهرسُ الفريد (المورّد، الرقم) يرفض النقل فيسقط الدمجُ برسالة
+      «حدّث الصفحة» (F9). فيُسمّى قبل أن يُحاوَل — وغالباً هي الفاتورةُ نفسها سُجّلت مرّتين.
+    */
+    conn.execute<{ number: string; source_total: number; target_total: number }>(sql`
+      select a.invoice_number as number, a.total_minor as source_total, b.total_minor as target_total
+        from invoices a
+        join invoices b on b.supplier_id = ${targetId} and b.invoice_number = a.invoice_number
+       where a.supplier_id = ${sourceId}
+       order by a.invoice_number
+       limit 20
+    `),
   ]);
+  const clashRefusal = clashes.rows.length === 0 ? null
+    : `رقم الفاتورة نفسه عند المورّدَين، فلا تنتقل فواتير ${source.name_ar} قبل أن يُحسم: `
+      + clashes.rows.map((c) => `فاتورة ${c.number}: ${formatRiyalsDisplay(Number(c.source_total))} عند ${source.name_ar}، و${formatRiyalsDisplay(Number(c.target_total))} عند ${target.name_ar}`).join(" · ")
+      + ". إن كانت الفاتورة نفسها فادمجها من صفحتها أو احذف المكرَّرة، وإلا فصحّح رقمها.";
   const closed = [...await closedMonthsAmong(conn, months)].sort();
   const { conflicts, copy } = mergeConflicts(
     { vatNumber: source.vat_number, iban: source.iban },
@@ -135,7 +152,7 @@ export async function previewMerge(sourceId: string, targetId: string, conn: Con
     copies: copy,
     balance: { source: sb?.owedMinor ?? 0, target: tb?.owedMinor ?? 0, after: after.owedMinor, creditAfter: after.creditLeftMinor },
     closedMonths: closed,
-    refused,
+    refused: refused ?? clashRefusal,
   };
 }
 

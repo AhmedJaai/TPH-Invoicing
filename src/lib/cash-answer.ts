@@ -81,7 +81,11 @@ export function buildCashAnswer(input: CashAnswerInput): CashAnswer {
     if (d.day > horizon) continue;
     for (const c of d.items.filter(money)) {
       if (d.day >= input.today) add(d.day, c);
-      else if (c.kind === "RECURRING") skippedPast.push(c);
+      /*
+        متكرّرٌ مضى يومُه: إن وقع بعد آخر كشف فليس في الرصيد بعدُ ولم يُسجَّل دفعُه — يُطرح الآن (F5).
+        وما يومُه قبل الكشف: إن خرج ففي الرصيد، فلا يُطرح ويُذكر.
+      */
+      else if (c.kind === "RECURRING" && !(input.balanceAsOf !== null && d.day > input.balanceAsOf)) skippedPast.push(c);
       else now.push(c);
     }
   }

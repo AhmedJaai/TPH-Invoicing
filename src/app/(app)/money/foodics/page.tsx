@@ -109,7 +109,7 @@ export default async function FoodicsBankPage() {
           label={cashMonth ? `نقد لم يدخل البنك: ${formatMonth(cashMonth.month)}` : "النقد"}
           value={cashMonth ? <Money minor={cashMonth.notBankedMinor} /> : <span className="text-xl text-muted">غير معروف</span>}
           sub={cashMonth
-            ? <><T s="سجّل فودكس مقبوضات نقدية بقيمة {0}{1} وهي مبيعات تخضع للضريبة." a={[<Money key="0" minor={cashMonth.cashMinor} />, cashMonth.bankOtherCreditsMinor === 0 ? "، ولا يوجد في الكشف إيداع من خارج الشبكة." : <Fragment key="1"><T s="، ودخل البنك من خارج الشبكة {0}." a={[<Money key="0" minor={cashMonth.bankOtherCreditsMinor} />]} /></Fragment>]} /></>
+            ? <><T s="سجّل فودكس مقبوضات نقدية بقيمة {0}{1} وهي مبيعات تخضع للضريبة." a={[<Money key="0" minor={cashMonth.cashMinor} />, cashMonth.bankOtherCreditsMinor === 0 ? "، ولا يوجد في الكشف ما قد يكون إيداعاً له." : <Fragment key="1"><T s="، ودخل البنك ما قد يكون إيداعاً له {0} (لا تُحسب منه مبيعاتٌ خارج فودكس ولا ردودُ مورّدين)." a={[<Money key="0" minor={cashMonth.bankOtherCreditsMinor} />]} /></Fragment>]} /></>
             : undefined}
           href="#cash"
         />
@@ -295,7 +295,7 @@ export default async function FoodicsBankPage() {
         id="cash"
         title="النقد شهراً بشهر"
         icon={Banknote}
-        hint="لا يمكن مقابلة النقد يوماً بيوم لأن الإيداع الواحد يجمع عدة أيام. لذلك يعرض الجدول ما سجّله فودكس نقداً، بجانب ما دخل البنك من خارج الشبكة، وما كتبته في الإقرار."
+        hint="لا يمكن مقابلة النقد يوماً بيوم لأن الإيداع الواحد يجمع عدة أيام. لذلك يعرض الجدول ما سجّله فودكس نقداً، بجانب ما دخل البنك ويمكن أن يكون إيداعاً له، وما كتبته في الإقرار."
       >
         <DataTable<CashMonth>
           rows={t.cash}
@@ -303,7 +303,7 @@ export default async function FoodicsBankPage() {
           columns={[
             { key: "month", header: "الشهر", primary: true, cell: (m) => <span className="font-bold">{formatMonth(m.month)}</span> },
             { key: "cash", header: "النقد المسجّل في فودكس", numeric: true, cell: (m) => <Money minor={m.cashMinor} /> },
-            { key: "bank", header: "دخل البنك من خارج الشبكة", numeric: true, cell: (m) => (m.bankOtherCreditsMinor === 0 ? <span className="text-muted">لا شيء</span> : <Money minor={m.bankOtherCreditsMinor} />) },
+            { key: "bank", header: "ما قد يكون إيداعاً له", numeric: true, cell: (m) => (m.bankOtherCreditsMinor === 0 ? <span className="text-muted">لا شيء</span> : <Money minor={m.bankOtherCreditsMinor} />) },
             /* «أين ذهب النقد؟» (110): ما قُيّد صرفُه من الصندوق، وما بقي بلا أثر — لا يُقال «صُرف» ما لم يُقيَّد */
             { key: "spent", header: "صُرف من الصندوق", numeric: true, cell: (m) => (m.tillSpentMinor === 0 ? <span className="text-muted">لم يُقيَّد شيء</span> : <Money minor={m.tillSpentMinor} />) },
             { key: "untraced", header: "بلا أثر معروف", numeric: true, cell: (m) => (m.untracedMinor === 0 ? <span className="text-muted">لا شيء</span> : <span className="text-warn"><Money minor={m.untracedMinor} /></span>) },

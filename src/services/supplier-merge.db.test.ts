@@ -89,6 +89,23 @@ describe("دمج مورّد في آخر (supplier:merge)", () => {
       expect(i.s).toBe(a);
     }));
 
+  it("رقمُ فاتورةٍ واحد عند المورّدَين يُسمّى رفضاً، ولا تنتقل فاتورة (F9)", () =>
+    withRollback(async (tx) => {
+      const actor = await owner(tx);
+      const a = await makeSupplier(tx);
+      const b = await makeSupplier(tx);
+      const ia = await makeInvoice(tx, a, 115_00, "2099-05-05");
+      const ib = await makeInvoice(tx, b, 230_00, "2099-05-06");
+      await tx.update(invoices).set({ invoiceNumber: "00346" }).where(eq(invoices.id, ia));
+      await tx.update(invoices).set({ invoiceNumber: "00346" }).where(eq(invoices.id, ib));
+      const p = await previewMerge(a, b, tx);
+      expect(p.refused).toContain("فاتورة 00346");
+      const e = await caught(mergeSuppliers(a, b, actor, tx));
+      expect(e).toBeInstanceOf(SupplierMergeRefused);
+      const [i] = await tx.select({ s: invoices.supplierId }).from(invoices).where(eq(invoices.id, ia));
+      expect(i.s).toBe(a);
+    }));
+
   it("رقمان ضريبيّان مختلفان يُقالان تعارضاً", () =>
     withRollback(async (tx) => {
       const a = await makeSupplier(tx);

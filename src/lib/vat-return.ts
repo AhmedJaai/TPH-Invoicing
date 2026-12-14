@@ -76,6 +76,28 @@ export function previousQuarter(p: VatQuarter): VatQuarter {
   return p.quarter === 1 ? { kind: "quarter", year: p.year - 1, quarter: 4 } : { kind: "quarter", year: p.year, quarter: (p.quarter - 1) as 1 | 2 | 3 };
 }
 
+/**
+ * كلُّ ربعٍ انقضى فيه بيانات ولم يُسجَّل تقديمُه — الأقدمُ أوّلاً.
+ *
+ * كان التذكيرُ يسأل عن الربع السابق وحده، فربعٌ لم يُقدَّم يختفي حين يبدأ
+ * الذي بعده — متأخّراً شهرين — ويحلّ غيرُه محلّه، وتسقط دفعتُه من توقّع
+ * النقد معه (مراجعة ١٤ ديسمبر ٢٠٢٦، F4).
+ */
+export function unfiledPastQuarters(
+  withData: readonly string[],
+  filed: ReadonlySet<string>,
+  current: VatQuarter,
+): VatQuarter[] {
+  const now = periodKey(current);
+  return [...new Set(withData)]
+    .filter((k) => k < now && !filed.has(k))
+    .sort()
+    .flatMap((k) => {
+      const p = parseVatPeriod(k);
+      return p?.kind === "quarter" ? [p] : [];
+    });
+}
+
 /** الربعُ التالي لربع. */
 export function nextQuarter(p: VatQuarter): VatQuarter {
   return p.quarter === 4 ? { kind: "quarter", year: p.year + 1, quarter: 1 } : { kind: "quarter", year: p.year, quarter: (p.quarter + 1) as 2 | 3 | 4 };

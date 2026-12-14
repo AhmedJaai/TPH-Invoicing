@@ -571,17 +571,24 @@ describe("كشف المورّد يخالف دفترنا", () => {
 describe("موعد إقرار الضريبة", () => {
   const due = { periodKey: "2026-Q3", label: "الربع الثالث 2026", deadline: "2026-10-31" };
   it("يظهر بموعده ورابط صفحته حتى يسجّل تقديمه", () => {
-    const [item] = buildAttention({ ...quiet, vatReturnDue: { ...due, daysLeft: 24 } }).filter((i) => i.id === "vat-return-due");
+    const [item] = buildAttention({ ...quiet, vatReturnsDue: [{ ...due, daysLeft: 24 }] }).filter((i) => i.id === "vat-return-due");
     expect(item).toMatchObject({ area: "VAT", severity: "MEDIUM", href: "/close/vat?period=2026-Q3" });
     expect(item.impact.amountMinor).toBeNull();
   });
   it("يشتدّ قبل الموعد بعشرة أيّام وبعد فواته", () => {
-    const sev = (daysLeft: number) => buildAttention({ ...quiet, vatReturnDue: { ...due, daysLeft } }).find((i) => i.id === "vat-return-due")?.severity;
+    const sev = (daysLeft: number) => buildAttention({ ...quiet, vatReturnsDue: [{ ...due, daysLeft }] }).find((i) => i.id === "vat-return-due")?.severity;
     expect(sev(10)).toBe("HIGH");
     expect(sev(-3)).toBe("HIGH");
   });
+  it("ربعان لم يُقدَّما: الأقدمُ يقود والآخرُ يُسمّى ولا يسقط (F4)", () => {
+    const fourth = { periodKey: "2026-Q4", label: "الربع الرابع 2026", deadline: "2027-01-31", daysLeft: 20 };
+    const item = buildAttention({ ...quiet, vatReturnsDue: [{ ...due, daysLeft: -62 }, fourth] }).find((i) => i.id === "vat-return-due")!;
+    expect(item).toMatchObject({ severity: "HIGH", href: "/close/vat?period=2026-Q3", count: 2 });
+    expect(item.title).toContain("الربع الثالث 2026");
+    expect(item.detail).toContain("الربع الرابع 2026");
+  });
   it("وما قدّم لا يظهر", () => {
-    expect(buildAttention({ ...quiet, vatReturnDue: null }).some((i) => i.id === "vat-return-due")).toBe(false);
+    expect(buildAttention({ ...quiet, vatReturnsDue: [] }).some((i) => i.id === "vat-return-due")).toBe(false);
   });
 });
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  computeVatReturn, filingDeadline, isIncluded, monthsBefore, nextQuarter, parseVatPeriod, periodBounds, periodKey, periodMonths,
+  computeVatReturn, filingDeadline, unfiledPastQuarters, isIncluded, monthsBefore, nextQuarter, parseVatPeriod, periodBounds, periodKey, periodMonths,
   invoiceIncluded, previousQuarter, quarterOfMonth, txBlocked, txCaution, txVat, untypedFoodicsCash, vatDay, settlementTail, SETTLEMENT_TAIL_DAYS, type VatInvoice, type VatTx,
 } from "./vat-return";
 import { vatInsideGross, vatOnNet } from "./vat";
@@ -318,5 +318,19 @@ describe("ذيلُ الكشف بعد نهاية الفترة", () => {
   });
   it("ونهايةُ السنة: ٣١ ديسمبر يلزمه كشفٌ يبلغ ٤ يناير", () => {
     expect(settlementTail(stmt("2026-12-31"), "2026-12-31", "2027-01-20")?.requiredTo).toBe("2027-01-04");
+  });
+});
+
+describe("unfiledPastQuarters — كلُّ ربعٍ لم يُقدَّم يبقى حتى يُسجَّل (F4)", () => {
+  const Q4 = { kind: "quarter", year: 2026, quarter: 4 } as const;
+  const Q1 = { kind: "quarter", year: 2027, quarter: 1 } as const;
+  it("الثالثُ لم يُقدَّم فلا يختفي حين يبدأ ربعٌ جديد", () => {
+    expect(unfiledPastQuarters(["2026-Q2", "2026-Q3", "2026-Q4"], new Set(["2026-Q2"]), Q4).map(periodKey)).toEqual(["2026-Q3"]);
+    expect(unfiledPastQuarters(["2026-Q3", "2026-Q2", "2026-Q4", "2026-Q3"], new Set(["2026-Q2"]), Q1).map(periodKey)).toEqual(["2026-Q3", "2026-Q4"]);
+  });
+  it("الجاري والمقدَّم وما لا بيانات فيه لا يُذكر", () => {
+    expect(unfiledPastQuarters(["2026-Q4"], new Set(), Q4)).toEqual([]);
+    expect(unfiledPastQuarters([], new Set(), Q1)).toEqual([]);
+    expect(unfiledPastQuarters(["2026-Q3"], new Set(["2026-Q3"]), Q1)).toEqual([]);
   });
 });

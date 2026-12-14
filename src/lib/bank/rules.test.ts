@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { findRule, ruleMatches, suggestCategory, type BankRule } from "./rules";
+import { findRule, isZatcaPayment, ruleMatches, suggestCategory, type BankRule } from "./rules";
 import { normalizeName } from "@/lib/suppliers-seed";
 
 const rule = (pattern: string, category: BankRule["category"], id = pattern): BankRule => ({
@@ -83,5 +83,14 @@ describe("اقتراحات من كشف الأهلي الفعلي", () => {
 
   it("اسم مورّد عادي لا يُخمَّن له تصنيف", () => {
     expect(suggestCategory("شركة انس غالب حمزه خاشقجي التجارية")).toBe("UNKNOWN");
+  });
+});
+
+describe("isZatcaPayment (F6)", () => {
+  it("هيئةُ الزكاة والضريبة بالعربيّة والإنجليزيّة — والتأمينات والبلديّة ليستا منها", () => {
+    expect(isZatcaPayment("سداد فاتورة · ZAKAT, TAX AND CUSTOMS AUTHORITY")).toBe(true);
+    expect(isZatcaPayment(null, "هيئة الزكاة والضريبة والجمارك")).toBe(true);
+    expect(isZatcaPayment("GOSI · التأمينات الاجتماعية")).toBe(false);
+    expect(isZatcaPayment("امانه محافظة جدة", undefined)).toBe(false);
   });
 });

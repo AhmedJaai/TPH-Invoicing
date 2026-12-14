@@ -21,8 +21,8 @@ import { loadCashPosition } from "./briefing.service";
 import { loadHoldOverrides } from "./payment-hold.service";
 import { loadPayableInvoices } from "./payment-run.service";
 import { loadSupplierBalances } from "./supplier-balance.service";
-import { filingDeadline, periodKey, previousQuarter, quarterLabel, quarterOfMonth, type VatQuarter } from "@/lib/vat-return";
-import { loadVatReturn } from "./vat-return.service";
+import { filingDeadline, periodKey, quarterLabel, quarterOfMonth, type VatQuarter } from "@/lib/vat-return";
+import { loadUnfiledPastQuarters, loadVatReturn } from "./vat-return.service";
 import { loadCashFloor } from "./app-settings.service";
 import { loadDeclarations } from "./profit.service";
 import { buildCommitments, type Commitments } from "@/lib/commitments";
@@ -146,11 +146,15 @@ async function vatDueFor(quarter: VatQuarter, accruing: boolean): Promise<VatDue
   };
 }
 
-/** الربعُ المنقضي إن لم يُقدَّم، والربعُ الجاري «حتى اليوم». */
+/**
+ * كلُّ ربعٍ منقضٍ لم يُقدَّم (`loadUnfiledPastQuarters` — الذي يقرؤه التذكيرُ نفسُه)، والربعُ
+ * الجاري «حتى اليوم». كان الربعُ السابقُ وحده، فدفعةُ ربعٍ فات موعدُه تسقط من التوقّع (F4).
+ */
 export async function loadVatDues(): Promise<VatDue[]> {
   const current = quarterOfMonth(currentMonthRiyadh());
-  const [previous, running] = await Promise.all([vatDueFor(previousQuarter(current), false), vatDueFor(current, true)]);
-  return [previous, running].flatMap((v) => (v ? [v] : []));
+  const past = await loadUnfiledPastQuarters();
+  const dues = await Promise.all([...past.map((q) => vatDueFor(q, false)), vatDueFor(current, true)]);
+  return dues.flatMap((v) => (v ? [v] : []));
 }
 
 /** وقائعُ الإسقاط كما حُمّلت — يبني منها تقويمُ الالتزامات يوماً بيوم، بلا تحميلٍ ثانٍ. */

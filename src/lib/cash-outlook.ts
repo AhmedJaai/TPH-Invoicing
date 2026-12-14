@@ -187,7 +187,7 @@ export function buildCashOutlook(input: OutlookInput): CashOutlook {
         href: `/payments?supplier=${encodeURIComponent(s.supplierId)}`,
       }));
 
-  const recurringLines = (month: string, filter: (day: number | null) => boolean): OutflowLine[] =>
+  const recurringLines = (month: string, filter: (day: number | null) => boolean, note?: string): OutflowLine[] =>
     input.recurring
       /* ما دُفع هذا الشهر خرج من الرصيد فعلاً — إسقاطُه ثانيةً يُنقص النقدَ مرّتين */
       .filter((r) => !(month === thisMonth && input.paidThisMonth?.has(r.id)))
@@ -196,11 +196,20 @@ export function buildCashOutlook(input: OutlookInput): CashOutlook {
       .map(({ r, o }) => ({
         id: `rec:${r.id}:${month}`,
         label: r.label,
-        sub: o.day ? `يوم ${o.day}` : "اليوم غير محدّد",
+        sub: [o.day ? `يوم ${o.day}` : "اليوم غير محدّد", note].filter(Boolean).join(" · "),
         amountMinor: r.amountMinor,
         kind: "RECURRING" as const,
         href: "/settings#recurring",
       }));
+
+  /*
+    ما فات يومُه هذا الشهر بعد آخر كشف ولم يُسجَّل دفعُه ليس في الرصيد بعدُ (الرصيدُ ختاميُّ
+    الكشف) — فإسقاطُه «لأنّ يومه مضى» يجعل التوقّعَ أعلى من الحقيقة كلّما تأخّر الكشف (F5).
+    فيُخصم في «متأخّر الآن». وما يومُه قبل الكشف أو يومَه: إن خرج ففي الرصيد، وإلّا لم يُدفع.
+  */
+  const afterStatement = (day: number | null) =>
+    day !== null && day < todayDay && input.balanceAsOf !== null
+    && `${thisMonth}-${String(day).padStart(2, "0")}` > input.balanceAsOf;
 
   /* ما أُسقط من «بقيّة الشهر» لأنّه دُفع — يُسمّى بمبلغه، فلا يرتفع «يبقى بعدها» بلا تفسير */
   const settled = input.recurring
@@ -250,7 +259,10 @@ export function buildCashOutlook(input: OutlookInput): CashOutlook {
       title: "متأخر الآن",
       when: `دفعة ${formatMonth(input.runMonth)} التي كان موعدها أول ${formatMonth(thisMonth)}`,
       tone: "danger",
-      lines: [...supplierLines(input.overdueRun, "run"), ...payrollIn((m) => m < thisMonth), ...vatIn((m) => m < thisMonth)],
+      lines: [
+        ...supplierLines(input.overdueRun, "run"), ...payrollIn((m) => m < thisMonth), ...vatIn((m) => m < thisMonth),
+        ...recurringLines(thisMonth, afterStatement, "مضى يومه بعد آخر كشف ولم يُسجَّل دفعه"),
+      ],
     },
     {
       id: "rest",

@@ -8,7 +8,7 @@ import { db } from "@/db";
 import { bankTransactions, suppliers } from "@/db/schema";
 import { formatRiyalsDisplay } from "./money";
 import type { AttentionEvidence, AttentionFacts } from "./attention";
-import { currentMonthRiyadh, daysSinceRiyadh, formatDay, isoDay } from "./riyadh-time";
+import { daysSinceRiyadh, formatDay, isoDay } from "./riyadh-time";
 import { findReversals, reversalKey } from "./bank/reversal";
 import { analyzeCoverage } from "./bank/coverage";
 import { checkBalance } from "./bank/balance-equation";
@@ -19,6 +19,7 @@ import { detectAnomalies } from "./bank/lifecycle";
 import { pendingDecision } from "./bank/pending";
 import { needsContractSql } from "./supplier-policy-rules";
 import { loadOverdueBalances } from "@/services/supplier-balance.service";
+import { loadUnfiledPastQuarters } from "@/services/vat-return.service";
 import { DAY, TIME, countNoun, countNounGen } from "./arabic";
 import { invoiceHref } from "./invoice-profile";
 import { loadMissingStatementSuppliers, loadUnbackedPayments } from "@/services/supplier-followups.service";
@@ -37,7 +38,7 @@ const PRICE_RISE_RECENT_DAYS = 120;
 import { loadPriceLines } from "@/services/price-watch.service";
 import { loadLineReview, type QtySuspectRow } from "@/services/line-review.service";
 import { todayInRiyadh } from "./riyadh-time";
-import { SETTLEMENT_TAIL_DAYS, filingDeadline, periodBounds, periodKey, previousQuarter, quarterLabel, quarterOfMonth } from "./vat-return";
+import { SETTLEMENT_TAIL_DAYS, filingDeadline, periodKey, quarterLabel, quarterOfMonth } from "./vat-return";
 
 interface Row {
   [key: string]: unknown;
@@ -110,7 +111,7 @@ export async function gatherAttentionFacts(): Promise<AttentionFacts> {
      limit 20
   `),
     loadSettlementComparisons(),
-    vatReturnDue(),
+    vatReturnsDue(),
     latestStatementMissing(),
     latestStatementGaps(),
     db.execute<{ m: string }>(sql`
@@ -629,7 +630,7 @@ export async function gatherAttentionFacts(): Promise<AttentionFacts> {
     bankBalanceDifferenceMinor: balance.differenceMinor,
     bankLastDay,
     bankStaleDays,
-    vatReturnDue: vatDue,
+    vatReturnsDue: vatDue,
     customerRefundsUnchosen: customerRefunds,
     openBlockers: Number(counts?.open_blockers ?? 0),
     pendingDocuments: Number(counts?.pending_docs ?? 0),
@@ -796,17 +797,9 @@ async function unchosenCustomerRefunds(): Promise<NonNullable<AttentionFacts["cu
 }
 
 /** إقرارُ الربع المنقضي إن لم يُسجَّل تقديمُه وفي الربع حركةُ بنك — وإلّا `null`. */
-async function vatReturnDue(): Promise<AttentionFacts["vatReturnDue"]> {
-  const due = previousQuarter(quarterOfMonth(currentMonthRiyadh()));
-  const key = periodKey(due);
-  const { from, until } = periodBounds(due);
-  const [row] = (await db.execute<{ filed: boolean; has_data: boolean }>(sql`
-    select exists (select 1 from vat_filings where period_key = ${key} and voided_at is null) as filed,
-           exists (select 1 from bank_transactions bt
-                    where (bt.value_date at time zone 'Asia/Riyadh')::date >= ${from}::date
-                      and (bt.value_date at time zone 'Asia/Riyadh')::date < ${until}::date) as has_data
-  `)).rows;
-  if (!row || row.filed || !row.has_data) return null;
-  const deadline = filingDeadline(due);
-  return { periodKey: key, label: quarterLabel(due), deadline, daysLeft: -daysSinceRiyadh(deadline) };
+async function vatReturnsDue(): Promise<NonNullable<AttentionFacts["vatReturnsDue"]>> {
+  return (await loadUnfiledPastQuarters()).map((due) => {
+    const deadline = filingDeadline(due);
+    return { periodKey: periodKey(due), label: quarterLabel(due), deadline, daysLeft: -daysSinceRiyadh(deadline) };
+  });
 }

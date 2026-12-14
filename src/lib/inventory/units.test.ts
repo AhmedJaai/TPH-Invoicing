@@ -164,3 +164,12 @@ describe("يعدّ بالوحدة التي يوزن بها", () => {
     expect(toCanonical(decimalToMilli("5200")!, "G")).toBe(5_200_000);
   });
 });
+
+describe("كمّيّةُ هدرٍ يكتبها موظّفٌ من رابطه (F8)", () => {
+  it("«0,5» نصفٌ لا خمسة، و«٠٫٥» كذلك، و«5,200» تُسأل", () => {
+    expect(decimalToMilli("0,5")).toBe(500);
+    expect(decimalToMilli("٠٫٥")).toBe(500);
+    expect(isAmbiguousThousands("5,200")).toBe(true);
+    expect(isAmbiguousThousands("٥٫٢")).toBe(false);
+  });
+});

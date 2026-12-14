@@ -11,7 +11,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { readJson } from "@/lib/request-body";
 import { Day } from "@/lib/payroll/request";
-import { parseQuantityMilli } from "@/lib/sales/values";
+import { ambiguousThousandsMessage, decimalToMilli, isAmbiguousThousands } from "@/lib/inventory/units";
 import { failWith } from "@/services/guard";
 import { consume } from "@/services/rate-limit.service";
 import { resolveCheckinToken } from "@/services/payroll.service";
@@ -44,7 +44,12 @@ export async function POST(request: Request) {
     }
     const r = b.request;
     if (r.kind === "WASTE") {
-      const quantityMilli = parseQuantityMilli(r.quantity);
+      /*
+        خانةٌ يكتبها إنسان لا ملفُّ فودكس: «0,5» نصفٌ لا خمسة، و«5,200» تُسأل ولا تُخمَّن —
+        كما تقرؤها شاشةُ الهدر عند المالك (`/api/inventory/waste`، F8).
+      */
+      if (isAmbiguousThousands(r.quantity)) return NextResponse.json({ error: ambiguousThousandsMessage(r.quantity) }, { status: 400 });
+      const quantityMilli = decimalToMilli(r.quantity.trim());
       if (quantityMilli === null || quantityMilli <= 0) return NextResponse.json({ error: "اكتب الكمية رقماً، مثل 2 أو 0.5" }, { status: 400 });
       const id = await createRequest(employee.id, { kind: "WASTE", productId: r.productId, quantityMilli, unit: r.unit, wasteReason: r.wasteReason, note: r.note });
       return NextResponse.json({ ok: true, id });

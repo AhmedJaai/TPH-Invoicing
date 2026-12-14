@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { sql } from "drizzle-orm";
 import { withRollback } from "@/test/db";
-import { isolateProducts, latteSalesFile, makeActor, makeBranch, makeStockProduct } from "@/test/inventory";
+import { isolateProducts, latteSalesFile, makeActor, makeBranch, makeInvoicePurchase, makeStockProduct } from "@/test/inventory";
 import { finaliseCount, loadCountHeader, saveActualCounts, startCount } from "./inventory.service";
 import { importSalesFile } from "./sales-import.service";
 import { changesSinceFinalise } from "./inventory-staleness.service";
@@ -26,5 +26,26 @@ describe("الجرد المقفل يقول إن تغيّر ما تحته", () =>
 
       const stale = await changesSinceFinalise((await loadCountHeader(countId, tx))!, tx);
       expect(stale.map((r) => r.label)).toEqual(["استُورد بعد الإقفال ملف مبيعات لأيامه"]);
+    }));
+
+  it("فاتورةٌ من أسبوعه عُدّلت بعد الإقفال تقال — من سجلّ التدقيق (F10)", () =>
+    withRollback(async (tx) => {
+      const actorId = await makeActor(tx);
+      const branch = await makeBranch(tx);
+      const milk = await makeStockProduct(tx, "حليب", "ML", "DAIRY");
+      await isolateProducts(tx, [milk]);
+      const lineId = await makeInvoicePurchase(tx, milk, "2099-06-08", 50_00, null);
+      const { countId } = await startCount({ periodStart: "2099-06-07", periodEnd: "2099-06-13", branchId: branch.id, actorId }, tx);
+      await saveActualCounts(countId, [{ productId: milk, actualMilli: toCanonical(1_000, "ML") }], actorId, tx);
+      await finaliseCount(countId, actorId, tx);
+      expect(await changesSinceFinalise((await loadCountHeader(countId, tx))!, tx)).toEqual([]);
+
+      /* تصحيحُ بندٍ بعد الإقفال — وقتُه بعد الإقفال كما يقع في الإنتاج */
+      await tx.execute(sql`
+        insert into audit_logs (id, actor_id, action, entity_type, entity_id, at)
+        select 'al-' || md5(random()::text), ${actorId}, 'INVOICE_LINE_CORRECTED', 'invoice', il.invoice_id, now() + interval '1 hour'
+          from invoice_lines il where il.id = ${lineId}`);
+      const stale = await changesSinceFinalise((await loadCountHeader(countId, tx))!, tx);
+      expect(stale.map((r) => r.label)).toEqual(["عُدّلت بعد الإقفال فاتورة شراء لأسبوعه"]);
     }));
 });

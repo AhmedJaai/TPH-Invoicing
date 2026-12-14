@@ -9,6 +9,7 @@ import { useRouter } from "next/navigation";
 import { CheckCircle2, Clock3, MessageSquareText, Repeat2, Trash2, XCircle } from "lucide-react";
 import { postJson } from "@/lib/http-client";
 import { isoDay } from "@/lib/riyadh-time";
+import { toLatinDigits } from "@/lib/inventory/units";
 import { ReadySubmit } from "@/components/ui-client";
 import { MessagePanel, type MyMessageView } from "./message-panel";
 import type { TeamRequestKind, TeamRequestStatus } from "@/db/schema";
@@ -172,12 +173,14 @@ function WasteForm({ token, stock }: { token: string; stock: readonly StockOptio
   const [note, setNote] = useState("");
   const { busy, error, sent, create } = useCreate(token);
   const product = stock.find((p) => p.id === productId);
-  const ready = Boolean(product && /^\d+([.,٫]\d+)?$/.test(qty.trim()) && Number(qty.replace(/[,٫]/, ".")) > 0);
+  /* لوحةُ الجوّال العربيّة تكتب «٠٫٥» — تُقرأ كما تُقرأ «0.5» (F8) */
+  const typed = toLatinDigits(qty.trim());
+  const ready = Boolean(product && /^\d+([.,]\d+)?$/.test(typed) && Number(typed.replace(",", ".")) > 0);
   if (stock.length === 0) return <p className="rounded-2xl border border-dashed border-line px-4 py-6 text-center text-sm text-muted">لا أصناف في الجرد بعد.</p>;
   return (
     <form className="space-y-3 rounded-2xl border border-line bg-raised p-4" onSubmit={async (e) => {
       e.preventDefault();
-      if (ready && product && await create({ kind: "WASTE", productId, quantity: qty.replace(/[,٫]/, "."), unit: product.unit, wasteReason: reason, note })) { setQty(""); setNote(""); }
+      if (ready && product && await create({ kind: "WASTE", productId, quantity: typed, unit: product.unit, wasteReason: reason, note })) { setQty(""); setNote(""); }
     }}>
       <h2 className="text-base font-bold">تالف أو ضائع</h2>
       <label className={lbl}>الصنف
