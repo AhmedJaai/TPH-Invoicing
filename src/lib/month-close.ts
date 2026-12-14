@@ -443,14 +443,27 @@ function contradicted(p: BalancePeriod): boolean {
     .status === "UNEXPLAINED";
 }
 
+/**
+ * تُسقَط الفترةُ التي تنقضها حركاتُها **إن غطّت أيّامَها فترةٌ سليمةٌ للحساب نفسه** فقط.
+ *
+ * فالمعادلةُ تفرّق بين قراءتين للمدّة نفسها (ديسمبر ١–٣١ القديمة و١–١١). أمّا فترةٌ
+ * وحيدة لا تنغلق — حركةٌ محتجَزة للمراجعة، أو أُسقطت قبل إصلاح الآيبان — فتبقى:
+ * لو أُسقطت لصار «آخرُ رصيد» ختاميَّ شهرٍ سابق، ولصار افتتاحيُّ الشهر وختاميُّه
+ * من منتصفه.
+ */
+function withoutOverlapped<P extends BalancePeriod>(periods: readonly P[]): P[] {
+  return periods.filter((p) => !contradicted(p) || !periods.some((q) =>
+    q !== p && q.bankAccountId === p.bankAccountId && !contradicted(q)
+    && q.periodStart <= p.periodEnd && p.periodStart <= q.periodEnd));
+}
+
 const byLatest = (a: BalancePeriod, b: BalancePeriod) =>
-  Number(contradicted(a)) - Number(contradicted(b))
-  || b.periodEnd.localeCompare(a.periodEnd) || Number(b.reviewed) - Number(a.reviewed)
+  b.periodEnd.localeCompare(a.periodEnd) || Number(b.reviewed) - Number(a.reviewed)
   || a.periodStart.localeCompare(b.periodStart);
 
-/** الفترةُ التي يُؤخَذ منها «آخر رصيد»: ما لا تنقضه حركاتُه أوّلاً، ثمّ الأحدث، ثمّ ما راجعه إنسان. */
+/** الفترةُ التي يُؤخَذ منها «آخر رصيد»: الأحدث، ثمّ ما راجعه إنسان — بعد إسقاط ما نقضته حركاتُه وغطّته فترةٌ سليمة. */
 export function pickLatestBalance<P extends BalancePeriod>(periods: readonly P[]): P | null {
-  return [...periods].sort(byLatest)[0] ?? null;
+  return withoutOverlapped(periods).sort(byLatest)[0] ?? null;
 }
 
 /**
@@ -487,10 +500,10 @@ export function balancesByAccount(
     byAccount.set(p.bankAccountId, list);
   }
   const out = new Map<string, { openingMinor: number | null; closingMinor: number | null }>();
-  for (const [account, list] of byAccount) {
+  for (const [account, all] of byAccount) {
+    const list = withoutOverlapped(all);
     const first = [...list].sort((a, b) =>
-      Number(contradicted(a)) - Number(contradicted(b))
-      || a.periodStart.localeCompare(b.periodStart) || Number(b.reviewed) - Number(a.reviewed)
+      a.periodStart.localeCompare(b.periodStart) || Number(b.reviewed) - Number(a.reviewed)
       || b.periodEnd.localeCompare(a.periodEnd))[0];
     const last = [...list].sort(byLatest)[0];
     out.set(account, { openingMinor: first.openingMinor, closingMinor: last.closingMinor });
