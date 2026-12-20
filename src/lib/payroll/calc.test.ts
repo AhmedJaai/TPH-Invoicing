@@ -133,6 +133,37 @@ describe("payslip — كم لازم أحوّل", () => {
     /* من خرج قبل نوفمبر على حسابه القديم */
     expect(workedDays({ hiredOn: "2026-05-01", leftOn: "2026-08-28" }, "2026-08")).toEqual({ worked: 28, of: 31 });
   });
+  it("أوّلُ راتبٍ بدورة الصرف: باشر ١٢ ديسمبر ← حتى ٢٧، ١٦ يوماً = ١٬٦٠٠ من ٣٬٠٠٠، ثمّ يناير كاملاً", () => {
+    const e = { hiredOn: "2026-12-12", leftOn: null };
+    const days = workedDays(e, "2026-12");
+    expect(days).toEqual({ worked: 16, of: 30, range: { from: "2026-12-12", to: "2026-12-27" }, first: true });
+    expect(proratedSalary(300_000, days)).toBe(160_000);
+    expect(proratedSalary(300_000, workedDays(e, "2027-01"))).toBe(300_000);
+    /* قبل ديسمبر كما دُفع */
+    expect(workedDays({ hiredOn: "2026-11-30", leftOn: null }, "2026-11")).toEqual({ worked: 1, of: 30 });
+    expect(proratedSalary(300_000, workedDays({ hiredOn: "2026-11-30", leftOn: null }, "2026-12"))).toBe(300_000);
+  });
+  it("باشر بعد يوم الصرف: لا شيءَ في شهره، وأيّامُه في راتب الشهر التالي", () => {
+    const e = { hiredOn: "2027-01-30", leftOn: null };
+    expect(workedDays(e, "2027-01")).toMatchObject({ worked: 0 });
+    expect(proratedSalary(300_000, workedDays(e, "2027-01"))).toBe(0);
+    expect(workedDays(e, "2027-02")).toMatchObject({ worked: 29, range: { from: "2027-01-30", to: "2027-02-27" } });
+    expect(proratedSalary(300_000, workedDays(e, "2027-03"))).toBe(300_000);
+    /* لا يزيد أوّلُ راتبٍ على راتب الشهر */
+    expect(proratedSalary(300_000, workedDays({ hiredOn: "2026-12-29", leftOn: null }, "2027-01"))).toBe(300_000);
+  });
+  it("باشر وخرج: كلُّ يومٍ يُدفع مرّةً واحدة", () => {
+    const total = (hiredOn: string, leftOn: string, months: string[]) =>
+      months.reduce((s, m) => s + (workedDays({ hiredOn, leftOn }, m)?.worked ?? 0), 0);
+    /* مثلُ عدنان بعد القاعدة: ٤ إلى ٢٧ ثمّ ٢٨ إلى ٥ — ٣٠ و٣١ لا تتكرّران */
+    expect(total("2027-01-04", "2027-02-06", ["2027-01", "2027-02"])).toBe(33);
+    expect(total("2026-12-12", "2026-12-30", ["2026-12"])).toBe(18);
+    expect(total("2026-12-29", "2026-12-31", ["2026-12"])).toBe(2);
+    expect(total("2026-12-29", "2027-01-05", ["2026-12", "2027-01"])).toBe(7);
+    expect(total("2027-01-30", "2027-02-01", ["2027-01", "2027-02"])).toBe(2);
+    /* خرج في الشهر نفسه: آخرُ راتبٍ لا أوّلُه */
+    expect(workedDays({ hiredOn: "2026-12-12", leftOn: "2026-12-30" }, "2026-12")?.first).toBeUndefined();
+  });
   it("مكافأة نهاية الخدمة", () => {
     expect(endOfService(300_000, 365).fullMinor).toBe(150_000);
     expect(endOfService(300_000, 365).resignationMinor).toBe(0);

@@ -33,7 +33,7 @@ export default async function SlipPage({ params, searchParams }: { params: Promi
   if (!row) notFound();
   const s = row.slip;
   const lines: [string, string, boolean?][] = [
-    [row.employee.kind === "PART_TIME" ? "أجر الأسابيع" : s.days && s.days.worked !== s.days.of ? `${s.days.range ? `آخر راتب من ${formatDay(s.days.range.from)} إلى ${formatDay(s.days.range.to)}` : "الراتب"} (${s.days.worked} من ${s.days.of} يوماً)` : "الراتب الشهري", money(s.baseMinor)],
+    [row.employee.kind === "PART_TIME" ? "أجر الأسابيع" : s.days && s.days.worked !== s.days.of ? `${s.days.range ? `${s.days.first ? "أول راتب" : "آخر راتب"} من ${formatDay(s.days.range.from)} إلى ${formatDay(s.days.range.to)}` : "الراتب"} (${s.days.worked} من ${s.days.of} يوماً)` : "الراتب الشهري", money(s.baseMinor)],
     ...row.adjustments.filter((a) => a.kind === "BONUS" || a.kind === "OVERTIME" || a.kind === "ALLOWANCE").map((a): [string, string] => [`${ADJUSTMENT_LABEL[a.kind]}${a.note ? ` (${a.note})` : ""}`, `+ ${money(a.amountMinor)}`]),
     ...row.adjustments.filter((a) => a.kind === "DEDUCTION" || a.kind === "FINE" || a.kind === "LOAN_REPAYMENT").map((a): [string, string] => [`${ADJUSTMENT_LABEL[a.kind]}${a.note ? ` (${a.note})` : ""}`, `− ${money(a.amountMinor)}`]),
     ...(s.lateMinutes + s.earlyMinutes > 0 ? [[`أجر دقائق التأخير والانصراف (${countNoun(s.lateMinutes + s.earlyMinutes, MINUTE)})`, `− ${money(s.lateMinor)}`] as [string, string]] : []),

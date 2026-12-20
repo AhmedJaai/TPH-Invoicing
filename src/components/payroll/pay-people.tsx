@@ -98,7 +98,7 @@ function PersonRow({ r, status, month, monthLabel }: { r: PayrollRow; status: Pa
           </Link>
           <span className="block text-[11px] text-muted">
             {r.employee.kind === "PART_TIME" ? "جزئي" : r.employee.jobTitle ?? "دوام كامل"}
-            {s.days && s.days.worked !== s.days.of && <> · {s.days.range ? "آخر راتب " : ""}<span className="nums nums-count">{s.days.worked}</span> من <span className="nums nums-count">{s.days.of}</span> يوماً</>}
+            {s.days && s.days.worked !== s.days.of && <> · {s.days.range ? (s.days.first ? "أول راتب " : "آخر راتب ") : ""}<span className="nums nums-count">{s.days.worked}</span> من <span className="nums nums-count">{s.days.of}</span> يوماً</>}
           </span>
           {/* معادلةُ المستحقّ مكتوبة — كلُّ ما نقص بسببه، لا رقمٌ أحمر بلا تفسير */}
           <span className="mt-1.5 block text-[11px] leading-relaxed text-ink-soft">

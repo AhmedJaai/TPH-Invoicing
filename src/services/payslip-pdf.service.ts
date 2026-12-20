@@ -42,7 +42,7 @@ export async function buildSlipPdfInput(employeeId: string, month: string, today
 
   /* ── المستحقّات ── */
   const earnings: SlipLine[] = [{
-    label: !monthly ? `أجر الأسابيع (${row.weeks.length})` : e.leftOn && e.leftOn.slice(0, 7) === month ? "آخر راتب" : s.days && s.days.worked !== s.days.of ? "الراتب بأيام العمل" : "الراتب الشهري",
+    label: !monthly ? `أجر الأسابيع (${row.weeks.length})` : e.leftOn && e.leftOn.slice(0, 7) === month ? "آخر راتب" : s.days?.first && s.days.worked !== s.days.of ? "أول راتب" : s.days && s.days.worked !== s.days.of ? "الراتب بأيام العمل" : "الراتب الشهري",
     detail: monthly && s.days && s.days.worked !== s.days.of
       ? `${s.days.range ? `من ${formatDay(s.days.range.from)} إلى ${formatDay(s.days.range.to)}${s.days.worked > s.days.of ? " بعد راتب الشهر كاملاً" : ""}: ` : ""}${countNoun(s.days.worked, DAY)} من ${s.days.of} من راتب ${money(s.fullSalaryMinor)}${e.leftOn ? ` · ترك العمل ${formatDay(e.leftOn)}` : ""}`
       : undefined,

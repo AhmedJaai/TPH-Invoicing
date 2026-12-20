@@ -14,7 +14,7 @@
  * نقيّ: المالُ هللاتٌ صحيحة، والوقتُ دقائقُ صحيحة.
  */
 import type { AttendanceKind, LeaveType, PayrollAdjustmentKind, PayrollLinkPurpose } from "@/db/schema";
-import { isoDay } from "@/lib/riyadh-time";
+import { addDays, isoDay } from "@/lib/riyadh-time";
 import { DAY, countNoun } from "@/lib/arabic";
 
 export const DAYS_PER_MONTH = 30;
@@ -117,17 +117,51 @@ export const CYCLE_LEAVERS_FROM = "2026-11-01";
 const LAST_COVERED_DAY = 27;
 
 /**
- * أيّامُ عمله في الشهر من أيّامه: مَن باشر في ١٥ أكتوبر عمل ١٧ يوماً من ٣١.
+ * أوّلُ راتبٍ بدورة الصرف كذلك (أحمد، ٢٠ ديسمبر ٢٠٢٦، عن منصور: «إلى يوم ٢٧ مو الشهر كامل»): من
+ * المباشرة إلى ٢٧ بأجر اليوم (÷ ٣٠)، وما بعده في راتب الشهر التالي. وكان يُحسب حتى آخر الشهر بالتقويم
+ * ثمّ يبدأ آخرُ راتبٍ من ٢٨، فتُدفع ٢٨–٣٠ مرّتين (عدنان: ٣٥٠). لمن باشر منذ ديسمبر وحده؛ مَن قبله
+ * دُفع له كما حُسب يومَها.
+ */
+export const CYCLE_JOINERS_FROM = "2026-12-01";
+
+/** أيّامُ ما بين يومين بهما — صفرٌ إن سبق الآخرُ الأوّل. */
+function spanDays(from: string, to: string): number {
+  return to < from ? 0 : Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000) + 1;
+}
+
+/** أيّامُ الشهر الذي وقعت المباشرةُ في دورته (من ٢٨ السابق إلى ٢٧)، أو بعد ٢٧ منه. */
+function joinerDays(e: { hiredOn: string; leftOn: string | null }, month: string, leavingNow: boolean): WorkedDays {
+  const payday = `${month}-${LAST_COVERED_DAY}`;
+  const lastDay = leavingNow ? addDays(e.leftOn!, -1) : payday;
+  const inCycle = Math.min(DAYS_PER_MONTH, spanDays(e.hiredOn, lastDay < payday ? lastDay : payday));
+  const afterPayday = `${month}-${LAST_COVERED_DAY + 1}`;
+  const after = spanDays(e.hiredOn > afterPayday ? e.hiredOn : afterPayday, lastDay);
+  const worked = inCycle + after;
+  return { worked, of: DAYS_PER_MONTH, range: worked > 0 ? { from: e.hiredOn, to: lastDay } : undefined, ...(leavingNow ? {} : { first: true }) };
+}
+
+/** أيّامُ الراتب؛ `range` أوّلُها وآخرُها حين يُحسب بدورة الصرف، و`first` أوّلُ راتبٍ لا آخرُه. */
+export interface WorkedDays {
+  worked: number;
+  of: number;
+  range?: { from: string; to: string };
+  first?: boolean;
+}
+
+/**
+ * أيّامُ عمله في الشهر من أيّامه: مَن باشر في ١٥ أكتوبر عمل ١٧ يوماً من ٣١. ومَن باشر منذ ديسمبر ٢٠٢٦
+ * فأوّلُ راتبه بأيّام دورته من ٣٠ (`CYCLE_JOINERS_FROM`).
  * ومَن ترك العمل منذ نوفمبر ٢٠٢٦ فآخرُ شهرٍ بأيّام دورته من ٣٠ (`CYCLE_LEAVERS_FROM`)، و`range` أوّلُها
  * وآخرُها. `null` لا يعمل فيه.
  */
-export function workedDays(e: { hiredOn: string; leftOn: string | null }, month: string): { worked: number; of: number; range?: { from: string; to: string } } | null {
+export function workedDays(e: { hiredOn: string; leftOn: string | null }, month: string): WorkedDays | null {
   if (!activeIn(e, month)) return null;
   const of = daysOfMonth(month);
   const leavingNow = e.leftOn !== null && e.leftOn.slice(0, 7) === month;
+  const [y, m] = month.split("-").map(Number);
+  const prev = m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, "0")}`;
+  if (e.hiredOn >= CYCLE_JOINERS_FROM && e.hiredOn > `${prev}-${LAST_COVERED_DAY + 1}`) return joinerDays(e, month, leavingNow);
   if (leavingNow && e.leftOn! >= CYCLE_LEAVERS_FROM) {
-    const [y, m] = month.split("-").map(Number);
-    const prev = m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, "0")}`;
     const d = Number(e.leftOn!.slice(8, 10));
     /* الدورةُ تبدأ ٢٨ السابق، أو ٢٨ هذا الشهر إن خرج بعد صرف راتبه — وإن باشر بعدها فمن مباشرته */
     const cycleStart = d > LAST_COVERED_DAY ? `${month}-${LAST_COVERED_DAY + 1}` : `${prev}-${LAST_COVERED_DAY + 1}`;
@@ -290,7 +324,7 @@ export interface PayslipInput {
   /** للشهريّ: راتبُ الشهر النافذ (`null` لم يُكتب) — للجزئيّ يُهمَل. */
   salaryMinor: number | null;
   /** أيّامُ عمله من أيّام الشهر — مباشرةٌ أو خروجٌ في منتصفه. `null` يعمل الشهرَ كلَّه. */
-  days: { worked: number; of: number; range?: { from: string; to: string } } | null;
+  days: WorkedDays | null;
   /** للجزئيّ: أجورُ أسابيع الشهر. */
   weeksMinor: readonly number[];
   policy: LatePolicy;
@@ -310,7 +344,7 @@ export interface Payslip {
   fullSalaryMinor: number | null;
   /** الراتبُ بأيّامه، أو مجموعُ الأسابيع للجزئيّ. `null` لم يُعرف. */
   baseMinor: number | null;
-  days: { worked: number; of: number; range?: { from: string; to: string } } | null;
+  days: WorkedDays | null;
   additionsMinor: number;
   /** خصمٌ بموافقته ومخالفةٌ بخطئه وقسطُ سلفة كما كُتبت. */
   manualDeductionsMinor: number;

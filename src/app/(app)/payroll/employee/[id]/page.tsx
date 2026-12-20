@@ -177,7 +177,7 @@ export default async function EmployeePage({ params, searchParams }: { params: P
                 label={employee.kind === "PART_TIME" ? `أجر الأسابيع (${row.weeks.length})` : "الراتب"}
                 minor={slip!.baseMinor}
                 note={employee.kind === "MONTHLY" && slip!.days && slip!.days.worked !== slip!.days.of
-                  ? `${slip!.days.range ? `آخر راتب من ${formatDay(slip!.days.range.from)} إلى ${formatDay(slip!.days.range.to)}: ` : ""}${countNoun(slip!.days.worked, DAY)} من ${slip!.days.of} من راتب ${rate !== null ? formatRiyalsDisplay(rate) : "غير معروف"}`
+                  ? `${slip!.days.range ? `${slip!.days.first ? "أول راتب" : "آخر راتب"} من ${formatDay(slip!.days.range.from)} إلى ${formatDay(slip!.days.range.to)}: ` : ""}${countNoun(slip!.days.worked, DAY)} من ${slip!.days.of} من راتب ${rate !== null ? formatRiyalsDisplay(rate) : "غير معروف"}`
                   : employee.kind === "PART_TIME" && rate !== null ? `أجر الساعة ${formatRiyalsDisplay(rate)}` : undefined}
               />
               {row.adjustments.filter((a) => a.kind === "BONUS" || a.kind === "OVERTIME" || a.kind === "ALLOWANCE").map((a) => (
