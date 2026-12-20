@@ -136,6 +136,8 @@ EVENTS: list[tuple[str, str, str, str]] = [
     ("2026-12-21", "football", "الشباب × الاتحاد", "https://www.espn.com/soccer/team/fixtures/_/id/2276/al-ittihad"),
     ("2026-12-23", "bigmatch", "نهائي كأس السوبر السعودي (الكويت)", "https://saudigazette.com.sa/article/664560/sports/kuwait-to-host-2026-27-saudi-super-cup-from-dec-19-23"),
     ("2026-12-27", "bigmatch", "مباراة للهلال أو النصر", "https://www.espn.com/soccer/team/fixtures/_/id/817/al-nassr"),
+    ("2026-12-31", "concert", "MDLBEAST: ليلة رأس السنة مع ماكس ستايلر (جدّة)", "https://platinumlist.net/artist/5074/max-styler"),
+    ("2027-01-01", "bigmatch", "ديربي الرياض: النصر × الهلال (الجولة ١٧)", "https://shofnews.com/166672/%D9%85%D9%88%D8%B9%D8%AF-%D9%85%D8%A8%D8%A7%D8%B1%D8%A7%D8%A9-%D8%A7%D9%84%D9%86%D8%B5%D8%B1-%D9%88%D8%A7%D9%84%D9%87%D9%84%D8%A7%D9%84-%D9%81%D9%8A-%D8%AF%D9%88%D8%B1%D9%8A-%D8%B1%D9%88%D8%B4%D9%86/"),
     ("2027-01-07", "bigmatch", "كأس آسيا ٢٠٢٧ (افتتاح): السعودية × فلسطين", "https://www.spa.gov.sa/en/N2710627"),
     ("2027-01-12", "bigmatch", "كأس آسيا ٢٠٢٧: عُمان × السعودية", "https://www.spa.gov.sa/en/N2710627"),
     ("2027-01-17", "bigmatch", "كأس آسيا ٢٠٢٧: السعودية × الكويت (ملعب مدينة الملك عبدالله الرياضية، جدّة)", "https://asian-cup.com/groups/"),
