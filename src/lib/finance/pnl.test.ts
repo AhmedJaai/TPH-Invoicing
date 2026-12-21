@@ -33,6 +33,12 @@ describe("قائمة الدخل", () => {
     /* الجرد − النظريّة − الهدر */
     expect(p.unexplainedMinor).toBe(400_000);
   });
+  it("ثلاجةٌ في المشتريات تُسمّى باسمها ولا تُقال هدراً، والربحُ لا يتغيّر بالتسمية", () => {
+    const p = buildPnl({ ...base, cogs: { ...base.cogs, nonStockMinor: 260_000 } });
+    expect(p.lines.find((l) => l.id === "cogs-nonstock")?.amountMinor).toBe(260_000);
+    expect(p.unexplainedMinor).toBe(140_000);
+    expect(p.profitMinor).toBe(buildPnl(base).profitMinor);
+  });
   it("تحويلات المالك مصروف كغيره — تطرح من الربح (أحمد، ١٢ أكتوبر ٢٠٢٦)", () => {
     const p = buildPnl({ ...base, opex: [...base.opex, { category: "PERSONAL", label: "تحويل للمالك", amountMinor: 2_000_000, source: "BANK" }] });
     expect(p.opexMinor).toBe(4_120_000);

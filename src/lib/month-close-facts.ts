@@ -17,8 +17,12 @@ import { ISSUE } from "./issue-codes";
 import { periodKey, quarterOfMonth, settlementTail } from "./vat-return";
 import { SETTLED_TOLERANCE_MINOR } from "./supplier-balances";
 import { MS_PER_DAY, currentMonthRiyadh, isoDay, todayInRiyadh } from "@/lib/riyadh-time";
+import { untilCommit } from "@/lib/until-commit";
 
-export async function gatherMonthFacts(month: string): Promise<MonthFacts> {
+/** ستُّ شاشاتٍ تسأل عنها — تُحسب مرّةً ما لم يُكتب في القاعدة شيء (`until-commit.ts`). */
+export const gatherMonthFacts: (month: string) => Promise<MonthFacts> = untilCommit(readMonthFacts);
+
+async function readMonthFacts(month: string): Promise<MonthFacts> {
   const start = new Date(`${month}-01T00:00:00Z`);
   const end = new Date(`${nextMonth(month)}-01T00:00:00Z`);
 

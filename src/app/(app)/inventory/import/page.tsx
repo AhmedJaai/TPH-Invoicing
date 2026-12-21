@@ -170,7 +170,7 @@ export default async function SalesImportPage({
         <section id="sales" aria-labelledby="sales-title" className="scroll-mt-24">
           <SectionHead
             id="sales-title"
-            n={2}
+            n={hasCatalog ? undefined : 2}
             icon={FileSpreadsheet}
             title="مبيعات الأسبوع"
             hint="ملف Excel كما صدّرته من فودكس، من تقرير الطلبات أو تقرير مزيج الأصناف. منه يعرف النظام ما كان يُفترض أن يُصرف من المخزون."
@@ -192,7 +192,7 @@ export default async function SalesImportPage({
         <section id="catalog" aria-labelledby="catalog-title" className={`scroll-mt-24 ${hasCatalog ? "" : "order-first"}`}>
           <SectionHead
             id="catalog-title"
-            n={1}
+            n={hasCatalog ? undefined : 1}
             icon={BookOpen}
             title={hasCatalog ? "الكتالوج: الأصناف والعبوات والوصفات" : "ابدأ بالكتالوج: الأصناف والعبوات والوصفات"}
             hint={hasCatalog
@@ -242,7 +242,8 @@ function SectionHead({
   id, n, icon: Icon, title, hint,
 }: {
   id: string;
-  n: number;
+  /** رقمُ الخطوة عند الإعداد وحده — وبعده كان «2» يسبق «1». */
+  n?: number;
   icon: typeof BookOpen;
   title: string;
   hint: string;
@@ -251,7 +252,7 @@ function SectionHead({
     <div className="mb-4 flex items-start gap-3">
       <span className="relative grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-accent-soft text-accent">
         <Icon className="h-5 w-5" strokeWidth={1.75} aria-hidden />
-        <span className="nums absolute -bottom-1 -start-1 grid h-5 w-5 place-items-center rounded-full border-2 border-surface bg-accent text-[10px] font-bold text-accent-ink">{n}</span>
+        {n !== undefined && <span className="nums absolute -bottom-1 -start-1 grid h-5 w-5 place-items-center rounded-full border-2 border-surface bg-accent text-[10px] font-bold text-accent-ink">{n}</span>}
       </span>
       <div className="min-w-0">
         <h2 id={id} className="text-base font-bold">{title}</h2>

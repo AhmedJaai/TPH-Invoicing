@@ -12,7 +12,7 @@
  * لا نسبةً مئويّةً وحدها: «٩٦٪ من الوصفات مكتملة» لا تقول إنّ الأربعة
  * الباقية هي أكثرُ الأصناف مبيعاً.
  */
-import { DAY, countNoun } from "@/lib/arabic";
+import { DAY, LINE, countNoun, countNounGen } from "@/lib/arabic";
 import { EXCLUSION_LABEL, type ConsumptionResult, type ExclusionReason } from "./consumption";
 import { PURCHASE_GAP_LABEL, type PurchaseGapReason, type PurchaseSummary } from "./purchases";
 import { MS_PER_DAY, isoDay } from "@/lib/riyadh-time";
@@ -24,6 +24,40 @@ export const READINESS_LABEL: Record<Readiness, string> = {
   PARTIAL: "جزئي",
   BLOCKED: "متعذّر",
 };
+
+/**
+ * ما دخل الحسابَ من الوحدات المباعة — ومتى يكفي لقراءة الفرق.
+ *
+ * كلُّ جردٍ أُقفل في هذا المقهى «جزئيّ»: قالبُ كيكٍ بلا وصفة أو ورقُ صنفرةٍ في فاتورة يكفيان. فصارت
+ * الكلمةُ على كلّ سطرٍ لا تفرّق بين أسبوعٍ دخل منه ٩٨٪ وأسبوعٍ غاب نصفُه. فيُقال النصيبُ رقماً، ولا
+ * يُحذَّر إلّا حين يُشَكّ في الفرق نفسِه: دون هذا الحدّ، أو يومٌ بلا مبيعات.
+ */
+export const SALES_ENOUGH_BP = 9_500;
+
+export interface CoverageFacts {
+  readiness: Readiness | null;
+  unitsCoveredBp: number | null;
+  missingDays: number;
+}
+
+/** أيُشَكّ في فرق هذا الجرد لنقصٍ في مبيعاته؟ */
+export function isThin(c: CoverageFacts): boolean {
+  if (c.readiness === null || c.readiness === "READY") return false;
+  return c.readiness === "BLOCKED" || c.missingDays > 0 || c.unitsCoveredBp === null || c.unitsCoveredBp < SALES_ENOUGH_BP;
+}
+
+/** «97٪ من المبيعات» · «ناقص يوماً» — ما يُكتب في خانة الجرد بدل «جزئي». */
+export function coverageLabel(c: CoverageFacts): string | null {
+  if (c.readiness === null) return null;
+  if (c.readiness === "BLOCKED") return READINESS_LABEL.BLOCKED;
+  if (c.missingDays > 0) return `ينقصه بيع ${countNounGen(c.missingDays, DAY)}`;
+  if (c.readiness === "READY") return "كل المبيعات";
+  return c.unitsCoveredBp === null ? READINESS_LABEL.PARTIAL : `${Math.floor(c.unitsCoveredBp / 100)}٪ من المبيعات`;
+}
+
+export const factsOf = (c: CoverageReport): CoverageFacts => ({
+  readiness: c.readiness, unitsCoveredBp: c.sales.unitsCoveredBp, missingDays: c.sales.missingDays.length,
+});
 
 export interface CoverageGap {
   kind: "SALES" | "PURCHASES" | "ITEMS";
@@ -341,7 +375,9 @@ export function describeCoverage(c: CoverageReport): string {
     bits.push(`و${countNoun(c.sales.missingDays.length, DAY)} بلا مبيعات مستوردة`);
   }
   if (c.purchases.excludedLines > 0) {
-    bits.push(`و${c.purchases.excludedLines} سطر شراء كميته غير معروفة`);
+    bits.push(c.purchases.excludedLines === 1
+      ? "وسطر شراء كميته غير معروفة"
+      : `و${countNoun(c.purchases.excludedLines, LINE)} شراء كميتها غير معروفة`);
   }
-  return `تقرير جزئي: ${bits.join("، ")}.`;
+  return isThin(factsOf(c)) ? `تقرير جزئي: ${bits.join("، ")}.` : `${bits.join("، ")}. وهذا يكفي لقراءة الفرق.`;
 }

@@ -35,7 +35,7 @@ const invoiceColumns: Column<PurchaseInvoiceRow>[] = [
   { key: "supplier", header: "المورّد", primary: true, cell: (r) => <bdi dir="auto">{r.supplierName}</bdi>, sortBy: (r) => r.supplierName },
   { key: "number", header: "الفاتورة", cell: (r) => <bdi dir="ltr">{r.invoiceNumber}</bdi> },
   { key: "day", header: "تاريخ الاستلام", meta: true, cell: (r) => <bdi>{formatDay(r.day)}</bdi>, sortBy: (r) => r.day },
-  { key: "net", header: "بدون ضريبة", numeric: true, cell: (r) => <>{<Money minor={r.netMinor} />}{r.grossOnly && <span className="ms-1 text-[10px] font-bold text-warn">بإجماليها</span>}</>, sortBy: (r) => r.netMinor },
+  { key: "net", header: "بدون ضريبة", numeric: true, cell: (r) => <><Money minor={r.netMinor} />{r.grossOnly && <span className="block text-[10px] font-bold text-warn">بإجماليها</span>}</>, sortBy: (r) => r.netMinor },
 ];
 
 /**
@@ -151,7 +151,7 @@ export default async function FinanceReportPage({ searchParams }: { searchParams
       </Section>
 
       {/* الورقةُ المطبوعة تحمل الصفوف كلَّها: الجدولُ الطويل يتمرّر داخل إطاره على الشاشة، وعلى الورق يمتدّ */}
-      <div className="print:**:max-h-none print:**:overflow-visible">
+      <div className="mt-10 print:**:max-h-none print:**:overflow-visible">
       <Section
         title="المصروفات التشغيلية"
         icon={Wallet}

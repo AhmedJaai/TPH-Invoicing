@@ -17,7 +17,7 @@ import {
 } from "@/db/schema";
 import { recordAudit } from "@/lib/audit";
 import { DomainError } from "@/lib/domain-error";
-import { INVOICE, countNoun } from "@/lib/arabic";
+import { INVOICE, countNounGen } from "@/lib/arabic";
 import { toCanonical, STATED_VALUE_DATE_LIMIT_DAYS, type CanonicalTransaction } from "@/lib/bank/canonical";
 import { operationRef, operationRefs } from "@/lib/bank/identity";
 import { deriveLifecycle } from "@/lib/bank/lifecycle";
@@ -463,7 +463,7 @@ export async function writeStatementImport(t: Tx, w: StatementWriteInput): Promi
               category: "SUPPLIER" as const,
               supplierId: plannedHere.supplierId,
               classificationSource: "STRUCTURE" as const,
-              classificationReason: `طُوبقت مع ${countNoun(plannedHere.allocations.length, INVOICE)} للمورّد`,
+              classificationReason: `طُوبقت مع ${countNounGen(plannedHere.allocations.length, INVOICE)} للمورّد`,
             }),
       })
       .where(eq(bankTransactions.id, p.values.id));
@@ -477,7 +477,7 @@ export async function writeStatementImport(t: Tx, w: StatementWriteInput): Promi
       event: "POSTED",
       actor: "SYSTEM",
       actorId: w.userId,
-      detail: `طُوبقت مع ${countNoun(plannedHere.allocations.length, INVOICE)}`,
+      detail: `طُوبقت مع ${countNounGen(plannedHere.allocations.length, INVOICE)}`,
       payload: { الدفعة: paymentId, الشهور: plannedHere.months },
     });
   }

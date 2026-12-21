@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { sql } from "drizzle-orm";
-import { BookOpen, Package } from "lucide-react";
+import { Archive, BookOpen, Package } from "lucide-react";
 import { db } from "@/db";
 import { currentUser } from "@/lib/session";
 import { can } from "@/lib/permissions";
@@ -11,7 +11,7 @@ import { Money } from "@/components/money";
 import { isStoredUnit, storedUnitLabel } from "@/lib/unit-conversion";
 import { CATEGORY_LABEL, type ProductCategory } from "@/lib/products";
 import { formatBp } from "@/lib/inventory/equation";
-import { RetireItem } from "@/components/retire-item";
+import { RetireItem, RetireItems } from "@/components/retire-item";
 import { DirectionTag, RECIPE } from "@/components/inventory-ui";
 import { PRODUCT, TIME, countNoun } from "@/lib/arabic";
 import { T } from "@/components/i18n/t";
@@ -100,6 +100,8 @@ export default async function InventoryItemsPage({
   });
 
   const noRecipe = all.filter((r) => r.inRecipes === 0);
+  /* آلةٌ في قائمة ما يُعدّ: لا وصفةَ لها ولا استهلاك */
+  const equipment = noRecipe.filter((r) => r.category === "EQUIPMENT");
   const uncounted = all.filter((r) => r.countedTimes === 0);
   /* نقصٌ في آخر جردٍ مقفل — الأكبرُ أوّلاً حين لا يُختار ترتيب */
   const short = all
@@ -126,7 +128,9 @@ export default async function InventoryItemsPage({
     {
       key: "recipes", header: "في الوصفات", sortBy: (r) => r.inRecipes, sortFirst: "asc",
       cell: (r) => (
-        r.inRecipes === 0
+        r.inRecipes === 0 && r.category === "EQUIPMENT"
+          ? <span className="text-muted">معدّات لا تُستهلك</span>
+          : r.inRecipes === 0
           /* الشارةُ بابٌ إلى علاجها — الوصفات، لا خبرٌ يقف */
           ? canRecipes
             ? <Link href="/inventory/recipes" className="relative z-10 inline-flex min-h-11 items-center sm:min-h-0"><Badge tone="warn" dot>بلا وصفة، أضفها</Badge></Link>
@@ -162,13 +166,11 @@ export default async function InventoryItemsPage({
     من يراجع كتالوجاً مستورَداً يخرج منه عشرةَ أصنافٍ لا يشتريها —
     وذلك عشرُ صفحاتٍ تُفتَح وتُغلَق لو كان الفعلُ في صفحة الصنف.
   */
-  if (canEdit) {
+  /* وما بلا وصفةٍ وحده يُخرج (المكوّنُ في وصفةٍ سارية لا يُخرج)، فالزرُّ في تبويبه لا على كلّ سطرٍ من «الكل» */
+  if (canEdit && show === "norecipe") {
     columns = [...columns, {
       key: "retire", header: "", wrap: true, align: "end",
-      /* مكوّنٌ في وصفةٍ سارية لا يُخرج — يُقال قبل الضغط لا بعده (كان الزرُّ يُردّ بـ409) */
-      cell: (r) => r.inRecipes > 0
-        ? <Link href="/inventory/recipes" className="relative z-10 text-[11px] leading-relaxed text-muted hover:text-accent"><T s="يُخرج بعد حذفه من وصفاته" /></Link>
-        : <RetireItem productId={r.id} name={r.name} />,
+      cell: (r) => <RetireItem productId={r.id} name={r.name} />,
     }];
   }
 
@@ -205,6 +207,12 @@ export default async function InventoryItemsPage({
             : " ولكل صنف وصفة تستخدمه."}
           {short.length > 0 && <> و<Link href="/inventory/items?show=short" className="font-bold text-danger underline-offset-4 hover:underline">{countNoun(short.length, PRODUCT)} نقصت في آخر جرد</Link>.</>}
         </p>
+      )}
+
+      {canEdit && equipment.length > 0 && (
+        <Callout tone="info" icon={Archive} className="mb-4" title={`في القائمة ${countNoun(equipment.length, PRODUCT)} من المعدّات`} action={<RetireItems items={equipment.map((r) => ({ id: r.id, name: r.name }))} />}>
+          {equipment.map((r) => r.name).join(" · ")}. لا تُستهلك فلا تُعدّ على الرف، وتبقى فواتيرها كما هي.
+        </Callout>
       )}
 
       {all.length > 0 && (

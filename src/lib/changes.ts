@@ -1,4 +1,4 @@
-import { DOCUMENT, PRODUCT, countNoun, DAY } from "./arabic";
+import { DOCUMENT, PRODUCT, countNoun, countNounGen, DAY } from "./arabic";
 /**
  * ما الذي تغيّر.
  *
@@ -161,7 +161,7 @@ export function buildChanges(f: ChangeFacts): Change[] {
         السابق — أوّل ستّة أيامٍ بأوّل ستّة — لا بشهرٍ تامّ.
       */
       baseline: partial
-        ? `عن أول ${countNoun(f.daysElapsedInMonth ?? 0, DAY)} من ${f.prevMonthLabel}`
+        ? `عن أول ${countNounGen(f.daysElapsedInMonth ?? 0, DAY)} من ${f.prevMonthLabel}`
         : `عن ${f.prevMonthLabel}`,
       direction: dir,
       pct,

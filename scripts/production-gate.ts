@@ -16,6 +16,7 @@ import {
   GATE_LABEL, GATE_MARK, buildGate, type GateCheck,
 } from "@/lib/ops/production-gate";
 import { checkBalance } from "@/lib/bank/balance-equation";
+import { monthBalances, type BalancePeriod } from "@/lib/month-close";
 import { countNoun, DAY } from "@/lib/arabic";
 import { checkSealedMonths } from "@/services/month-seal.service";
 
@@ -185,16 +186,21 @@ async function main() {
     await db.execute<Record<string, number | null>>(sql`
       select coalesce(sum(amount_minor) filter (where direction='CREDIT'),0)::int as credits,
              coalesce(sum(amount_minor) filter (where direction='DEBIT'),0)::int  as debits,
-             (select sum(opening_balance_minor)::int from reconciliation_periods) as opening,
-             (select sum(closing_balance_minor)::int from reconciliation_periods) as closing,
              count(*)::int as total
         from bank_transactions
     `)
   ).rows;
 
+  /* الكشوفُ تتداخل (ثلاثةٌ لديسمبر من أوّله) — فالافتتاحيُّ والختاميُّ من `monthBalances` كما يقرؤهما التطبيق؛
+     وكان جمعُها كلِّها يُسقط البوّابة بـ٤٩٬٩٧٢٫٦١ على حسابٍ متّزنٍ بالهللة */
+  const periods = (await db.execute<BalancePeriod & Record<string, unknown>>(sql`
+    select bank_account_id as "bankAccountId", period_start as "periodStart", period_end as "periodEnd",
+           opening_balance_minor as "openingMinor", closing_balance_minor as "closingMinor",
+           (reviewed_at is not null) as "reviewed"
+      from reconciliation_periods
+  `)).rows;
   const balance = checkBalance({
-    openingMinor: bank?.opening ?? null,
-    closingMinor: bank?.closing ?? null,
+    ...monthBalances(periods),
     creditsMinor: Number(bank?.credits ?? 0),
     debitsMinor: Number(bank?.debits ?? 0),
   });

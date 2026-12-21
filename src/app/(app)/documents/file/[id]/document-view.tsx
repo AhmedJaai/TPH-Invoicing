@@ -96,6 +96,7 @@ export async function DocumentView({ params, mode }: { params: Promise<{ id: str
     recorded: { kind: p.kind, supplierName: p.supplier?.nameAr ?? null, invoice: p.invoice },
     confidence: p.confidence,
     kindLabel: (k) => DOCUMENT_KIND_LABEL[k] ?? k,
+    invoiceFields: isInvoiceKind || Boolean(p.invoice),
     showAmounts,
   });
   const rbSum = readbackSummary(rb);
@@ -216,16 +217,16 @@ export async function DocumentView({ params, mode }: { params: Promise<{ id: str
               ) : <span className="text-danger">غير معروف</span>}
             </dd>
           </div>
-          <div>
+          {(isInvoiceKind || p.invoice || p.reading?.total) && <div>
             <dt className="text-[11px] text-muted">الإجمالي</dt>
             <dd className="mt-1 font-bold">
               {p.invoice && showAmounts ? <Money minor={p.invoice.totalMinor} /> : p.reading?.total ? <bdi className="nums">{p.reading.total}</bdi> : <span className="text-muted">غير معروف</span>}
             </dd>
-          </div>
-          <div>
+          </div>}
+          {(isInvoiceKind || p.invoice || p.reading?.invoiceNumber) && <div>
             <dt className="text-[11px] text-muted">رقم الفاتورة</dt>
             <dd className="mt-1 font-bold"><bdi className="nums">{p.invoice?.number || p.reading?.invoiceNumber || "—"}</bdi></dd>
-          </div>
+          </div>}
           <div>
             <dt className="text-[11px] text-muted">تاريخ الوصول</dt>
             <dd className="mt-1 font-bold">{formatDay(p.uploadedAt)}</dd>
@@ -354,7 +355,7 @@ export async function DocumentView({ params, mode }: { params: Promise<{ id: str
                 : p.reading ? "مصدر القراءة غير مسجّل." : "لم يُقرأ بالذكاء الاصطناعي، بل عُرف من اسم الملف أو نُقل من قراءة سابقة."}
           >
             {p.reading ? (
-              <ReadbackTable rows={rb} summary={rbSum} model={p.model} hasInvoice={Boolean(p.invoice)} />
+              <ReadbackTable rows={rb} summary={rbSum} model={p.model} hasInvoice={Boolean(p.invoice)} awaitsInvoice={isInvoiceKind} />
             ) : (
               <p className="rounded-xl border border-line bg-raised px-4 py-3 text-xs text-muted shadow-raised">لا توجد قراءة محفوظة لهذا المستند.</p>
             )}
@@ -363,7 +364,7 @@ export async function DocumentView({ params, mode }: { params: Promise<{ id: str
       </div>
 
       {/* ── كيف قرّر النظام ── */}
-      <Section id="why" icon={Brain} title="كيف قرّر النظام" className="mt-8 scroll-mt-24"
+      {(isInvoiceKind || lastReason || p.evidence?.qr?.status === "FOUND") && <Section id="why" icon={Brain} title="كيف قرّر النظام" className="mt-8 scroll-mt-24"
         hint="ما قرأه النموذج اقتراح فقط، والقرار مبني على شروط ثابتة في النظام لا على رأي النموذج.">
         <div className="space-y-4">
           {isInvoiceKind && (
@@ -388,7 +389,8 @@ export async function DocumentView({ params, mode }: { params: Promise<{ id: str
             </div>
           )}
 
-          <ExtractionEvidencePanel evidence={p.evidence} showAmounts={showAmounts} />
+          {/* رمزُ الفاتورة الضريبيّة يُنتظر على الفاتورة وحدها — «لم يُعثر عليه» على كشفٍ ليس نقصاً */}
+          {(isInvoiceKind || p.evidence?.qr?.status === "FOUND") && <ExtractionEvidencePanel evidence={p.evidence} showAmounts={showAmounts} />}
 
           {lastReason && (
             <p className="rounded-lg bg-sunken px-3 py-2 text-[11px] leading-relaxed text-ink-soft">
@@ -397,7 +399,7 @@ export async function DocumentView({ params, mode }: { params: Promise<{ id: str
           )}
 
         </div>
-      </Section>
+      </Section>}
 
       <Section icon={History} title="سجل الإجراءات" className="mt-8">
         <div className="rounded-xl border border-line bg-raised p-4 shadow-raised">
@@ -430,11 +432,13 @@ function fieldsText(n: number) {
  * الثقةُ رقمُ النموذج كما قاله — كلمةٌ ورمزٌ لا لونٌ وحده، والمجهولةُ «لم يقلها».
  * وعلى الجوّال يصير كلُّ صفٍّ بطاقةً صغيرة (الحقلُ فوق، والقيمُ تحته).
  */
-function ReadbackTable({ rows, summary, model, hasInvoice }: {
+function ReadbackTable({ rows, summary, model, hasInvoice, awaitsInvoice }: {
   rows: ReadbackRow[];
   summary: { low: number; changed: number; unknownTrust: boolean };
   model: string | null;
   hasInvoice: boolean;
+  /** نوعُه يُسجَّل فاتورة — وإلّا فلا «لم يُسجَّل بعد» على كشفٍ أو عرض سعر. */
+  awaitsInvoice: boolean;
 }) {
   return (
     <div className="relative overflow-hidden rounded-xl border border-line bg-raised shadow-raised">
@@ -493,7 +497,7 @@ function ReadbackTable({ rows, summary, model, hasInvoice }: {
               </td>
               <td className="col-span-2 min-w-0 break-words sm:px-4 sm:py-2.5">
                 {r.recorded === null ? (
-                  <span className="text-[11px] text-muted">{hasInvoice || r.field === "lines" || r.field === "sellerVat" ? "—" : "لم يُسجَّل بعد"}</span>
+                  <span className="text-[11px] text-muted">{hasInvoice || !awaitsInvoice || r.field === "lines" || r.field === "sellerVat" ? "—" : "لم يُسجَّل بعد"}</span>
                 ) : (
                   <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-0.5">
                     <span className="text-[11px] text-muted sm:hidden">المسجَّل:</span>

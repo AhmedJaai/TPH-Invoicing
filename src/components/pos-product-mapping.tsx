@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Link2, Sparkles } from "lucide-react";
+import { UNIT, countNoun } from "@/lib/arabic";
 import { postJson } from "@/lib/http-client";
 import { buttonClass } from "./ui";
 import { toast } from "./ui-client";
@@ -94,7 +95,7 @@ export function PosProductMapping({
                   <>
                     <Money minor={row.soldMinor} />
                     {shareBp !== null && <> · <span className="nums">{shareBp < 10 ? "أقل من 0.1٪" : share(shareBp)}</span> من المبيعات</>}
-                    {" · "}<span className="nums">{row.soldUnits}</span> وحدة
+                    {" · "}{countNoun(row.soldUnits, UNIT)}
                   </>
                 ) : "لم يُبع بعد"}
                 {row.category && <> · <span dir="auto">{row.category}</span></>}
@@ -149,9 +150,6 @@ export function PosProductMapping({
                       اربط
                     </button>
                   </div>
-                )}
-                {showPicker && choice === "" && (
-                  <p className="text-[11px] text-muted">اختر الصنف الذي يقابله، أو أنشئ صنفاً جديداً إن لم يكن عندنا.</p>
                 )}
                 {error?.id === row.id && <p role="alert" className="text-xs text-danger">{error.text}</p>}
               </div>

@@ -2915,6 +2915,30 @@ export const tasks = pgTable("tasks", {
 }, (t) => [index("tasks_open_due_idx").on(t.dueOn).where(sql`closed_at is null`)]);
 
 /**
+ * التجارب (هجرة 126) — ما غُيّر في المقهى ومتى. الأثرُ لا يُحفظ: يُحسب من طلبات فودكس عند القراءة
+ * (`lib/growth/experiment.ts`). تُوقَف وتُحسم وتُلغى، ولا تُحذف.
+ */
+export const experiments = pgTable("experiments", {
+  id: id(),
+  title: text("title").notNull(),
+  note: text("note"),
+  /** YYYY-MM-DD يومُ العمل بتوقيت الرياض. */
+  startedOn: text("started_on").notNull(),
+  endedOn: text("ended_on"),
+  /** 0 الأحد … 6 السبت؛ الفارغةُ كلُّ الأيّام. */
+  weekdays: integer("weekdays").array().notNull().default([]),
+  hourFrom: integer("hour_from"),
+  hourTo: integer("hour_to"),
+  decision: text("decision").$type<"KEEP" | "STOP">(),
+  decidedAt: timestamp("decided_at", { withTimezone: true }),
+  decidedById: text("decided_by_id").references(() => users.id),
+  voidedAt: timestamp("voided_at", { withTimezone: true }),
+  createdById: text("created_by_id").references(() => users.id),
+  createdAt: now(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index("experiments_started_idx").on(t.startedOn).where(sql`voided_at is null`)]);
+
+/**
  * التنبّؤ (هجرة 117) — صفحةٌ منعزلة تعرض المتوقَّع ولا تقرّر (أحمد، ٢٥ نوفمبر ٢٠٢٦).
  *
  * لا يقرؤها حسابُ مالٍ ولا جردٌ ولا مطابقة، ولا يكتب فيها إلّا المحرّكُ الليليّ

@@ -14,7 +14,8 @@ export function SnoozedList({ snoozed, canEdit }: { snoozed: readonly SnoozedIte
   return (
     <details className="mt-8">
       <summary className="inline-flex min-h-11 cursor-pointer items-center gap-2 text-xs font-bold text-ink-soft hover:text-ink">
-        <T s="{0}مؤجّل أو علمت به: {1}، وخارج العدد" a={[<AlarmClock key="0" className="h-4 w-4 text-muted" strokeWidth={2} aria-hidden />, countNoun(snoozed.length, ITEM)]} /></summary>
+        <AlarmClock className="h-4 w-4 shrink-0 text-muted" strokeWidth={2} aria-hidden />
+        <span><T s="مؤجّل أو علمت به: {0}، وخارج العدد" a={[countNoun(snoozed.length, ITEM)]} /></span></summary>
       <ul className="mt-2 divide-y divide-line-soft overflow-hidden rounded-xl border border-line bg-raised">
         {snoozed.map(({ item, until, note }) => (
           <li key={item.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3">

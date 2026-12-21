@@ -197,19 +197,19 @@ export function StartCount({
  */
 export function FinaliseCount({
   countId,
-  readiness,
+  thin,
   countedItems,
   totalItems,
 }: {
   countId: string;
-  readiness: "READY" | "PARTIAL" | "BLOCKED" | null;
+  /** غاب من مبيعاته ما يُشَكّ معه في الفرق. */
+  thin: boolean;
   countedItems: number;
   totalItems: number;
 }) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
 
-  const partial = readiness === "PARTIAL";
   const uncounted = totalItems - countedItems;
 
   return (
@@ -221,7 +221,7 @@ export function FinaliseCount({
           `ستُجمَّد الأرقام كما هي الآن، وتُحفظ مصادرها (نسخ الوصفات وبنود الفواتير).`
           + ` ولن يتغيّر هذا التقرير بعدها، حتى لو عدّلت وصفة أو وصلت فاتورة.`
           + (uncounted > 0 ? ` و${countNoun(uncounted, PRODUCT)} لم يُدخل لها عدّ فعلي، فستُقفل دون حساب فرقها.` : "")
-          + (partial ? " والتقرير جزئي: بعض المبيعات غير محسوبة، وهذا مذكور فيه." : "")
+          + (thin ? " والتقرير جزئي: بعض المبيعات غير محسوبة، وهذا مذكور فيه." : "")
         }
         acknowledgement="أفهم أن التقرير سيُجمَّد، وأن إعادة فتحه تحتاج إلى صلاحية المالك وسبب مكتوب."
         confirmLabel="أقفل الجرد"

@@ -8,7 +8,7 @@
  */
 import { addMonths, monthsBetween } from "./filing";
 import { formatMonth } from "./riyadh-time";
-import { countNoun, DAY, INVOICE, PRODUCT } from "./arabic";
+import { countNoun, countNounGen, DAY, INVOICE, PRODUCT } from "./arabic";
 import type { PriceState } from "./price-watch";
 
 /* ───────────────────────── الاستثناءات ───────────────────────── */
@@ -61,7 +61,7 @@ export function supplierExceptions(f: SupplierFacts): SupplierException[] {
       id: "PAST_DUE",
       /* للعلم لا للتنبيه (أحمد، ٢٤ أكتوبر ٢٠٢٦): المورّدون يُسدَّدون في دفعة آخر الشهر */
       tone: "info",
-      title: `للعلم: ${countNoun(f.pastDue.count, INVOICE)} تجاوزت أجله، أقدمها بـ${countNoun(f.pastDue.oldestDays, DAY)}`,
+      title: `للعلم: ${countNoun(f.pastDue.count, INVOICE)} تجاوزت أجله، أقدمها بـ${countNounGen(f.pastDue.oldestDays, DAY)}`,
       amountMinor: f.pastDue.totalMinor,
       action: pay,
     });
@@ -70,7 +70,7 @@ export function supplierExceptions(f: SupplierFacts): SupplierException[] {
     out.push({
       id: "OLD_DEBT",
       tone: f.oldestOwedDays > 90 ? "danger" : "warn",
-      title: `أقدم مبلغ مستحق له منذ ${countNoun(f.oldestOwedDays, DAY)}`,
+      title: `أقدم مبلغ مستحق له منذ ${countNounGen(f.oldestOwedDays, DAY)}`,
       amountMinor: null,
       action: pay,
     });

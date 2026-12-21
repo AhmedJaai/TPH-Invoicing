@@ -9,6 +9,8 @@ import { payments } from "@/db/schema";
 import { recordAudit } from "@/lib/audit";
 import { assertMonthsOpen } from "./month-guard";
 import { txHref } from "@/lib/inspector";
+import { ledgerNote } from "@/lib/bank/ledger-note";
+import { beneficiaryNameOf } from "@/lib/payroll/calc";
 import { buildOwnerAccount, type OwnerAccount, type OwnerEntry } from "@/lib/owner-account";
 
 export interface OwnerAccountView extends OwnerAccount {
@@ -53,7 +55,9 @@ export async function loadOwnerAccount(): Promise<OwnerAccountView> {
       day: r.day,
       kind: r.direction === "CREDIT" ? ("PUT_IN" as const) : ("TOOK_OUT" as const),
       amountMinor: Number(r.amount_minor),
-      label: r.beneficiary_raw?.trim() || (r.description ?? "").trim().slice(0, 60) || "تحويل شخصيّ",
+      /* الاسمُ والغرضُ كما في دفتر البنك — لا نصُّ الكشف مقصوصاً («… BEN ID:… تحويل الى الاهل وال») */
+      label: beneficiaryNameOf(r.beneficiary_raw, r.description) ?? ((r.description ?? "").trim().slice(0, 60) || "تحويل شخصيّ"),
+      note: ledgerNote(r.description),
       href: txHref(r.id),
     })),
   ];

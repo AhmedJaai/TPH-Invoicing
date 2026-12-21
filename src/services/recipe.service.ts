@@ -12,7 +12,7 @@
  * عليه — درسٌ مكتوبٌ في `CLAUDE.md` عن ثلاث طبقاتٍ لمنع التكرار.
  */
 import { NotFound } from "@/lib/domain-error";
-import { RECIPE, countNoun, countNounGen } from "@/lib/arabic";
+import { RECIPE, countNounGen } from "@/lib/arabic";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { products, recipeIngredients, recipeVersions, recipes } from "@/db/schema";

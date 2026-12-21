@@ -1,4 +1,6 @@
 import { Fragment } from "react";
+import { ledgerNote } from "@/lib/bank/ledger-note";
+import { loadCashPosition } from "@/services/briefing.service";
 import { parseLedgerSearch } from "@/lib/bank/ledger-search";
 import { parseLedgerPage } from "@/lib/bank/ledger-window";
 import { hasLedgerFilters, ledgerFilterParams, parseLedgerFilters } from "@/lib/bank/ledger-filters";
@@ -24,7 +26,7 @@ import { MatchExplain } from "@/components/match-explain";
 import { ReconcileQueue } from "@/components/reconcile-queue";
 import { AccountReview } from "@/components/account-review";
 import { loadHandPaymentLinks } from "@/services/account-review.service";
-import { countNoun, DAY, GROUP, ITEM, TRANSACTION } from "@/lib/arabic";
+import { countNoun, countNounGen, DAY, GROUP, ITEM, TRANSACTION } from "@/lib/arabic";
 import { daysSinceRiyadh, formatDay, formatMonth } from "@/lib/riyadh-time";
 import { BANK_STALE_DAYS } from "@/lib/attention";
 import { attentionItems } from "@/lib/work";
@@ -89,8 +91,9 @@ export default async function BankPage({
   /* الرابطُ القديم `/bank?tx=` يفتح ملفَّ الحركة — تبقى الإشاراتُ المحفوظة تعمل */
   if (params.tx) redirect(txHref(params.tx));
 
-  const [coverage, queue, ledger, doublePaid, handLinks, held, attention] = await Promise.all([
+  const [coverage, cash, queue, ledger, doublePaid, handLinks, held, attention] = await Promise.all([
     loadBankCoverage(),
+    loadCashPosition().catch(() => null),
     loadBankQueue(),
     loadLedger(view, month, search, !seesSalaries(user.role), parseLedgerPage(params.page), filters),
     countOpenDoublePaid(),
@@ -164,7 +167,7 @@ export default async function BankPage({
             lastDay={coverage.lastDay}
             txCount={coverage.txCount}
             staleDays={stale ? staleDays : null}
-            settledMinor={coverage.settledMinor}
+            balanceMinor={cash?.balanceMinor ?? null}
             canEdit={canEdit}
           />
 
@@ -192,7 +195,7 @@ export default async function BankPage({
             icon={Inbox}
             count={queue.groups.length + held.length + areaWork.length > 0 ? queue.groups.length + held.length + areaWork.length : undefined}
             hint={queue.groups.length > 0
-              ? `${countNoun(queue.groups.length, GROUP)} تضم ${countNoun(queuedTx, TRANSACTION)}. نسألك سؤالاً واحداً عن الحركات المتشابهة، ويتذكر النظام ما تؤكده.`
+              ? `${countNoun(queue.groups.length, GROUP)} تضم ${countNounGen(queuedTx, TRANSACTION)}. نسألك سؤالاً واحداً عن الحركات المتشابهة، ويتذكر النظام ما تؤكده.`
               : undefined}
           >
             {/*
@@ -305,11 +308,12 @@ export default async function BankPage({
                       <DirectionIcon direction={t.direction} />
                       {/* نصُّ الكشف طويل: كان يمدّ العمود فيُقصّ عمودُ «الحالة» على شاشة ١٢٨٠ — والكاملُ في `title` */}
                       <span className="min-w-0 max-w-[20rem] 2xl:max-w-[26rem]">
-                        <span className="block truncate font-bold" dir="auto" title={t.who || t.description || undefined}>{t.who || t.description?.trim().slice(0, 60) || "حركة بلا وصف"}</span>
+                        {/* المورّدُ باسمه عندنا: البنكُ يكتب «CUP AND HALF Account Offi cer» لمن نعرفه */}
+                        <span className="block truncate font-bold" dir="auto" title={t.who || t.description || undefined}>{t.supplier || t.who || t.description?.trim().slice(0, 60) || "حركة بلا وصف"}</span>
                         {/* بلا اسم مستفيد صار الوصفُ هو السطرَ الأوّل — فلا يُكرَّر تحته */}
-                        {t.who && t.description && (
+                        {(t.supplier || t.who) && t.description && (
                           <span className="mt-0.5 block truncate text-[11px] font-normal text-muted" dir="auto" title={t.description}>
-                            {t.description}
+                            {ledgerNote(t.description) ?? t.description}
                           </span>
                         )}
                       </span>
@@ -377,13 +381,14 @@ export default async function BankPage({
  * وكان يُقال «١٤٤٠ حركة» ولا يُقال إنّ آخرها قبل ثلاثة أسابيع.
  */
 function CoverageBand({
-  firstDay, lastDay, txCount, staleDays, settledMinor, canEdit,
+  firstDay, lastDay, txCount, staleDays, balanceMinor, canEdit,
 }: {
   firstDay: string | null;
   lastDay: string | null;
   txCount: number;
   staleDays: number | null;
-  settledMinor: number;
+  /** رصيدُ آخر حركةٍ في الكشف — `null` لا عمودَ رصيدٍ فيه. */
+  balanceMinor: number | null;
   canEdit: boolean;
 }) {
   const stale = staleDays !== null;
@@ -400,15 +405,16 @@ function CoverageBand({
           </p>
           <p className="mt-0.5 text-xs leading-relaxed text-ink-soft">
             {stale
-              ? <><T s="يتوقف الكشف عند {0}. لا يعرف النظام ما بعد هذا التاريخ، وكل الأرقام مبنية على ما قبله." a={[countNoun(staleDays, DAY)]} /></>
+              ? <><T s="توقف الكشف قبل {0}. لا يعرف النظام ما بعد ذلك اليوم، وكل الأرقام مبنية على ما قبله." a={[countNounGen(staleDays, DAY)]} /></>
               : <><T s="من {0} · {1}" a={[<bdi key="0">{formatDay(firstDay)}</bdi>, countNoun(txCount, TRANSACTION)]} /></>}
           </p>
         </div>
       </div>
       <dl className="min-w-0">
-        <dt className="text-xs font-bold text-muted">إيداعات الشبكة في هذه الفترة</dt>
-        <dd className="mt-0.5 text-lg font-bold text-ok"><Money minor={settledMinor} /></dd>
-        <dd className="text-[11px] text-muted">ما دخل من البطاقات، وهو ليس «المبيعات»</dd>
+        {/* كان هنا مجموعُ إيداعات الشبكة منذ أوّل يوم: مليونٌ لا يُبنى عليه شيء. والمسؤولُ عنه في صفحة البنك رصيدُه */}
+        <dt className="text-xs font-bold text-muted">الرصيد في آخر الكشف</dt>
+        <dd className="mt-0.5 text-lg font-bold">{balanceMinor === null ? <span className="text-sm text-muted">غير معروف</span> : <Money minor={balanceMinor} />}</dd>
+        <dd><Link href="/cash" className="text-[11px] font-bold text-accent hover:underline">ما يخرج منه قريباً</Link></dd>
       </dl>
       {stale && canEdit && (
         <a href="#import" className={buttonClass("primary")}>

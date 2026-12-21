@@ -21,7 +21,7 @@ import { beneficiaryFrom, normalizeText, toCanonical } from "../src/lib/bank/can
 import { classify, CLASSIFICATION_VERSION } from "../src/lib/bank/classification";
 import { toCategory } from "../src/lib/bank/apply";
 import { CATEGORY_LABEL } from "../src/lib/bank/rules";
-import { loadMerchantMemory } from "../src/services/counterparty.service";
+import { loadBankRules, loadMerchantMemory } from "../src/services/counterparty.service";
 import { resyncBankExpenses } from "../src/services/expense.service";
 
 import { assertWriteAllowed } from "./lib/guard-write";
@@ -43,6 +43,7 @@ async function main() {
   `)).rows;
 
   const memory = await loadMerchantMemory();
+  const rules = await loadBankRules();
   console.log(`ذاكرة المستفيدين: ${memory.size} مفتاحاً\n`);
 
   const changes = new Map<string, { from: string; to: string; n: number }>();
@@ -61,7 +62,7 @@ async function main() {
       transactionType: r.transaction_type,
       amountMinor: Number(r.amount_minor),
       direction: r.direction as "DEBIT" | "CREDIT",
-    }), memory);
+    }), memory, rules);
     const next = toCategory(c.kind);
 
     // يُعاد الكتابةُ أيضاً حين لا يتغيّر الباب لكن يتغيّر مصدره: «كيف

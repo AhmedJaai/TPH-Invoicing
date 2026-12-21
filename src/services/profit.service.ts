@@ -33,10 +33,11 @@ import {
 } from "@/lib/finance/pnl";
 import { suspectCountJump } from "@/lib/finance/stock-flow";
 import { billAccount, pendingUtilityAccounts, suggestServiceMonths, type CoveredBill } from "@/lib/finance/service-month";
-import { previousMonth, stockWindow, type StockWindow } from "@/lib/finance/stock-window";
+import { previousMonth, runningWindow, stockWindow, type StockWindow } from "@/lib/finance/stock-window";
 import { addDays, currentMonthRiyadh, daysBetween, daysInMonth, monthEndDay, todayInRiyadh } from "@/lib/riyadh-time";
 import type { StoredUnit } from "@/lib/unit-conversion";
 import { recordAudit } from "@/lib/audit";
+import { untilCommit } from "@/lib/until-commit";
 import { INVOICE, ITEM, TRANSACTION, countNoun } from "@/lib/arabic";
 import { collapseSalaryRows, HIDDEN_SALARY_LABEL } from "@/lib/payroll/visibility";
 import type { Role } from "@/lib/permissions";
@@ -45,6 +46,7 @@ import { microToMinor } from "@/lib/sales/values";
 import { catalogCosts, latestInvoiceUnitCosts, loadSoldForReport, loadWaste } from "./inventory.service";
 import { loadRecipeVersions } from "./recipe.service";
 import { payrollReclass } from "./payroll.service";
+import { loadNonStockMinor } from "./non-stock.service";
 import { loadCountAt, loadCountDays } from "./stock-flow.service";
 import { coverageOf } from "./vat-return.service";
 import type { Conn, Tx } from "./types";
@@ -422,11 +424,13 @@ export interface StockCogsDetail extends StockCogs {
 }
 
 async function stockCogs(
-  month: string, window: StockWindow, basics: StockBasics, rates: ReadonlyMap<string, number>,
+  month: string, asOf: string, window: StockWindow, basics: StockBasics, rates: ReadonlyMap<string, number>,
   purchases: readonly PurchaseDay[], theoretical: ReadonlyMap<string, DayCost>, conn: Conn,
 ): Promise<{ cogs: StockCogsDetail | null; missing: string | null }> {
   if (!window.openingCountDay) return { cogs: null, missing: "لا جرد قريب من أول الشهر" };
-  if (!window.closingCountDay) return { cogs: null, missing: "لا جرد قريب من آخر الشهر" };
+  /* `asOf` آخرُ الشهر لما انتهى، واليومُ للجاري — وآخرُ عدٍّ فيه يُمدّ إليه بما اشتُري وما صُرف */
+  const running = asOf < monthEndDay(month);
+  if (!window.closingCountDay) return { cogs: null, missing: running ? "لا جرد حديث في هذا الشهر" : "لا جرد قريب من آخر الشهر" };
   /* قارئُ العدّ واحدٌ لتكلفة المبيعات و«المشترى والمباع» — كانا نسختين فتخطئان معاً */
   const [{ values: open }, { values: close }] = await Promise.all([
     loadCountAt(window.openingCountDay, basics.bySku, conn),
@@ -463,7 +467,7 @@ async function stockCogs(
       : value - P(addDays(boundary, 1), countDay) + B(addDays(boundary, 1), countDay);
 
   const monthStart = `${month}-01`;
-  const monthEnd = monthEndDay(month);
+  const monthEnd = asOf;
   const eve = addDays(monthStart, -1);
   const purchasesMonthMinor = P(monthStart, monthEnd);
   const minor = purchasesMonthMinor
@@ -689,13 +693,13 @@ async function computePnl(month: string, shared: Shared, conn: Conn): Promise<Om
   const monthStart = `${month}-01`;
   const monthEnd = monthEndDay(month);
   const open = today <= monthEnd;
-  const window = stockWindow(month, shared.countDays, shared.lastSaleDay);
+  const window = open ? runningWindow(month, shared.countDays, today) : stockWindow(month, shared.countDays, shared.lastSaleDay);
   /* المدى الأوسع بين التقويم ونافذة العدّ — منه تُسدّ أيّامُ الفرق */
   const from = window.from < monthStart ? window.from : monthStart;
   const to = window.to > monthEnd ? window.to : monthEnd;
 
   const rates = await loadRates(monthEnd < today ? monthEnd : today, shared.basics.baseUnitOf, conn);
-  const [soldLines, purchases, waste, coverage, opexData, foodics, otherSales] = await Promise.all([
+  const [soldLines, purchases, waste, coverage, opexData, foodics, otherSales, nonStockMinor] = await Promise.all([
     loadSoldForReport(from, to, shared.rawVersions, conn),
     loadPurchaseDays(from, to, conn),
     loadWaste(monthStart, monthEnd, null, conn),
@@ -713,12 +717,11 @@ async function computePnl(month: string, shared: Shared, conn: Conn): Promise<Om
        where category = 'OTHER_SALES' and direction = 'CREDIT'
          and to_char(value_date at time zone 'Asia/Riyadh', 'YYYY-MM') = ${month}
     `),
+    loadNonStockMinor(monthStart, open ? today : monthEnd, conn),
   ]);
   const theoretical = dailyTheoretical(soldLines, shared.versions, rates, shared.basics.baseUnitOf);
   const inMonth = purchases.filter((p) => p.day >= monthStart && p.day <= monthEnd);
-  const stock = open
-    ? { cogs: null, missing: "الشهر لم ينتهِ بعد" }
-    : await stockCogs(month, window, shared.basics, rates, purchases, theoretical, conn);
+  const stock = await stockCogs(month, open ? today : monthEnd, window, shared.basics, rates, purchases, theoretical, conn);
 
   const revenue = shared.revenue.get(month) ?? null;
   const hasSales = soldLines.some((l) => l.businessDate >= monthStart && l.businessDate <= monthEnd);
@@ -739,7 +742,7 @@ async function computePnl(month: string, shared: Shared, conn: Conn): Promise<Om
       purchasesInvoices: inMonth.reduce((s, p) => s + p.invoices, 0),
       purchasesGrossOnly: inMonth.reduce((s, p) => s + p.grossOnly, 0),
       theoreticalMinor: hasSales ? sumDays(theoretical, monthStart, monthEnd, (v) => v.minor) : null,
-      stock: stock.cogs, stockMissing: stock.missing,
+      nonStockMinor, stock: stock.cogs, stockMissing: stock.missing,
       /* شاهدُ فودكس يُقال للشهر الذي قُرئ صرفُه كلُّه وحده — `cost_micro` جزءٌ من مئة ألف من الريال */
       foodicsMinor: foodics.rows[0]?.cost != null && Number(foodics.rows[0].days) >= expected && expected > 0
         ? microToMinor(Number(foodics.rows[0].cost)) : null,
@@ -780,7 +783,14 @@ async function readSnapshots(months: readonly string[], conn: Conn): Promise<Map
  * قائمةُ دخل الشهر. الشهرُ المقفل المجمَّد يُقرأ من لقطته — **ثابتٌ لا يُعاد حسابُه** —
  * ويُقال إن خالفه الحسابُ الحيّ (فاتورةٌ متأخّرة، إقرارٌ جديد) ليُعاد تجميدُه بقرار.
  */
-export async function loadPnl(month: string, conn: Conn = db, shared?: Shared, checkStale = true, snapshots?: Map<string, Snapshot>): Promise<PnlView> {
+export async function loadPnl(month: string, conn: Conn = db): Promise<PnlView> {
+  return conn === db ? pnlUntilCommit(month) : readPnl(month, conn);
+}
+
+/** بين الصفحات: الجوابُ نفسُه ما لم يُكتب في القاعدة شيء (`until-commit.ts`). */
+const pnlUntilCommit = untilCommit((month) => readPnl(month, db));
+
+async function readPnl(month: string, conn: Conn, shared?: Shared, checkStale = true, snapshots?: Map<string, Snapshot>): Promise<PnlView> {
   const s = shared ?? await loadShared(conn);
   const snap = !s.closed.has(month) ? null : snapshots ? snapshots.get(month) ?? null : await readSnapshot(month, conn);
   /* في سلسلة الأشهر يكفي المجمَّد: لا يُعاد حسابُ ما ثبت ليُعرَض رقمُه */
@@ -799,6 +809,12 @@ export async function loadLivePnl(month: string, conn: Conn = db): Promise<Froze
 
 /** أشهرُ المقهى من أوّل شهرِ بيعٍ إلى الجاري، الأحدثُ أوّلاً. */
 export async function loadPnlSeries(conn: Conn = db): Promise<PnlView[]> {
+  return conn === db ? seriesUntilCommit() : readPnlSeries(conn);
+}
+
+const seriesUntilCommit = untilCommit(() => readPnlSeries(db), { maxKeys: 1 });
+
+async function readPnlSeries(conn: Conn): Promise<PnlView[]> {
   const shared = await loadShared(conn);
   const months = [...shared.revenue.keys()].sort();
   const current = currentMonthRiyadh();
@@ -808,7 +824,7 @@ export async function loadPnlSeries(conn: Conn = db): Promise<PnlView[]> {
   const out: PnlView[] = [];
   const snapshots = await readSnapshots(all.filter((m) => shared.closed.has(m)), conn);
   /* متتابعةٌ: كلُّ شهرٍ يحمّل أسطرَ مبيعاته، وستّةٌ معاً تزحم التجمّع */
-  for (const m of all) out.push(await loadPnl(m, conn, shared, false, snapshots));
+  for (const m of all) out.push(await readPnl(m, conn, shared, false, snapshots));
   return out;
 }
 

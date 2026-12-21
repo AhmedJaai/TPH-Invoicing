@@ -205,9 +205,9 @@ export function formatRiyals(minor: number): string {
  * مبلغٌ بإشارته للعرض في نصّ: «−1,416.69» بعلامة الطرح لا بالشَّرطة، معزولاً كي لا تقفز
  * الإشارةُ في سطرٍ عربيّ. `formatRiyalsDisplay` يبقى بالشَّرطة لما يُنسخ ويُصدَّر.
  */
-export function formatSignedRiyalsDisplay(minor: number): string {
+export function formatSignedRiyalsDisplay(minor: number, { plus = false }: { /** فرقٌ لا رصيد: «+99.22». */ plus?: boolean } = {}): string {
   const body = formatRiyalsDisplay(Math.abs(minor));
-  return `\u2066${minor < 0 ? "\u2212" : ""}${body}\u2069`;
+  return `\u2066${minor < 0 ? "\u2212" : plus && minor > 0 ? "+" : ""}${body}\u2069`;
 }
 
 export function formatRiyalsDisplay(minor: number): string {

@@ -240,22 +240,16 @@ export default async function ExpensesPage({
               tone="accent"
               icon={Repeat}
               title="لا توجد مقارنة بالمتوقع بعد"
-              action={<LinkButton href="/settings#recurring" variant="secondary" size="sm" icon={Settings}>سجّلها في الإعدادات</LinkButton>}
+              action={<LinkButton href="/money/recurring#registered" variant="secondary" size="sm" icon={Settings}>سجّلها في الإعدادات</LinkButton>}
               className="h-full sm:items-center"
             >
-              سجّل الإيجار والرواتب والاشتراكات كمصروفات متكررة، ليقارن النظام بها المصروف الفعلي كل شهر، ويُظهر هنا ما كان متوقعاً ولم يُصرف.
+              سجّل الإيجار والاشتراكات مصروفات متكررة (والرواتب في «الموظفون»)، ليقارن النظام بها المصروف الفعلي كل شهر، ويُظهر هنا ما كان متوقعاً ولم يُصرف.
             </Notice>
           ) : (
             /* «المتوقع ٠٫٠٠ · صرفت أكثر بـ٢٬١٠٠» كان يقول إنّ الإيجارَ زيادة — وهو ما سُجّل متكرّراً يستحقّ في شهرٍ آخر */
-            <Notice
-              tone="accent"
-              icon={Repeat}
-              title={`لا مصروف متكرر يستحق في ${formatMonth(month)}`}
-              action={<LinkButton href="/money/recurring" variant="secondary" size="sm">المتوقع هذا الشهر</LinkButton>}
-              className="h-full sm:items-center"
-            >
-              {`المسجّل (${countNoun(recurring.length, ITEM)}) يستحق في أشهر أخرى، فلا يُقارن به هذا الشهر.`}
-            </Notice>
+            <p className="self-center text-xs leading-relaxed text-muted">
+              <T s="لا مصروف متكرر يستحق في {0}، فالمسجّل ({1}) موعده أشهر أخرى. {2}" a={[formatMonth(month), countNoun(recurring.length, ITEM), <Link key="2" href="/money/recurring" className="font-bold text-ink underline-offset-2 hover:underline">المصروفات المتكررة</Link>]} />
+            </p>
           )}
         </div>
       ) : (

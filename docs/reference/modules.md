@@ -204,6 +204,12 @@
 | `foodics-attention.service.ts` | فروقُ فودكس (دفعةٌ · فاتورةٌ بمبلغين · شراءٌ بلا فاتورة) بنوداً في «يحتاج قرارك» |
 | `src/lib/sales/weekday-habit.ts` · `/inventory/habit` | **عادةُ البيع**: وسيطُ ما بيع لكلّ صنفٍ في كلّ يوم أسبوع عبر ٨ أسابيع — يُحجب دون ٦ صالحة، ولا يُمدّ خطٌّ إلى المستقبل |
 | `src/lib/cash-runway.ts` · `src/lib/supplier-leverage.ts` · `src/lib/vat-compare.ts` · `src/lib/inventory/waste-board.ts` · `src/lib/extraction/qr-coverage.ts` | أسطرٌ على شاشاتٍ قائمة: أيّامُ النقد الباقية (`/cash`) · أيّامُ السداد وتركّزُ المورّدين (`/suppliers`) · الأرباعُ المقدَّمة جنباً إلى جنب (`/close/vat`) · كلفةُ الهدر بأسبابه (سجلّ الجرد) · رمزُ QR في فواتير المورّد (ملفُّه) — كلٌّ يُحجب أو يقول «غير معروف» حين ينقص أساسُه |
+| `src/lib/growth/` · `growth.service.ts` · `experiment.service.ts` · `/finance/growth` | **النموّ**: آخرُ أربعة أسابيع مقابل ما قبلها (`cube.ts` خاناتُ وقتٍ × يوم، `trend.ts` السبب)، وأثرُ التجربة بفرقها عن باقي المقهى (`experiment.ts`) |
+| `src/lib/sales/item-question.ts` · `sales-question.service.ts` | سؤالُ المستشار عن صنفٍ أو ساعةٍ أو يوم: يفهم الاسمَ بخطأ حرف، ويقول «يحتمل أكثر من صنف» ولا يخمّن |
+| `src/services/non-stock.service.ts` · `equipment-question.tsx` | مشترياتٌ لا صنفَ مخزونٍ فيها: سطرُها في الربح، وسؤالُها «تجهيزٌ أم بضاعة؟» |
+| `src/lib/until-commit.ts` | قراءةٌ ثقيلة تبقى ما بقيت لقطةُ القاعدة — للاتّصال الافتراضيّ وحده |
+| `src/lib/bank/ledger-note.ts` | غرضُ الحوالة المقروء من نصّ الكشف، و`null` لما لا يُعرف شكلُه |
+| `src/components/shelf-now.tsx` · `registered-recurring.tsx` | «على الرف الآن» في المخزون · «ما سجّلته بيدك» في الخصومات المتكررة |
 | `src/components/post-action.tsx` | زرُّ قرارٍ صغير بلا مال: يرسل جسماً ثابتاً، يُعلن ما وقع، ويحمل «تراجع» — لإغلاق تنبيهٍ أو سحب اختيار |
 
 

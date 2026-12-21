@@ -25,7 +25,10 @@ import { loadUnitCostFindings } from "@/services/daily-checks.service";
 import { lateWeeklyCount } from "@/lib/inventory/count-due";
 import { lowSalesDay } from "@/lib/pulse";
 import { loadPulseOnce } from "@/services/pulse.service";
+import { loadGrowthAttention } from "@/services/growth.service";
+import { loadEquipmentQuestions } from "@/services/non-stock.service";
 import { cache } from "react";
+import { databaseSnapshot } from "./until-commit";
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
 import { buildAttention, type AttentionItem } from "./attention";
@@ -58,7 +61,7 @@ const builtAttention = cache(async (): Promise<AttentionItem[]> => {
   /* حارسُ الآيبان وقائعُه مستقلّة — تُطلَب مع البقيّة لا بعدها */
   /* تُبدأ الآن وتُنتظر مع البقيّة — لا رحلةٌ بعد رحلة */
   const watchPromise = loadOpenIbanWatch();
-  const [facts, iban, missingSettlements, recurringAnomalies, dueDocs, foodics, orphanProformas, finance, repeats, handDups, payroll, drift, aiLow, dueTasks, backup, unitCosts, budgets, countRows, pulse] = await Promise.all([
+  const [facts, iban, missingSettlements, recurringAnomalies, dueDocs, foodics, orphanProformas, finance, repeats, handDups, payroll, drift, aiLow, dueTasks, backup, unitCosts, budgets, countRows, pulse, growth, equipmentQuestions] = await Promise.all([
     gatherAttentionFacts(), watchPromise.then((w) => w.alerts), loadMissingSettlementFacts(), loadRecurringAnomalies(), loadDueObligations(),
     loadFoodicsAttentionFacts(), loadOrphanProformas(), loadFinanceAttentionFacts(), loadRepeatDeliveries(), loadDuplicateHandPayments(),
     loadPayrollAttentionFacts(todayInRiyadh()),
@@ -77,6 +80,10 @@ const builtAttention = cache(async (): Promise<AttentionItem[]> => {
     `).then((r) => r.rows).catch(() => []),
     /* أمسُ مقابلَ معتاده — النبضُ نفسُه الذي على الرئيسيّة */
     loadPulseOnce().catch(() => null),
+    /* أربعةُ أسابيع بأربعة، والتجاربُ التي ظهرت نتائجُها — تعذّرُها لا يُسقط الطابور */
+    loadGrowthAttention().catch(() => null),
+    /* ثلاجةٌ ولوحةٌ في تكلفة المبيعات — يُسأل عنها مرّةً */
+    loadEquipmentQuestions(),
   ]);
   const { first } = await watchPromise;
   const misreadIds = new Set((facts.itemMisreads ?? []).map((m) => m.supplierProductId));
@@ -128,6 +135,9 @@ const builtAttention = cache(async (): Promise<AttentionItem[]> => {
     } : null,
     unitCostSuspects: unitCosts ? unitCosts.findings.map((f) => ({ name: f.name, ratio: f.invoiceRate / f.catalogRate })) : [],
     lowSalesDay: lowSalesDay(pulse),
+    salesSlide: growth?.slide ?? null,
+    experimentsReady: growth?.ready ?? [],
+    equipmentQuestions,
     lateCount: lateWeeklyCount(todayInRiyadh(), countRows.map((c) => ({ status: c.status, periodStart: String(c.period_start), periodEnd: String(c.period_end) })), addDays),
     budgetOver: budgets.map((b) => ({ label: b.label, budgetMinor: b.budgetMinor, actualMinor: b.actualMinor })),
     backupStale: backup.state === "CORE_STALE" || backup.state === "MIRROR_STALE" ? {
@@ -168,13 +178,13 @@ async function computeSplit(): Promise<{ active: AttentionItem[]; snoozed: Snooz
 
 /*
   بين الطلبات: البنودُ نفسُها ما دامت القاعدةُ لم تُختم فيها كتابة (`snapshot-memo.ts`) — فالتنقّلُ
-  بين الصفحات لا يعيد مئةً وأربعين استعلاماً لجوابٍ لم يتغيّر. وأيُّ كتابةٍ تُختم تُبطله، والدقيقةُ
-  حدُّ ما يتغيّر بالوقت وحده (نوافذُ `now()` و«منذ كم ساعة»).
+  بين الصفحات لا يعيد مئةً وأربعين استعلاماً لجوابٍ لم يتغيّر. وأيُّ كتابةٍ تُختم تُبطله، والدقائقُ الخمس
+  حدُّ ما يتغيّر بالوقت وحده (نوافذُ `now()` و«منذ كم ساعة» — كلُّها بالساعات والأيّام).
 */
 const splitUntilCommit = snapshotMemo(computeSplit, {
-  readSnapshot: async () => (await db.execute<{ s: string }>(sql`select pg_current_snapshot()::text as s`)).rows[0]?.s ?? "",
+  readSnapshot: databaseSnapshot,
   dayKey: () => todayInRiyadh(),
-  maxAgeMs: 60_000,
+  maxAgeMs: 300_000,
 });
 
 export const attentionSplit = cache(splitUntilCommit);

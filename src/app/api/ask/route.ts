@@ -6,6 +6,7 @@
 import { NextResponse } from "next/server";
 import { guard, respondTo } from "@/services/guard";
 import { parseQuestion } from "@/lib/ask";
+import { currentBusinessDay } from "@/lib/pulse";
 import { currentMonthRiyadh } from "@/lib/riyadh-time";
 import { answerQuestion } from "@/services/ask.service";
 
@@ -25,7 +26,7 @@ export async function GET(request: Request) {
 async function handle(request: Request) {
   await guard("ask", "amounts:view");
   const raw = (new URL(request.url).searchParams.get("q") ?? "").slice(0, 200);
-  const question = parseQuestion(raw, currentMonthRiyadh());
+  const question = parseQuestion(raw, currentMonthRiyadh(), currentBusinessDay());
   if (!question) return NextResponse.json({ ok: true, answer: null });
   return NextResponse.json({ ok: true, answer: await answerQuestion(question) }, { headers: { "cache-control": "no-store" } });
 }

@@ -444,9 +444,12 @@ export async function setInvoiceFixedAsset(
   const [inv] = await tx.select({ id: invoices.id, periodMonth: invoices.periodMonth, isFixedAsset: invoices.isFixedAsset, number: invoices.invoiceNumber })
     .from(invoices).where(eq(invoices.id, input.invoiceId)).for("update");
   if (!inv) throw new InvoiceCorrectionRefused("الفاتورة غير موجودة. حدّث الصفحة.", 404);
-  if (inv.isFixedAsset === input.isFixedAsset) return { changed: false };
-  await assertMonthsOpen(tx, [inv.periodMonth]);
-  await tx.update(invoices).set({ isFixedAsset: input.isFixedAsset }).where(eq(invoices.id, inv.id));
+  const changed = inv.isFixedAsset !== input.isFixedAsset;
+  /* «نعم، هي مشتريات» جوابٌ يُحفظ ولو لم يغيّر شيئاً: به يسكت سؤالُ «تجهيزٌ أم بضاعة؟» (`non-stock.service.ts`) */
+  if (changed) {
+    await assertMonthsOpen(tx, [inv.periodMonth]);
+    await tx.update(invoices).set({ isFixedAsset: input.isFixedAsset }).where(eq(invoices.id, inv.id));
+  }
   await recordAudit({
     actorId,
     action: "INVOICE_FIXED_ASSET_SET",
@@ -455,5 +458,5 @@ export async function setInvoiceFixedAsset(
     before: { التصنيف: inv.isFixedAsset ? "أصل ثابت" : "مشتريات" },
     after: { التصنيف: input.isFixedAsset ? "أصل ثابت" : "مشتريات", السبب: input.reason },
   }, tx);
-  return { changed: true };
+  return { changed };
 }

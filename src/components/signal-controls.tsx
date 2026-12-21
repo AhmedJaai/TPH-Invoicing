@@ -13,13 +13,17 @@ export function SignalControls({
   silenced = false,
   dismissLabel = "أسكتها",
   snoozeDays = 7,
+  compact = false,
 }: {
   signalKey: string;
   /** أُسكتت من قبل — فيُعرض «أعِدها» وحده. */
   silenced?: boolean;
   dismissLabel?: string;
   snoozeDays?: number;
+  /** في صفٍّ فيه زرٌّ قبلهما: بلا أيقونةٍ على الجوّال، فتستوي الثلاثةُ في سطر. */
+  compact?: boolean;
 }) {
+  const icon = `h-3.5 w-3.5 ${compact ? "max-sm:hidden" : ""}`;
   if (silenced) {
     return (
       <PostAction url="/api/signal" body={{ key: signalKey, action: "reopen" }} variant="quiet" done="أُعيد التنبيه">
@@ -34,14 +38,14 @@ export function SignalControls({
         undo={{ body: { key: signalKey, action: "reopen" } }}
         variant="quiet"
       >
-        <T s="{0}ذكّرني بعد {1}" a={[<Clock key="0" className="h-3.5 w-3.5" strokeWidth={2} aria-hidden />, snoozeDays === 7 ? "أسبوع" : `${snoozeDays} يوماً`]} /></PostAction>
+        <T s="{0}ذكّرني بعد {1}" a={[<Clock key="0" className={icon} strokeWidth={2} aria-hidden />, snoozeDays === 7 ? "أسبوع" : snoozeDays === 30 ? "شهر" : `${snoozeDays} يوماً`]} /></PostAction>
       <PostAction
         url="/api/signal"
         body={{ key: signalKey, action: "dismiss" }}
         undo={{ body: { key: signalKey, action: "reopen" } }}
         variant="quiet"
       >
-        <BellOff className="h-3.5 w-3.5" strokeWidth={2} aria-hidden />
+        <BellOff className={icon} strokeWidth={2} aria-hidden />
         {dismissLabel}
       </PostAction>
     </>

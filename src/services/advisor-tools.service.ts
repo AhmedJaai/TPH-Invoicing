@@ -14,8 +14,13 @@ import { advisorPlanItems, suppliers } from "@/db/schema";
 import { FactList, type Fact } from "@/lib/finance/reading";
 import { BENCHMARKS, verdictOf, type BenchmarkKey } from "@/lib/finance/performance";
 import { CATEGORY_LABEL, isTxCategory } from "@/lib/bank/rules";
-import { DAY, INVOICE, ORDER, PAYMENT, SUPPLIER, countNoun } from "@/lib/arabic";
-import { addDays, currentMonthRiyadh, formatDay, formatMonth, isoDay, todayInRiyadh } from "@/lib/riyadh-time";
+import { DAY, INVOICE, ORDER, PAYMENT, SUPPLIER, countNoun, countNounGen } from "@/lib/arabic";
+import { addDays, currentMonthRiyadh, formatDay, formatMonth, formatRange, isoDay, todayInRiyadh } from "@/lib/riyadh-time";
+import { VERDICT_LABEL, causeOf, headline, scopeLabel } from "@/lib/growth/words";
+import { GROUPS, groupSales, matchSoldItems } from "@/lib/sales/item-question";
+import { isRealDay } from "@/lib/tasks";
+import { loadGrowth } from "./growth.service";
+import { listSoldItems, loadCafeCells, loadItemCells } from "./sales-question.service";
 import type { DeepseekTool } from "@/lib/ai/deepseek";
 import { loadPnl, visibleOpexRows } from "./profit.service";
 import { kpiOf, loadServiceSpeed, loadReturnsWitness } from "./performance.service";
@@ -87,6 +92,39 @@ export async function monthsOverviewFacts(): Promise<Fact[]> {
     f.pct(`مرجع عامّ لا من الدفاتر — ${b.label}: أدنى المعتاد`, b.low);
     f.pct(`مرجع عامّ لا من الدفاتر — ${b.label}: أعلى المعتاد`, b.high);
   }
+  return f.facts;
+}
+
+/** أكثرُ أسطرٍ تُعطى لسؤالٍ واحد — أحدثُها. */
+const MAX_ROWS = 40;
+
+/** حالُ المبيعات وأوقاتُها وتجاربُها — من `loadGrowth` كما تعرضها صفحةُ «النموّ». */
+export async function growthFacts(): Promise<Fact[]> {
+  const f = new FactList();
+  const g = await loadGrowth();
+  if (!g) {
+    f.note("اتجاه المبيعات", "غير معروف: لا تكفي الأسابيع المقروءة");
+    return f.facts;
+  }
+  const { trend: t } = g;
+  f.note("الحكم", [headline(t), causeOf(t)].filter(Boolean).join(". "));
+  for (const [name, w] of [["آخر أربعة أسابيع", t.now], ["الأربعة قبلها", t.before], ["أفضل أربعة أسابيع بعد شهري الافتتاح", t.best]] as const) {
+    f.sar(`${name} (${formatRange(w.from, w.to)}) — ما دفعه الزبائن`, w.paidMinor);
+    f.count(`${name} — الطلبات`, w.orders);
+  }
+  f.sar("الفرق عن الأربعة قبلها", t.deltaMinor);
+  f.pct("نسبة الفرق عن الأربعة قبلها", t.deltaBp);
+  f.pct("نسبة الفرق عن أفضل أربعة أسابيع", t.vsBestBp);
+  for (const s of t.segments) f.sar(`الفرق في ${s.label} (${countNoun(s.now.orders, ORDER)} بدل ${s.before.orders})`, s.deltaMinor);
+  for (const i of [...g.fell, ...g.rose]) f.sar(`تغيّر مبيعات «${i.name}» (بِيع ${Math.round(i.nowMilli / 1000)} بدل ${Math.round(i.beforeMilli / 1000)})`, i.deltaMinor);
+  for (const i of g.newItems) f.sar(`صنف جديد «${i.name}» منذ ${i.firstDay} (بِيع ${Math.round(i.totalMilli / 1000)}، وآخر أسبوعين ${i.lastWeeklyMilli === null ? "لم يكتمل شهره" : `${Math.round(i.lastWeeklyMilli / 1000)} في الأسبوع`})`, i.totalMinor);
+  for (const e of [...g.experiments, ...g.noticed.map((n) => ({ ...n, ...n.scope, title: "بيع في ساعات جديدة لاحظه النظام" }))]) {
+    const name = `تجربة «${e.title}» (${scopeLabel(e)}، منذ ${e.startedOn}): ${VERDICT_LABEL[e.measured.verdict]}`;
+    if (e.measured.effect) f.sar(`${name} — الزيادة أو النقص في المبيعات كل أسبوع (مبيعات لا ربح)`, e.measured.effect.weeklyMinor);
+    else f.note(name, "لم يُقس أثرها بعد");
+    if (e.staying) f.sar(`${name} — الزيادة في آخر أسبوعين كل أسبوع`, e.staying.lastMinor);
+  }
+  f.note("ما لا تقوله الأرقام", "لا تعرف سبب النقص (موسم، منافس، طقس): لا سنة سابقة للمقارنة. قل ذلك ولا تجزم بسبب.");
   return f.facts;
 }
 
@@ -179,6 +217,63 @@ const TOOLS = [
     },
   }),
   tool({
+    name: "sales_query",
+    description: "مبيعات أيّ صنف بيع قطّ (باسمه أو جزء منه، ولو بخطأ حرف) أو المقهى كلّه، في أيّ مدّة، ولساعات وأيّام أسبوع بعينها، مجموعةً أو بحسب اليوم أو الأسبوع أو الشهر أو يوم الأسبوع أو الساعة. استعملها قبل أن تقول عن صنف إنّه غير موجود أو لم يُبع.",
+    parameters: {
+      type: "object",
+      properties: {
+        item: { type: "string", description: "اسم الصنف كما كتبه صاحب المقهى. اتركه للمقهى كلّه" },
+        from: { type: "string", description: "أوّل يوم YYYY-MM-DD" },
+        to: { type: "string", description: "آخر يوم YYYY-MM-DD" },
+        hour_from: { type: "integer", description: "من الساعة 0–23 (اختياريّ)" },
+        hour_to: { type: "integer", description: "إلى الساعة 0–23 ولا تدخل (اختياريّ)" },
+        weekdays: { type: "array", items: { type: "integer" }, description: "0 الأحد … 6 السبت (اختياريّ)" },
+        group: { type: "string", enum: [...GROUPS] },
+      },
+      required: ["from", "to", "group"],
+    },
+    args: z.object({
+      item: z.string().trim().max(80).optional(),
+      from: z.string().refine(isRealDay, "من: YYYY-MM-DD"), to: z.string().refine(isRealDay, "إلى: YYYY-MM-DD"),
+      hour_from: z.coerce.number().int().min(0).max(23).optional(), hour_to: z.coerce.number().int().min(0).max(23).optional(),
+      weekdays: z.array(z.coerce.number().int().min(0).max(6)).max(7).optional(), group: z.enum(GROUPS),
+    }).refine((a) => (a.hour_from === undefined) === (a.hour_to === undefined), "الساعتان معاً أو لا شيء"),
+    run: async (a) => {
+      const f = new FactList();
+      const scope = { weekdays: a.weekdays ?? [], hourFrom: a.hour_from ?? null, hourTo: a.hour_to ?? null };
+      const span = `${formatRange(a.from, a.to)}${scope.hourFrom === null && scope.weekdays.length === 0 ? "" : `، ${scopeLabel(scope)}`}`;
+      if (!a.item) {
+        const cells = await loadCafeCells({ from: a.from, to: a.to }, scope);
+        if (cells === null) f.note(`مبيعات المقهى، ${span}`, "غير معروف: لم تُقرأ طلبات فودكس");
+        for (const r of groupSales(cells ?? [], a.group).slice(-MAX_ROWS)) f.sar(`المقهى، ${span} — ${r.label}: ما دفعه الزبائن (${countNoun(r.count, ORDER)})`, r.minor);
+        return { facts: f.facts, label: "يحسب المبيعات" };
+      }
+      const found = matchSoldItems(await listSoldItems(), a.item);
+      if (found.length === 0) {
+        f.note(`صنف «${a.item}»`, "لا صنف بيع بهذا الاسم أو قريب منه منذ الافتتاح — اسأل عن اسمه في فودكس");
+        return { facts: f.facts, label: `يبحث عن «${a.item}»` };
+      }
+      if (found.length > 1) f.note(`«${a.item}» يحتمل أكثر من صنف`, found.slice(0, 8).map((i) => i.name).join("، "));
+      for (const i of found.slice(0, 4)) {
+        f.note(`${i.name} — أوّل بيع وآخره`, `${i.firstDay} و${i.lastDay}`);
+        const rows = groupSales(await loadItemCells([i.key], { from: a.from, to: a.to }, scope), found.length > 1 ? "total" : a.group);
+        if (rows.length === 0) f.count(`${i.name}، ${span} — الكمّيّة المباعة`, 0);
+        for (const r of rows.slice(-MAX_ROWS)) {
+          f.count(`${i.name}، ${span} — ${r.label}: الكمّيّة المباعة`, Math.round(r.count / 1000));
+          f.sar(`${i.name}، ${span} — ${r.label}: قيمتها بسعر القائمة قبل الخصم`, r.minor);
+        }
+      }
+      return { facts: f.facts, label: `يحسب مبيعات «${found[0].name}»` };
+    },
+  }),
+  tool({
+    name: "growth_overview",
+    description: "هل المبيعات تنزل أو ترتفع: آخر أربعة أسابيع مقابل ما قبلها ومقابل أفضل أربعة أسابيع، وأين الفرق (وقت اليوم وأيّام الأسبوع)، وهل هو في عدد الطلبات أم حجمها، والأصناف التي تحرّكت، والأصناف الجديدة، والتجارب المسجّلة وأثر كلّ منها. ابدأ بها في كلّ سؤال عن النموّ أو نقص الزبائن.",
+    parameters: { type: "object", properties: {} },
+    args: noArgs,
+    run: async () => ({ facts: await growthFacts(), label: "يراجع اتجاه المبيعات" }),
+  }),
+  tool({
     name: "service_speed",
     description: "سرعة التحضير من شاشة المطبخ في فودكس: الوسيط والعُشر الأبطأ ونسبة ما تجاوز عشر دقائق، وبحسب ساعة اليوم، لعدد أيّام تختاره.",
     parameters: { type: "object", properties: { days: { type: "integer", description: "عدد الأيّام الأخيرة، من 7 إلى 120" } }, required: ["days"] },
@@ -188,7 +283,7 @@ const TOOLS = [
       const w = await loadServiceSpeed(addDays(today, -days), addDays(today, -1));
       const s = w.speed;
       const f = new FactList();
-      f.count(`طلبات قيس زمن تحضيرها في آخر ${countNoun(days, DAY)}`, s.measured);
+      f.count(`طلبات قيس زمن تحضيرها في آخر ${countNounGen(days, DAY)}`, s.measured);
       f.count(`طلبات مقفلة في الفترة نفسها`, w.closedOrders);
       /*
         طلبٌ لم يُقرأ وقتُه بعد (`wasted_lines` فارغٌ معه — قُرئ قبل ٠٩٣) نقصٌ في القراءة لا في المقهى.

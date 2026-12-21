@@ -25,7 +25,7 @@ import { formatBp } from "@/lib/inventory/equation";
 import { storedUnitLabel, type StoredUnit } from "@/lib/unit-conversion";
 import { CATEGORY_LABEL, type ProductCategory } from "@/lib/products";
 import { formatDay } from "@/lib/riyadh-time";
-import { LINE, countNoun } from "@/lib/arabic";
+import { LINE, STOCK_COUNT, countNoun, countNounGen } from "@/lib/arabic";
 import { T } from "@/components/i18n/t";
 
 
@@ -99,6 +99,8 @@ export async function ItemView({
     }))
     .sort((a, b) => (a.periodEnd < b.periodEnd ? -1 : 1));
   const lossJudgement = judgeTrend(lossPoints);
+  /* رسمٌ كلُّ خاناته «—» لا يقول شيئاً: يظهر حين يُقاس فرقُه مرّةً على الأقلّ */
+  const measured = lossPoints.some((p) => p.shortageBp !== null);
   const finalised = history.filter((h) => h.status === "FINALISED" && h.varianceMilli !== null);
 
   const negatives = finalised.filter((h) => (h.varianceMilli ?? 0) < 0).length;
@@ -112,9 +114,12 @@ export async function ItemView({
   const purchases = movements.filter((m) => m.kind === "INVOICE");
 
   /* ── خطٌّ زمنيٌّ واحد: الجرداتُ والحركةُ معاً، الأحدثُ أوّلاً ── */
+  /* جردٌ مقفلٌ لم يُعدّ فيه الصنف لا يقول إلّا «غير معروف» — كانت أحدَ عشر سطراً تدفن الفواتير؛ فهي عددٌ في سطر */
+  const told = history.filter((h) => h.status === "DRAFT" || h.actualMilli !== null || h.varianceMilli !== null);
+  const uncounted = history.length - told.length;
   type Dated = { day: string; item: TimelineItem };
   const dated: Dated[] = [
-    ...history.map((h): Dated => ({ day: h.periodEnd, item: countItem(h, showAmounts) })),
+    ...told.map((h): Dated => ({ day: h.periodEnd, item: countItem(h, showAmounts) })),
     ...movements.map((m): Dated => ({ day: m.day, item: movementItem(m, showAmounts) })),
   ].sort((a, b) => (a.day < b.day ? 1 : a.day > b.day ? -1 : 0));
 
@@ -137,7 +142,7 @@ export async function ItemView({
       <div className="grid grid-cols-[minmax(0,1fr)] gap-x-8 gap-y-10 @4xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
         <div className="min-w-0 space-y-10">
           {/* ── الفاقدُ جرداً جرداً وهل يتحسّن ── */}
-          {lossPoints.length > 0 && (
+          {measured && (
             <Section title="الفاقد عبر الجرود" className="mt-0!" hint="نقصُ الصنف من استهلاكه المتوقَّع في كلّ جردٍ مقفل. الزيادةُ لا تُعدّ فاقداً.">
               <div className="mb-3 flex flex-wrap items-center gap-3 rounded-xl border border-line bg-raised px-4 py-3 shadow-raised">
                 <TrendBadge verdict={lossJudgement.verdict} />
@@ -148,16 +153,14 @@ export async function ItemView({
             </Section>
           )}
 
-          {/* ── الفرقُ عبر الجرودات: جهتان لا صافٍ ── */}
-          <Section title="الفرق في الجرود المقفلة" className="mt-0!" hint={finalised.length > 0 ? `حُسب فرقه في آخر ${finalised.length === 1 ? "جرد واحد" : finalised.length === 2 ? "جردين" : `${finalised.length} جردات`}.` : undefined}>
+          {/* ── الفرقُ عبر الجرودات: جهتان لا صافٍ ── وبلا وصفةٍ يقول السببَ لوحُ «يُستخدم في» مرّةً واحدة */}
+          {(finalised.length > 0 || usage.length > 0) && <Section title="الفرق في الجرود المقفلة" className="mt-0!" hint={finalised.length > 0 ? `حُسب فرقه في آخر ${countNounGen(finalised.length, STOCK_COUNT)}.` : undefined}>
             {finalised.length === 0 ? (
               <EmptyState
                 compact
                 icon={ClipboardCheck}
                 title="لم يُحسب له فرق في أي جرد مقفل بعد."
-                hint={usage.length === 0
-                  ? "ولا توجد وصفة تستخدمه، فلن يُحسب له استهلاك ولا فرق حتى تضيفه إلى وصفة."
-                  : "يظهر هنا بعد أن يُعدّ في جرد ويُقفل ذلك الجرد، ويُعرض النقص والزيادة كلٌّ على حدة."}
+                hint="يظهر هنا بعد أن يُعدّ في جرد ويُقفل ذلك الجرد، ويُعرض النقص والزيادة كلٌّ على حدة."
               />
             ) : (
               <>
@@ -167,6 +170,7 @@ export async function ItemView({
                   linesShort={negatives}
                   linesOver={positives}
                   showAmounts={showAmounts}
+                  across="counts"
                   measured
                 />
                 {recurring && (
@@ -176,7 +180,7 @@ export async function ItemView({
                 )}
               </>
             )}
-          </Section>
+          </Section>}
 
           <Section title="الحركة والجرد" className="mt-0!" hint="ما دخل الرف وما خرج منه بغير البيع، وكل جرد مع معادلته، والأحدث أولاً.">
             {dated.length === 0 ? (
@@ -188,12 +192,15 @@ export async function ItemView({
               />
             ) : (
               <Card>
+                {uncounted > 0 && (
+                  <p className="mb-4 border-b border-line-soft pb-3 text-[11px] text-muted"><T s="ولم يُعدّ في {0} من الجرود المقفلة التي دخلها، فلا رقم له فيها." a={[countNounGen(uncounted, STOCK_COUNT)]} /></p>
+                )}
                 <Timeline items={dated.slice(0, SHOWN).map((d) => d.item)} />
                 {/* الأقدمُ خلف كشفٍ — القائمةُ الطويلة تدفن آخرَ جرد تحت أربعين فاتورة */}
                 {dated.length > SHOWN && (
                   <details className="group mt-5 border-t border-line-soft pt-4">
                     <summary className="flex min-h-11 cursor-pointer items-center text-xs font-bold text-accent hover:underline sm:min-h-8">
-                      <T s="اعرض الأقدم ({0})" a={[dated.length - SHOWN]} /></summary>
+                      <span><T s="اعرض الأقدم ({0})" a={[dated.length - SHOWN]} /></span></summary>
                     <div className="mt-4">
                       <Timeline items={dated.slice(SHOWN).map((d) => d.item)} />
                     </div>
@@ -241,9 +248,9 @@ export async function ItemView({
             )}
           </Section>
 
-          <p className="rounded-xl border border-line bg-sunken/60 px-4 py-3 text-[11px] leading-relaxed text-ink-soft">
+          {finalised.length > 0 && !recurring && <p className="rounded-xl border border-line bg-sunken/60 px-4 py-3 text-[11px] leading-relaxed text-ink-soft">
             الفرق الذي يتكرر بالقدر نفسه يدل غالباً على خلل في الوصفة أو الكمية المصروفة أو الميزان. أما الفرق المتقلب فيدل على عدّ مستعجل أو فاتورة وصلت متأخرة. وما تعرف سببه سجّله هدراً في الجرد نفسه، فيخرج من «الفرق غير المفسَّر».
-          </p>
+          </p>}
         </aside>
       </div>
     </DetailFrame>

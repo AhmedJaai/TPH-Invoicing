@@ -10,13 +10,13 @@
  */
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { counterparties, counterpartyEvidence } from "@/db/schema";
+import { bankRules, counterparties, counterpartyEvidence } from "@/db/schema";
 import { createId } from "@/lib/id";
 import { recordAudit } from "@/lib/audit";
 import type { CanonicalTransaction } from "@/lib/bank/canonical";
 import { identitiesOf, memoryKeyFor, type IdentityKind } from "@/lib/bank/pattern";
 import type { MerchantMemory } from "@/lib/bank/classification";
-import type { TxCategory } from "@/lib/bank/rules";
+import type { BankRule, TxCategory } from "@/lib/bank/rules";
 import { fromCategory } from "@/lib/bank/apply";
 import { isConflict, isExclusive } from "@/lib/bank/evidence-uniqueness";
 
@@ -253,6 +253,16 @@ export async function confirmCounterparty(input: ConfirmInput): Promise<ConfirmR
  *
  * ومفاتيحها بصيغة `merchantKey` نفسها كي يجدها المصنِّف بلا ترجمة.
  */
+/** القواعدُ التي كتبها صاحبُ العمل عند الاستيراد — تجيب عمّا لا تعرفه الذاكرة (`classify` §٥). */
+export async function loadBankRules(writer?: Writer): Promise<BankRule[]> {
+  return (writer ?? db)
+    .select({
+      id: bankRules.id, pattern: bankRules.pattern, normalized: bankRules.normalized,
+      category: bankRules.category, supplierId: bankRules.supplierId,
+    })
+    .from(bankRules);
+}
+
 /**
  * الذاكرة المحفوظة.
  *

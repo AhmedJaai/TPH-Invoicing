@@ -1,13 +1,14 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import {
-  Activity, CalendarDays, CalendarRange, Clock, Coffee, Database, FlaskConical, Info, Sparkles, Target, TrendingUp, TriangleAlert,
+  Activity, CalendarDays, CalendarRange, Clock, Coffee, Info, Sparkles, Target, TrendingUp, TriangleAlert,
 } from "lucide-react";
 import { currentUser } from "@/lib/session";
 import { can } from "@/lib/permissions";
 import { PageShell } from "@/components/page-shell";
 import { Money } from "@/components/money";
-import { Callout, DataTable, EmptyState, KeyFigure, NoAccess, Section, type Column } from "@/components/ui";
+import { Callout, DataTable, EmptyState, Fold, KeyFigure, NoAccess, Section, type Column } from "@/components/ui";
+import { DAY, MONTH, countNoun } from "@/lib/arabic";
 import { ForecastEventForm, ForecastEventVoid } from "@/components/forecast-event-form";
 import { formatShare, formatUnits } from "@/lib/finance/format";
 import { FORECAST_EVENT_LABEL, isForecastEventKind } from "@/lib/forecast/events";
@@ -94,6 +95,10 @@ export default async function ForecastPage({ searchParams }: { searchParams: Pro
   const next12Band = next12.reduce((s, m) => add(s, m.rest), ZERO);
   const lastFull = [...v.pastMonths].reverse().find((m) => m.period < month && m.days >= 28) ?? null;
   const close = thisMonth ? monthClose(thisMonth, live) : null;
+  /* السنةُ الجارية: ما بيع منها قبل هذا الشهر + ما بقي لها من أشهر */
+  const yearSold = v.pastMonths.filter((m) => m.period.startsWith(month.slice(0, 4)) && m.period < month).reduce((s, m) => s + m.actualMinor, 0);
+  const yearClose = v.months.filter((m) => m.period.startsWith(month.slice(0, 4)))
+    .reduce((s, m) => s + (m.period === month ? monthClose(m, live) : m.rest).p50, yearSold);
 
   const ens = (h: string, metric = "NET_MINOR") => v.backtests.find((b) => b.model === "ensemble" && b.series === "total" && b.metric === metric && b.horizon === h) ?? null;
   const d1 = ens("D1");
@@ -140,18 +145,36 @@ export default async function ForecastPage({ searchParams }: { searchParams: Pro
   const selected = v.days.find((d) => d.day === v.selectedDay) ?? null;
   const maxHour = Math.max(1, ...v.hours.map((h) => Math.max(h.p90, h.actualMinor ?? 0)));
   const maxP90 = Math.max(1, ...v.days.map((d) => d.p90));
-  const healthIssues = (v.health.lastSyncOk === false ? 1 : 0) + (v.health.emptyDays.length > 0 ? 1 : 0) + (stale ? 1 : 0);
   const monthNote = (m: ForecastMonth) => [
     ...m.tags,
     ...m.unmeasured.map((u) => `${u}: بلا مثالٍ سابق، والمدى أعرض`),
-    m.source === "structural" ? "تقديرٌ بالمستوى الحاليّ" : m.source === "mixed" ? "أوّلُه يوماً بيوم وآخرُه بالمستوى" : "",
+    m.source === "mixed" ? "أوّلُه يوماً بيوم وآخرُه بالمستوى" : "",
   ].filter(Boolean).join(" · ");
+  const flagged = v.days.filter((d) => (d.context?.tags?.length ?? 0) > 0 || (d.context?.events?.length ?? 0) > 0);
+
+  const monthCols: Column<ForecastMonth>[] = [
+    { key: "m", header: "الشهر", primary: true, cell: (m) => formatMonth(m.period), sortBy: (m) => m.period },
+    { key: "p50", header: "المتوقَّع", numeric: true, cell: (m) => <strong><Money minor={(m.period === month ? monthClose(m, live) : m.rest).p50} /></strong>, sortBy: (m) => (m.period === month ? monthClose(m, live) : m.rest).p50 },
+    { key: "range", header: "المدى", cell: (m) => <Range b={m.period === month ? monthClose(m, live) : m.rest} /> },
+    { key: "note", header: "ما فيه", wrap: true, cell: (m) => <span className="text-xs text-muted">{monthNote(m) || "—"}</span> },
+  ];
 
   return (
     <PageShell user={user} width="wide" title="التوقّع" intro={intro} actions={canEdit ? <ForecastEventForm products={v.products} /> : undefined}>
       {stale && (
         <Callout tone="warn" icon={TriangleAlert} title="التنبّؤ أقدم من يوم العمل" className="mb-4">
           صدر آخرُ تنبّؤٍ يوم {formatDay(run.issuedOn)}، ولم يصدر تنبّؤُ الليلة. ما مضى منذ ذلك صار واقعاً لا يُعرض توقّعاً.
+        </Callout>
+      )}
+
+      {v.health.lastSyncOk === false && (
+        <Callout tone="warn" icon={TriangleAlert} title="آخر قراءة من فودكس لم تكتمل" className="mb-4">
+          فما بيع اليوم قد يكون ناقصاً هنا{v.health.lastSyncAt ? <>. آخرُ قراءةٍ {formatMoment(v.health.lastSyncAt)}</> : null}.
+        </Callout>
+      )}
+      {v.health.emptyDays.length > 0 && (
+        <Callout tone="warn" icon={TriangleAlert} title="أيّامٌ بلا طلبٍ واحد في آخر ستّين يوماً" className="mb-4">
+          {v.health.emptyDays.map((d) => formatDay(d)).join("، ")}. إن كان المقهى مغلقاً فسجّله «إغلاقاً» حتى لا يتعلّمه التنبّؤ نمطاً؛ وإلّا فالقراءةُ ناقصة.
         </Callout>
       )}
 
@@ -189,47 +212,10 @@ export default async function ForecastPage({ searchParams }: { searchParams: Pro
           icon={TrendingUp}
           label="الاثنا عشر شهراً القادمة"
           value={next12.length === 12 ? <Money minor={next12Band.p50} currency /> : <span className="text-xl text-muted">غير معروف</span>}
-          sub={next12.length === 12 ? <>من {formatMonth(next12[0].period)} إلى {formatMonth(next12[11].period)}، بالمستوى الحاليّ. المدى المتحفّظ <Range b={next12Band} />.</> : "يظهر من تنبّؤ الليلة."}
+          sub={next12.length === 12 ? <>من {formatMonth(next12[0].period)} إلى {formatMonth(next12[11].period)}. المدى <Range b={next12Band} />. وتُقفل سنة <span className="nums">{month.slice(0, 4)}</span> عند <Money minor={yearClose} />.</> : "يظهر من تنبّؤ الليلة."}
           href="#months"
         />
       </div>
-
-      {/* ─── الأشهر ─── */}
-      {v.months.length > 0 && (
-        <Section id="months" title="الأشهر: ما بيع وما يُتوقَّع" icon={TrendingUp}
-          hint="العمودُ الممتلئ ما بيع فعلاً، والفاتحُ ما يُتوقَّع، والإطارُ حوله المدى. الشهرُ الجاري: ما بيع حتى أمس + اليوم + الباقي.">
-          <YearTotals past={v.pastMonths} months={v.months} month={month} live={live} />
-          {/* الشهرُ الذي لم يُفتح فيه المقهى أيّاماً كاملة (مايو، الافتتاح) لا يُرسم شهراً: يبدو هبوطاً وهو بداية */}
-          <MonthsChart past={v.pastMonths.filter((m) => m.period < month && m.days >= 28)} months={v.months} live={live} />
-          <ul className="mt-3 grid grid-cols-[minmax(0,1fr)] gap-2 sm:grid-cols-2 xl:grid-cols-3">
-            {v.months.slice(0, 14).map((m) => {
-              const b = m.period === month ? monthClose(m, live) : m.rest;
-              const note = monthNote(m);
-              return (
-                <li key={m.period} className="rounded-xl border border-line bg-raised px-3 py-2 text-xs">
-                  <span className="flex items-baseline justify-between gap-2">
-                    <strong>{formatMonth(m.period)}</strong>
-                    <span className="text-[13px] font-bold"><Money minor={b.p50} /></span>
-                  </span>
-                  <span className="mt-0.5 block"><Range b={b} /></span>
-                  {(m.period === month || note) && (
-                    <span className="mt-1 block leading-relaxed text-muted">
-                      {m.period === month ? <>بيع منه حتى أمس <Money minor={m.actualMinor} />{note ? " · " : ""}</> : null}
-                      {note}
-                    </span>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-          <p className="mt-2 text-[11px] leading-relaxed text-muted">
-            المبالغ ما دفعه الزبائن شاملاً الضريبة، كما في فودكس. والأشهرُ البعيدة بالمستوى الحاليّ ونمطِ أيّام الأسبوع وأثرِ الصيف والإجازات كما قيس
-            {Object.keys(effects).length ? <> (الصيف {signedPct(effects.summer)} · الإجازة القصيرة {signedPct(effects.break_short)} · الإجازة الرسمية {signedPct(effects.holiday)})</> : null}
-            ، ولا يُفترض اتّجاهٌ صاعد أو هابط.
-            {monthTests.length ? <> وقيس الشهرُ القادم على أشهرٍ مضت: {monthTests.map((t) => `${formatMonth(t.period)} ${t.errorPct > 0 ? "+" : ""}${t.errorPct}٪`).join(" · ")}.</> : null}
-          </p>
-        </Section>
-      )}
 
       {/* ─── الأيّام ─── */}
       <Section id="days" title="الشهر القادم يوماً بيوم" icon={CalendarDays} hint="العمودُ الداكن هو المتوقَّع، والفاتح حوله المدى الذي يقع فيه البيع ثمانيَ مرّاتٍ من عشر. النقطة: يومٌ فيه حدث. اضغط يوماً لترى ساعاته وسببَ رقمه.">
@@ -238,25 +224,27 @@ export default async function ForecastPage({ searchParams }: { searchParams: Pro
             {v.days.map((d) => <DayBar key={d.day} d={d} max={maxP90} selected={d.day === v.selectedDay} today={d.day === today} />)}
           </ol>
         </div>
-        <div className="mt-3 grid grid-cols-[minmax(0,1fr)] gap-2 sm:grid-cols-2 xl:grid-cols-3">
-          {v.days.filter((d) => (d.context?.tags?.length ?? 0) > 0 || (d.context?.events?.length ?? 0) > 0).slice(0, 12).map((d) => (
-            <Link key={d.day} href={`/finance/forecast?day=${d.day}#hours`} className="rounded-xl border border-line bg-raised px-3 py-2 text-xs transition-colors hover:border-accent-line">
-              <span className="flex items-center justify-between gap-2">
-                <strong>{formatWeekday(d.day)}</strong>
-                <span className="font-bold"><Money minor={d.p50} /></span>
-              </span>
-              <span className="mt-1 block leading-relaxed text-muted">
-                {[...(d.context?.tags ?? []), ...(d.context?.events ?? []).map((e) => e.label)].join(" · ")}
-              </span>
-            </Link>
-          ))}
-        </div>
+        {flagged.length > 0 && (
+          <Fold className="mt-3" summary="أيّامٌ فيها حدثٌ أو إجازة" aside={<span className="text-xs text-muted">{countNoun(flagged.length, DAY)}</span>}>
+            <ul className="divide-y divide-line-soft">
+              {flagged.map((d) => (
+                <li key={d.day}>
+                  <Link href={`/finance/forecast?day=${d.day}#hours`} className="flex min-h-11 items-baseline gap-3 px-1 py-2 text-xs hover:bg-hover">
+                    <strong className="w-24 shrink-0">{formatWeekday(d.day)}</strong>
+                    <span className="min-w-0 flex-1 leading-relaxed text-muted">{[...(d.context?.tags ?? []), ...(d.context?.events ?? []).map((e) => e.label)].join(" · ")}</span>
+                    <span className="shrink-0 font-bold"><Money minor={d.p50} /></span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </Fold>
+        )}
       </Section>
 
       {selected && (
         <Section id="hours" title={`ساعات ${formatWeekday(selected.day)}`} icon={Clock}
           hint={selected.day === today ? "المتوقَّعُ لكلّ ساعة، وبجانبه ما بيع فعلاً حتى آخر قراءةٍ من فودكس. يومُ العمل من الخامسة فجراً إلى الخامسة فجراً." : "المتوقَّعُ لكلّ ساعة: نصيبُها من اليوم كما في الأسابيع الأخيرة وحالِ المدارس."}>
-          <div className="grid grid-cols-[minmax(0,1fr)] gap-x-6 gap-y-3 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+          <div className="grid grid-cols-[minmax(0,1fr)] gap-x-6 gap-y-3 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:items-start">
             <ul className="space-y-1 rounded-2xl border border-line bg-raised p-4 shadow-raised">
               {hoursSorted.filter((h) => h.p50 > 0 || (h.actualMinor ?? 0) > 0).map((h) => (
                 <li key={h.hour} className="grid grid-cols-[3rem_minmax(0,1fr)_6.5rem] items-center gap-2 text-[12px]">
@@ -286,19 +274,40 @@ export default async function ForecastPage({ searchParams }: { searchParams: Pro
         </Section>
       )}
 
+      {/* ─── الأشهر ─── */}
+      {v.months.length > 0 && (
+        <Section id="months" title="الأشهر: ما بيع وما يُتوقَّع" icon={TrendingUp}
+          hint="العمودُ الممتلئ ما بيع فعلاً، والفاتحُ ما يُتوقَّع، والإطارُ حوله المدى. الشهرُ الجاري: ما بيع حتى أمس + اليوم + الباقي.">
+          {/* الشهرُ الذي لم يُفتح فيه المقهى أيّاماً كاملة (مايو، الافتتاح) لا يُرسم شهراً: يبدو هبوطاً وهو بداية */}
+          <MonthsChart past={v.pastMonths.filter((m) => m.period < month && m.days >= 28)} months={v.months} live={live} />
+          <Fold className="mt-3" summary={<>الأشهر بأرقامها ومداها</>} aside={<span className="text-xs text-muted">{countNoun(Math.min(14, v.months.length), MONTH)}</span>}>
+            <DataTable columns={monthCols} rows={v.months.slice(0, 14)} keyOf={(m) => m.period} />
+            <p className="mt-3 text-[11px] leading-relaxed text-muted">
+              المبالغ ما دفعه الزبائن شاملاً الضريبة، كما في فودكس. وما بعد الشهر القادم تقديرٌ بالمستوى الحاليّ ونمطِ أيّام الأسبوع وأثرِ الصيف والإجازات كما قيس
+              {Object.keys(effects).length ? <> (الصيف {signedPct(effects.summer)} · الإجازة القصيرة {signedPct(effects.break_short)} · الإجازة الرسمية {signedPct(effects.holiday)})</> : null}
+              ، ولا يُفترض اتّجاهٌ صاعد أو هابط.
+              {monthTests.length ? <> وقيس الشهرُ القادم على أشهرٍ مضت: {monthTests.map((t) => `${formatMonth(t.period)} \u2066${t.errorPct > 0 ? "+" : t.errorPct < 0 ? "\u2212" : ""}${Math.abs(t.errorPct)}٪\u2069`).join(" · ")}.</> : null}
+            </p>
+          </Fold>
+        </Section>
+      )}
+
       <Section id="accuracy" title="كم أصاب؟" icon={Target} hint="لكلّ يومٍ مضى: ما توقّعه صباحَ ذلك اليوم، وما بيع فعلاً.">
-        <div className="mb-3 grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-3">
-          <MiniStat label="خطأ الغد في الاختبار" value={d1 ? formatShare(d1.wapeBp) : "—"} sub={d1 ? `على ${d1.n} يوماً لم يرها` : undefined} />
-          <MiniStat label="في الأيّام الفعليّة" value={liveErr !== null ? formatShare(liveErr) : "—"} sub={v.accuracy.length ? `${v.accuracy.length} يوماً، داخل المدى ${inside}` : "تتراكم من الليلة"} />
-          <MiniStat label="أدنى خطأٍ ممكن" value="8٪" sub="عشوائيّةُ الزبائن والفاتورة لا يتنبّأ بها شيء" />
-        </div>
-        {v.accuracy.length > 0
-          ? <DataTable columns={accCols} rows={v.accuracy} keyOf={(a) => a.day} />
-          : <EmptyState compact icon={Target} title="لا أيّامَ فعليّةً بعد" hint="يظهر هنا كلُّ يومٍ بعد أن ينتهي: ما توقّعه صباحَه وما بيع فعلاً." />}
-        <details className="mt-4 rounded-2xl border border-line bg-raised p-4 shadow-raised">
-          <summary className="cursor-pointer text-xs font-bold">خطأُ كلّ نموذجٍ في الاختبار على الماضي</summary>
-          <div className="mt-3 overflow-x-auto">
-            <table className="w-full min-w-[28rem] text-[12px]">
+        <p className="mb-3 text-sm leading-relaxed text-ink-soft">
+          {liveErr !== null
+            ? <>أخطأ في <span className="nums">{v.accuracy.length}</span> يوماً مضت بـ<strong className="text-ink">{formatShare(liveErr)}</strong> من المبيعات في المتوسط، ووقع البيعُ داخل المدى في <span className="nums">{inside}</span> منها.</>
+            : <>لم يمضِ يومٌ يُقاس عليه بعد.</>}
+          {d1 && <> وفي الاختبار على <span className="nums">{d1.n}</span> يوماً لم يرها {formatShare(d1.wapeBp)}.</>}
+          {" "}وعشوائيّةُ الزبائن وحدها نحو 8٪ لا يتنبّأ بها شيء.
+        </p>
+        {v.accuracy.length > 0 && (
+          <Fold summary="كلُّ يومٍ مضى: ما توقّعه وما بيع" aside={<span className="text-xs text-muted">{countNoun(v.accuracy.length, DAY)}</span>}>
+            <DataTable columns={accCols} rows={v.accuracy} keyOf={(a) => a.day} />
+          </Fold>
+        )}
+        <Fold className="mt-2" summary="خطأُ كلّ نموذجٍ في الاختبار على الماضي">
+          <div className="relative overflow-x-auto">
+            <table className="w-full min-w-[22rem] text-[12px]">
               <thead><tr className="text-muted">
                 <th className="py-1 text-start font-medium">النموذج</th>
                 {["D1", "D2_7", "D8_31"].map((h) => <th key={h} className="py-1 text-end font-medium">{HORIZON_LABEL[h]}</th>)}
@@ -317,22 +326,7 @@ export default async function ForecastPage({ searchParams }: { searchParams: Pro
             </table>
             {ens("D1", "ORDERS") && <p className="mt-2 text-[11px] text-muted">وخطأُ الطلبات للغد {formatShare(ens("D1", "ORDERS")!.wapeBp)}.</p>}
           </div>
-        </details>
-      </Section>
-
-      <Section id="health" title="صحّةُ البيانات" icon={Database} count={healthIssues || undefined}
-        hint="ما يقوم عليه كلُّ رقمٍ في الصفحة: هل قُرئت المبيعات، وهل في التاريخ أيّامٌ ناقصة، ومتى صدر التنبّؤ.">
-        <ul className="divide-y divide-line rounded-2xl border border-line bg-raised text-xs shadow-raised">
-          <HealthRow ok={v.health.lastSyncOk !== false} title="آخر قراءة من فودكس"
-            body={v.health.lastSyncAt ? <>{formatMoment(v.health.lastSyncAt)}{v.health.lastSyncOk === false ? " — لم تكتمل، فما بيع اليوم قد يكون ناقصاً" : ""}. تُقرأ كلَّ ساعة، فما بيع في آخر ساعةٍ قد لا يظهر بعد.</> : "لم تُقرأ بعد."} />
-          <HealthRow ok title="آخر يوم فيه مبيعات" body={v.health.lastSaleDay ? formatWeekday(v.health.lastSaleDay) : "غير معروف"} />
-          <HealthRow ok={v.health.emptyDays.length === 0} title="أيّامٌ بلا طلبٍ واحد في آخر ستّين يوماً"
-            body={v.health.emptyDays.length === 0 ? "لا شيء — التاريخ متّصل."
-              : <>{v.health.emptyDays.map((d) => formatDay(d)).join("، ")}. إن كان المقهى مغلقاً فسجّله «إغلاقاً» حتى لا يتعلّمه التنبّؤ نمطاً؛ وإلّا فالقراءةُ ناقصة.</>} />
-          <HealthRow ok={!stale} title="آخر تنبّؤ"
-            body={<>صدر {formatMoment(run.createdAt)} من تاريخٍ حتى {formatDay(run.historyTo)}{run.durationMs ? ` في ${Math.round(run.durationMs / 60000)} دقيقة` : ""}. يصدر كلَّ يومٍ في الخامسة والنصف فجراً.</>} />
-          <HealthRow ok title="أحداثٌ قادمة مسجَّلة" body={<>{v.health.upcomingEvents} بيدك، وأحداثُ جدّة والمباريات يجمعها وكيلٌ كلَّ أحدٍ وأربعاء.</>} />
-        </ul>
+        </Fold>
       </Section>
 
       <Section title="ما يعرفه وما سُجّل" icon={Info} hint="أحداثٌ تسجّلها أنت: الإغلاقُ والنفادُ يُصحّحان ما يتعلّمه، والفعاليّةُ يتعلّم أثرَها.">
@@ -354,17 +348,22 @@ export default async function ForecastPage({ searchParams }: { searchParams: Pro
           )}
       </Section>
 
-      <Section title="كيف يُصنع" icon={FlaskConical}>
-        <div className="rounded-2xl border border-line bg-raised p-4 text-xs leading-relaxed text-ink-soft shadow-raised">
+      <Fold className="mt-8" summary="كيف يُصنع، وعلى أيّ بيانات" aside={<span className="hidden text-xs font-normal text-muted sm:inline">آخرُ تنبّؤ {formatMoment(run.createdAt)}</span>}>
+        <div className="space-y-2 text-xs leading-relaxed text-ink-soft">
           <p>
-            كلَّ ليلة يقرأ المحرّكُ مبيعاتِ فودكس بالساعة منذ {formatDay(run.historyFrom)} ({summary.trainingDays ?? "—"} يوماً)،
+            كلَّ ليلة يقرأ المحرّكُ مبيعاتِ فودكس بالساعة منذ {formatDay(run.historyFrom)} ({typeof summary.trainingDays === "number" ? countNoun(summary.trainingDays, DAY) : "عددُ الأيّام غير معروف"})،
             والتقويمَ الهجريّ والإجازاتِ الرسمية والمدرسية ويومَ الراتب، والطقسَ (ما وقع، وتنبّؤَ 16 يوماً، ثمّ المعتاد)، وأحداثَ جدّة والمباريات الكبرى.
-            ثمّ يمزج أربعة نماذج متنوّعة اختارها الاختبار، ويصحّح الغدَ بخطأ اليوم الذي انتهى. والأشهرُ البعيدة بالمستوى الحاليّ وأثرِ التقويم المقيس.
+            ثمّ يمزج أربعة نماذج متنوّعة اختارها الاختبار، ويصحّح الغدَ بخطأ اليوم الذي انتهى.
           </p>
-          {summary.notes?.length ? <ul className="mt-2 list-disc space-y-1 ps-5">{summary.notes.map((n) => <li key={n}>{n}</li>)}</ul> : null}
-          <p className="mt-2 text-muted">الإصدار {run.engineVersion}.</p>
+          <p>
+            آخرُ تنبّؤ {formatMoment(run.createdAt)} من تاريخٍ حتى {formatDay(run.historyTo)}، ويصدر كلَّ يومٍ في الخامسة والنصف فجراً.
+            {" "}وآخرُ قراءةٍ من فودكس {v.health.lastSyncAt ? formatMoment(v.health.lastSyncAt) : "غير معروفة"}، وتُقرأ كلَّ ساعة.
+            {" "}وفي القادم <span className="nums">{v.health.upcomingEvents}</span> من الأحداث سجّلتَها، وأحداثُ جدّة والمباريات يجمعها وكيلٌ كلَّ أحدٍ وأربعاء.
+          </p>
+          {summary.notes?.length ? <ul className="list-disc space-y-1 ps-5">{summary.notes.map((n) => <li key={n}>{n}</li>)}</ul> : null}
+          <p className="text-muted">الإصدار {run.engineVersion}.</p>
         </div>
-      </Section>
+      </Fold>
     </PageShell>
   );
 }
@@ -372,53 +371,7 @@ export default async function ForecastPage({ searchParams }: { searchParams: Pro
 function signedPct(x: number | undefined): string {
   if (x === undefined) return "—";
   const v = Math.round(x * 100);
-  return `${v >= 0 ? "+" : "−"}${Math.abs(v)}٪`;
-}
-
-function MiniStat({ label, value, sub }: { label: string; value: string; sub?: string }) {
-  return (
-    <div className="rounded-2xl border border-line bg-raised px-4 py-3 shadow-raised">
-      <p className="text-[11px] font-bold text-muted">{label}</p>
-      <p className="nums mt-1 text-xl font-semibold">{value}</p>
-      {sub && <p className="mt-0.5 text-[11px] text-muted">{sub}</p>}
-    </div>
-  );
-}
-
-function HealthRow({ ok, title, body }: { ok: boolean; title: string; body: React.ReactNode }) {
-  return (
-    <li className="flex items-start gap-3 px-4 py-3">
-      <span className={`mt-0.5 shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${ok ? "bg-ok-bg text-ok" : "bg-warn-bg text-warn"}`}>{ok ? "سليم" : "انتبه"}</span>
-      <span className="min-w-0">
-        <strong className="block">{title}</strong>
-        <span className="text-muted">{body}</span>
-      </span>
-    </li>
-  );
-}
-
-/** السنتان كاملتين: الجاريةُ ما بيع منها + ما يُتوقَّع لباقيها، والقادمةُ كلُّها متوقَّعة. */
-function YearTotals({ past, months, month, live }: { past: { period: string; actualMinor: number }[]; months: ForecastMonth[]; month: string; live: Nowcast | null }) {
-  const year = Number(month.slice(0, 4));
-  const thisYear = months.filter((m) => m.period.startsWith(String(year))).reduce((s, m) => add(s, m.period === month ? monthClose(m, live) : m.rest), ZERO);
-  const pastThisYear = past.filter((p) => p.period.startsWith(String(year)) && p.period < month).reduce((s, p) => s + p.actualMinor, 0);
-  const cur = add({ p10: pastThisYear, p50: pastThisYear, p90: pastThisYear }, thisYear);
-  const nextMonths = months.filter((m) => m.period.startsWith(String(year + 1)));
-  const next = nextMonths.reduce((s, m) => add(s, m.rest), ZERO);
-  return (
-    <div className="mb-3 grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-2">
-      <div className="rounded-2xl border border-line bg-raised px-4 py-3 shadow-raised">
-        <p className="text-[11px] font-bold text-muted">سنة {year} تُقفل عند</p>
-        <p className="mt-1 text-xl font-semibold"><Money minor={cur.p50} currency /></p>
-        <p className="mt-0.5 text-[11px] text-muted">بيع منها <Money minor={pastThisYear} /> قبل هذا الشهر (منذ الافتتاح في مايو). المدى <Range b={cur} />.</p>
-      </div>
-      <div className="rounded-2xl border border-line bg-raised px-4 py-3 shadow-raised">
-        <p className="text-[11px] font-bold text-muted">سنة {year + 1} كاملة</p>
-        <p className="mt-1 text-xl font-semibold">{nextMonths.length === 12 ? <Money minor={next.p50} currency /> : "غير معروف"}</p>
-        <p className="mt-0.5 text-[11px] text-muted">{nextMonths.length === 12 ? <>بالمستوى الحاليّ وأثرِ التقويم المقيس، ورمضانُ وعيدُ الفطر بلا مثالٍ سابق. المدى المتحفّظ <Range b={next} />.</> : "تحتاج أشهرها الاثني عشر في التنبّؤ."}</p>
-      </div>
-    </div>
-  );
+  return `\u2066${v >= 0 ? "+" : "\u2212"}${Math.abs(v)}٪\u2069`;
 }
 
 function MonthsChart({ past, months, live }: { past: { period: string; actualMinor: number }[]; months: ForecastMonth[]; live: Nowcast | null }) {
@@ -428,13 +381,14 @@ function MonthsChart({ past, months, live }: { past: { period: string; actualMin
   ];
   const max = Math.max(1, ...rows.map((r) => Math.max(r.actual, r.band?.p90 ?? 0)));
   return (
-    <div className="overflow-x-auto rounded-2xl border border-line bg-raised p-4 shadow-raised">
-      <ol className="flex h-52 min-w-[36rem] items-end gap-2" aria-label="المبيعات بالشهر">
-        {rows.map((r) => {
+    <div className="rounded-2xl border border-line bg-raised p-4 shadow-raised">
+      <ol className="flex h-52 items-end gap-1 sm:gap-2" aria-label="المبيعات بالشهر">
+        {rows.map((r, i) => {
           const top = r.band?.p50 ?? r.actual;
           return (
-            <li key={r.period} className="flex h-full min-w-0 flex-1 flex-col justify-end" title={formatMonth(r.period)}>
-              <span className="relative block w-full" style={{ height: `${(top / max) * 100}%` }}>
+            <li key={r.period} className="relative flex h-full min-w-0 flex-1 flex-col justify-end" title={formatMonth(r.period)}>
+              {/* العمودُ في صندوقه، والاسمُ تحته: كان الاسمُ يأخذ من الارتفاع فيخرج أعلى الشهور من البطاقة */}
+              <span className="relative flex min-h-0 w-full flex-1 items-end"><span className="relative block w-full" style={{ height: `${(top / max) * 100}%` }}>
                 <span aria-hidden className={`absolute inset-0 rounded-t ${r.band ? "bg-accent/30" : "bg-accent/85"}`} />
                 {r.band && r.actual > 0 && (
                   <span aria-hidden className="absolute inset-x-0 bottom-0 rounded-t bg-accent/85" style={{ height: `${(r.actual / Math.max(1, top)) * 100}%` }} />
@@ -443,8 +397,9 @@ function MonthsChart({ past, months, live }: { past: { period: string; actualMin
                   <span aria-hidden className="absolute inset-x-[30%] rounded-sm border border-accent/60"
                     style={{ bottom: `${(r.band.p10 / Math.max(1, top)) * 100}%`, height: `${((r.band.p90 - r.band.p10) / Math.max(1, top)) * 100}%` }} />
                 )}
-              </span>
-              <span className="mt-1 block truncate text-center text-[9px] text-muted">{formatMonth(r.period)}</span>
+              </span></span>
+              {/* الاسمُ بلا سنته، وعلى الجوّال واحدٌ من كلّ ثلاثة — «يولي…» و«ديس…» لا تُقرأ */}
+              <span aria-hidden className={`mt-1 flex justify-center overflow-visible whitespace-nowrap text-[10px] text-muted ${i % 3 === 0 ? "" : "max-sm:invisible"}`}>{formatMonth(r.period).split(" ")[0]}</span>
               <span className="sr-only">{formatMonth(r.period)}: {Math.round(top / 100)} ريال</span>
             </li>
           );
@@ -511,7 +466,7 @@ function DayExplain({ d }: { d: ForecastDay }) {
                 <span className="h-2 overflow-hidden rounded-full bg-sunken">
                   <span aria-hidden className={`block h-full rounded-full ${x.minor >= 0 ? "bg-ok" : "bg-warn"}`} style={{ width: `${(Math.abs(x.minor) / maxAbs) * 100}%` }} />
                 </span>
-                <span className={`text-end font-bold ${x.minor >= 0 ? "text-ok" : "text-warn"}`}>{x.minor >= 0 ? "+" : "−"}<Money minor={Math.abs(x.minor)} /></span>
+                <span className={`text-end font-bold ${x.minor >= 0 ? "text-ok" : "text-warn"}`}><span dir="ltr">{x.minor >= 0 ? "+" : "−"}<Money minor={Math.abs(x.minor)} /></span></span>
               </li>
             ))}
           </ul>

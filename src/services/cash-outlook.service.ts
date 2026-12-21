@@ -22,13 +22,14 @@ import { loadHoldOverrides } from "./payment-hold.service";
 import { loadPayableInvoices } from "./payment-run.service";
 import { loadSupplierBalances } from "./supplier-balance.service";
 import { filingDeadline, periodKey, quarterLabel, quarterOfMonth, type VatQuarter } from "@/lib/vat-return";
-import { loadUnfiledPastQuarters, loadVatReturn } from "./vat-return.service";
+import { loadTaxPaymentEvidence, loadUnfiledPastQuarters, loadVatReturn } from "./vat-return.service";
 import { loadCashFloor } from "./app-settings.service";
 import { loadDeclarations } from "./profit.service";
 import { buildCommitments, type Commitments } from "@/lib/commitments";
 import { OBLIGATION_KIND_LABEL } from "@/lib/obligations";
 import { loadObligations } from "./obligation.service";
 import { pgErrorCode } from "@/lib/pg-error";
+import { untilCommit } from "@/lib/until-commit";
 
 function dues(run: PaymentRun): SupplierDue[] {
   return run.ready.map((s) => ({ supplierId: s.supplierId, supplierName: s.supplierName, amountMinor: s.totalMinor }));
@@ -170,7 +171,11 @@ async function vatDueFor(quarter: VatQuarter, accruing: boolean): Promise<VatDue
 export async function loadVatDues(): Promise<VatDue[]> {
   const current = quarterOfMonth(currentMonthRiyadh());
   const past = await loadUnfiledPastQuarters();
-  const dues = await Promise.all([...past.map((q) => vatDueFor(q, false)), vatDueFor(current, true)]);
+  /* سُدِّد للهيئة في موعده ولم يُسجَّل تقديمُه: ليس مالاً سيخرج — والتذكيرُ بتسجيله في الطابور */
+  const dues = await Promise.all([
+    ...past.map(async (q) => ((await loadTaxPaymentEvidence(q)) ? null : vatDueFor(q, false))),
+    vatDueFor(current, true),
+  ]);
   return dues.flatMap((v) => (v ? [v] : []));
 }
 
@@ -189,8 +194,17 @@ export interface OutlookInputs {
  * `withVat: false` يعرض الإسقاطَ كما كان قبل أن تدخله الضريبة — زرٌّ في الصفحة،
  * كي يرى صاحبُها الرقمين ويعرف من أين الفرق.
  */
-export async function loadCashOutlook(opts: { withVat?: boolean; canSeePayroll?: boolean } = {}): Promise<CashOutlook & { runMonth: string; thisMonth: string; vatOff: VatDue[]; floorMinor: number | null; breach: FloorBreach | null; inputs: OutlookInputs; prepaid: PrepaidRenewal[] }> {
-  const withVat = opts.withVat ?? true;
+export async function loadCashOutlook(opts: CashOutlookOptions = {}): Promise<CashOutlookView> {
+  return outlookUntilCommit(JSON.stringify({ withVat: opts.withVat ?? true, canSeePayroll: opts.canSeePayroll ?? false }));
+}
+
+interface CashOutlookOptions { withVat?: boolean; canSeePayroll?: boolean }
+type CashOutlookView = CashOutlook & { runMonth: string; thisMonth: string; vatOff: VatDue[]; floorMinor: number | null; breach: FloorBreach | null; inputs: OutlookInputs; prepaid: PrepaidRenewal[] };
+
+const outlookUntilCommit = untilCommit((key) => readCashOutlook(JSON.parse(key) as Required<CashOutlookOptions>));
+
+async function readCashOutlook(opts: Required<CashOutlookOptions>): Promise<CashOutlookView> {
+  const { withVat } = opts;
   const thisMonth = currentMonthRiyadh();
   const runMonth = previousMonth(thisMonth);
 
@@ -217,7 +231,7 @@ export async function loadCashOutlook(opts: { withVat?: boolean; canSeePayroll?:
   const overdue = buildPaymentRun(payable, runMonth, { includeOlderUnpaid: true, creditBySupplier: credit, overrides });
   /* ما خصمته الدفعةُ الأولى من رصيدنا لا يُخصم ثانيةً من الثانية */
   const left = new Map(credit);
-  for (const s of [...overdue.ready, ...overdue.coveredByCredit]) {
+  for (const s of [...overdue.ready, ...overdue.coveredByCredit, ...overdue.tooSmall]) {
     left.set(s.supplierId, Math.max(0, (left.get(s.supplierId) ?? 0) - s.creditAppliedMinor));
   }
   const next = buildPaymentRun(payable, thisMonth, { includeOlderUnpaid: false, creditBySupplier: left, overrides });
@@ -242,7 +256,7 @@ export async function loadCashOutlook(opts: { withVat?: boolean; canSeePayroll?:
   return {
     ...outlook, runMonth, thisMonth, vatOff: withVat ? [] : vat, floorMinor, breach: floorBreach(outlook.buckets, floorMinor),
     prepaid: mergePrepaid(prepaidRenewals(declarations, thisMonth), scheduledAhead(recurring, thisMonth)),
-    inputs: { overdueRun: dues(overdue), nextRun: dues(next), recurring, paidThisMonth, vat, payroll, payrollHref: opts.canSeePayroll ?? false },
+    inputs: { overdueRun: dues(overdue), nextRun: dues(next), recurring, paidThisMonth, vat, payroll, payrollHref: opts.canSeePayroll },
   };
 }
 

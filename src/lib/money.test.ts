@@ -139,6 +139,8 @@ describe("المبلغ بإشارته في نصّ", () => {
   it("علامةُ الطرح لا الشَّرطة، معزولة، والموجبُ بلا علامة", () => {
     expect(formatSignedRiyalsDisplay(-1_416_69)).toBe("⁦−1,416.69⁩");
     expect(formatSignedRiyalsDisplay(25_00)).toBe("⁦25.00⁩");
+    expect(formatSignedRiyalsDisplay(99_22, { plus: true })).toBe("⁦+99.22⁩");
+    expect(formatSignedRiyalsDisplay(0, { plus: true })).toBe("⁦0.00⁩");
   });
 });
 

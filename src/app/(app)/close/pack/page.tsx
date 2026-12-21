@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import Link from "next/link";
 import { DownloadButton } from "@/components/download-button";
 import { redirect } from "next/navigation";
@@ -324,7 +325,8 @@ function SheetTable({
   const cls = (i: number) => (numeric.includes(i) ? "nums-col" : "text-start");
   return (
     <div className="overflow-x-auto print:overflow-visible">
-      <table className="w-full min-w-[34rem] border-collapse text-[12px]">
+      {/* على الجوّال يُمرَّر الجدولُ العريض بعرضه: ضيقُه كان يكسر خلاياه أسطراً فيصير الصفُّ خمسةَ أضعافه */}
+      <table className={`w-full min-w-[34rem] border-collapse text-[12px] ${head.length > 4 ? "max-md:min-w-[56rem] print:min-w-[34rem]" : ""}`}>
         <thead>
           <tr className="border-y border-line bg-sunken text-[11px] text-muted print:bg-transparent">
             {head.map((h, i) => (
@@ -366,12 +368,12 @@ function PaymentsTable({ input, total }: { input: PackInput; total: number }) {
           <Day key="d" day={p.date} />,
           p.supplier ?? "غير منسوبة لمورّد",
           <Money key="a" minor={p.amountMinor} />,
-          `${METHOD_LABEL[p.method] ?? p.method}${p.fromBank ? "" : " · إضافة يدوية"}`,
-          paymentStatusLabel(p.status),
-          p.invoices.length > 0 ? <bdi key="i" dir="ltr" className="font-mono text-[11px]">{p.invoices.join(" · ")}</bdi> : "—",
+          <span key="m" className="whitespace-nowrap">{METHOD_LABEL[p.method] ?? p.method}{p.fromBank ? "" : " · إضافة يدوية"}</span>,
+          <span key="s" className="whitespace-nowrap">{paymentStatusLabel(p.status)}</span>,
+          p.invoices.length > 0 ? <bdi key="i" dir="ltr" className="font-mono text-[11px]">{p.invoices.map((n, j) => <Fragment key={n}>{j > 0 && " · "}<span className="whitespace-nowrap">{n}</span></Fragment>)}</bdi> : "—",
         ],
       }))}
-      foot={["الإجمالي المستحق", "", <Money key="t" minor={total} />, "", "", ""]}
+      foot={["مجموع الدفعات", "", <Money key="t" minor={total} />, "", "", ""]}
     />
   );
 }

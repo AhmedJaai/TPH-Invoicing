@@ -10,7 +10,7 @@ import {
 } from "lucide-react";
 import type { CheckItem, MonthCloseReport } from "@/lib/month-close";
 import { BusyStatus, ConfirmAction, ReadySubmit, toast } from "./ui-client";
-import { countNoun, doesNotBlock, mustBeResolved, BLOCKER, CHECK, WARNING } from "@/lib/arabic";
+import { countNoun, countNounGen, doesNotBlock, mustBeResolved, BLOCKER, CHECK, WARNING } from "@/lib/arabic";
 import { formatMonth } from "@/lib/riyadh-time";
 import { postJson } from "@/lib/http-client";
 import { buttonClass } from "./ui-tokens";
@@ -42,17 +42,12 @@ const STEPS: { id: string; title: string; icon: LucideIcon; ids: readonly string
   { id: "bank", title: "البنك", icon: Landmark, ids: ["bank", "bank-coverage", "bank-balance", "bank-unexplained", "bank-supplier-unposted"] },
 ];
 
-const RANK: Record<State, number> = { PASS: 0, WARN: 1, BLOCK: 2 };
 
 const STATE_UI: Record<State, { icon: LucideIcon; text: string; chip: string; label: string }> = {
   PASS: { icon: CircleCheck, text: "text-ok", chip: "bg-ok-bg text-ok", label: "سليم" },
   WARN: { icon: TriangleAlert, text: "text-warn", chip: "bg-warn-bg text-warn", label: "تنبيه لا يمنع الإقفال" },
   BLOCK: { icon: CircleAlert, text: "text-danger", chip: "bg-danger-bg text-danger", label: "يمنع الإقفال" },
 };
-
-function worst(items: readonly CheckItem[]): State {
-  return items.reduce<State>((w, i) => (RANK[i.state] > RANK[w] ? i.state : w), "PASS");
-}
 
 export function MonthClose({
   months,
@@ -178,20 +173,15 @@ export function MonthClose({
                   {isClosed ? "الشهر مقفل" : report.canClose ? "جاهز للإقفال" : "غير جاهز للإقفال"}
                 </p>
                 <p className="mt-1 text-xs leading-relaxed text-ink-soft">
-                  <T s="اجتاز {0} من {1}{2}{3}" a={[<span key="0" className="nums font-bold">{passed}</span>, countNoun(total, CHECK), report.blockers.length > 0 && <Fragment key="2"> <T s=" · {0} {1}" a={[countNoun(report.blockers.length, BLOCKER), mustBeResolved(report.blockers.length)]} /></Fragment>, report.warnings.length > 0 && <Fragment key="3"> <T s=" · {0} {1} الإقفال" a={[countNoun(report.warnings.length, WARNING), doesNotBlock(report.warnings.length)]} /></Fragment>]} /></p>
+                  <T s="اجتاز {0} من {1}{2}{3}" a={[<span key="0" className="nums font-bold">{passed}</span>, countNounGen(total, CHECK), report.blockers.length > 0 && <Fragment key="2"> <T s=" · {0} {1}" a={[countNoun(report.blockers.length, BLOCKER), mustBeResolved(report.blockers.length)]} /></Fragment>, report.warnings.length > 0 && <Fragment key="3"> <T s=" · {0} {1} الإقفال" a={[countNoun(report.warnings.length, WARNING), doesNotBlock(report.warnings.length)]} /></Fragment>]} /></p>
               </div>
-              {/* الجاهزُ يُقفَل من هنا — لا يُبحث عن الزرّ أسفل القائمة */}
-              {!isClosed && report.canClose && (
-                <a href="#close-action" className={buttonClass("primary", "md")}>
-                  <T s="أقفل {0} {1}" a={[formatMonth(month), <ArrowLeft key="1" className="h-4 w-4" strokeWidth={2} aria-hidden />]} /></a>
-              )}
             </div>
             {/*
-              ما يمنع الإقفال وما ستقرّ به، بأسمائه وبجانب كلٍّ موضعُ إصلاحه — كان الجوابُ عدداً
-              («مانعان») وزرّاً إلى أوّلهما، والباقي يُبحث عنه في أربع خطوات.
+              ما يمنع الإقفال وما ستقرّ به، بأسمائه وخطوته وبجانب كلٍّ موضعُ إصلاحه — **مرّةً واحدة**: كان
+              كلُّ تنبيهٍ يُكتب هنا ثمّ في خطوته تحت، وزرُّ «أقفل» ثلاثَ مرّاتٍ في الصفحة.
             */}
             {!isClosed && (report.blockers.length > 0 || report.warnings.length > 0) && (
-              <div className="grid grid-cols-[minmax(0,1fr)] gap-4 border-t border-line-soft px-5 py-4 sm:px-6 md:grid-cols-2">
+              <div className="space-y-4 border-t border-line-soft px-5 py-4 sm:px-6">
                 {([["BLOCK", report.blockers, "يمنع الإقفال، أصلحه أولاً"], ["WARN", report.warnings, "لا يمنع، لكنك ستقرّ به عند الإقفال"]] as const)
                   .filter(([, list]) => list.length > 0)
                   .map(([state, list, title]) => (
@@ -202,11 +192,11 @@ export function MonthClose({
                       </p>
                       <ul className="mt-2 space-y-1.5">
                         {list.map((i) => (
-                          <li key={i.id} className="flex items-center gap-2 rounded-lg bg-raised/70 py-1 ps-3 pe-1 ring-1 ring-line-soft">
-                            <a href={`#check-${i.id}`} className="min-w-0 flex-1 py-1.5 text-[13px] font-bold leading-snug hover:underline">
-                              {i.label}
-                              <span className="block text-[11px] font-normal text-muted">{i.detail}</span>
-                            </a>
+                          <li key={i.id} id={`check-${i.id}`} className="flex scroll-mt-28 items-start gap-3 rounded-lg bg-raised/70 px-3 py-2.5 ring-1 ring-line-soft">
+                            <div className="min-w-0 flex-1">
+                              <p className="text-[13px] font-bold leading-snug">{i.label} <span className="font-normal text-ink-soft">· {i.detail}</span></p>
+                              {i.action && <p className="mt-1 text-xs leading-relaxed text-muted">{i.action}</p>}
+                            </div>
                             {i.href && (
                               <Link href={i.href} className={buttonClass(state === "BLOCK" ? "primary" : "secondary", "sm")}>
                                 <T s="أصلح {0}" a={[<ArrowLeft key="0" className="h-3.5 w-3.5" strokeWidth={2} aria-hidden />]} /></Link>
@@ -224,60 +214,6 @@ export function MonthClose({
               ))}
             </div>
           </section>
-
-          {/* ── الخطوات ── */}
-          <ol className="space-y-3">
-            {grouped.map((s, n) => {
-              const st = worst(s.items);
-              const ui = STATE_UI[st];
-              /*
-                ما اجتاز كلَّه سطرٌ مطويّ — القائمةُ لما بقي، والسليمُ يُفتح لمن
-                يريد التحقّق منه. والطيُّ يتحرّك ولا يقفز (`details` في `globals.css`).
-              */
-              return (
-                <li key={s.id} className="overflow-hidden rounded-xl border border-line bg-raised shadow-raised">
-                  <details open={st !== "PASS"} className="group/step">
-                  <summary className="flex cursor-pointer list-none items-center gap-3 px-4 py-3.5 transition-colors hover:bg-hover sm:px-5 group-open/step:border-b group-open/step:border-line-soft [&::-webkit-details-marker]:hidden">
-                    <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-sunken text-ink-soft">
-                      <s.icon className="h-4 w-4" strokeWidth={2} aria-hidden />
-                    </span>
-                    <h2 className="min-w-0 flex-1 text-[15px] font-bold">
-                      <span className="nums text-muted">{n + 1}.</span> {s.title}
-                    </h2>
-                    <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold ${ui.chip}`}>
-                      <ui.icon className="h-3.5 w-3.5" strokeWidth={2} aria-hidden />
-                      {ui.label}
-                    </span>
-                    <ChevronDown className="h-4 w-4 shrink-0 text-muted transition-transform duration-(--dur-3) group-open/step:rotate-180" strokeWidth={2} aria-hidden />
-                  </summary>
-                  <ul className="divide-y divide-line-soft">
-                    {s.items.map((i) => {
-                      const iu = STATE_UI[i.state];
-                      return (
-                        <li key={i.id} id={`check-${i.id}`} className="flex scroll-mt-28 items-start gap-3 px-4 py-3 target:bg-accent-soft/60 sm:px-5">
-                          <iu.icon className={`mt-0.5 h-[18px] w-[18px] shrink-0 ${iu.text}`} strokeWidth={2} aria-label={iu.label} />
-                          <div className="min-w-0 flex-1">
-                            <p className="text-[13px] font-bold leading-snug">{i.label}</p>
-                            <p className="mt-0.5 text-xs leading-relaxed text-ink-soft">{i.detail}</p>
-                            {i.action && i.state !== "PASS" && (
-                              <p className="mt-1 text-xs leading-relaxed text-muted">
-                                <span className="font-bold text-ink-soft">الخطوة التالية: </span>{i.action}
-                              </p>
-                            )}
-                          </div>
-                          {i.href && i.state !== "PASS" && (
-                            <Link href={i.href} className={buttonClass(i.state === "BLOCK" ? "primary" : "secondary", "sm")}>
-                              <T s="أصلح {0}" a={[<ArrowLeft key="0" className="h-3.5 w-3.5" strokeWidth={2} aria-hidden />]} /></Link>
-                          )}
-                        </li>
-                      );
-                    })}
-                  </ul>
-                  </details>
-                </li>
-              );
-            })}
-          </ol>
 
           {/* ── رصيدا الشهر: بهما وحدهما تُفحَص المعادلة ── */}
           {!isClosed && report.items.some((i) => i.id === "bank-balance" && i.state !== "PASS") && (
@@ -329,7 +265,7 @@ export function MonthClose({
           {!isClosed ? (
             <section id="close-action" className="scroll-mt-28 rounded-xl border border-line bg-raised p-5 shadow-raised">
               <h2 className="flex items-center gap-2 text-[15px] font-bold">
-                <T s="{0}{1} الإقفال" a={[<Lock key="0" className="h-4 w-4 text-muted" strokeWidth={2} aria-hidden />, <span key="1" className="nums text-muted">{grouped.length + 1}.</span>]} /></h2>
+                <T s="{0} أقفل {1}" a={[<Lock key="0" className="h-4 w-4 text-muted" strokeWidth={2} aria-hidden />, formatMonth(month)]} /></h2>
               {report.canClose ? (
                 <>
                   <p className="mt-1.5 text-xs leading-relaxed text-ink-soft">
@@ -359,7 +295,7 @@ export function MonthClose({
                       title={`إقفال ${formatMonth(month)}`}
                       consequence={
                         report.warnings.length > 0
-                          ? `بعد الإقفال لن يقبل الأرشيف أي مستند لهذا الشهر، وستقرّ بـ${countNoun(report.warnings.length, WARNING)} كما هو. ويمكنك إعادة فتحه إن وصلت فاتورة متأخرة.`
+                          ? `بعد الإقفال لن يقبل الأرشيف أي مستند لهذا الشهر، وستقرّ بـ${countNounGen(report.warnings.length, WARNING)} كما هو. ويمكنك إعادة فتحه إن وصلت فاتورة متأخرة.`
                           : "بعد الإقفال لن يقبل الأرشيف أي مستند لهذا الشهر، ويمكنك إعادة فتحه إن وصلت فاتورة متأخرة."
                       }
                       acknowledgement={`أقرّ بأن كل فواتير ${formatMonth(month)} وصلت، وأن التنبيهات الباقية مقصودة لا سهو.`}
@@ -396,20 +332,26 @@ export function MonthClose({
             </section>
           )}
 
-          {/* على الجوّال: الحالُ وفعلُها تحت الإبهام وهو يمرّ بالخطوات — لا يُصعَد إلى الرأس ولا يُنزل إلى الآخر */}
-          {!isClosed && (
-            <div className="sticky bottom-(--above-tabbar) z-10 md:hidden">
-              <div className="flex items-center gap-3 rounded-2xl border border-line bg-overlay/95 px-4 py-2.5 shadow-overlay backdrop-blur">
-                <p className="min-w-0 flex-1 text-xs font-bold">
-                  {report.canClose
-                    ? <span className="text-ok">جاهز للإقفال</span>
-                    : <span className="text-danger"><T s="{0} {1}" a={[countNoun(report.blockers.length, BLOCKER), mustBeResolved(report.blockers.length)]} /></span>}
-                </p>
-                {report.canClose
-                  ? <a href="#close-action" className={buttonClass("primary", "sm")}><T s="أقفل {0}" a={[formatMonth(month)]} /></a>
-                  : report.blockers[0]?.href && <Link href={report.blockers[0].href} className={buttonClass("primary", "sm")}>أصلح الأول</Link>}
-              </div>
-            </div>
+          {/* ── ما اجتاز: بطاقةٌ واحدة تُفتح لمن يريد التحقّق — وما لم يجتز فوقها بخطوته ── */}
+          {passed > 0 && (
+            <details className="group/step overflow-hidden rounded-xl border border-line bg-raised shadow-raised">
+              <summary className="flex cursor-pointer list-none items-center gap-3 px-4 py-3.5 transition-colors hover:bg-hover sm:px-5 group-open/step:border-b group-open/step:border-line-soft [&::-webkit-details-marker]:hidden">
+                <CircleCheck className="h-[18px] w-[18px] shrink-0 text-ok" strokeWidth={2} aria-hidden />
+                <h2 className="min-w-0 flex-1 text-[15px] font-bold"><T s="اجتاز {0}" a={[countNoun(passed, CHECK)]} /></h2>
+                <ChevronDown className="h-4 w-4 shrink-0 text-muted transition-transform duration-(--dur-3) group-open/step:rotate-180" strokeWidth={2} aria-hidden />
+              </summary>
+              <ul className="divide-y divide-line-soft">
+                {grouped.flatMap((s) => s.items.filter((i) => i.state === "PASS").map((i) => (
+                  <li key={i.id} id={`check-${i.id}`} className="flex scroll-mt-28 items-start gap-3 px-4 py-3 sm:px-5">
+                    <s.icon className="mt-0.5 h-4 w-4 shrink-0 text-muted" strokeWidth={2} aria-label={s.title} />
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[13px] font-bold leading-snug">{i.label}</p>
+                      <p className="mt-0.5 text-xs leading-relaxed text-ink-soft">{i.detail}</p>
+                    </div>
+                  </li>
+                )))}
+              </ul>
+            </details>
           )}
 
           {/* ── حزمة المحاسب ── */}

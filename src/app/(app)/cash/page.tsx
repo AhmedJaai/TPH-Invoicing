@@ -3,7 +3,7 @@ import { RunwayLine } from "@/components/cash-runway";
 import { SectionBoundary } from "@/components/ui-client";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { CalendarClock, CalendarDays, ChevronDown, FlaskConical, Percent, PiggyBank, Plus, Repeat, type LucideIcon } from "lucide-react";
+import { CalendarClock, ChevronDown, FlaskConical, Percent, PiggyBank, Plus, Repeat, type LucideIcon } from "lucide-react";
 import { currentUser } from "@/lib/session";
 import { can } from "@/lib/permissions";
 import { PageShell } from "@/components/page-shell";
@@ -77,12 +77,9 @@ export default async function CashPage({ searchParams }: { searchParams: Promise
       user={user}
       width="wide"
       title="النقد القادم"
-      intro="هل يكفي المال حتى آخر الشهر، ومتى يضيق: ما سيخرج يوماً بيوم مقابل آخر رصيد معروف."
+      intro="ما سيخرج يوماً بيوم مقابل آخر رصيد معروف: هل يكفي، ومتى يضيق."
       actions={
-        <>
-          <LinkButton href="/cash/calendar" icon={CalendarDays} variant="quiet">التقويم الكامل</LinkButton>
-          <LinkButton href="/settings#recurring" icon={Plus} variant="secondary">مصروف متكرر</LinkButton>
-        </>
+        <LinkButton href="/money/recurring#registered" icon={Plus} variant="secondary">مصروف متكرر</LinkButton>
       }
     >
       <CashAnswerHero a={answer} canImport={can(user.role, "bank:edit")} />
@@ -112,7 +109,7 @@ export default async function CashPage({ searchParams }: { searchParams: Promise
             icon={CalendarClock}
             title="لا توجد مبالغ معروفة ستخرج حتى آخر الشهر القادم."
             hint="لا توجد دفعة مورّدين مفتوحة ولا مصروفات متكررة مسجّلة. سجّل الإيجار والاشتراكات كمصروفات متكررة، وأضف الموظفين في مسيّر الرواتب، لتظهر هنا في مواعيدها."
-            action={<LinkButton href="/settings#recurring" variant="primary" icon={Plus}>سجّل مصروفاً متكرراً</LinkButton>}
+            action={<LinkButton href="/money/recurring#registered" variant="primary" icon={Plus}>سجّل مصروفاً متكرراً</LinkButton>}
           />
         ) : (
           <>
@@ -129,7 +126,7 @@ export default async function CashPage({ searchParams }: { searchParams: Promise
           icon={Repeat}
           className="mt-4"
           title={hasPayroll ? "الإيجار والفواتير الثابتة لا تظهر بعد" : "الإيجار والرواتب لا يظهران بعد"}
-          action={<LinkButton href="/settings#recurring" variant="primary" size="sm" icon={Plus}>سجّلها</LinkButton>}
+          action={<LinkButton href="/money/recurring#registered" variant="primary" size="sm" icon={Plus}>سجّلها</LinkButton>}
         >
           {hasPayroll
             ? "لا توجد مصروفات متكررة مسجّلة، فالأيام أعلاه تعرض دفعات المورّدين والرواتب والضريبة. سجّل الإيجار وما يتكرر كل شهر مع يومه ليدخل في الجواب."
@@ -156,7 +153,7 @@ export default async function CashPage({ searchParams }: { searchParams: Promise
                 sub={p.scheduled
                   ? <>الدفعة التالية في <bdi>{p.dueDay ? formatDay(p.dueDay) : formatMonth(p.dueMonth)}</bdi> · مسجّلة في المصروفات المتكررة</>
                   : <>تغطي حتى {formatMonth(p.coveredThrough)}، والتالية نحو {formatMonth(p.dueMonth)} · تقدير بمبلغ السابقة</>}
-                amount={<Money minor={p.estimateMinor} />} href="/settings#recurring" />
+                amount={<Money minor={p.estimateMinor} />} href="/money/recurring#registered" />
             ))}
           </ul>
           {o.heldMinor > 0 && (

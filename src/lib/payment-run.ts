@@ -7,7 +7,7 @@
  */
 
 import type { InputVatStatus, TaxStatus } from "./validation";
-import { formatRiyals } from "./money";
+import { TOTAL_ROUNDING_TOLERANCE_MINOR, formatRiyals } from "./money";
 import { formatDay } from "./riyadh-time";
 import { SETTLED_TOLERANCE_MINOR } from "./supplier-balances";
 
@@ -85,6 +85,11 @@ export interface PaymentRun {
    * فيُدفع الريال مرّتين. والرصيد يُخصم هنا من المورّد نفسه وحده.
    */
   coveredByCredit: SupplierPayment[];
+  /**
+   * بقيّةٌ لا تزيد على ريال — فرقُ تقريبٍ في فاتورةٍ سُدّدت. لا تُقترح حوالةٌ بنصف ريال: تبقى في حساب
+   * المورّد وتدخل مع فاتورته القادمة من نفسها (مجموعُهما يفوق الريال).
+   */
+  tooSmall: SupplierPayment[];
   readyTotalMinor: number;
   /** محجوز حتى تُعالَج المشكلة */
   held: HeldInvoice[];
@@ -181,13 +186,15 @@ export function buildPaymentRun(
   const all = [...bySupplier.values()];
   // ما لم يُقرأ أو لم يُؤكَّد لا يُعرَف أنّ ضريبته ضائعة — المعرّض ما لا يُخصم يقيناً
   const atRisk = [...held, ...overridden].filter((h) => h.reason === "NOT_TAX_VALID" || h.reason === "NO_VAT_DEDUCTION");
-  const ready = all.filter((s) => s.totalMinor > 0).sort((a, b) => b.totalMinor - a.totalMinor);
+  const ready = all.filter((s) => s.totalMinor > TOTAL_ROUNDING_TOLERANCE_MINOR).sort((a, b) => b.totalMinor - a.totalMinor);
+  const tooSmall = all.filter((s) => s.totalMinor > 0 && s.totalMinor <= TOTAL_ROUNDING_TOLERANCE_MINOR);
   const coveredByCredit = all.filter((s) => s.totalMinor === 0);
 
   return {
     month,
     ready,
     coveredByCredit,
+    tooSmall,
     readyTotalMinor: ready.reduce((s, r) => s + r.totalMinor, 0),
     held,
     heldTotalMinor: held.reduce((s, h) => s + (h.invoice.totalMinor - h.invoice.allocatedMinor), 0),

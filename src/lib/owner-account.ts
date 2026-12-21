@@ -28,6 +28,8 @@ export interface OwnerEntry {
   kind: OwnerEntryKind;
   amountMinor: number;
   label: string;
+  /** غرضُ الحوالة كما كتبه البنك — `null` لا يُعرف أو ليست حوالة. */
+  note?: string | null;
   /** موضعُ السجلّ — حركةُ البنك أو ملفُّ المورّد. */
   href: string;
   /** سدادُ المورّد (`PAID_FOR_CAFE`) وحده: معرّفُه، وأمِن تحويلات المقهى سُدّد (083) */

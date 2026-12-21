@@ -7,18 +7,18 @@ import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { TOTAL_ROUNDING_TOLERANCE_MINOR } from "@/lib/money";
 import {
-  ArrowLeft, CalendarCheck, CircleCheck, Inbox, ShoppingBasket, Sparkles, Store, Wallet,
+  ArrowLeft, CalendarCheck, CircleCheck, Inbox, ShoppingBasket, Sparkles, Store,
 } from "lucide-react";
 import { currentUser } from "@/lib/session";
 import { can } from "@/lib/permissions";
 import { PageShell } from "@/components/page-shell";
 import { Money } from "@/components/money";
-import { Badge, EmptyState, Kbd, KeyFigure, Meter, Section, StatGrid, Stepper, buttonClass } from "@/components/ui";
+import { Badge, EmptyState, Kbd, KeyFigure, Meter, Section, Stepper, buttonClass } from "@/components/ui";
 import { SectionBoundary } from "@/components/ui-client";
 import { TaskList } from "@/components/task-list";
 import { Changes } from "@/components/changes";
 import { prioritize } from "@/lib/attention";
-import { attentionItems } from "@/lib/work";
+import { attentionItems, snoozedAttention } from "@/lib/work";
 import { buildChanges, notable } from "@/lib/changes";
 import { gatherChangeFacts } from "@/lib/changes-facts";
 import { CHECK, DAY, ITEM, OTHER_ITEM, SUPPLIER, WARNING, countNoun, countNounGen, doesNotBlock } from "@/lib/arabic";
@@ -37,6 +37,9 @@ import { T } from "@/components/i18n/t";
 import { CafePulse } from "@/components/cafe-pulse";
 import { TodayAttendance, TodayAttendanceSkeleton } from "@/components/payroll/today-attendance";
 import { TodayAnswers } from "./today-answers";
+import { TrendCard } from "@/components/growth/trend-card";
+import { moodOf } from "@/lib/growth/words";
+import { loadTrendOnce } from "@/services/growth.service";
 import { loadPnl } from "@/services/profit.service";
 import { loadOutstanding } from "@/services/outstanding.service";
 import { loadPulseOnce } from "@/services/pulse.service";
@@ -116,7 +119,15 @@ export default async function HomePage() {
   const oldestDays = overdue.reduce((m, r) => Math.max(m, r.oldestDays), 0);
 
   /* «ابدأ بالأهم» زرّاً في الرأس صار مكرَّراً: أهمُّ ثلاثة بأفعالها تحت جوابَي الصباح مباشرةً */
-  const { top } = prioritize(attention, SHOWN);
+  /*
+    «هل أبيع أكثر أم أقلّ؟» تُقال حين يكون فيها ما يُقال: نزولٌ أو صعود. والثابتةُ لا بطاقةَ لها.
+    وبطاقتُها هي بندُ «sales-slide» نفسُه، فلا يُكرَّر بين الثلاثة — ويبقى في العدد وفي الطابور.
+  */
+  const trend = start.knowsNothing ? null : await loadTrendOnce().catch(() => null);
+  /* أجّله صاحبُه أو قال «علمت» في الطابور: لا تعيده الرئيسيّة */
+  const slideSnoozed = (await snoozedAttention(user.role)).some((s) => s.item.id === "sales-slide");
+  const trendCard = trend && moodOf(trend) !== "calm" && !slideSnoozed ? <TrendCard trend={trend} /> : null;
+  const { top } = prioritize(trendCard ? attention.filter((i) => i.id !== "sales-slide") : attention, SHOWN);
 
   const name = user.name && user.name !== "وضع التجربة" ? user.name.split(" ")[0] : null;
   const title = name ? `${greeting()}، ${name}` : greeting();
@@ -197,8 +208,10 @@ export default async function HomePage() {
           pulse={pulseForBrief}
           cash={cash ? { balanceMinor: cash.balanceMinor, asOfDay: cashDay, stale: cashStale } : null}
           week={week}
+          weekNote={week && week.lines.length > 0 ? weekSummary(week, runMonth) : null}
         />
       )}
+      {trendCard}
 
       {/* ── ما ينتظر قرارك: أهمُّ ثلاثة بفعلها، والباقي في الطابور ── */}
       <Section
@@ -214,15 +227,15 @@ export default async function HomePage() {
         }
       >
         {attentionSince && !start.knowsNothing && <div className="-mt-1 mb-2"><SinceYesterdayLine s={attentionSince} kind="count" quietWithoutSnapshot /></div>}
-        {attention.length > 0 ? (
+        {top.length > 0 ? (
           <>
             <TaskList items={top} />
-            {attention.length > SHOWN && (
+            {attention.length > top.length && (
               <Link
                 href="/attention"
                 className="mt-2 flex min-h-11 items-center justify-center gap-1 rounded-xl border border-dashed border-line text-xs font-medium text-ink-soft transition-colors hover:border-accent-line hover:text-accent"
               >
-                <T s="و{0} في القائمة{1}" a={[countNoun(attention.length - SHOWN, OTHER_ITEM), <ArrowLeft key="1" className="h-3.5 w-3.5" strokeWidth={2} aria-hidden />]} /></Link>
+                <T s="و{0} في القائمة{1}" a={[countNoun(attention.length - top.length, OTHER_ITEM), <ArrowLeft key="1" className="h-3.5 w-3.5" strokeWidth={2} aria-hidden />]} /></Link>
             )}
             <p className="mt-3 hidden text-[11px] text-muted lg:block">
               <T s="تنقّل بين البنود بالمفتاحين {0} و{1}، وافتح البند بمفتاح {2}." a={[<Kbd key="0">J</Kbd>, <Kbd key="1">K</Kbd>, <Kbd key="2">Enter</Kbd>]} /></p>
@@ -237,7 +250,7 @@ export default async function HomePage() {
           <div className="flex items-center gap-3 rounded-xl border border-ok/25 bg-ok-bg px-5 py-6">
             <CircleCheck className="h-6 w-6 shrink-0 text-ok" strokeWidth={2} aria-hidden />
             <div>
-              <p className="text-sm font-bold text-ok">لا شيء يحتاج قرارك.</p>
+              <p className="text-sm font-bold text-ok">{attention.length > 0 ? "لا شيء غير المبيعات يحتاج قرارك." : "لا شيء يحتاج قرارك."}</p>
               <p className="mt-0.5 text-xs text-ink-soft">لا مبالغ دُفعت مرتين، ولا دفعات بلا مستند، ولا مستندات تنتظر المراجعة.</p>
             </div>
           </div>
@@ -250,12 +263,40 @@ export default async function HomePage() {
         /* `handoff-items`: العمودان يصعدان إلى مكانهما بالتمرير، بفارقٍ صغير بينهما (`motion.css`) */
         <div className="handoff-items mt-10 grid grid-cols-[minmax(0,1fr)] gap-x-8 gap-y-10 xl:grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)]">
           {/* اليومُ ساعةً بساعة وربحُ الشهر — يصل بعد الصفحة ولا يؤخّرها */}
-          <div className="min-w-0">
+          <div className="min-w-0 space-y-4 sm:space-y-6">
             <SectionBoundary what="مبيعات اليوم">
               <Suspense fallback={<PulseSkeleton />}>
                 <PulseCard />
               </Suspense>
             </SectionBoundary>
+            {/* المستحقُّ والمشتريات تحت الساعات لا آخرَ الصفحة: كان تحتها فراغٌ بطول العمود المجاور. ومدفوعاتُ الأسبوع في بطاقة البنك أعلاه وحدها */}
+            <div className="grid grid-cols-[minmax(0,1fr)] gap-4 sm:grid-cols-2 sm:gap-6">
+              <KeyFigure
+                icon={Store}
+                label="المستحق للمورّدين"
+                href="/suppliers"
+                value={<Money minor={totals.owedMinor} />}
+                tone={totals.owedMinor > 0 ? "warn" : undefined}
+                sub={
+                  totals.owedMinor === 0
+                    ? "لا يوجد على المقهى أي مبلغ مستحق الآن."
+                    : `${countNoun(totals.owedSuppliers, SUPPLIER)}${oldestDays > 0 ? ` · أقدم مبلغ مستحق منذ ${countNounGen(oldestDays, DAY)}` : ""}`
+                }
+              >
+                {/* دون ريالٍ تقريبٌ لا رصيد يُقال في الصفحة الأولى — يبقى في قائمة المورّدين بهللاته */}
+                {totals.creditLeftMinor >= TOTAL_ROUNDING_TOLERANCE_MINOR && (
+                  <p className="text-xs text-ink-soft"><T s="ولك عندهم رصيد {0}" a={[<Money key="0" minor={totals.creditLeftMinor} />]} /></p>
+                )}
+                <SinceYesterdayLine s={owedSince} kind="money" />
+                {/* الرقمُ يتغيّر بقيدٍ أو سداد — وهنا يُقال بماذا، ومن فعله */}
+                <WhyNumber figure="owed" auditHref={can(user.role, "audit:view") ? "/settings/audit?kind=money" : undefined} />
+              </KeyFigure>
+              <SectionBoundary what="مشتريات الشهر">
+                <Suspense fallback={<FigureSkeleton />}>
+                  <PurchasesFigure factsP={factsP} />
+                </Suspense>
+              </SectionBoundary>
+            </div>
           </div>
 
           <div className="space-y-10">
@@ -286,61 +327,6 @@ export default async function HomePage() {
         </div>
       )}
 
-      {/* المستحقُّ وتفصيلُ الأسبوع والمشتريات — ورصيدُ البنك صار في «البنك وهذا الأسبوع» أعلاه */}
-      {!start.knowsNothing && (
-        <div className="handoff mt-10">
-          <StatGrid>
-            <KeyFigure
-              icon={Store}
-              label="المستحق للمورّدين"
-              href="/suppliers"
-              value={<Money minor={totals.owedMinor} />}
-              tone={totals.owedMinor > 0 ? "warn" : undefined}
-              sub={
-                totals.owedMinor === 0
-                  ? "لا يوجد على المقهى أي مبلغ مستحق الآن."
-                  : `${countNoun(totals.owedSuppliers, SUPPLIER)}${oldestDays > 0 ? ` · أقدم مبلغ مستحق منذ ${countNounGen(oldestDays, DAY)}` : ""}`
-              }
-            >
-              {/* دون ريالٍ تقريبٌ لا رصيد يُقال في الصفحة الأولى — يبقى في قائمة المورّدين بهللاته */}
-              {totals.creditLeftMinor >= TOTAL_ROUNDING_TOLERANCE_MINOR && (
-                <p className="text-xs text-ink-soft"><T s="ولك عندهم رصيد {0}" a={[<Money key="0" minor={totals.creditLeftMinor} />]} /></p>
-              )}
-              <SinceYesterdayLine s={owedSince} kind="money" />
-              {/* الرقمُ يتغيّر بقيدٍ أو سداد — وهنا يُقال بماذا، ومن فعله */}
-              <WhyNumber figure="owed" auditHref={can(user.role, "audit:view") ? "/settings/audit?kind=money" : undefined} />
-            </KeyFigure>
-            {week && (
-              <KeyFigure
-                icon={Wallet}
-                label="مدفوعات هذا الأسبوع"
-                href="/cash"
-                tone={cash?.balanceMinor != null && cash.balanceMinor < week.totalMinor ? "danger" : undefined}
-                value={
-                  week.lines.length === 0
-                    ? <span className="text-[1.35rem] text-muted">لا مدفوعات مستحقة</span>
-                    : <Money minor={week.totalMinor} />
-                }
-                sub={weekSummary(week, runMonth)}
-              >
-                {canPay && run && run.ready.length > 0 && (
-                  <Link href="/payments" className="inline-flex min-h-11 items-center gap-1 text-xs font-bold text-accent hover:underline hover:underline-offset-4 sm:min-h-0">
-                    <T s="جهّز الدفعة {0}" a={[<ArrowLeft key="0" className="h-3.5 w-3.5" strokeWidth={2} aria-hidden />]} /></Link>
-                )}
-                {can(user.role, "payroll:view") && week.lines.some((l) => l.kind === "PAYROLL") && (
-                  <Link href="/payroll" className="ms-4 inline-flex min-h-11 items-center gap-1 text-xs font-bold text-accent hover:underline hover:underline-offset-4 sm:min-h-0">
-                    <T s="افتح المسيّر {0}" a={[<ArrowLeft key="0" className="h-3.5 w-3.5" strokeWidth={2} aria-hidden />]} /></Link>
-                )}
-              </KeyFigure>
-            )}
-            <SectionBoundary what="مشتريات الشهر">
-              <Suspense fallback={<FigureSkeleton />}>
-                <PurchasesFigure factsP={factsP} />
-              </Suspense>
-            </SectionBoundary>
-          </StatGrid>
-        </div>
-      )}
       {/* «الجديد في النظام» آخرَ الصفحة — خبرٌ عن التطبيق لا عملٌ ينتظر، فلا يسبق القائمة */}
       {!start.knowsNothing && (
         <div className="handoff mt-10">
@@ -371,7 +357,7 @@ async function PurchasesFigure({ factsP }: { factsP: Promise<ChangeFacts> }) {
           ? "محسوبة من الفواتير المسجّلة، لا من كشف البنك."
           : facts.daysElapsedInMonth === null
             ? `عن ${formatMonth(facts.prevMonthLabel)}`
-            : `عن أول ${countNoun(facts.daysElapsedInMonth, DAY)} من ${formatMonth(facts.prevMonthLabel)}`
+            : `عن أول ${countNounGen(facts.daysElapsedInMonth, DAY)} من ${formatMonth(facts.prevMonthLabel)}`
       }
       delta={pct}
     />
@@ -459,7 +445,7 @@ async function CloseCard({ month: runMonth }: { month: string }) {
       >
         <span className="flex items-center justify-between gap-3">
           <span className="text-[13px] font-bold">
-            {p.closed ? "أُقفل الشهر ولا يُكتب فيه شيء" : <T s="اجتاز {0} من {1}" a={[<span key="0" className="nums">{p.passed}</span>, countNoun(p.total, CHECK)]} />}
+            {p.closed ? "أُقفل الشهر ولا يُكتب فيه شيء" : <T s="اجتاز {0} من {1}" a={[<span key="0" className="nums">{p.passed}</span>, countNounGen(p.total, CHECK)]} />}
           </span>
           {p.closed ? (
             <Badge tone="ok" dot>مقفل</Badge>
@@ -507,7 +493,7 @@ function weekSummary(week: WeekDue, runMonth: string): string {
   const suppliers = week.lines.filter((l) => l.kind === "SUPPLIER");
   const recurring = week.lines.filter((l) => l.kind === "RECURRING");
   const parts: string[] = [];
-  if (suppliers.length > 0) parts.push(`دفعة ${formatMonth(runMonth)} متأخرة ${suppliers.length === 1 ? "لمورّد واحد" : suppliers.length === 2 ? "لمورّدين" : `لـ${countNoun(suppliers.length, SUPPLIER)}`}`);
+  if (suppliers.length > 0) parts.push(`دفعة ${formatMonth(runMonth)} متأخرة ${suppliers.length === 1 ? "لمورّد واحد" : suppliers.length === 2 ? "لمورّدين" : `لـ${countNounGen(suppliers.length, SUPPLIER)}`}`);
   if (recurring.length > 0 && recurring[0].date) {
     parts.push(`${recurring[0].label} ${formatWeekday(recurring[0].date)}${recurring.length > 1 ? ` و${countNoun(recurring.length - 1, ITEM)} آخر` : ""}`);
   }

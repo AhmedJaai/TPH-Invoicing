@@ -5,7 +5,7 @@ import {
 } from "lucide-react";
 import { Stepper, buttonClass, type Tone } from "./ui";
 import { Money } from "./money";
-import { PRODUCT, countNoun, type NounForms } from "@/lib/arabic";
+import { PRODUCT, STOCK_COUNT, TIME, countNoun, countNounGen, type NounForms } from "@/lib/arabic";
 import { formatDay } from "@/lib/riyadh-time";
 
 /**
@@ -122,6 +122,7 @@ export function VarianceSplit({
   linesOver,
   showAmounts,
   measured,
+  across = "items",
   foot,
 }: {
   shortage: number;
@@ -131,8 +132,11 @@ export function VarianceSplit({
   showAmounts: boolean;
   /** أحُسب فرقُ صنفٍ واحدٍ على الأقلّ؟ وإلّا فالمجموعان مجهولان. */
   measured: boolean;
+  /** ما تعدّه الأسطر: أصنافُ جردٍ واحد، أو جرودُ صنفٍ واحد، أو الاثنان معاً عبر مدّة. */
+  across?: "items" | "counts" | "times";
   foot?: React.ReactNode;
 }) {
+  const noun = across === "counts" ? STOCK_COUNT : across === "times" ? TIME : PRODUCT;
   const side = (d: "short" | "over", minor: number, lines: number, hint: string) => {
     const s = DIRECTION[d];
     return (
@@ -150,14 +154,16 @@ export function VarianceSplit({
           ) : showAmounts ? (
             <Money minor={minor} currency />
           ) : (
-            <span className="nums">{countNoun(lines, PRODUCT)}</span>
+            <span className="nums">{countNoun(lines, noun)}</span>
           )}
         </p>
         <p className="mt-2.5 text-xs leading-relaxed text-muted">
           {!measured ? "لم يُحسب فرق أي صنف بعد. يُحسب الفرق لكل صنف عُدّ وعُرفت بيانات معادلته." : (
             <>
-              {lines === 0 ? (d === "short" ? "لا صنف وُجد منه أقل من المتوقع." : "لا صنف وُجد منه أكثر من المتوقع.") : (
-                <><span className="font-bold text-ink-soft">{countNoun(lines, PRODUCT)}</span> {hint}</>
+              {lines === 0 ? (d === "short" ? "لم يوجد أقل من المتوقع في شيء." : "لم يوجد أكثر من المتوقع في شيء.") : across === "counts" ? (
+                <>في <span className="font-bold text-ink-soft">{countNounGen(lines, noun)}</span> {hint}</>
+              ) : (
+                <><span className="font-bold text-ink-soft">{countNoun(lines, noun)}</span> {hint}</>
               )}
             </>
           )}
@@ -169,8 +175,8 @@ export function VarianceSplit({
   return (
     <div>
       <div className="grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-2">
-        {side("short", shortage, linesShort, "وُجد منه أقل من المتوقع.")}
-        {side("over", overage, linesOver, "وُجد منه أكثر من المتوقع، فربما هناك شراء لم يُسجَّل، أو عدّ يحتاج إلى مراجعة.")}
+        {side("short", shortage, linesShort, across === "times" ? "عُدّ فيها صنف فوُجد أقل من المتوقع." : "وُجد منه أقل من المتوقع.")}
+        {side("over", overage, linesOver, `${across === "times" ? "عُدّ فيها صنف فوُجد أكثر من المتوقع" : "وُجد منه أكثر من المتوقع"}، فربما هناك شراء لم يُسجَّل، أو عدّ يحتاج إلى مراجعة.`)}
       </div>
       {foot && <div className="mt-3">{foot}</div>}
     </div>

@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { CircleCheck, PauseCircle, ShieldCheck } from "lucide-react";
@@ -160,7 +161,6 @@ export default async function PaymentsPage({
         const calm: string[] = [];
         if (run.held.length === 0 && run.overridden.length === 0) calm.push("لا توجد دفعات موقوفة");
         if (run.vatAtRiskMinor === 0 && run.vatAtRiskUnknown === 0) calm.push("لن تضيع ضريبة مدخلات بهذه الدفعة");
-        if (covered === 0) calm.push("لا يوجد مورّد يغطي رصيدُك عنده مستحقاته كاملة");
         return (
           <>
             <StatGrid>
@@ -212,6 +212,13 @@ export default async function PaymentsPage({
             </div>
           )}
 
+          {run.tooSmall.length > 0 && (
+            <p className="mt-4 text-xs leading-relaxed text-muted">
+              <T s="فروق تقريب لا تستحق حوالة، وتدخل مع الفاتورة القادمة من نفسها: {0}." a={[run.tooSmall.map((s, i) => (
+                <Fragment key={s.supplierId}>{i > 0 && "، "}{s.supplierName} <Money minor={s.totalMinor} /></Fragment>
+              ))]} />
+            </p>
+          )}
           {run.coveredByCredit.length > 0 && (
             <Section title="يغطيها رصيدك عندهم" hint="دفعت لهؤلاء مبالغ لم تُخصم بعد وتكفي فواتير الشهر كلها، فلا تحوّل لهم شيئاً.">
               <ul className="grid grid-cols-[minmax(0,1fr)] gap-2 sm:grid-cols-2">

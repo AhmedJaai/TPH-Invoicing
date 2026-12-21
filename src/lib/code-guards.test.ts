@@ -278,3 +278,30 @@ describe("لا `\\s` مطبوخاً في تعبير SQL", () => {
     expect(singleBackslashRegex("const re = /\\s+/;")).toEqual([]);
   });
 });
+
+/*
+  ── العددُ بعد حرف الجرّ مجرور ──
+
+  «في صنفان» و«من يومان» كانت في اثنتين وأربعين شاشة: `countNoun` تُرجع المثنّى مرفوعاً. فبعد حرف الجرّ
+  `countNounGen` («في صنفين»). والحارسُ يقرأ ما يُكتب في القوالب النصّيّة.
+*/
+const NOMINATIVE_AFTER_PREPOSITION = /(?:^|[\s"'`(«،])[وف]?(?:في|من|إلى|على|عن|خلال|بعد|قبل|منذ|كل|لكل|حتى|نحو|مقابل|عند|دون|بين|أكبر|آخر)\s\$\{countNoun\(/;
+/** والمضافُ إليه في `<T s="… نحو {0}" a={[countNoun(…)]}>` — أوّلُ القيم وحدَه يُقرأ بنمطٍ سطريّ. */
+const NOMINATIVE_IN_T = /<T s="(?:[^"{]*[\s«(،])?[وف]?(?:في|من|إلى|على|عن|خلال|بعد|قبل|منذ|كل|لكل|حتى|نحو|مقابل|عند|دون|بين|أكبر|آخر) \{0\}[^"]*" a=\{\[(?:<span[^>]*>\{)?(?:[^,]{0,60}\? "[^"]*" : )?countNoun\(/;
+
+describe("العددُ بعد حرف الجرّ بصيغته", () => {
+  it("لا `countNoun` بعد حرف جرٍّ في قالب", () => {
+    /* `arabic.ts` نفسُها: «قبل ساعتين» من اسمٍ كُتب مثنّاه مجروراً أصلاً */
+    const hits = SRC.filter((f) => !f.endsWith("lib/arabic.ts")).flatMap((f) => readFileSync(f, "utf8").split("\n")
+      .filter((l) => NOMINATIVE_AFTER_PREPOSITION.test(l) || NOMINATIVE_IN_T.test(l)).map((l) => `${f}: ${l.trim().slice(0, 120)}`));
+    expect(hits).toEqual([]);
+  });
+  it("والحارس يمسك الخطأ ولا يمسك الصواب", () => {
+    expect(NOMINATIVE_AFTER_PREPOSITION.test("`في ${countNoun(n, DAY)}`")).toBe(true);
+    expect(NOMINATIVE_AFTER_PREPOSITION.test("`ومن ${countNoun(n, DAY)}`")).toBe(true);
+    expect(NOMINATIVE_AFTER_PREPOSITION.test("`في ${countNounGen(n, DAY)}`")).toBe(false);
+    expect(NOMINATIVE_AFTER_PREPOSITION.test("`بقي ${countNoun(n, DAY)}`")).toBe(false);
+    expect(NOMINATIVE_IN_T.test('<T s="يكفي الرصيد نحو {0} من" a={[<span key="0">{d === 0 ? "صفر أيام" : countNoun(d, DAY)}</span>]} />')).toBe(true);
+    expect(NOMINATIVE_IN_T.test('<T s="بقي {0} على" a={[countNoun(n, DAY)]} />')).toBe(false);
+  });
+});

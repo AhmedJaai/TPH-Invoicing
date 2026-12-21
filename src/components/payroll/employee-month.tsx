@@ -56,7 +56,7 @@ export function EmployeeMonthAnswer({ row, employeeId, month, today, kind, canEd
     if (status === "UNKNOWN" && kind === "MONTHLY") steps.push({ href: "#salary", label: "اكتب راتبه", icon: Wallet });
     if (pendingTransfers > 0 && status !== "DONE" && status !== "OVER") steps.push({ href: "#transfers", label: `وزّع ${countNoun(pendingTransfers, TRANSFER)} له`, icon: Link2 });
     if (overtimePending > 0) steps.push({ href: "#overtime", label: `أقرّ العمل الإضافي (${countNoun(overtimePending, DAY)})`, icon: Timer });
-    if (status === "OVER") steps.push({ href: "#adjust", label: "سجّل الزيادة سلفة", icon: Undo2 });
+    if (status === "OVER") steps.push({ href: "#adjust", label: "سمِّ الزيادة: مكافأة أو سلفة", icon: Undo2 });
   }
 
   return (
@@ -69,7 +69,7 @@ export function EmployeeMonthAnswer({ row, employeeId, month, today, kind, canEd
           </p>
           {/* الرقمُ الكبير ما يُسأل عنه في حاله: الباقي، أو الزيادة، أو ما وصله إن اكتمل — لا «٠٫٠٠» بارزاً */}
           <p className="mt-2 text-xs font-bold text-muted">{status === "DONE" ? "وصله" : status === "OVER" ? "الزيادة" : "الباقي له"}</p>
-          <p className="nums mt-0.5 text-4xl font-bold tracking-tight">
+          <p className="mt-0.5 text-4xl font-bold tracking-tight">
             {slip.remainingMinor === null ? <span className="text-2xl text-muted">غير معروف</span>
               : <Money minor={status === "DONE" ? slip.paidMinor : Math.abs(slip.remainingMinor)} currency />}
           </p>
@@ -83,15 +83,13 @@ export function EmployeeMonthAnswer({ row, employeeId, month, today, kind, canEd
         </div>
 
         <div className="min-w-0 space-y-3 md:border-s md:border-line md:ps-5">
-          <dl className="grid grid-cols-3 gap-2 text-center">
+          {/* الباقي (أو ما وصله إن اكتمل) هو الرقمُ الكبير بجانبه — فلا يُعاد هنا */}
+          <dl className={`grid gap-2 text-center ${status === "DONE" ? "grid-cols-1" : "grid-cols-2"}`}>
             <Figure label="المستحق"><MaybeMoney minor={slip.dueMinor} why="لم يُكتب راتبه لهذا الشهر" /></Figure>
-            <Figure label="وصله"><Money minor={slip.paidMinor} /></Figure>
-            <Figure label={slip.remainingMinor !== null && slip.remainingMinor < 0 ? "زيادة" : "باقٍ"}>
-              {slip.remainingMinor === null ? <MaybeMoney minor={null} /> : <Money minor={Math.abs(slip.remainingMinor)} tone={slip.remainingMinor < 0 ? "danger" : slip.remainingMinor > 0 ? "warn" : "ok"} />}
-            </Figure>
+            {status !== "DONE" && <Figure label="وصله"><Money minor={slip.paidMinor} /></Figure>}
           </dl>
           {slip.dueMinor !== null && slip.dueMinor > 0 && (
-            <Meter value={slip.paidMinor} max={slip.dueMinor} tone={status === "DONE" ? "ok" : status === "OVER" ? "danger" : "warn"} label={`وصله ${formatRiyalsDisplay(slip.paidMinor)} من ${formatRiyalsDisplay(slip.dueMinor)}`} />
+            <Meter value={slip.paidMinor} max={slip.dueMinor} tone={status === "DONE" || status === "OVER" ? "ok" : "warn"} label={`وصله ${formatRiyalsDisplay(slip.paidMinor)} من ${formatRiyalsDisplay(slip.dueMinor)}`} />
           )}
           {pendingMinor > 0 && status !== "DONE" && (
             <p className="text-xs text-ink-soft">
@@ -149,7 +147,7 @@ export function MonthHistoryRow({ employeeId, month, slip, active }: { employeeI
       <span className="text-xs text-muted">وصله <Money minor={slip.paidMinor} /></span>
       {slip.remainingMinor === null ? <Badge tone="muted">غير معروف</Badge>
         : slip.remainingMinor > 0 ? <Badge tone="warn">باقٍ {formatRiyalsDisplay(slip.remainingMinor)}</Badge>
-        : slip.remainingMinor < 0 ? <Badge tone="danger">زيادة {formatRiyalsDisplay(-slip.remainingMinor)}</Badge>
+        : slip.remainingMinor < 0 ? <Badge>زيادة {formatRiyalsDisplay(-slip.remainingMinor)}</Badge>
         : <Badge tone="ok">اكتمل</Badge>}
       <Link href={`/payroll/slip/${employeeId}?month=${month}`} className="inline-flex min-h-11 items-center gap-1 text-xs font-bold text-accent hover:underline">
         <Printer className="h-3.5 w-3.5" aria-hidden />القسيمة

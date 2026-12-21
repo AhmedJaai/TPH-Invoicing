@@ -8,7 +8,7 @@ import {
   Archive, ArrowLeft, ArrowRight, CircleCheck, ExternalLink, FileSearch, FolderSync, Search, Upload,
 } from "lucide-react";
 import { db } from "@/db";
-import { captures, documents, invoices, suppliers } from "@/db/schema";
+import { captures, documents, invoices, payments, suppliers } from "@/db/schema";
 import { currentUser } from "@/lib/session";
 import { can } from "@/lib/permissions";
 import { PageShell } from "@/components/page-shell";
@@ -318,9 +318,14 @@ export default async function DocumentsPage({
   */
   const recent = tab === "WAITING" && !filtered && rows.length === 0
     ? await db
-        .select({ id: documents.id, fileName: documents.fileName, status: documents.status, at: documents.uploadedAt, supplier: suppliers.nameAr })
+        .select({
+          id: documents.id, fileName: documents.fileName, status: documents.status, at: documents.uploadedAt, supplier: suppliers.nameAr,
+          kind: documents.kind, number: invoices.invoiceNumber, totalMinor: sql<number | null>`coalesce(${invoices.totalMinor}, ${payments.amountMinor})`,
+        })
         .from(documents)
         .leftJoin(suppliers, eq(suppliers.id, documents.supplierId))
+        .leftJoin(invoices, eq(invoices.documentId, documents.id))
+        .leftJoin(payments, eq(payments.documentId, documents.id))
         .orderBy(desc(documents.uploadedAt))
         .limit(6)
     : [];
@@ -472,7 +477,7 @@ export default async function DocumentsPage({
                   action={
                     <>
                       <LinkButton href={link({ status: "ARCHIVED" })} icon={Archive}>
-                        <T s="اعرض المؤرشف ({0})" a={[nArchived]} /></LinkButton>
+                        <span><T s="اعرض المؤرشف ({0})" a={[nArchived]} /></span></LinkButton>
                       <LinkButton href="/upload" variant="primary" icon={Upload}>ارفع مستنداً</LinkButton>
                     </>
                   }
@@ -489,10 +494,16 @@ export default async function DocumentsPage({
                           >
                             <span className="min-w-0 flex-1">
                               <span className="block text-[13px] font-bold leading-snug [overflow-wrap:anywhere]" dir="auto">{d.supplier ?? d.fileName}</span>
-                              <span className="block text-[11px] text-muted [overflow-wrap:anywhere]" dir="auto">{d.fileName}</span>
+                              {/* ما هو المستند لا اسمُ ملفّه: «فاتورة ضريبية · 26202601030» — واسمُ الملفّ لما لم يُعرف مورّدُه */}
+                              <span className="block text-[11px] text-muted [overflow-wrap:anywhere]" title={d.fileName}>
+                                {DOCUMENT_KIND_LABEL[d.kind] ?? DOCUMENT_KIND_LABEL.UNKNOWN}
+                                {d.number && <> · <bdi dir="ltr">{d.number}</bdi></>}
+                              </span>
                             </span>
-                            <Badge tone={STATUS_BADGE[d.status]?.tone} dot>{STATUS_BADGE[d.status]?.text ?? d.status}</Badge>
-                            <span className="hidden shrink-0 text-[11px] text-muted sm:block">{formatDay(d.at)}</span>
+                            {/* عرضٌ ثابت: الشارةُ بعده تختلف طولاً فكانت الفواصلُ العشريّة تتعرّج */}
+                            {showAmounts && <span className="w-24 shrink-0 text-end text-[13px] font-bold">{d.totalMinor !== null && <Money minor={Number(d.totalMinor)} />}</span>}
+                            <span className="w-24 shrink-0"><Badge tone={STATUS_BADGE[d.status]?.tone} dot>{STATUS_BADGE[d.status]?.text ?? d.status}</Badge></span>
+                            <span className="hidden w-24 shrink-0 text-[11px] text-muted sm:block">{formatDay(d.at)}</span>
                           </Link>
                         </li>
                       ))}

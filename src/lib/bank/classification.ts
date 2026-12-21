@@ -18,14 +18,17 @@
  * المخرج دائماً.
  */
 import type { CanonicalTransaction } from "./canonical";
+import { normalizeName } from "@/lib/suppliers-seed";
 import { identitiesOf } from "./pattern";
+import { fromCategory } from "./apply";
+import { findRule, type BankRule } from "./rules";
 import type { TxKind } from "./taxonomy";
-import { countNoun, countNounGen, TIME } from "@/lib/arabic";
+import { countNounGen, TIME } from "@/lib/arabic";
 
-export type Layer = "STRUCTURE" | "LEARNED" | "KEYWORD" | "AMOUNT" | "NONE";
+export type Layer = "STRUCTURE" | "LEARNED" | "KEYWORD" | "AMOUNT" | "RULE" | "NONE";
 
 /** نسخة منطق التصنيف — تُرفَع مع كل تغيير في الطبقات أو الكلمات. */
-export const CLASSIFICATION_VERSION = "2026-11-25.1";
+export const CLASSIFICATION_VERSION = "2026-12-22.1";
 
 export interface Classification {
   kind: TxKind;
@@ -170,9 +173,24 @@ function namesAPerson(tx: CanonicalTransaction): boolean {
   return Boolean(tx.beneficiary) && tx.references.some((r) => r.kind === "NATIONAL_ID");
 }
 
+/**
+ * أتصلح القاعدةُ لاتّجاه الحركة؟ — المالُ الداخل ليس سداداً ولا راتباً ولا إيجاراً، وثمنُ البيع لا يكون صادراً.
+ * و«بين الحسابات» لا تُقال عن حوالةٍ سمّت شخصاً: بها غابت حوالةُ الكهرباء (١٣ ديسمبر ٢٠٢٦).
+ */
+function ruleFits(rule: BankRule, tx: CanonicalTransaction): boolean {
+  if (rule.category === "UNKNOWN") return false;
+  if (rule.category === "INTERNAL" && namesAPerson(tx)) return false;
+  /* قاعدةٌ من كلمةٍ واحدة («none»، «ejar») كلمةٌ كاملة لا جزءٌ من كلمة */
+  if (!rule.normalized.includes(" ") && !normalizeName(tx.searchText).split(" ").includes(rule.normalized)) return false;
+  return tx.direction === "CREDIT"
+    ? rule.category === "OTHER_SALES" || rule.category === "PERSONAL" || rule.category === "INTERNAL"
+    : rule.category !== "OTHER_SALES";
+}
+
 export function classify(
   tx: CanonicalTransaction,
   memory: ReadonlyMap<string, MerchantMemory> = new Map(),
+  rules: readonly BankRule[] = [],
 ): Classification {
   /* ── ١. البنية ── */
   if (tx.pos) {
@@ -283,7 +301,26 @@ export function classify(
     };
   }
 
-  /* ── ٥. المجهول ── */
+  /* ── ٥. القاعدةُ التي كتبها صاحبُ العمل ── */
+  /*
+    «صنّفها» عند الاستيراد تحفظ قاعدةً وتَعِد بتطبيقها على ما بعدها، ولم يكن المصنِّفُ يقرؤها: خمسٌ وخمسون
+    قاعدةً بلا أثر، ومن صنّف إيجاراً سُئل عنه في الكشف التالي. وموضعُها **قبل المجهول وبعد كلّ ما سواه**:
+    تجيب عمّا لم يُعرف، ولا تنقض هويّةً أكّدها إنسانٌ ولا «شراء بضاعة» — ومن هنا كانت قاعدةُ اسمٍ قديمة
+    تقرأ سدادَ مورّدٍ راتباً (`GOODS_RE` أعلاه).
+  */
+  const rule = findRule(tx.searchText, rules.filter((r) => ruleFits(r, tx)));
+  if (rule) {
+    return {
+      kind: fromCategory(rule.category),
+      layer: "RULE",
+      source: "RULE",
+      ruleId: rule.id,
+      reason: `قاعدة كتبتها: «${rule.pattern ?? rule.normalized}»`,
+      merchantKey: key,
+    };
+  }
+
+  /* ── ٦. المجهول ── */
   return {
     kind: "UNKNOWN",
     layer: "NONE",

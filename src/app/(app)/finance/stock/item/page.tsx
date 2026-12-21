@@ -50,6 +50,10 @@ export default async function StockItemPage({ searchParams }: { searchParams: Pr
   const detail = await loadItemDetail(item.productId, { month: month ?? "", from, to: b.to, openingCountDay: null, closingCountDay: null });
   const qty = (milli: number | null) => readableQuantity(milli, item.baseUnit);
   const short = item.expectedMilli !== null && item.expectedMilli < 0;
+  /* أشهرٌ سبقت أوّلَ شراءٍ له: أصفارٌ لا تقول إلّا أنّه لم يكن يُشترى */
+  const idle = (r: (typeof b.trend)[number]) => !r.purchasedMilli && !r.soldMilli && !r.expectedMilli;
+  const firstMonth = b.trend.filter((r) => !idle(r)).map((r) => r.month).sort()[0] ?? null;
+  const trend = firstMonth === null ? b.trend : b.trend.filter((r) => r.month >= firstMonth);
 
   return (
     <PageShell
@@ -111,19 +115,19 @@ export default async function StockItemPage({ searchParams }: { searchParams: Pr
             { key: "sold", header: "المباع منه", numeric: true, cell: (r) => <span className="nums">{qty(r.soldMilli)}</span> },
             { key: "left", header: "المتوقع في نهايته", numeric: true, cell: (r) => <span className={`nums ${r.expectedMilli !== null && r.expectedMilli < 0 ? "text-warn" : ""}`}>{r.expectedMilli === null ? "غير معروف" : r.expectedMilli < 0 ? `−${qty(-r.expectedMilli)}` : qty(r.expectedMilli)}</span> },
           ]}
-          rows={b.trend} keyOf={(r) => r.month}
+          rows={trend} keyOf={(r) => r.month}
           hrefOf={(r) => `/finance/stock/item?id=${item.productId}&month=${r.month}`}
         />
       </Section>
 
-      <div className="grid grid-cols-[minmax(0,1fr)] gap-x-6 lg:grid-cols-2">
+      <div className="mt-10 space-y-10">
         <Section title="فواتيره المربوطة" icon={Receipt} count={detail.purchases.length} hint={item.source === "FOODICS" ? "اعتمدنا على فودكس لهذا الصنف. وهذه بنود فواتيرنا المربوطة به، ومجموعها أقل منه." : undefined}>
           <DataTable
             columns={[
               { key: "supplier", header: "المورّد", primary: true, cell: (r) => r.supplierName || "استلام يدوي" },
               { key: "day", header: "التاريخ", cell: (r) => <bdi>{formatDay(r.day)}</bdi> },
               { key: "qty", header: "الكمية", numeric: true, cell: (r) => (r.canonicalMilli === null ? <span className="text-[11px] text-warn">غير معروفة</span> : <span className="nums">{qty(r.canonicalMilli)}</span>) },
-              { key: "amount", header: "المبلغ", numeric: true, cell: (r) => <Money minor={r.lineTotalMinor} /> },
+              { key: "amount", header: "المبلغ", numeric: true, cell: (r) => (r.costKnown ? <Money minor={r.lineTotalMinor} /> : <span className="text-[11px] text-muted">غير معروف</span>) },
             ]}
             rows={detail.purchases} keyOf={(r) => r.lineId}
             hrefOf={(r) => (r.invoiceId && r.invoiceNumber ? `/purchases/invoices/${r.invoiceId}` : undefined)}

@@ -98,7 +98,7 @@ export default async function FinanceSalesPage({ searchParams }: { searchParams:
           label="الطلبات"
           delta={rev && a.previous && !open ? pctChange(rev.orders, a.previous.orders) : undefined}
           value={rev ? <span className="nums">{rev.orders.toLocaleString("en-US")}</span> : <span className="text-xl text-muted">غير معروف</span>}
-          sub={rev ? <><T s="في {0}، بمعدل {1} يومياً." a={[countNoun(rev.coveredDays, DAY), countNoun(rev.coveredDays > 0 ? Math.round(rev.orders / rev.coveredDays) : 0, ORDER)]} /></> : undefined}
+          sub={rev ? <><T s="في {0}، بمعدل {1} يومياً." a={[countNounGen(rev.coveredDays, DAY), countNoun(rev.coveredDays > 0 ? Math.round(rev.orders / rev.coveredDays) : 0, ORDER)]} /></> : undefined}
         />
         <KeyFigure
           icon={CreditCard}
@@ -110,8 +110,8 @@ export default async function FinanceSalesPage({ searchParams }: { searchParams:
         <KeyFigure
           icon={Clock}
           label="أكثر ساعة مبيعاً"
-          value={busiest ? <span className="nums">{busiest.hour}:00</span> : <span className="text-xl text-muted">غير معروف</span>}
-          sub={busiest ? <><T s="بيع فيها {0} هذا الشهر في {1}." a={[<Money key="0" minor={busiest.paidMinor} />, countNoun(busiest.orders, ORDER)]} /></> : undefined}
+          value={busiest ? <span className="nums">{hourLabel(busiest.hour)}</span> : <span className="text-xl text-muted">غير معروف</span>}
+          sub={busiest ? <><T s="بيع فيها {0} هذا الشهر في {1}." a={[<Money key="0" minor={busiest.paidMinor} />, countNounGen(busiest.orders, ORDER)]} /></> : undefined}
           href="#when"
         />
       </div>
@@ -176,7 +176,7 @@ export default async function FinanceSalesPage({ searchParams }: { searchParams:
           <BarList
             items={a.methods.map((m) => ({
               key: m.name,
-              label: m.type === 1 ? "نقد" : m.type === 5 ? "مشروبات الموظفين (House Account)" : m.name,
+              label: m.type === 1 ? "نقد" : m.type === 5 ? "مشروبات الموظفين (House Account)" : /^mada$/i.test(m.name) ? "مدى" : m.name,
               sub: m.type === 5 ? "ليست إيراداً" : methodTotal > 0 ? formatShare(Math.round((m.amountMinor * 10_000) / methodTotal)) : undefined,
               minor: m.amountMinor,
             }))}
@@ -192,7 +192,7 @@ export default async function FinanceSalesPage({ searchParams }: { searchParams:
         </div>
       </Section>
 
-      <div className="grid grid-cols-[minmax(0,1fr)] gap-x-6 lg:grid-cols-3">
+      <div className="mt-10 grid grid-cols-[minmax(0,1fr)] gap-x-6 gap-y-10 lg:grid-cols-3">
         <Mover title="ما ارتفع" icon={TrendingUp} items={risers} empty="لم يرتفع أي صنف عن الشهر السابق." />
         <Mover title="ما انخفض" icon={TrendingDown} items={fallers} empty="لم ينخفض أي صنف عن الشهر السابق." />
         <Section id="margins" title="أضعف الهوامش" icon={Coffee} hint="من بين الأصناف التي بيع منها بثلاثمئة ريال فأكثر، وتحت كلٍّ السعرُ الذي تصير به كلفةُ مكوّناته 35٪ من سعره.">
@@ -232,7 +232,7 @@ export default async function FinanceSalesPage({ searchParams }: { searchParams:
           <div className="rounded-2xl border border-line bg-raised p-4 shadow-raised">
             <p className="text-[11px] font-bold text-muted">مشروبات الموظفين</p>
             <p className="mt-2 text-lg font-semibold"><MaybeMoney minor={a.leaks.staffCostMinor} why="فيها صنف بلا وصفة" /></p>
-            <p className="mt-1 text-[11px] leading-relaxed text-muted"><T s="بتكلفتها، في {0}، وقيمتها بسعر القائمة {1}. هي استهلاك بلا إيراد، وتدخل في تكلفة المبيعات." a={[countNoun(a.leaks.staffOrders, ORDER), <Money key="1" minor={a.leaks.staffListMinor} />]} /></p>
+            <p className="mt-1 text-[11px] leading-relaxed text-muted"><T s="بتكلفتها، في {0}، وقيمتها بسعر القائمة {1}. هي استهلاك بلا إيراد، وتدخل في تكلفة المبيعات." a={[countNounGen(a.leaks.staffOrders, ORDER), <Money key="1" minor={a.leaks.staffListMinor} />]} /></p>
           </div>
         </div>
       </Section>

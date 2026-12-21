@@ -12,7 +12,7 @@ import { Sheet, toast, Reveal } from "./ui-client";
 import { buttonClass } from "./ui-tokens";
 import { NETWORK_ERROR, postJson, readResponse } from "@/lib/http-client";
 import { readDrawn } from "@/lib/drawn-credit";
-import { INVOICE, SUPPLIER, countNoun } from "@/lib/arabic";
+import { INVOICE, SUPPLIER, countNoun, countNounGen } from "@/lib/arabic";
 import { formatRiyals } from "@/lib/money";
 import { afterPayment } from "@/lib/payment-run";
 import { EMPTY_SELECTION, parseSelection, planSupplier, rawSelection, saveSelection, subscribeSelection, type PayRunSelection } from "@/lib/pay-run-selection";
@@ -341,7 +341,7 @@ export function PayRunPlanner({ month, suppliers, only = null, cash = null }: { 
         {customised && (
           <p className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-ink-soft">
             <span>
-              <T s="عدّلتَ الدفعة:{0}{1}{2}. اختيارك محفوظ على هذا الجهاز." a={[skippedSuppliers > 0 && <Fragment key="0"> <T s=" استثنيتَ {0}" a={[countNoun(skippedSuppliers, SUPPLIER)]} /></Fragment>, skippedInvoices > 0 && <Fragment key="1">{skippedSuppliers > 0 ? " و" : " استثنيتَ "}{countNoun(skippedInvoices, INVOICE)}</Fragment>, partialCount > 0 && <Fragment key="2"><T s="{0}مبلغ جزئي لـ{1}" a={[skippedSuppliers + skippedInvoices > 0 ? " · " : " ", countNoun(partialCount, SUPPLIER)]} /></Fragment>]} /></span>
+              <T s="عدّلتَ الدفعة:{0}{1}{2}. اختيارك محفوظ على هذا الجهاز." a={[skippedSuppliers > 0 && <Fragment key="0"> <T s=" استثنيتَ {0}" a={[countNoun(skippedSuppliers, SUPPLIER)]} /></Fragment>, skippedInvoices > 0 && <Fragment key="1">{skippedSuppliers > 0 ? " و" : " استثنيتَ "}{countNoun(skippedInvoices, INVOICE)}</Fragment>, partialCount > 0 && <Fragment key="2"><T s="{0}مبلغ جزئي لـ{1}" a={[skippedSuppliers + skippedInvoices > 0 ? " · " : " ", countNounGen(partialCount, SUPPLIER)]} /></Fragment>]} /></span>
             <button type="button" onClick={() => change(EMPTY_SELECTION)} className="inline-flex min-h-11 sm:min-h-8 items-center gap-1 font-bold text-accent hover:underline">
               <T s="{0}أعد الكل بمبالغها الكاملة" a={[<RotateCcw key="0" className="h-3 w-3" strokeWidth={2} aria-hidden />]} /></button>
           </p>
@@ -400,7 +400,7 @@ export function PayRunPlanner({ month, suppliers, only = null, cash = null }: { 
                   </p>
                   <p className="mt-0.5 text-[11px] text-muted">
                     {plan.skippedInvoices > 0
-                      ? <><T s="{0} من {1}" a={[<span key="0" className="nums">{plan.invoiceIds.length}</span>, countNoun(s.invoices.length, INVOICE)]} /></>
+                      ? <><T s="{0} من {1}" a={[<span key="0" className="nums">{plan.invoiceIds.length}</span>, countNounGen(s.invoices.length, INVOICE)]} /></>
                       : countNoun(s.invoices.length, INVOICE)}
                     {!s.account && <span className="text-warn"> · {s.accountNote ?? "الحساب غير معروف"}</span>}
                   </p>
@@ -547,7 +547,7 @@ export function PayRunPlanner({ month, suppliers, only = null, cash = null }: { 
           <Wallet className="h-5 w-5 text-accent" strokeWidth={2} aria-hidden />
           <div>
             <p className="text-sm font-bold">
-              <T s="{0} لـ{1}" a={[<Money key="0" minor={markTotal} currency />, countNoun(markable.length, SUPPLIER)]} /></p>
+              <T s="{0} لـ{1}" a={[<Money key="0" minor={markTotal} currency />, countNounGen(markable.length, SUPPLIER)]} /></p>
             <p className="text-[11px] text-ink-soft">
               <T s="سيُسجَّل سداد {0} بتاريخ {1}{2}" a={[countNoun(markable.reduce((sum, x) => sum + planOf(x).invoiceIds.length, 0), INVOICE), dayOk ? formatDay(paidOn) : "—", markable.some((x) => planOf(x).partialMinor !== null) ? ". المبلغ الجزئي يسدّد الأقدم أولاً، ويبقى الباقي مفتوحاً." : "."]} /></p>
           </div>
@@ -703,7 +703,7 @@ export function HoldOverride({
       >
         <div className="rounded-xl bg-warn-bg px-4 py-3 text-xs leading-relaxed text-ink-soft">
           <p className="text-sm font-bold text-ink">
-            <T s="{0} على {1}" a={[<Money key="0" minor={openMinor} currency />, countNoun(invoiceIds.length, INVOICE)]} /></p>
+            <T s="{0} على {1}" a={[<Money key="0" minor={openMinor} currency />, countNounGen(invoiceIds.length, INVOICE)]} /></p>
           <p className="mt-1">
             <T s="السداد قبل وصول الفاتورة الضريبية الصحيحة يُضعف موقفك في التفاوض مع المورّد.{0}{1}" a={[vatAtRiskMinor > 0 && <Fragment key="0"> <T s=" وضريبة المدخلات ({0}) لا يمكن خصمها قبل وصول الفاتورة الصحيحة." a={[<b key="0"><Money minor={vatAtRiskMinor} /></b>]} /></Fragment>, vatAtRiskUnknown > 0 && <Fragment key="1"> <T s=" و{0} لم تُقرأ ضريبتها، فمقدار الضريبة المهددة منها غير معروف." a={[countNoun(vatAtRiskUnknown, INVOICE)]} /></Fragment>]} /></p>
         </div>

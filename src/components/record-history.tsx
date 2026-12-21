@@ -14,7 +14,7 @@ import { auditLogs, users } from "@/db/schema";
 import { actionLabel, auditEntries } from "@/lib/audit-labels";
 import { auditActorName, isSystemAudit } from "@/lib/audit-actor";
 import { T } from "@/components/i18n/t";
-import { DECISION, countNoun } from "@/lib/arabic";
+import { DECISION, countNoun, countNounGen } from "@/lib/arabic";
 
 const WHEN = new Intl.DateTimeFormat("ar-SA-u-nu-latn-ca-gregory", {
   timeZone: "Asia/Riyadh", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
@@ -77,6 +77,8 @@ export async function RecordHistory({
     .where(or(...conds))
     .orderBy(desc(auditLogs.at))
     .limit(limit);
+  /* لا قرارَ بعد = لا سطر: رسمُ بنكٍ لم يمسّه أحد كان يحمل صندوقاً يشرح ما سيُكتب فيه لو كُتب */
+  if (rows.length === 0) return null;
 
   return (
     /*
@@ -84,12 +86,6 @@ export async function RecordHistory({
       فهو سطرٌ يقول عددَه وآخرَه ومَن فعله، ويُفتح حين يُسأل «مَن غيّر هذا؟» — لا يُحذف منه شيء.
     */
     <section aria-labelledby="record-history-title" className="mt-8">
-      {rows.length === 0 ? (
-        <p id="record-history-title" className="flex items-center gap-2 rounded-xl border border-dashed border-line px-4 py-3 text-xs text-muted">
-          <History className="h-4 w-4 shrink-0" strokeWidth={1.75} aria-hidden />
-          سجلّ القرار: لم يُسجَّل على هذا السجل قرار بعد. كل تعديل أو إقرار أو سداد عليه يُكتب هنا باسم من فعله ووقته وسببه.
-        </p>
-      ) : (
         <details className="group rounded-xl border border-line bg-raised shadow-raised">
           <summary className="flex min-h-11 cursor-pointer list-none flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3 [&::-webkit-details-marker]:hidden">
             <ChevronDown className="h-4 w-4 shrink-0 text-muted transition-transform duration-200 group-open:rotate-180 motion-reduce:transition-none" strokeWidth={2} aria-hidden />
@@ -101,7 +97,7 @@ export async function RecordHistory({
               {rows.length === 1
                 ? <T s="{0} · {1}" a={[actionLabel(rows[0].action), <bdi key="1" className="nums">{WHEN.format(rows[0].at)}</bdi>]} />
                 : <T s="{0}، آخرها {1} · {2}" a={[
-                    rows.length >= limit ? `آخر ${countNoun(limit, DECISION)}` : countNoun(rows.length, DECISION),
+                    rows.length >= limit ? `آخر ${countNounGen(limit, DECISION)}` : countNoun(rows.length, DECISION),
                     actionLabel(rows[0].action),
                     <bdi key="2" className="nums">{WHEN.format(rows[0].at)}</bdi>,
                   ]} />}
@@ -144,7 +140,6 @@ export async function RecordHistory({
           })}
         </ol>
         </details>
-      )}
     </section>
   );
 }

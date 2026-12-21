@@ -110,21 +110,24 @@ export function NotificationsBell({ compact = false }: { compact?: boolean }) {
   }
 
   const unread = feed?.unread ?? 0;
+  /* العددُ الأحمر لما يحتاج فعلاً وحده؛ وما جرى (فعلُ غيرك، مستندٌ وصل) نقطةٌ هادئة — كان «9+» كلَّ يوم فلا يُنظر إليه */
+  const urgent = feed ? splitNotices(feed.notices).act.filter((n) => !feed.seenAt || n.at > feed.seenAt).length : 0;
 
   return (
     <>
       <button
         type="button"
         onClick={() => { setOpen(true); void load(); }}
-        aria-label={unread > 0 ? `الإشعارات: ${unread} جديد` : "الإشعارات"}
+        aria-label={urgent > 0 ? `الإشعارات: ${urgent} تحتاج فعلاً` : unread > 0 ? `الإشعارات: ${unread} جديد` : "الإشعارات"}
         aria-haspopup="dialog"
         data-tip="الإشعارات"
         className={`relative grid shrink-0 place-items-center rounded-lg text-ink-soft transition-colors hover:bg-hover hover:text-ink ${compact ? "h-11 w-11" : "h-9 w-9"}`}
       >
         <Bell className="h-[18px] w-[18px]" strokeWidth={1.9} aria-hidden />
-        {unread > 0 && (
+        {urgent === 0 && unread > 0 && <span className="absolute end-2 top-2 h-2 w-2 rounded-full bg-accent ring-2 ring-surface" aria-hidden />}
+        {urgent > 0 && (
           <span dir="ltr" className="nums nums-count absolute end-1 top-1 min-w-4 rounded-full bg-danger px-1 text-center text-[10px] font-bold leading-4 text-raised">
-            {unread > 9 ? "9+" : unread}
+            {urgent > 9 ? "9+" : urgent}
           </span>
         )}
       </button>

@@ -129,6 +129,14 @@ export function mainClass(width: ShellWidth = "page"): string {
 }
 
 /**
+ * إطارُ الصفحة واحدٌ لكلّ مساحة، والمتنُ وحده يضيق: كان العنوانُ والألسنةُ تقفز ١٤٤ بكسلاً على الشاشة
+ * الواسعة بين لسانٍ «عريض» وجاره. فالعنوانُ والألسنةُ في موضعٍ واحد، والضيّقُ يبدأ من تحت العنوان.
+ */
+export function frameOf(width: ShellWidth): { main: string; body: string } {
+  return width === "page" ? { main: mainClass("wide"), body: WIDTH.page } : { main: mainClass(width), body: "" };
+}
+
+/**
  * رأسُ الصفحة ومحتواها: عنوانٌ واضح، وسطرٌ يقول ما الصفحة، وأفعالُها
  * بجانبه، وألسنةُ المساحة تحته على كلّ مقاس.
  */
@@ -157,6 +165,7 @@ export function PageShell({
   display?: boolean;
   children: React.ReactNode;
 }) {
+  const frame = frameOf(width);
   return (
     /*
       المحتوى وحده يتحرّك بين الصفحات (`page-in` · `page-out` في `globals.css`)،
@@ -164,7 +173,7 @@ export function PageShell({
       و`default="none"`: تحديثُ الصفحة نفسها (فعلٌ ثمّ `refresh`) لا يحرّكها.
     */
     <ViewTransition enter="page-in" exit="page-out" default="none">
-    <main id="main" className={mainClass(width)}>
+    <main id="main" className={frame.main}>
       <HydrationSignal />
       {/* React 19 يرفع `<title>` إلى الترويسة أينما رُسم */}
       <title>{`${title} · ذا بوبليك هاوس`}</title>
@@ -211,7 +220,7 @@ export function PageShell({
       </header>
 
       {/* `@container`: المتنُ يُصمَّم بمقاس وعائه — يصحّ صفحةً ولوحاً */}
-      <div className="@container mt-6 lg:mt-8">{children}</div>
+      <div className={`@container mt-6 lg:mt-8 ${frame.body}`}>{children}</div>
     </main>
     </ViewTransition>
   );

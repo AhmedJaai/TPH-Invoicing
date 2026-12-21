@@ -362,9 +362,9 @@ async function ruleRows(hideSalaries: boolean): Promise<ChoiceRow[]> {
       decidedOn: r.created_on,
       effectMinor: n > 0 && !masked ? Number(r.total) : null,
       effectLabel: n > 0 ? `صُنّفت بها ${countNoun(n, TRANSACTION)}${masked ? " (مبلغها للمالك وحده)" : ""}` : null,
-      /* قاعدةٌ لم تُصنَّف بها حركةٌ واحدة قائمةٌ ولا تعمل — تُقال كذلك */
+      /* القاعدةُ آخرُ ما يُسأل: ما عُرف صاحبُه أو وصفُه لا يحتاجها — فغيابُ أثرها ليس عطباً */
       state: n > 0 ? "APPLIED" : "NOT_APPLIED",
-      reason: n > 0 ? r.note : "لم تُصنَّف بها أي حركة بعد. ربما لا يطابق نصها وصف البنك، أو سبقتها قاعدة أخرى",
+      reason: n > 0 ? r.note : "لم يُحتج إليها بعد: عُرفت الحركات من أصحابها أو من وصف البنك",
       href: "/settings#rules",
       revoke: null,
     };

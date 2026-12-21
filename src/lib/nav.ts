@@ -144,6 +144,8 @@ export const AREAS: readonly NavArea[] = [
       */
       { href: "/finance/sales", label: "المبيعات", parts: [
         { href: "/finance/sales", label: "المبيعات" },
+        /* أربعةُ أسابيع بأربعة وأين الفرق وهل نفع ما جُرّب (٢١ ديسمبر ٢٠٢٦) — `lib/growth/` */
+        { href: "/finance/growth", label: "النموّ" },
         { href: "/inventory/habit", label: "نمط البيع" },
         { href: "/finance/forecast", label: "التوقّع" },
       ] },
@@ -289,7 +291,7 @@ export const AREAS: readonly NavArea[] = [
       { href: "/payroll/employees", label: "الموظفون" },
       /* كلُّ ما بينك وبين تطبيق الفريق: ما يقرؤونه وما يطلبونه وما يرسلونه (٥ ديسمبر ٢٠٢٦) */
       { href: "/payroll/team", label: "تطبيق الفريق", parts: [
-        { href: "/payroll/team", label: "المرجع والطلبات" },
+        { href: "/payroll/team", label: "الطلبات والمرجع" },
         { href: "/payroll/messages", label: "رسائل الفريق" },
       ] },
     ],

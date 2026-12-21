@@ -4,10 +4,11 @@
  */
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
-import { buildOrderList, lastPurchaseFromLine, type LastPurchase, type OrderOptions, type SupplierOrder } from "@/lib/inventory/order-list";
+import { buildOrderList, lastPurchaseFromLine, purchaseRhythm, type LastPurchase, type OrderOptions, type SupplierOrder } from "@/lib/inventory/order-list";
 import type { StoredUnit } from "@/lib/unit-conversion";
 import { loadStockBalance } from "./stock-balance.service";
 import type { Conn } from "./types";
+import { untilCommit } from "@/lib/until-commit";
 
 export interface OrderListView {
   /** يومُ آخر جرد — `null` لم يُعدّ الرفّ بعد، فلا يُعرف ما عليه. */
@@ -57,9 +58,39 @@ export async function loadLastPurchases(baseUnitOf: ReadonlyMap<string, StoredUn
   return out;
 }
 
+/** نافذةُ الدورة: أربعةُ أشهر — أطولُ منها عادةٌ قديمة. */
+const RHYTHM_WINDOW_DAYS = 120;
+
+/** أيّامُ شراء كلّ صنف في النافذة — منها `purchaseRhythm`. */
+async function loadPurchaseDays(ids: readonly string[], conn: Conn): Promise<Map<string, string[]>> {
+  if (ids.length === 0) return new Map();
+  const { rows } = await conn.execute<{ product_id: string; days: string[] }>(sql`
+    select sp.product_id,
+           array_agg(distinct coalesce(i.received_on, to_char(i.invoice_date at time zone 'Asia/Riyadh', 'YYYY-MM-DD'))) as days
+      from invoice_lines il
+      join invoices i on i.id = il.invoice_id
+      join supplier_products sp on sp.id = il.supplier_product_id
+     where sp.product_id in (${sql.join(ids.map((id) => sql`${id}`), sql`, `)})
+       and il.line_total_minor > 0 and (il.qty is null or il.qty > 0)
+       and i.invoice_date >= now() - make_interval(days => ${RHYTHM_WINDOW_DAYS})
+     group by 1
+  `);
+  return new Map(rows.map((r) => [r.product_id, r.days]));
+}
+
 export async function loadOrderList(opts: OrderOptions = {}, conn: Conn = db): Promise<OrderListView> {
+  return conn === db ? orderUntilCommit(JSON.stringify(opts)) : readOrderList(opts, conn);
+}
+
+const orderUntilCommit = untilCommit((opts) => readOrderList(JSON.parse(opts) as OrderOptions, db));
+
+async function readOrderList(opts: OrderOptions, conn: Conn): Promise<OrderListView> {
   const balance = await loadStockBalance(null, {}, conn);
-  const last = await loadLastPurchases(new Map(balance.items.map((x) => [x.productId, x.baseUnit] as const)), conn);
+  const [last, days] = await Promise.all([
+    loadLastPurchases(new Map(balance.items.map((x) => [x.productId, x.baseUnit] as const)), conn),
+    loadPurchaseDays(balance.items.map((x) => x.productId), conn),
+  ]);
+  for (const [id, p] of last) p.rhythmDays = purchaseRhythm(days.get(id) ?? []);
   return {
     countDay: balance.countDay,
     groups: buildOrderList(balance.items, last, opts),

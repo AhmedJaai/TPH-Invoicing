@@ -143,6 +143,8 @@ export interface PnlInput {
     /** `null` لا وصفةَ ولا كلفةَ تكفي. */
     theoreticalMinor: number | null;
     stock: StockCogs | null;
+    /** ما اشتُري ولا يقابله صنفُ مخزون (لوحةٌ، ثلاجةٌ، توصيل) — `non-stock.service.ts`. غائبٌ في لقطةٍ أقدم. */
+    nonStockMinor?: number;
     /** لماذا لا طريقةَ جرد — يُقال. */
     stockMissing: string | null;
     /** كلفةُ ما صرفه فودكس بحسابه — شاهد. `null` لم يُقرأ الشهرُ كلُّه. */
@@ -260,17 +262,19 @@ export function buildPnl(input: PnlInput): Pnl {
   }
   lines.push({
     id: "cogs",
-    label: cogsMethod === "STOCK" ? "تكلفة المبيعات بالجرد (المشتريات + مخزون أول الشهر − مخزون آخره)"
+    label: cogsMethod === "STOCK" ? (input.open ? "تكلفة المبيعات بالجرد (المشتريات + مخزون أول الشهر − المخزون الآن)" : "تكلفة المبيعات بالجرد (المشتريات + مخزون أول الشهر − مخزون آخره)")
       : cogsMethod === "PURCHASES" ? "تكلفة المبيعات = مشتريات الشهر (لا جرد يفصل المخزون)" : "تكلفة المبيعات",
     amountMinor: cogsMinor, kind: "item", negative: true,
     note: cogsMethod === null ? "لا فاتورة مسجّلة ولا جرد" : c.stock
-      ? `من جرد ${formatDay(c.stock.openingDay)} إلى جرد ${formatDay(c.stock.closingDay)} · أصنافٌ معدودة: ${c.stock.countedItems}${c.stock.adjustedDays > 0 ? ` · ${countNoun(c.stock.adjustedDays, DAY)} بين الجرد ونهاية الشهر قُدّرت بالاستهلاك النظري` : ""}`
+      ? `من جرد ${formatDay(c.stock.openingDay)} إلى جرد ${formatDay(c.stock.closingDay)} · أصنافٌ معدودة: ${c.stock.countedItems}${c.stock.adjustedDays > 0 ? ` · ${countNoun(c.stock.adjustedDays, DAY)} ${input.open ? "لا يغطيها جرد" : "بين الجرد ونهاية الشهر"} قُدّرت بالاستهلاك النظري` : ""}`
       : undefined,
   });
-  const unexplainedMinor = c.stock && c.theoreticalMinor !== null ? c.stock.minor - c.theoreticalMinor - c.wasteMinor : null;
+  const unexplainedMinor = c.stock && c.theoreticalMinor !== null ? c.stock.minor - c.theoreticalMinor - c.wasteMinor - (c.nonStockMinor ?? 0) : null;
   if (c.stock) {
     lines.push({ id: "cogs-theoretical", label: "منها ما تفسّره الوصفات (الاستهلاك النظري)", amountMinor: c.theoreticalMinor, kind: "sub", note: c.theoreticalMinor === null ? "لا وصفات ولا تكلفة" : undefined });
     lines.push({ id: "cogs-waste", label: "والهدر المسجّل", amountMinor: c.wasteMinor, kind: "sub" });
+    /* لوحةٌ أو ثلاجةٌ ليست هدراً: تُقال باسمها قبل أن يُقال «غير مفسَّر» */
+    if (c.nonStockMinor) lines.push({ id: "cogs-nonstock", label: "ومشتريات ليست صنفاً في المخزون (تجهيزات، توصيل، وما لم تُقرأ بنوده)", amountMinor: c.nonStockMinor, kind: "sub" });
     lines.push({
       id: "cogs-unexplained",
       /* السالبُ ليس ربحاً: صُرف نظريّاً أكثر ممّا خرج من الرفّ — خطأُ بياناتٍ يُسمّى */

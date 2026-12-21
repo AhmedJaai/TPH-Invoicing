@@ -12,6 +12,7 @@ describe("انحرافُ المخطّط — المقارنة نفسها", () => 
     expect(normalizeDeclaredType("numeric(12, 3)")).toBe("numeric(12,3)");
     expect(normalizeActualType(col("t", "c", "numeric", true, "numeric", 12, 3))).toBe("numeric(12,3)");
     expect(normalizeActualType(col("t", "c", "ARRAY", true, "_text"))).toBe("text[]");
+    expect(normalizeActualType(col("t", "c", "ARRAY", true, "_int4"))).toBe(normalizeDeclaredType("integer[]"));
     expect(normalizeActualType(col("t", "c", "USER-DEFINED", true, "match_status"))).toBe("match_status");
   });
 

@@ -513,9 +513,9 @@ export async function SupplierView({
                         ? <Link href={`/suppliers/${s.slug}?tab=profile#detail`} scroll={false} className="font-bold text-accent hover:underline">لا أجل مسجّل له، سجّله</Link>
                         : "لا أجل مسجّل له")
                   : pastDue.count === 0 ? "كل فواتيره في أجلها"
-                  : `${countNoun(pastDue.count, INVOICE)}، أقدمها بـ${countNoun(pastDue.oldestDays, DAY)}`
+                  : `${countNoun(pastDue.count, INVOICE)}، أقدمها بـ${countNounGen(pastDue.oldestDays, DAY)}`
                 }
-                foot={ageing.oldestOwedDays !== null ? `أقدم مستحق منذ ${countNoun(ageing.oldestOwedDays, DAY)}` : undefined}
+                foot={ageing.oldestOwedDays !== null ? `أقدم مستحق منذ ${countNounGen(ageing.oldestOwedDays, DAY)}` : undefined}
               />
               <Fact3
                 label="آخر دفعة له"
@@ -593,7 +593,8 @@ export async function SupplierView({
             <Card>
               <h2 className="flex items-center gap-2 text-sm font-bold">
                 <T s="{0}سجلاتنا مقارنةً بكشف المورّد" a={[<ScrollText key="0" className="h-4 w-4 text-muted" strokeWidth={2} aria-hidden />]} /></h2>
-              <dl className="mt-3 grid grid-cols-3 gap-3">
+              {/* بلا كشفٍ منه لا مقارنة: كانت أربعُ خاناتٍ تقول «لا كشف» بأربع صيغ — والسطرُ تحتها يكفي */}
+              {account.reportedBalanceMinor !== null && <dl className="mt-3 grid grid-cols-3 gap-3">
                 <Compare
                   label="ما نعرفه"
                   value={account.knownBalanceMinor === null ? null : account.knownBalanceMinor}
@@ -612,7 +613,7 @@ export async function SupplierView({
                   missing="لا مقارنة"
                   tone={account.status === "DIFFERS" ? "warn" : account.status === "AGREED" ? "ok" : undefined}
                 />
-              </dl>
+              </dl>}
               <p className={`mt-3 text-xs leading-relaxed ${account.status === "DIFFERS" ? "text-ink-soft" : "text-muted"}`}>
                 {describeAccount(account)}
                 {paidAfterStatement > 0 && <> <T s=" · ودفعت له بعد تاريخ كشفه {0}" a={[<Money key="0" minor={paidAfterStatement} />]} /></>}
@@ -861,7 +862,7 @@ export async function SupplierView({
                               <span className="inline-flex flex-col items-end">
                                 <span className="font-bold"><Money minor={rem} tone="warn" /></span>
                                 {age !== undefined && (
-                                  <span className={`text-[10px] ${TONE_TEXT[ageTone(age)]}`}><T s="منذ {0}" a={[countNoun(age, DAY)]} /></span>
+                                  <span className={`text-[10px] ${TONE_TEXT[ageTone(age)]}`}><T s="منذ {0}" a={[countNounGen(age, DAY)]} /></span>
                                 )}
                               </span>
                             );
@@ -873,7 +874,7 @@ export async function SupplierView({
               />
               {n("invoice_count") > recent.length && (
                 <p className="mt-2 text-xs text-muted">
-                  <T s="يُعرض آخر {0} من {1}، {2}." a={[recent.length, countNoun(n("invoice_count"), INVOICE), <Link key="2" href={`/purchases/invoices?supplier=${s.slug}`} className="font-bold text-accent hover:underline">اعرض الكل في الفواتير</Link>]} /></p>
+                  <T s="يُعرض آخر {0} من {1}، {2}." a={[recent.length, countNounGen(n("invoice_count"), INVOICE), <Link key="2" href={`/purchases/invoices?supplier=${s.slug}`} className="font-bold text-accent hover:underline">اعرض الكل في الفواتير</Link>]} /></p>
               )}
             </>
           )}
@@ -1403,6 +1404,17 @@ function SpendByMonth({ months, byPaid }: { months: readonly SpendMonth[]; byPai
   const measure = (m: SpendMonth) => (byPaid ? m.paidMinor : m.billedMinor);
   const total = months.reduce((t, m) => t + measure(m), 0);
   const totalCount = months.reduce((t, m) => t + (byPaid ? m.paymentCount : m.invoiceCount), 0);
+  /* شهرٌ واحد لا يُقارَن بغيره: جملةٌ برقمه لا رسمٌ بعمودٍ وحيد */
+  if (months.length === 1) {
+    const only = months[0];
+    return (
+      <p className="rounded-xl border border-line bg-raised px-4 py-3 text-[13px] text-ink-soft shadow-raised">
+        {byPaid
+          ? <T s="تعاملك معه في شهر واحد حتى الآن: {0}، دفعت له فيه {1}." a={[formatMonth(only.month), <strong key="1" className="text-ink"><Money minor={only.paidMinor} currency /></strong>]} />
+          : <T s="تعاملك معه في شهر واحد حتى الآن: {0}، فواتيره فيه {1} ودفعت له {2}." a={[formatMonth(only.month), <strong key="1" className="text-ink"><Money minor={only.billedMinor} currency /></strong>, <strong key="2" className="text-ink"><Money minor={only.paidMinor} currency /></strong>]} />}
+      </p>
+    );
+  }
   /* أعمدةٌ على محور لا أشرطةٌ أفقيّة: الفاتورةُ والدفعةُ جنباً إلى جنب في شهرها، والعددُ في التلميح */
   return (
     <ColumnChart
@@ -1413,7 +1425,7 @@ function SpendByMonth({ months, byPaid }: { months: readonly SpendMonth[]; byPai
       summary={
         <T
           s="في آخر {0}: {1} في {2}."
-          a={[countNoun(months.length, MONTH), <span key="1" className="font-bold text-ink"><Money minor={total} currency /></span>, byPaid ? countNoun(totalCount, PAYMENT) : countNoun(totalCount, INVOICE)]}
+          a={[countNounGen(months.length, MONTH), <span key="1" className="font-bold text-ink"><Money minor={total} currency /></span>, byPaid ? countNounGen(totalCount, PAYMENT) : countNounGen(totalCount, INVOICE)]}
         />
       }
       points={[...months].sort((x, y) => x.month.localeCompare(y.month)).map((m) => ({

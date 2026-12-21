@@ -36,11 +36,12 @@ import {
 import { pgErrorCode } from "@/lib/pg-error";
 import { buildDayBoard, type DayBoard } from "@/lib/payroll/day-board";
 import { measureOvertime, overtimeHourMinor, overtimeMinor, type OvertimeDay } from "@/lib/payroll/overtime";
-import { countNoun, MINUTE } from "@/lib/arabic";
+import { countNoun, countNounGen, MINUTE } from "@/lib/arabic";
 import { assertMonthsOpen } from "./month-guard";
 import { unreadTeamMessages } from "./team.service";
 import { pendingRequestCount } from "./team-requests-count";
 import type { Conn, Tx } from "./types";
+import { untilCommit } from "@/lib/until-commit";
 
 export class PayrollRefused extends Error {
   constructor(message: string) {
@@ -208,6 +209,12 @@ export async function loadPayrollMonth(month: string, conn: Conn = db): Promise<
  * والمستحقّاتُ لزرّ «املأ بما بقي» تُقرأ مرّةً. وعلى Vercel اتّصالٌ واحد، فالمئتا استعلامٍ تصطفّ.
  */
 export async function loadPayrollMonths(months: readonly string[], conn: Conn = db): Promise<PayrollMonth[]> {
+  return conn === db ? sheetsUntilCommit(months.join(",")) : readPayrollMonths(months, conn);
+}
+
+const sheetsUntilCommit = untilCommit((months) => readPayrollMonths(months ? months.split(",") : [], db));
+
+async function readPayrollMonths(months: readonly string[], conn: Conn): Promise<PayrollMonth[]> {
   if (months.length === 0) return [];
   const sorted = [...new Set(months)].sort();
   const first = sorted[0], last = sorted[sorted.length - 1];
@@ -401,17 +408,18 @@ export interface BankPayee {
   lastMinor: number;
   firstDay: string;
   lastDay: string;
-  /** حوالاتُه مصنّفةٌ «راتب» — أو تحويلٌ للمالك (رقمُ المالك نفسه). */
-  viaOwner: boolean;
 }
 
-/** مَن حُوِّل له في الكشف («راتب» أو تحويلٌ للمالك) ولم يُسجَّل موظّفاً — يُضاف بضغطة. */
+/**
+ * مَن حُوِّل له «راتب» في الكشف ولم يُسجَّل موظّفاً — يُضاف بضغطة. و«تحويل شخصي» حسابُ المالك نفسه،
+ * فلا يُعرض موظّفاً (كان يُقترح في الصفحة كلَّ يوم بخمسٍ وستّين حوالة).
+ */
 export async function loadBankPayees(conn: Conn = db): Promise<BankPayee[]> {
   const [known, txs] = await Promise.all([
     conn.select({ ben: employees.bankBeneficiaryId }).from(employees),
-    conn.execute<{ day: string; amount_minor: number; beneficiary: string | null; description: string | null; category: string }>(sql`
-      select to_char(value_date at time zone 'Asia/Riyadh', 'YYYY-MM-DD') as day, amount_minor, beneficiary_raw as beneficiary, description, category::text as category
-        from bank_transactions where direction = 'DEBIT' and category in ('SALARY', 'PERSONAL') order by value_date
+    conn.execute<{ day: string; amount_minor: number; beneficiary: string | null; description: string | null }>(sql`
+      select to_char(value_date at time zone 'Asia/Riyadh', 'YYYY-MM-DD') as day, amount_minor, beneficiary_raw as beneficiary, description
+        from bank_transactions where direction = 'DEBIT' and category = 'SALARY' order by value_date
     `),
   ]);
   const taken = new Set(known.map((k) => k.ben).filter(Boolean));
@@ -420,15 +428,14 @@ export async function loadBankPayees(conn: Conn = db): Promise<BankPayee[]> {
     const ben = beneficiaryIdOf(t.description, t.beneficiary);
     if (!ben || taken.has(ben)) continue;
     const name = beneficiaryNameOf(t.beneficiary, t.description) ?? ben;
-    const p = map.get(ben) ?? { beneficiaryId: ben, name, transfers: 0, totalMinor: 0, lastMinor: 0, firstDay: t.day, lastDay: t.day, viaOwner: true };
+    const p = map.get(ben) ?? { beneficiaryId: ben, name, transfers: 0, totalMinor: 0, lastMinor: 0, firstDay: t.day, lastDay: t.day };
     p.transfers++;
     p.totalMinor += t.amount_minor;
     p.lastMinor = t.amount_minor;
     p.lastDay = t.day;
-    if (t.category === "SALARY") p.viaOwner = false;
     map.set(ben, p);
   }
-  return [...map.values()].sort((a, b) => Number(a.viaOwner) - Number(b.viaOwner) || b.lastDay.localeCompare(a.lastDay));
+  return [...map.values()].sort((a, b) => b.lastDay.localeCompare(a.lastDay));
 }
 
 /**
@@ -842,7 +849,7 @@ export async function loadCancelledDeductions(employeeId: string, month: string,
     const pen = i?.penalty && !i.penalty.warning && i.penalty.amountMinor !== null ? i.penalty.amountMinor : 0;
     out.push({
       day: a.day, kind: "ATTENDANCE", attKind: a.kind, minutes: a.minutes,
-      what: a.kind === "LATE" ? `تأخر ${countNoun(a.minutes ?? 0, MINUTE)}` : a.kind === "EARLY" ? `انصرف قبل الموعد بـ${countNoun(a.minutes ?? 0, MINUTE)}` : "غياب",
+      what: a.kind === "LATE" ? `تأخر ${countNoun(a.minutes ?? 0, MINUTE)}` : a.kind === "EARLY" ? `انصرف قبل الموعد بـ${countNounGen(a.minutes ?? 0, MINUTE)}` : "غياب",
       amountMinor: wage === null ? null : wage + pen,
       detail: wage === null ? undefined : `${a.kind === "ABSENT" ? "أجر اليوم" : "أجر الوقت"} ${formatRiyalsDisplay(wage)}${pen > 0 ? ` + جزاء ${formatRiyalsDisplay(pen)}` : i?.penalty?.warning ? " + إنذار" : ""}`,
     });

@@ -13,9 +13,9 @@ import { formatRiyals, formatRiyalsDisplay } from "@/lib/money";
 import { formatDay, formatMonth } from "@/lib/riyadh-time";
 import { SERIES_MIN_MONTHS, nextDueOn, suggestionKey } from "@/lib/recurring-detect";
 import { loadMonthWatch, loadRecurringWatch, type SeriesView } from "@/services/recurring-watch.service";
-import { seesSalaries } from "@/lib/payroll/visibility";
 import type { MonthRow, MonthStatus, MonthWatch } from "@/lib/recurring-month";
 import { T } from "@/components/i18n/t";
+import { RegisteredRecurring } from "@/components/registered-recurring";
 
 export const dynamic = "force-dynamic";
 
@@ -37,9 +37,12 @@ export default async function RecurringPage() {
     );
   }
 
-  /* الرواتبُ للمالك وحده: سلسلةُ الراتب وزيادتُه لا تُعرضان لغيره (`lib/payroll/visibility.ts`) */
-  const hideSalaries = !seesSalaries(user.role);
-  const w = await loadRecurringWatch({ hideSalaries });
+  /*
+    الراتبُ ليس اشتراكاً: مبلغُه يُحسب كلَّ شهرٍ في كشف الرواتب (غيابٌ وتأخيرٌ وزيادة) ويدخل «النقد
+    القادم» منه. وكان هنا «من الكشف، غير مسجّل» بزرّ «أضفه مصروفاً متكرراً» — فلو ضُغط حُسب الراتبُ
+    مرّتين، ومن بدأ أو ترك في منتصف الشهر نُبّه إليه «لم يُخصم». فلا تُعرض سلسلتُه لأحد.
+  */
+  const w = await loadRecurringWatch({ hideSalaries: true });
   const canEdit = can(user.role, "expense:edit");
   const canSilence = can(user.role, "bank:edit");
 
@@ -52,11 +55,12 @@ export default async function RecurringPage() {
           hint="يكتشف النظام المبالغ المتكررة من الكشف نفسه: جهة واحدة ومبلغ متقارب كل شهر. استورد كشف الحساب أولاً."
           action={canSilence ? <LinkButton href="/bank#import" variant="primary" icon={Upload}>استورد كشف البنك</LinkButton> : undefined}
         />
+        <RegisteredRecurring canEdit={canEdit} />
       </PageShell>
     );
   }
 
-  const m = await loadMonthWatch(w, { hideSalaries });
+  const m = await loadMonthWatch(w, { hideSalaries: true });
   /* غيابُ هذا الشهر صفٌّ في «هذا الشهر» بفعله — فلا يُكرَّر تنبيهاً تحته */
   const notes = w.series.flatMap((s) => s.openNotes.filter((n) => !(n.note.kind === "MISSING" && n.note.month === m.month)).map((n) => ({ series: s, ...n })));
   const missingKey = new Map(w.series.flatMap((s) => s.openNotes.filter((n) => n.note.kind === "MISSING" && n.note.month === m.month).map((n) => [s.key, n.key] as const)));
@@ -67,15 +71,15 @@ export default async function RecurringPage() {
       width="wide"
       title="الخصومات المتكررة"
       eyebrow={<><T s="من كشف البنك حتى {0}" a={[<bdi key="0">{formatDay(w.lastBankDay)}</bdi>]} /></>}
-      intro="المبالغ التي يخصمها البنك كل شهر لجهة واحدة بمبلغ متقارب، كالإيجار والإنترنت واشتراكات البرامج والرواتب، وما خرج منها عن المعتاد."
-      actions={<LinkButton href="/settings#recurring" icon={Repeat} variant="secondary">المتكرر المسجّل</LinkButton>}
+      intro="المبالغ التي يخصمها البنك كل شهر لجهة واحدة بمبلغ متقارب، كالإيجار والإنترنت واشتراكات البرامج، وما خرج منها عن المعتاد. أما الرواتب ففي «الموظفون»."
+      actions={canEdit ? <LinkButton href="#registered" icon={Plus} variant="secondary">سجّل مصروفاً متكرراً</LinkButton> : undefined}
     >
       {w.series.length === 0 ? (
         <EmptyState
           icon={Repeat}
           title="لا يوجد في الكشف بعد خصم شهري متكرر."
-          hint={`يُعدّ الخصم متكرراً حين يُخصم مبلغ متقارب لجهة واحدة في ${SERIES_MIN_MONTHS} أشهر على الأقل. إن كان الكشف أقصر من ذلك فاستورد الأشهر السابقة، وما تعرفه سلفاً (كالإيجار والرواتب) أضِفه بنفسك.`}
-          action={canEdit ? <LinkButton href="/settings#recurring" variant="primary" icon={Plus}>أضف مصروفاً متكرراً</LinkButton> : undefined}
+          hint={`يُعدّ الخصم متكرراً حين يُخصم مبلغ متقارب لجهة واحدة في ${SERIES_MIN_MONTHS} أشهر على الأقل. إن كان الكشف أقصر من ذلك فاستورد الأشهر السابقة، وما تعرفه سلفاً (كالإيجار) أضِفه بنفسك.`}
+          action={canEdit ? <LinkButton href="#registered" variant="primary" icon={Plus}>أضف مصروفاً متكرراً</LinkButton> : undefined}
         />
       ) : (
         <>
@@ -197,6 +201,7 @@ export default async function RecurringPage() {
           </Section>
         </>
       )}
+      <RegisteredRecurring canEdit={canEdit} />
     </PageShell>
   );
 }
@@ -224,7 +229,7 @@ function MonthPanel({ m, canEdit, canSilence, missingKey }: {
         icon={CalendarCheck}
         title={`لا يُتوقع خصم متكرر في ${formatMonth(m.month)}.`}
         hint="لا مصروف متكرر مسجّل يقع في هذا الشهر، ولا خصم شهري في الكشف. سجّل الإيجار والاشتراكات ليظهر هنا ما وصل منها وما غاب."
-        action={canEdit ? <LinkButton href="/settings#recurring" variant="primary" icon={Plus}>أضف مصروفاً متكرراً</LinkButton> : undefined}
+        action={canEdit ? <LinkButton href="#registered" variant="primary" icon={Plus}>أضف مصروفاً متكرراً</LinkButton> : undefined}
       />
     );
   }

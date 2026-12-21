@@ -199,7 +199,7 @@ export function buildCashOutlook(input: OutlookInput): CashOutlook {
         sub: [o.day ? `يوم ${o.day}` : "اليوم غير محدّد", note].filter(Boolean).join(" · "),
         amountMinor: r.amountMinor,
         kind: "RECURRING" as const,
-        href: "/settings#recurring",
+        href: "/money/recurring#registered",
       }));
 
   /*
@@ -442,7 +442,7 @@ export function dueThisWeek(
         label: r.label,
         amountMinor: r.amountMinor,
         kind: "RECURRING",
-        href: "/settings#recurring",
+        href: "/money/recurring#registered",
         date,
       });
     }

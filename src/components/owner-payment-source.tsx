@@ -33,7 +33,7 @@ export function OwnerPaymentSource({ paymentId, fromTransfers }: { paymentId: st
   }
 
   return (
-    <span role="radiogroup" aria-label="من أين سدّدتها" aria-busy={busy} className="mt-1 inline-flex rounded-full border border-line bg-raised p-0.5 text-[11px]">
+    <span role="radiogroup" aria-label="من أين سدّدتها" aria-busy={busy} className="inline-flex rounded-full border border-line bg-raised p-0.5 text-[11px]">
       {([[false, "من مالي الخاص"], [true, "من تحويلات المقهى"]] as const).map(([v, label]) => (
         <button
           key={label}
@@ -42,7 +42,7 @@ export function OwnerPaymentSource({ paymentId, fromTransfers }: { paymentId: st
           aria-checked={value === v}
           disabled={busy}
           onClick={() => void choose(v)}
-          className={`min-h-11 sm:min-h-8 rounded-full px-2.5 ${value === v ? "bg-accent font-bold text-accent-ink" : "text-ink-soft"}`}
+          className={`min-h-11 sm:min-h-7 rounded-full px-2.5 ${value === v ? "bg-accent font-bold text-accent-ink" : "text-ink-soft"}`}
         >
           {label}
         </button>

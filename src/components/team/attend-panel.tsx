@@ -344,8 +344,8 @@ export function AttendPanel({ token, recent: fromServer, today, shiftRange, shif
                     <p className="mt-2 flex items-center gap-2 text-sm font-bold text-ok"><CheckCircle2 className="h-4 w-4" aria-hidden />لا تأخير ولا غياب. أحسنت.</p>
                   ) : (
                     <ul className="mt-2 space-y-1 text-sm">
-                      {period.lateDays > 0 && <li>تأخرت في {countNoun(period.lateDays, DAY_AGO)}، مجموعها <span className="nums font-bold">{countNoun(period.lateMinutes, MINUTE)}</span></li>}
-                      {period.earlyDays > 0 && <li>انصرفت قبل الموعد في {countNoun(period.earlyDays, DAY_AGO)}، مجموعها <span className="nums font-bold">{countNoun(period.earlyMinutes, MINUTE)}</span></li>}
+                      {period.lateDays > 0 && <li>تأخرت في {countNounGen(period.lateDays, DAY_AGO)}، مجموعها <span className="nums font-bold">{countNoun(period.lateMinutes, MINUTE)}</span></li>}
+                      {period.earlyDays > 0 && <li>انصرفت قبل الموعد في {countNounGen(period.earlyDays, DAY_AGO)}، مجموعها <span className="nums font-bold">{countNoun(period.earlyMinutes, MINUTE)}</span></li>}
                       {period.absentDays > 0 && <li>غبت {period.absentDays === 1 ? "يوماً واحداً" : countNoun(period.absentDays, DAY_AGO)}</li>}
                     </ul>
                   )}
@@ -378,7 +378,7 @@ function Row({ label, minor, minus, strong }: { label: string; minor: number | n
   return (
     <div className={`flex items-baseline justify-between gap-3 ${strong ? "border-t border-line pt-1.5 font-bold" : ""}`}>
       <dt>{label}</dt>
-      <dd className="nums">{minor === null ? <span className="text-muted">غير معروف</span> : <>{minus && minor > 0 ? "− " : ""}{formatRiyalsDisplay(minor)} ريال</>}</dd>
+      <dd className="nums">{minor === null ? <span className="text-muted">غير معروف</span> : <><bdi dir="ltr">{minus && minor > 0 ? "−" : ""}{formatRiyalsDisplay(minor)}</bdi> ريال</>}</dd>
     </div>
   );
 }

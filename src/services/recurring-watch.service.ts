@@ -123,7 +123,8 @@ export async function loadRecurringAnomalies(): Promise<RecurringAnomaly[]> {
       const key = noteKey(s, note);
       if (silenced.has(key)) continue;
       if (note.kind === "TWICE") out.push({ key, label: s.label, kind: "TWICE", category: s.category, amountMinor: note.excessMinor, day: note.extra[0]?.day ?? s.lastDay });
-      if (note.kind === "ROSE") out.push({ key, label: s.label, kind: "ROSE", category: s.category, amountMinor: note.diffMinor, day: note.day });
+      /* الراتبُ يعلو بعملٍ إضافيّ وينزل بغياب، وحسابُه في كشف الرواتب — فارتفاعُه ليس خبراً. والخصمُ مرّتين خبر */
+      if (note.kind === "ROSE" && !isSalaryRow(s)) out.push({ key, label: s.label, kind: "ROSE", category: s.category, amountMinor: note.diffMinor, day: note.day });
     }
   }
   return out.sort((a, b) => b.amountMinor - a.amountMinor);

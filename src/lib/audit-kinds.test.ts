@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { auditKind, isAuditKind } from "./audit-kinds";
+import { auditKind, auditRuns, isAuditKind } from "./audit-kinds";
 import { ACTION_LABEL } from "./audit-labels";
 
 describe("أبواب سجلّ التدقيق", () => {
@@ -22,5 +22,19 @@ describe("أبواب سجلّ التدقيق", () => {
     expect(isAuditKind("money")).toBe(true);
     expect(isAuditKind("__proto__")).toBe(false);
     expect(isAuditKind(undefined)).toBe(false);
+  });
+});
+
+describe("auditRuns — الدفعةُ سطرٌ واحد", () => {
+  const e = (action: string, actorId: string | null = "u1", entityType = "signal") => ({ action, actorId, entityType });
+  it("ثلاثةٌ متتالية تُجمع، واثنان لا، وما فصل بينها فعلٌ آخر يبقى في موضعه", () => {
+    expect(auditRuns([e("A"), e("A"), e("A"), e("B"), e("A"), e("A")]).map((r) => r.length)).toEqual([3, 1, 1, 1]);
+  });
+  it("وفاعلان لا يُجمعان في سطر", () => {
+    expect(auditRuns([e("A"), e("A"), e("A", null), e("A", null)])).toHaveLength(4);
+  });
+  it("ولا يضيع قيدٌ ولا يتبدّل ترتيبه", () => {
+    const rows = [e("A"), e("A"), e("A"), e("B"), e("B")];
+    expect(auditRuns(rows).flat()).toEqual(rows);
   });
 });

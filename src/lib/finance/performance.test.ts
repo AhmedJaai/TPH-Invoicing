@@ -82,6 +82,7 @@ describe("سرعةُ الخدمة", () => {
 describe("الحصّة", () => {
   it("بلا إشارة، وبخانةٍ واحدة، والمجهولُ يُقال", () => {
     expect(formatShare(2843)).toBe("⁦28.4٪⁩");
+    expect(formatShare(-2843)).toBe("⁦−28.4٪⁩");
     expect(formatShare(null)).toBe("غير معروف");
   });
 });

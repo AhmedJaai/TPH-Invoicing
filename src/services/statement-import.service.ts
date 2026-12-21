@@ -11,7 +11,7 @@ import { closedMonthsAmong } from "./month-guard";
 import type { Tx } from "./types";
 import { eq, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { bankRules, invoices, paymentAllocations, supplierAliases, suppliers } from "@/db/schema";
+import { invoices, paymentAllocations, supplierAliases, suppliers } from "@/db/schema";
 import { readStatementFile } from "./statement-file.service";
 import {
   findDuplicatePayments, suggestAlias,
@@ -20,12 +20,12 @@ import {
 import { fileFingerprint } from "@/lib/bank/identity";
 import { resolveBankAccount } from "./bank-account.service";
 import { planStatementSync, rowKey, writeStatementImport } from "./bank-import.service";
-import { CATEGORY_LABEL, suggestCategory, type BankRule, type TxCategory } from "@/lib/bank/rules";
+import { CATEGORY_LABEL, suggestCategory, type TxCategory } from "@/lib/bank/rules";
 import { TRANSACTION, countNoun } from "@/lib/arabic";
 import { applyAdjudication, runReconciliation } from "./reconcile.service";
 import { adjudicate } from "./adjudicator.service";
 import { selectedAdjudicator } from "@/lib/bank/adjudicator-provider";
-import { loadMerchantMemory } from "./counterparty.service";
+import { loadBankRules, loadMerchantMemory } from "./counterparty.service";
 import { loadSupplierProfiles } from "./supplier-profile.service";
 import { analyzeCoverage, describeCoverage } from "@/lib/bank/coverage";
 import type { SupplierIdentity } from "@/lib/bank/entities";
@@ -75,13 +75,7 @@ export async function runStatementImport(userId: string, file: StatementFile, ap
     aliases: r.aliases.split("||").filter(Boolean),
   }));
 
-  const ruleRows = await db
-    .select({
-      id: bankRules.id, normalized: bankRules.normalized,
-      category: bankRules.category, supplierId: bankRules.supplierId,
-    })
-    .from(bankRules);
-  const rules: BankRule[] = ruleRows;
+  const rules = await loadBankRules();
 
   const open = await loadMatchableInvoices(db);
 
@@ -188,6 +182,7 @@ export async function runStatementImport(userId: string, file: StatementFile, ap
     })),
     suppliers: supplierIdentities,
     memory,
+    rules,
     profiles,
     /* ما قُرئ بصرياً لا يُحسَم تلقائياً — الشرط في المحرّك لا هنا */
     readSource: parsed.source === "PDF_VISION" ? "VISION" : "PARSED",

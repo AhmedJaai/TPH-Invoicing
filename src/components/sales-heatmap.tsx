@@ -5,7 +5,7 @@ import { Flame } from "lucide-react";
 import { Money } from "./money";
 import { T } from "@/components/i18n/t";
 import { formatRiyalsDisplay } from "@/lib/money";
-import { ORDER, countNoun } from "@/lib/arabic";
+import { ORDER, countNounGen } from "@/lib/arabic";
 import { HEAT_LEVELS, hourLabel, type HeatmapView } from "@/lib/finance/sales-heatmap";
 
 /**
@@ -46,7 +46,7 @@ function Heatmap({ view, peak }: { view: HeatmapView; peak: NonNullable<HeatmapV
             <span className="font-bold"><T s="{0} الساعة {1}" a={[WEEKDAYS[picked.weekday], hourLabel(picked.hour)]} /></span>
             <span className="text-muted">
               {pickedCell.avgMinor > 0
-                ? <T s="بمتوسّط {0}، ونحو {1}." a={[<Money key="0" minor={pickedCell.avgMinor} />, countNoun(Math.max(1, Math.round(pickedCell.avgOrders)), ORDER)]} />
+                ? <T s="بمتوسّط {0}، ونحو {1}." a={[<Money key="0" minor={pickedCell.avgMinor} />, countNounGen(Math.max(1, Math.round(pickedCell.avgOrders)), ORDER)]} />
                 : "لا بيع في هذه الساعة."}
             </span>
           </>
@@ -84,7 +84,7 @@ function Heatmap({ view, peak }: { view: HeatmapView; peak: NonNullable<HeatmapV
               <span role="rowheader" className="flex items-center text-[11px] font-medium text-ink-soft">{WEEKDAYS[r.weekday]}</span>
               {r.cells.map((c) => {
                 const label = c.avgMinor > 0
-                  ? `${WEEKDAYS[r.weekday]} ${hourLabel(c.hour)}: ${formatRiyalsDisplay(c.avgMinor)} ريال في المتوسّط، نحو ${countNoun(Math.max(1, Math.round(c.avgOrders)), ORDER)}`
+                  ? `${WEEKDAYS[r.weekday]} ${hourLabel(c.hour)}: ${formatRiyalsDisplay(c.avgMinor)} ريال في المتوسّط، نحو ${countNounGen(Math.max(1, Math.round(c.avgOrders)), ORDER)}`
                   : `${WEEKDAYS[r.weekday]} ${hourLabel(c.hour)}: لا بيع`;
                 const isPeak = r.weekday === peak.weekday && c.hour === peak.hour;
                 const isPicked = picked?.weekday === r.weekday && picked.hour === c.hour;

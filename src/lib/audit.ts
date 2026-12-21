@@ -117,6 +117,9 @@ export type AuditAction =
   | "FORECAST_EVENT_SAVED"
   | "FORECAST_EVENT_VOIDED"
   | "TASK_CLOSED"
+  /* تجربةٌ يُقاس أثرُها على المبيعات: سُجّلت أو عُدّلت · أُوقفت أو حُسمت أو أُلغيت */
+  | "EXPERIMENT_SAVED"
+  | "EXPERIMENT_DECIDED"
   /* حدُّ الرصيد الأدنى الذي يُنبَّه تحته «النقد القادم» */
   | "PAYMENT_CASH_FLOOR_SET"
   | "CASH_CUSTODY_SET"

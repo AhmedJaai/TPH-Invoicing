@@ -211,5 +211,6 @@ export function formatDuration(seconds: number): string {
 /** حصّةٌ من كلّ بلا إشارة — «‏28.4٪»، و`null` «غير معروف». معزولةٌ كي لا يقفز «٪». */
 export function formatShare(bp: number | null): string {
   if (bp === null) return "غير معروف";
-  return `⁦${Math.round(bp / 10) / 10}٪⁩`;
+  /* الناقصُ «−» لا واصلة «-» — كما في كلّ رقم */
+  return `⁦${bp < 0 ? "−" : ""}${Math.abs(Math.round(bp / 10) / 10)}٪⁩`;
 }

@@ -25,6 +25,9 @@ export function nearestCountDay(countDays: readonly string[], target: string): s
   return best;
 }
 
+/** أقدمُ عدٍّ يُبنى عليه الشهرُ الجاري: أسبوعيٌّ ويومُ تأخير. وما بعده مشترياتٌ واستهلاكٌ نظريّ قصيران. */
+export const RUNNING_REACH_DAYS = 8;
+
 export interface StockWindow {
   month: string;
   /** أوّلُ يومٍ وآخرُ يومٍ يدخلان الحساب. */
@@ -56,4 +59,19 @@ export function stockWindow(month: string, countDays: readonly string[], lastDay
   let to = closingCountDay ?? calendarTo;
   if (closingCountDay === null && lastDay !== null && lastDay < to) to = lastDay;
   return { month, from, to, openingCountDay, closingCountDay };
+}
+
+/**
+ * نافذةُ الشهر الجاري «حتى اليوم»: تنتهي بآخر عدٍّ فيه لا بعدِّ آخره الذي لم يقع.
+ *
+ * كانت تكلفةُ الشهر الجاري كلَّ ما اشتُري فيه — فشراءُ أكوابِ ثلاثة أشهرٍ في أسبوعه الأوّل يجعله
+ * خاسراً على الشاشة حتى يُقفل، والعدُّ الأسبوعيُّ موجودٌ لا يُسأل. وبلا عدٍّ حديث في الشهر يبقى
+ * `closingCountDay` مجهولاً فتُعتمَد المشترياتُ ويُقال ذلك، كما كان.
+ */
+export function runningWindow(month: string, countDays: readonly string[], today: string): StockWindow {
+  const monthStart = `${month}-01`;
+  const openingCountDay = nearestCountDay(countDays, monthEndDay(previousMonth(month)));
+  const latest = [...countDays].filter((d) => d >= monthStart && d <= today && d !== openingCountDay).sort().at(-1) ?? null;
+  const closingCountDay = latest !== null && daysBetween(latest, today) <= RUNNING_REACH_DAYS ? latest : null;
+  return { month, from: openingCountDay ? addDays(openingCountDay, 1) : monthStart, to: today, openingCountDay, closingCountDay };
 }

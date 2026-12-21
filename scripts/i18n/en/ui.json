@@ -10287,7 +10287,7 @@
 "يتضمن الإقرار نحو": "The return includes about",
 "يتوقع فودكس فيه": "Foodics expects in it",
 "يتوقع فودكس فيه {0}، ولم يُسجَّل المبلغ المعدود.": "Foodics expects {0} in it, and no counted amount was recorded.",
-"يتوقف الكشف عند {0}. لا يعرف النظام ما بعد هذا التاريخ، وكل الأرقام مبنية على ما قبله.": "The statement ends on {0}. The system doesn't know what happened after that date, and every figure is based on what came before.",
+"توقف الكشف قبل {0}. لا يعرف النظام ما بعد ذلك اليوم، وكل الأرقام مبنية على ما قبله.": "The statement stopped {0} ago. The system doesn't know what happened after that day, and every figure is based on what came before.",
 "يجب أن تكون الكمية أكبر من صفر": "Quantity must be greater than zero",
 "يجب أن تكون الكمّية أكبر من صفر": "Quantity must be greater than zero",
 "يجب أن تكون كمية العبوة رقماً أكبر من صفر": "Pack quantity must be a number greater than zero",

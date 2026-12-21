@@ -123,5 +123,6 @@
   "122_vat_corrections.sql": "4fdfebfdd9a30807a420fde182c5ce1acb47154d9288e18cd6f6a52ab24b79a2",
   "123_employee_tracks_attendance.sql": "8c55955dde5165c5c54346f4e3e7beb5aac411f7b3a57acac194e5b334819428",
   "124_declaration_paid_month_lock.sql": "fc568853958489aaf295b848937bcc796ffbc3b5bec34c65a12a731d0e66dfc2",
-  "125_receipt_lock_allows_supplier_merge.sql": "ace6be07909b0a0497095e7493da2f1eb6f48baeb18b7f1bd5d451475638cced"
+  "125_receipt_lock_allows_supplier_merge.sql": "ace6be07909b0a0497095e7493da2f1eb6f48baeb18b7f1bd5d451475638cced",
+  "126_experiments.sql": "9d11feeef32321effd1ee25345aa8f241d6b956596598d55b48d826429ae791e"
 }

@@ -46,11 +46,6 @@ export function CafePulse({ pulse, month }: { pulse: PulseView; month?: PulseMon
             اليوم ساعة بساعة
           </h2>
           <p className="mt-3 text-xs text-ink-soft">
-            {pulse.lastWeekToNowMinor !== null
-              ? <T s="{0} · و{1} الماضي حتى الساعة نفسها {2}" a={[<span key="0" className="font-bold text-ink"><bdi className="nums" dir="ltr">{formatRiyalsDisplay(pulse.paidMinor)}</bdi> اليوم</span>, lastWeekDay, <bdi key="2" className="nums" dir="ltr">{formatRiyalsDisplay(pulse.lastWeekToNowMinor)}</bdi>]} />
-              : "لا بيانات ليوم الأسبوع نفسه قبل أسبوع للمقارنة"}
-          </p>
-          <p className="mt-1 text-xs text-muted">
             {pulse.orders > 0
               ? <T s="{0} · متوسط الطلب {1} · شاملة الضريبة" a={[countNoun(pulse.orders, ORDER), <bdi key="1" className="nums" dir="ltr">{formatRiyalsDisplay(pulse.avgOrderMinor ?? 0)}</bdi>]} />
               : "لم يُسجَّل طلب بعد في يوم العمل هذا"}

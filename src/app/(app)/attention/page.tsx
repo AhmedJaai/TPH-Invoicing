@@ -12,6 +12,7 @@ import { inLens, itemHref, landing, neighbours, parseLens } from "@/lib/attentio
 import { loadStartState } from "@/services/start.service";
 import { DoublePaidWorkspace } from "@/components/double-paid-section";
 import { FirstTransferWorkspace, IbanGuardWorkspace } from "@/components/iban-guard";
+import { EquipmentWorkspace } from "@/components/equipment-question";
 import { HandDuplicateWorkspace } from "@/components/hand-duplicate";
 import { SnoozeControl } from "@/components/attention-snooze";
 import { SnoozedList } from "@/components/attention-snoozed";
@@ -139,6 +140,8 @@ export default async function AttentionPage({
       <FirstTransferWorkspace canEdit={canEdit} />
     ) : id === "duplicate-hand-payments" ? (
       <HandDuplicateWorkspace canAct={can(user.role, "invoice:remove")} />
+    ) : id === "equipment-question" ? (
+      <EquipmentWorkspace canEdit={can(user.role, "invoice:edit")} />
     ) : undefined;
 
   return shell(

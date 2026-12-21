@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { postJson } from "@/lib/http-client";
 import { ChevronLeft, Search } from "lucide-react";
+import { INGREDIENT, RECIPE, countNoun } from "@/lib/arabic";
 import { buttonClass } from "./ui";
 import { Money } from "./money";
 import { ConfirmAction } from "./ui-client";
@@ -37,6 +38,9 @@ export interface IngredientChoice {
   name: string;
   baseUnit: StoredUnit;
 }
+
+/** كم وصفةً تظهر على الجوّال قبل «اعرض الباقي». */
+const PHONE_ROWS = 12;
 
 export function RecipeRows({
   rows,
@@ -78,6 +82,18 @@ export function RecipeRows({
   const visible = order === "sales" && soldMinor
     ? [...filtered].sort((a, b) => (soldMinor[b.menuProductId] ?? 0) - (soldMinor[a.menuProductId] ?? 0))
     : filtered;
+  /*
+    ما لم يُبع في المدّة يُطوى في سطرٍ بعدده: كان ثلثَ القائمة في ذيلها («لم يُبع» ستَّ عشرةَ مرّة).
+    والبحثُ يرى كلَّ شيء، ومن فُتحت وصفتُه من رابطٍ لا تُطوى.
+  */
+  const [showIdle, setShowIdle] = useState(false);
+  const idle = order === "sales" && soldMinor && q === ""
+    ? visible.filter((r) => !soldMinor[r.menuProductId] && r.recipeId !== initialOpen) : [];
+  const folded = idle.length > 3 && !showIdle;
+  const listed = folded ? visible.filter((r) => !idle.includes(r)) : visible;
+  /* وعلى الجوّال اثنتا عشرة ثمّ «اعرض الباقي»: كلُّ وصفةٍ فيه أربعةُ أسطر، والأكثرُ مبيعاً في الرأس */
+  const [showRest, setShowRest] = useState(false);
+  const rest = q === "" && !showRest && listed.length > PHONE_ROWS + 3 ? listed.length - PHONE_ROWS : 0;
 
   return (
     <div>
@@ -109,7 +125,7 @@ export function RecipeRows({
             </label>
           )}
           <p className="text-xs text-muted" aria-live="polite">
-            {q ? <><T s="{0} من {1}" a={[<span key="0" className="nums">{visible.length}</span>, <span key="1" className="nums">{rows.length}</span>]} /></> : <><T s="{0} وصفة" a={[<span key="0" className="nums">{rows.length}</span>]} /></>}
+            {q ? <><T s="{0} من {1}" a={[<span key="0" className="nums">{visible.length}</span>, <span key="1" className="nums">{rows.length}</span>]} /></> : <>{countNoun(rows.length, RECIPE)}</>}
           </p>
         </div>
       )}
@@ -142,10 +158,10 @@ export function RecipeRows({
           <p className="px-5 py-10 text-center text-sm text-muted"><T s="لا وصفة تطابق «{0}»." a={[query]} /></p>
         )}
         <ul className="divide-y divide-line-soft">
-          {visible.map((row) => {
+          {listed.map((row, i) => {
             const expanded = open === row.recipeId;
             return (
-              <li key={row.recipeId} id={`recipe-${row.recipeId}`} className="scroll-mt-28">
+              <li key={row.recipeId} id={`recipe-${row.recipeId}`} className={`scroll-mt-28 ${rest > 0 && i >= PHONE_ROWS && row.recipeId !== initialOpen ? "max-md:hidden" : ""}`}>
                 <button
                   type="button"
                   onClick={() => setOpen((o) => (o === row.recipeId ? null : row.recipeId))}
@@ -168,7 +184,7 @@ export function RecipeRows({
                       </>
                     )}
                   </span>
-                  <span className="nums text-xs text-muted md:text-ink-soft"><T s="{0} مكوّن" a={[row.ingredientCount]} /></span>
+                  <span className="text-xs text-muted md:text-ink-soft">{countNoun(row.ingredientCount, INGREDIENT)}</span>
                   <span className="col-start-2 text-xs md:col-start-auto md:text-end">
                     <span className="text-[11px] text-muted md:hidden">التكلفة </span>
                     {(() => {
@@ -179,8 +195,8 @@ export function RecipeRows({
                           {cost === null
                             ? <span className="text-[11px] text-muted">غير معروفة</span>
                             : <Money minor={cost} />}
-                          {/* أساسُ الكلفة يُعلَن مع الرقم — فاتورةٌ دُفعت غيرُ رقمٍ كُتب في فودكس */}
-                          {cost !== null && basis !== null && (
+                          {/* الأصلُ آخرُ فاتورة، ويقوله ما فوق الجدول — فلا يُكتب على كلّ سطر، ويُسمّى ما خالفه وحده */}
+                          {cost !== null && basis !== null && basis !== "INVOICE" && !byCatalog && (
                             <span className="block text-[10px] font-normal text-muted">{COST_BASIS_LABEL[basis]}</span>
                           )}
                         </>
@@ -213,13 +229,29 @@ export function RecipeRows({
             );
           })}
         </ul>
+        {rest > 0 && (
+          <button type="button" onClick={() => setShowRest(true)}
+            className="flex min-h-12 w-full items-center justify-center border-t border-line px-4 text-sm font-bold text-ink-soft active:bg-hover md:hidden">
+            <span><T s="اعرض الباقي ({0})" a={[<span key="0" className="nums">{rest}</span>]} /></span>
+          </button>
+        )}
+        {idle.length > 3 && (
+          <button
+            type="button"
+            onClick={() => setShowIdle((v) => !v)}
+            aria-expanded={showIdle}
+            className="flex min-h-12 w-full items-center gap-2 border-t border-line px-4 py-3 text-start text-xs font-bold text-ink-soft transition-colors hover:bg-hover"
+          >
+            <ChevronLeft aria-hidden className={`h-4 w-4 text-muted transition-transform ${showIdle ? "-rotate-90" : ""}`} strokeWidth={2} />
+            <span>{showIdle ? "اطوِ ما لم يُبع" : <T s="{0} لم تُبع في 30 يوماً" a={[countNoun(idle.length, RECIPE)]} />}</span>
+          </button>
+        )}
       </div>
     </div>
   );
 }
 
 const COST_BASIS_LABEL = {
-  INVOICE: "بآخر فاتورة",
   CATALOG: "بتكلفة الكتالوج",
   MIXED: "فواتير وكتالوج",
 } as const;

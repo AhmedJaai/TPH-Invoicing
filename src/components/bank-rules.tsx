@@ -47,7 +47,7 @@ export function BankRules({ rows, canEdit }: { rows: BankRuleRow[]; canEdit: boo
   if (rows.length === 0) {
     return (
       <p className="rounded-xl border border-dashed border-line px-4 py-6 text-center text-xs leading-relaxed text-muted">
-        لا توجد قواعد بعد. تُنشأ القاعدة من «صنّفها» عند استيراد كشف البنك، ثم تُطبَّق على كل كشف بعده.
+        لا توجد قواعد بعد. تُنشأ القاعدة من «صنّفها» عند استيراد كشف البنك، ثم تُصنَّف بها كل حركة فيها النص نفسه ولا يعرفها النظام.
       </p>
     );
   }
@@ -110,7 +110,7 @@ export function BankRules({ rows, canEdit }: { rows: BankRuleRow[]; canEdit: boo
 
       {!q && matched.length > FIRST && (
         <button type="button" onClick={() => setAll((v) => !v)} className={buttonClass("secondary", "sm")}>
-          {all ? "اعرض أقل" : <><T s="اعرض الكل ({0})" a={[<span key="0" className="nums">{matched.length}</span>]} /></>}
+          {all ? "اعرض أقل" : <span><T s="اعرض الكل ({0})" a={[<span key="0" className="nums">{matched.length}</span>]} /></span>}
         </button>
       )}
     </div>

@@ -8,7 +8,7 @@ import { PageShell } from "@/components/page-shell";
 import { Money } from "@/components/money";
 import { Badge, Callout, DataTable, EmptyState, KeyFigure, NoAccess, Section } from "@/components/ui";
 import { T } from "@/components/i18n/t";
-import { DAY, INVOICE, PAYMENT, PRODUCT, SUPPLIER, countNoun } from "@/lib/arabic";
+import { DAY, INVOICE, PAYMENT, PRODUCT, SUPPLIER, countNoun, countNounGen } from "@/lib/arabic";
 import { formatDay } from "@/lib/riyadh-time";
 import { readableQuantity } from "@/lib/finance/quantity";
 import {
@@ -32,7 +32,7 @@ function CoverNote({ cover }: { cover: StatementCover }) {
   if (cover.state === "DOES_NOT_ISSUE") return <>لا يصدر كشف حساب</>;
   if (cover.state === "NEVER") return <>لم يصل منه كشف حساب قط</>;
   return cover.staleDays > STALE_STATEMENT_DAYS
-    ? <T s="آخر كشف ينتهي {0}، قبل {1}" a={[<bdi key="0">{formatDay(cover.through)}</bdi>, countNoun(cover.staleDays, DAY)]} />
+    ? <T s="آخر كشف ينتهي {0}، قبل {1}" a={[<bdi key="0">{formatDay(cover.through)}</bdi>, countNounGen(cover.staleDays, DAY)]} />
     : <T s="كشفه يغطّي حتى {0}" a={[<bdi key="0">{formatDay(cover.through)}</bdi>]} />;
 }
 
@@ -98,7 +98,7 @@ export default async function MissingInvoicesPage() {
       user={user}
       width="wide"
       title={TITLE}
-      eyebrow={<T s="المورّدون الذين لهم فاتورة في آخر {0}" a={[countNoun(ACTIVE_WINDOW_DAYS, DAY)]} />}
+      eyebrow={<T s="المورّدون الذين لهم فاتورة في آخر {0}" a={[countNounGen(ACTIVE_WINDOW_DAYS, DAY)]} />}
       intro="الفاتورة الغائبة ليست في أرشيفك، فلا يكشفها إلا مصدر من خارجه: كشف المورّد، أو ما أُدخل في فودكس، أو حوالة البنك. هنا ما تقوله هذه المصادر لكل مورّد، ومن لا مصدر يؤكّد تعامله."
     >
       <div className="grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-3">
@@ -108,7 +108,7 @@ export default async function MissingInvoicesPage() {
           tone={board.totals.invoices > 0 ? "warn" : "ok"}
           value={<span className="nums">{board.totals.invoices}</span>}
           sub={board.totals.invoices === 0
-            ? <T s="لا فاتورة ناقصة عند {0} نعرف تعاملهم من مصدر آخر." a={[countNoun(board.clearCount, SUPPLIER)]} />
+            ? <T s="لا فاتورة ناقصة عند {0} نعرف تعاملهم من مصدر آخر." a={[countNounGen(board.clearCount, SUPPLIER)]} />
             : board.totals.confirmedByTwo > 0
               ? <T s="بمجموع {0}، ومنها {1} أكّدها مصدران." a={[<Money key="0" minor={board.totals.missingMinor} />, <span key="1" className="nums">{board.totals.confirmedByTwo}</span>]} />
               : <T s="بمجموع {0}، وكل منها أكّده مصدر واحد." a={[<Money key="0" minor={board.totals.missingMinor} />]} />}
@@ -318,7 +318,7 @@ async function StockLeads() {
       action={<Link href="/finance/stock/links" className="text-sm font-semibold text-accent underline-offset-4 hover:underline">اربط بنود الفواتير</Link>}
     >
       <p className="mb-3 text-sm text-ink-soft">
-        <T s="قيمة ما صُرف فوق المشترى {0} في {1}." a={[<Money key="0" minor={total} currency />, countNoun(known.length, PRODUCT)]} />
+        <T s="قيمة ما صُرف فوق المشترى {0} في {1}." a={[<Money key="0" minor={total} currency />, countNounGen(known.length, PRODUCT)]} />
       </p>
       <DataTable
         rows={leads}
@@ -338,7 +338,7 @@ async function StockLeads() {
             key: "unlinked", header: "بنودهم غير المربوطة", numeric: true,
             cell: (l) => (l.suppliers.length === 0 ? <span className="text-muted">غير معروف</span> : <Money minor={l.suppliersUnlinkedMinor} />),
           },
-          { key: "value", header: "قيمته", numeric: true, cell: (l) => (l.shortMinor === null ? <span className="text-muted">غير معروف</span> : <Money minor={l.shortMinor} />) },
+          { key: "value", header: "قيمته", numeric: true, headline: true, cell: (l) => (l.shortMinor === null ? <span className="text-muted">غير معروف</span> : <Money minor={l.shortMinor} />) },
         ]}
       />
     </Section>

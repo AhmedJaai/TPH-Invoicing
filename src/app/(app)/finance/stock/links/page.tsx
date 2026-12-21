@@ -56,7 +56,7 @@ export default async function StockLinksPage({ searchParams }: { searchParams: P
       intro="اسم الصنف في الفاتورة يختلف عن اسمه في الوصفة. اربط كل بند بصنف المخزون، وحدّد كم تحتوي الوحدة الواحدة منه. يكفي أن تفعل ذلك مرة واحدة، وتعتمد عليه كل التقارير بعدها."
       actions={<LinkButton href="/finance/stock" variant="quiet" size="sm" icon={ArrowRight}>المشترى والمباع</LinkButton>}
     >
-      <div className="grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-3">
+      <div className={`grid grid-cols-[minmax(0,1fr)] gap-3 ${ready.length > 0 ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}>
         <KeyFigure
           icon={Link2}
           label="المربوط من قيمة المشتريات"
@@ -64,16 +64,15 @@ export default async function StockLinksPage({ searchParams }: { searchParams: P
           value={<span className="nums">{formatShare(coverage.nowBp)}</span>}
           sub={<><T s="{0} من {1} من مشتريات كل الفترات، وهي البنود المربوطة بصنف معروف العبوة. يظهر الصنف في تقرير «المشترى والمباع» حين يبلغ المربوط منه أربعة أخماس ما أُدخل في فودكس." a={[<Money key="0" minor={links.measuredMinor} />, <Money key="1" minor={links.totalMinor - links.notStockMinor} />]} /></>}
         />
-        <KeyFigure
+        {/* لا بطاقةَ لصفر: «جاهز 0» كانت ثلثَ الشاشة ولا فعلَ فيها */}
+        {ready.length > 0 && <KeyFigure
           icon={Scale}
           label="جاهز بتأكيد فودكس"
           value={<span className="nums">{ready.length}</span>}
-          sub={ready.length > 0
-            ? <><T s="بقيمة {0}. باعتمادها يرتفع المربوط إلى {1}." a={[<strong key="0" className="text-ink"><Money minor={links.readyMinor} /></strong>, <strong key="1" className="text-ink">{formatShare(coverage.afterBp)}</strong>]} /></>
-            : "لا يوجد حتى الآن بند يؤكد فودكس صنفه وعبوته."}
+          sub={<><T s="بقيمة {0}. باعتمادها يرتفع المربوط إلى {1}." a={[<strong key="0" className="text-ink"><Money minor={links.readyMinor} /></strong>, <strong key="1" className="text-ink">{formatShare(coverage.afterBp)}</strong>]} /></>}
         >
-          {canEdit && ready.length > 0 && <ApproveReady ids={ready.map((r) => r.supplierProductId)} count={ready.length} />}
-        </KeyFigure>
+          {canEdit && <ApproveReady ids={ready.map((r) => r.supplierProductId)} count={ready.length} />}
+        </KeyFigure>}
         <KeyFigure
           icon={CircleCheck}
           label="بقي بلا ربط"
@@ -82,8 +81,9 @@ export default async function StockLinksPage({ searchParams }: { searchParams: P
         />
       </div>
 
-      <Callout tone="info" icon={Info} className="mt-4" title="ما معنى «جاهز»؟">
-        <T s="هو بند في فاتورتنا يقابله بند في فودكس للمورّد نفسه في الأيام نفسها {0}، وقد حدّد من أدخله صنف المخزون وكميته. فإذا تأكد الصنف والكمية في الوحدة {1} فأكثر، صار البند جاهزاً. تعتمده أنت بضغطة واحدة، ولا يُربط شيء تلقائياً." a={[<strong key="0" className="text-ink">وبالمبلغ نفسه</strong>, countNoun(READY_MIN_MATCHES, ITEM)]} /></Callout>
+      {/* يُشرح حين يوجد «جاهز» — لا فوق صفر */}
+      {ready.length > 0 && <Callout tone="info" icon={Info} className="mt-4" title="ما معنى «جاهز»؟">
+        <T s="هو بند في فاتورتنا يقابله بند في فودكس للمورّد نفسه في الأيام نفسها {0}، وقد حدّد من أدخله صنف المخزون وكميته. فإذا تأكد الصنف والكمية في الوحدة {1} فأكثر، صار البند جاهزاً. تعتمده أنت بضغطة واحدة، ولا يُربط شيء تلقائياً." a={[<strong key="0" className="text-ink">وبالمبلغ نفسه</strong>, countNoun(READY_MIN_MATCHES, ITEM)]} /></Callout>}
 
       <div className="mt-5">
         <LinkTabs

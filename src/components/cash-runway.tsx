@@ -1,6 +1,6 @@
 import { Hourglass } from "lucide-react";
 import { Money } from "./money";
-import { DAY, countNoun } from "@/lib/arabic";
+import { DAY, countNounGen } from "@/lib/arabic";
 import { RUNWAY_BLOCK_LABEL } from "@/lib/cash-runway";
 import { loadRunway } from "@/services/cash-runway.service";
 import { T } from "@/components/i18n/t";
@@ -20,7 +20,7 @@ export async function RunwayLine() {
         <span className="text-muted"><T s="أيام النقد الباقية: {0}." a={[r.blocked ? RUNWAY_BLOCK_LABEL[r.blocked] : "لا يمكن حسابها"]} /></span>
       ) : (
         <span>
-          <T s="يكفي الرصيد نحو {0} من المصروفات، بمعدل {1} يومياً في آخر {2} من الكشف، على افتراض أنه لن يدخل مال. الداخل غير محسوب." a={[<span key="0" className="font-bold text-ink">{r.days === 0 ? "صفر أيام" : countNoun(r.days, DAY)}</span>, <Money key="1" minor={r.dailyOutflowMinor} />, countNoun(r.basisDays, DAY)]} /></span>
+          <T s="يكفي الرصيد نحو {0} من المصروفات، بمعدل {1} يومياً في آخر {2} من الكشف، على افتراض أنه لن يدخل مال. الداخل غير محسوب." a={[<span key="0" className="font-bold text-ink">{r.days === 0 ? "صفر أيام" : countNounGen(r.days, DAY)}</span>, <Money key="1" minor={r.dailyOutflowMinor} />, countNounGen(r.basisDays, DAY)]} /></span>
       )}
     </p>
   );

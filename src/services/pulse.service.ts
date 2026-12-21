@@ -10,6 +10,7 @@ import { db } from "@/db";
 import { buildPulse, businessDayOf, type HourSales, type PulseView } from "@/lib/pulse";
 import { addDays, hourInRiyadh, todayInRiyadh } from "@/lib/riyadh-time";
 import type { Conn } from "./types";
+import { untilCommit } from "@/lib/until-commit";
 
 /* يومُ اللحظة نفسها بتوقيت الرياض — لا ساعةُ الخادم */
 
@@ -80,4 +81,5 @@ export async function loadPulse(now = new Date(), conn: Conn = db): Promise<Puls
 }
 
 /** مرّةً لكلّ طلب صفحة — الجملةُ أعلى الرئيسيّة ولوحةُ النبض تقرآن الأرقامَ نفسها. */
-export const loadPulseOnce = cache(() => loadPulse());
+/** ما على الشاشات: دقيقةٌ حدُّ ما تغيّره الساعةُ وحدها («حتى الساعة نفسها»). */
+export const loadPulseOnce = cache(untilCommit(() => loadPulse(), { maxAgeMs: 60_000, maxKeys: 1 }));

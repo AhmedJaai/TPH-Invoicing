@@ -2,7 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { and, desc, eq, inArray, not, sql, type SQL } from "drizzle-orm";
 import {
-  Bot, Boxes, FileText, Landmark, ListChecks, Sparkles, Store, UserRound, Users, Wallet, CircleDot, type LucideIcon,
+  Bot, Boxes, ChevronDown, FileText, Landmark, ListChecks, Sparkles, Store, UserRound, Users, Wallet, CircleDot, type LucideIcon,
 } from "lucide-react";
 import { invoiceHref } from "@/lib/invoice-profile";
 import { isRecordId } from "@/lib/figure-history";
@@ -14,11 +14,12 @@ import { PageShell } from "@/components/page-shell";
 import { EmptyState, LinkTabs, NoAccess } from "@/components/ui";
 import { buttonClass } from "@/components/ui-tokens";
 import { ENTITY_LABEL, actionLabel } from "@/lib/audit-labels";
-import { AUDIT_KIND_LABEL, KIND_PATTERN, LEARNED_ACTIONS, auditKind, isAuditKind, type AuditKind } from "@/lib/audit-kinds";
+import { AUDIT_KIND_LABEL, KIND_PATTERN, LEARNED_ACTIONS, auditKind, auditRuns, isAuditKind, type AuditKind } from "@/lib/audit-kinds";
 import { todayInRiyadh, isoDay } from "@/lib/riyadh-time";
 import { txHref } from "@/lib/inspector";
 import { auditActorName, isSystemAudit } from "@/lib/audit-actor";
 import { AuditDetail } from "@/components/record-history";
+import { TIME, countNoun } from "@/lib/arabic";
 
 export const dynamic = "force-dynamic";
 
@@ -72,6 +73,61 @@ function entityLink(entityType: string, entityId: string): React.ReactNode {
   if (entityType === "bank_transaction") return <Link href={txHref(encodeURIComponent(entityId))} className="font-bold text-accent hover:underline">حركة بنكية</Link>;
   if (entityType === "month") return <Link href="/close" className="font-bold text-accent hover:underline">إقفال الشهر</Link>;
   return ENTITY_LABEL[entityType] ?? "سجل";
+}
+
+interface AuditRow {
+  id: string; action: string; entityType: string; entityId: string; before: unknown; after: unknown;
+  at: Date; actorId: string | null; actorName: string | null; actorEmail: string | null;
+}
+
+const isObject = (v: unknown): boolean => v !== null && typeof v === "object";
+
+/** سطرُ الفعل: بابُه برمزه، وما فُعل، ومَن فعله، ومتى. */
+function Line({ r, times = 1, since, more = false, link = false }: { r: AuditRow; times?: number; since?: Date; more?: boolean; link?: boolean }) {
+  const k = auditKind(r.action);
+  const Icon = KIND_ICON[k];
+  const first = since ? WHEN_TIME.format(since) : null;
+  const last = WHEN_TIME.format(r.at);
+  return (
+    <div className="flex min-h-11 items-center gap-3 px-4 py-2">
+      <span className={`grid h-8 w-8 shrink-0 place-items-center rounded-lg ${KIND_TONE[k]}`} title={AUDIT_KIND_LABEL[k]}>
+        <Icon className="h-4 w-4" strokeWidth={2} aria-hidden />
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="text-[13px] font-bold">
+          {actionLabel(r.action)}
+          {times > 1 && <span className="ms-2 text-[11px] font-medium text-muted">{countNoun(times, TIME)}</span>}
+        </p>
+        <p className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted">
+          {isSystemAudit(r)
+            ? <Bot className="h-3 w-3" strokeWidth={2} aria-hidden />
+            : <UserRound className="h-3 w-3" strokeWidth={2} aria-hidden />}
+          {auditActorName({ ...r, actorName: r.actorName ?? r.actorEmail })} · {link ? entityLink(r.entityType, r.entityId) : ENTITY_LABEL[r.entityType] ?? "سجل"}
+        </p>
+      </div>
+      <p className="nums shrink-0 text-[11px] text-muted"><bdi>{first && first !== last ? `${first}–${last}` : last}</bdi></p>
+      {more ? <ChevronDown className="h-4 w-4 shrink-0 text-muted" strokeWidth={2} aria-hidden /> : <span className="w-4 shrink-0" aria-hidden />}
+    </div>
+  );
+}
+
+/** السطرُ كلُّه يفتح تفصيلَه — ورابطُ السجلّ نفسه داخله، فلا رابطَ داخل زرٍّ يفتح. */
+function Entry({ r }: { r: AuditRow }) {
+  if (!isObject(r.after) && !isObject(r.before)) return <Line r={r} link />;
+  return (
+    <details>
+      <summary className="cursor-pointer list-none transition-colors hover:bg-hover [&::-webkit-details-marker]:hidden">
+        <Line r={r} more />
+      </summary>
+      <div className="px-4 pb-3">
+        <p className="mb-2 text-[11px] text-muted">{entityLink(r.entityType, r.entityId)}</p>
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-3 rounded-lg bg-sunken/60 p-3 sm:grid-cols-2">
+          <AuditDetail value={r.before} compare={r.after} label="قبل" />
+          <AuditDetail value={r.after} compare={r.before ?? undefined} label={r.before ? "بعد" : "ما سُجّل"} />
+        </div>
+      </div>
+    </details>
+  );
 }
 
 export default async function AuditTrailPage({
@@ -175,43 +231,20 @@ export default async function AuditTrailPage({
                 <span className="ms-2 text-[11px] font-medium text-muted"><span className="nums">{list.length}</span></span>
               </h2>
               <ol className="relative space-y-2">
-                {list.map((r) => {
-                  const k = auditKind(r.action);
-                  const Icon = KIND_ICON[k];
-                  const hasDetail = (r.after !== null && typeof r.after === "object") || (r.before !== null && typeof r.before === "object");
-                  return (
-                    <li key={r.id} className="rounded-xl border border-line bg-raised px-4 py-3 shadow-raised">
-                      <div className="flex items-start gap-3">
-                        <span className={`mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-lg ${KIND_TONE[k]}`} title={AUDIT_KIND_LABEL[k]}>
-                          <Icon className="h-4 w-4" strokeWidth={2} aria-hidden />
-                        </span>
-                        <div className="min-w-0 flex-1">
-                          <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-                            <p className="text-[13px] font-bold">{actionLabel(r.action)}</p>
-                            <p className="nums text-[11px] text-muted"><bdi>{WHEN_TIME.format(r.at)}</bdi></p>
-                          </div>
-                          <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-muted">
-                            {isSystemAudit(r)
-                              ? <Bot className="h-3 w-3" strokeWidth={2} aria-hidden />
-                              : <UserRound className="h-3 w-3" strokeWidth={2} aria-hidden />}
-                            {auditActorName({ ...r, actorName: r.actorName ?? r.actorEmail })} · {entityLink(r.entityType, r.entityId)}
-                          </p>
-                          {hasDetail && (
-                            <details className="group mt-2">
-                              <summary className="inline-flex min-h-11 cursor-pointer items-center text-[11px] font-bold text-ink-soft hover:text-accent sm:min-h-6">
-                                التفاصيل
-                              </summary>
-                              <div className="mt-2 grid grid-cols-[minmax(0,1fr)] gap-3 rounded-lg bg-sunken/60 p-3 sm:grid-cols-2">
-                                <AuditDetail value={r.before} compare={r.after} label="قبل" />
-                                <AuditDetail value={r.after} compare={r.before ?? undefined} label={r.before ? "بعد" : "ما سُجّل"} />
-                              </div>
-                            </details>
-                          )}
-                        </div>
-                      </div>
-                    </li>
-                  );
-                })}
+                {auditRuns(list).map((run) => (
+                  <li key={run[0].id} className="overflow-hidden rounded-xl border border-line bg-raised shadow-raised">
+                    {run.length === 1 ? <Entry r={run[0]} /> : (
+                      <details>
+                        <summary className="cursor-pointer list-none transition-colors hover:bg-hover [&::-webkit-details-marker]:hidden">
+                          <Line r={run[0]} times={run.length} since={run[run.length - 1].at} more />
+                        </summary>
+                        <ul className="divide-y divide-line-soft border-t border-line-soft bg-sunken/30">
+                          {run.map((r) => <li key={r.id}><Entry r={r} /></li>)}
+                        </ul>
+                      </details>
+                    )}
+                  </li>
+                ))}
               </ol>
             </section>
           ))}

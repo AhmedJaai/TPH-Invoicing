@@ -12,15 +12,54 @@ import { and, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { invoices, payments, supplierAliases, suppliers } from "@/db/schema";
 import { resolveAskedSupplier, type Question } from "@/lib/ask";
-import { formatMonth } from "@/lib/riyadh-time";
+import { ORDER, countNoun } from "@/lib/arabic";
+import type { Scope } from "@/lib/growth/experiment";
+import { groupSales, matchSoldItems } from "@/lib/sales/item-question";
+import { formatDay, formatMonth, monthEndDay } from "@/lib/riyadh-time";
+import { listSoldItems, loadCafeCells, loadItemCells } from "./sales-question.service";
 import { loadSupplierBalances } from "./supplier-balance.service";
 
 export type Answer =
-  | { state: "ANSWER"; label: string; amountMinor: number; basis: string; href: string }
+  | { state: "ANSWER"; label: string; amountMinor: number; basis: string; href: string; /** عددُ ما بيع بالمِلّي — لصنفٍ وحده، ويُقدَّم على المبلغ. */ quantityMilli?: number }
   | { state: "AMBIGUOUS"; names: string[] }
-  | { state: "UNKNOWN_SUPPLIER"; text: string };
+  | { state: "UNKNOWN_SUPPLIER"; text: string }
+  | { state: "UNKNOWN_ITEM"; text: string }
+  /** لا بيعَ مقروءاً في تلك المدّة — «غير معروف» لا «٠». */
+  | { state: "NO_SALES"; text: string };
+
+/**
+ * «بعتُ»: صنفٌ باسمه من **كلّ** ما بيع بكمّيّته وقيمته بسعر القائمة، أو المقهى كلُّه بما دفعه الزبائن.
+ * وصنفٌ بيع ولم يُبَع في ذلك الشهر جوابُه صفرٌ حقيقيّ — وما لم يُبَع قطّ «لا يوجد» لا صفر.
+ */
+async function answerSold(q: Question): Promise<Answer> {
+  const when = q.days ? q.days.label : q.month ? `في ${formatMonth(q.month)}` : "منذ أول بيع";
+  const range = q.days ? { from: q.days.from, to: q.days.to } : q.month ? { from: `${q.month}-01`, to: monthEndDay(q.month) } : {};
+  const month = q.month ?? q.days?.from.slice(0, 7) ?? null;
+  const all: Scope = { weekdays: [], hourFrom: null, hourTo: null };
+  if (q.nameText === "") {
+    const cells = await loadCafeCells(range, all);
+    if (!cells || cells.length === 0) return { state: "NO_SALES", text: when };
+    const [row] = groupSales(cells, "total");
+    return {
+      state: "ANSWER", label: `مبيعات المقهى ${when}`, amountMinor: row.minor,
+      basis: `${countNoun(row.count, ORDER)}، ما دفعه الزبائن بعد المرتجع وشاملاً الضريبة`,
+      href: month ? `/finance/sales?month=${month}` : "/finance/growth",
+    };
+  }
+  const found = matchSoldItems(await listSoldItems(), q.nameText);
+  if (found.length === 0) return { state: "UNKNOWN_ITEM", text: q.nameText };
+  if (found.length > 1) return { state: "AMBIGUOUS", names: found.slice(0, 5).map((i) => i.name) };
+  const [item] = found;
+  const [row] = groupSales(await loadItemCells([item.key], range, all), "total");
+  return {
+    state: "ANSWER", label: `بعت من ${item.name} ${when}`, quantityMilli: row?.count ?? 0, amountMinor: row?.minor ?? 0,
+    basis: `بسعر القائمة قبل الخصم. أول بيع ${formatDay(item.firstDay)}، وآخر بيع ${formatDay(item.lastDay)}`,
+    href: month ? `/finance/sales?month=${month}` : "/finance/sales",
+  };
+}
 
 export async function answerQuestion(q: Question): Promise<Answer> {
+  if (q.kind === "SOLD") return answerSold(q);
   const [rows, aliases] = await Promise.all([
     db.select({ id: suppliers.id, nameAr: suppliers.nameAr, nameEn: suppliers.nameEn, slug: suppliers.slug }).from(suppliers),
     /* صيغُ الاسم وحدها — اسمُ المستفيد في البنك قد يكون اسمَ شخصٍ يحتمل غيرَه */
@@ -32,9 +71,9 @@ export async function answerQuestion(q: Question): Promise<Answer> {
       ...s,
       names: [s.nameAr, s.nameEn ?? "", ...aliases.filter((a) => a.supplierId === s.id).map((a) => a.alias)].filter(Boolean),
     })),
-    q.supplierText,
+    q.nameText,
   );
-  if (found.length === 0) return { state: "UNKNOWN_SUPPLIER", text: q.supplierText };
+  if (found.length === 0) return { state: "UNKNOWN_SUPPLIER", text: q.nameText };
   if (found.length > 1) return { state: "AMBIGUOUS", names: found.slice(0, 5).map((s) => s.nameAr) };
   const supplier = found[0];
   const when = q.month ? `في ${formatMonth(q.month)}` : "منذ البداية";

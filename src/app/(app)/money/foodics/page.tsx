@@ -8,9 +8,9 @@ import { Money } from "@/components/money";
 import { FoodicsStatusBar } from "@/components/foodics-status";
 import { SignalControls } from "@/components/signal-controls";
 import { Badge, Callout, DataTable, EmptyState, Fold, KeyFigure, LinkButton, NoAccess, Section } from "@/components/ui";
-import { addDays, currentMonthRiyadh, formatDay, formatMoment, formatMonth, todayInRiyadh } from "@/lib/riyadh-time";
+import { addDays, currentMonthRiyadh, formatDay, formatMoment, formatMonth, monthEndDay, todayInRiyadh } from "@/lib/riyadh-time";
 import { CARD_LOOKBACK_DAYS } from "@/services/foodics-attention.service";
-import { DAY, countNoun } from "@/lib/arabic";
+import { DAY, countNounGen } from "@/lib/arabic";
 import { formatRiyalsDisplay } from "@/lib/money";
 import { bankOverAdvice, CARD_RECENT_DAYS, CARD_SMALL_MINOR, type CardBatchRow, type CardMonth, type CashMonth } from "@/lib/foodics/takings";
 import { cardGapKey, loadCardComparison, loadFoodicsSilenced, loadFoodicsTakings } from "@/services/foodics-takings.service";
@@ -163,7 +163,7 @@ export default async function FoodicsBankPage() {
         )}
         {olderGaps.length > 0 && (
           <details className="mt-3 text-xs text-muted">
-            <summary className="cursor-pointer font-bold"><T s="أقدم من {0}، فلا تدخل «يحتاج قرارك» ({1})" a={[countNoun(CARD_LOOKBACK_DAYS, DAY), olderGaps.length]} /></summary>
+            <summary className="cursor-pointer font-bold"><T s="أقدم من {0}، فلا تدخل «يحتاج قرارك» ({1})" a={[countNounGen(CARD_LOOKBACK_DAYS, DAY), olderGaps.length]} /></summary>
             <ul className="mt-2 space-y-1">
               {olderGaps.map((b) => (
                 <li key={b.day} className="flex flex-wrap items-center gap-2">
@@ -213,10 +213,12 @@ export default async function FoodicsBankPage() {
                 <span className="block">
                   <span className="font-bold">{formatMonth(m.month)}</span>
                   {m.month >= thisMonth && <span className="ms-2"><Badge>غير مكتمل</Badge></span>}
-                  {/* الصفُّ عن أيّام دفعاته — يُقال صراحةً كي لا يُقرأ مجموعَ الشهر */}
-                  <span className="mt-0.5 block text-[11px] font-normal text-muted">
-                    <T s="مبيعات {0} إلى {1}" a={[<bdi key="0">{formatDay(m.firstDay)}</bdi>, <bdi key="1">{formatDay(m.lastDay)}</bdi>]} />
-                  </span>
+                  {/* الصفُّ عن أيّام دفعاته — يُقال حين لا تغطّي الشهرَ كلَّه، كي لا يُقرأ مجموعَه */}
+                  {(m.firstDay !== `${m.month}-01` || m.lastDay !== monthEndDay(m.month)) && (
+                    <span className="mt-0.5 block text-[11px] font-normal text-muted">
+                      <T s="مبيعات {0} إلى {1}" a={[<bdi key="0">{formatDay(m.firstDay)}</bdi>, <bdi key="1">{formatDay(m.lastDay)}</bdi>]} />
+                    </span>
+                  )}
                 </span>
               ),
             },
@@ -303,10 +305,12 @@ export default async function FoodicsBankPage() {
           columns={[
             { key: "month", header: "الشهر", primary: true, cell: (m) => <span className="font-bold">{formatMonth(m.month)}</span> },
             { key: "cash", header: "النقد المسجّل في فودكس", numeric: true, cell: (m) => <Money minor={m.cashMinor} /> },
-            { key: "bank", header: "ما قد يكون إيداعاً له", numeric: true, cell: (m) => (m.bankOtherCreditsMinor === 0 ? <span className="text-muted">لا شيء</span> : <Money minor={m.bankOtherCreditsMinor} />) },
+            /* عمودٌ لا رقمَ فيه في أيّ شهر لا يُعرض: ثمانيةُ أشهرٍ من «لا شيء» كانت نصفَ الجدول */
+            ...(t.cash.some((m) => m.bankOtherCreditsMinor !== 0) ? [{ key: "bank", header: "ما قد يكون إيداعاً له", numeric: true, cell: (m: CashMonth) => (m.bankOtherCreditsMinor === 0 ? <span className="text-muted">لا شيء</span> : <Money minor={m.bankOtherCreditsMinor} />) }] : []),
             /* «أين ذهب النقد؟» (110): ما قُيّد صرفُه من الصندوق، وما بقي بلا أثر — لا يُقال «صُرف» ما لم يُقيَّد */
-            { key: "spent", header: "صُرف من الصندوق", numeric: true, cell: (m) => (m.tillSpentMinor === 0 ? <span className="text-muted">لم يُقيَّد شيء</span> : <Money minor={m.tillSpentMinor} />) },
-            { key: "untraced", header: "بلا أثر معروف", numeric: true, cell: (m) => (m.untracedMinor === 0 ? <span className="text-muted">لا شيء</span> : <span className="text-warn"><Money minor={m.untracedMinor} /></span>) },
+            ...(t.cash.some((m) => m.tillSpentMinor !== 0) ? [{ key: "spent", header: "صُرف من الصندوق", numeric: true, cell: (m: CashMonth) => (m.tillSpentMinor === 0 ? <span className="text-muted">لم يُقيَّد شيء</span> : <Money minor={m.tillSpentMinor} />) }] : []),
+            /* وحين لا إيداعَ ولا صرفَ فكلُّ النقد بلا أثر — العمودُ يكرّر الذي قبله، والتنبيهُ أدناه يقوله */
+            ...(t.cash.some((m) => m.untracedMinor !== m.cashMinor) ? [{ key: "untraced", header: "بلا أثر معروف", numeric: true, cell: (m: CashMonth) => (m.untracedMinor === 0 ? <span className="text-muted">لا شيء</span> : <span className="text-warn"><Money minor={m.untracedMinor} /></span>) }] : []),
             { key: "typed", header: "ما كتبته في الإقرار", numeric: true, cell: (m) => (m.typedForVatMinor === null ? <span className="text-warn">لم تكتب شيئاً</span> : <Money minor={m.typedForVatMinor} />) },
             { key: "variance", header: "فرق عدّ الصندوق", numeric: true, secondary: true, cell: (m) => (m.tillVarianceMinor === null ? <span className="text-muted">غير معروف</span> : <Money minor={m.tillVarianceMinor} signed />) },
           ]}

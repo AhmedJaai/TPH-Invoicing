@@ -9,7 +9,7 @@ import { Money } from "@/components/money";
 import { MaybeMoney } from "@/components/finance-bits";
 import { Badge, Callout, Card, DataTable, EmptyState, KeyFigure, LinkButton, NoAccess, Section, type Column, type Tone } from "@/components/ui";
 import { BENCHMARKS, formatDuration, formatShare, verdictOf, type Benchmark, type MonthKpi, type Verdict } from "@/lib/finance/performance";
-import { ORDER, countNoun } from "@/lib/arabic";
+import { ORDER, countNoun, countNounGen } from "@/lib/arabic";
 import { formatDay, formatMonth } from "@/lib/riyadh-time";
 import { loadPerformance } from "@/services/performance.service";
 import { loadCashCustody } from "@/services/app-settings.service";
@@ -156,7 +156,7 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
 
       {!k.complete && (
         <Callout tone="warn" className="mt-4" title={`أرقام ${formatMonth(k.month)} غير مكتملة`}>
-          <T s="اسم الربح «{0}» يقول ما ينقصه. ما لم يُعرف لا يُقارن بالمعتاد، ويكتمل من {1}." a={[k.profitLabel, <LinkButton key="1" href={`/finance?month=${k.month}`} size="sm" variant="quiet">صفحة الربح</LinkButton>]} />
+          <T s="اسم الربح «{0}» يقول ما ينقصه. ما لم يُعرف لا يُقارن بالمعتاد، ويكتمل من {1}." a={[k.profitLabel, <Link key="1" href={`/finance?month=${k.month}`} className="font-bold text-accent hover:underline">صفحة الربح</Link>]} />
         </Callout>
       )}
 
@@ -190,10 +190,10 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
               <p className="mt-3 text-xs font-bold text-muted">وواحد من كل عشرة يتجاوز</p>
               <p className="nums mt-1 text-xl font-semibold">{s30.p90Sec === null ? "—" : formatDuration(s30.p90Sec)}</p>
               <p className="mt-3 text-[11px] leading-relaxed text-muted">
-                <T s="تجاوز عشر دقائق: {0} من {1}." a={[<span key="0" className="nums font-bold text-ink">{formatShare(s30.slowBp)}</span>, countNoun(s30.measured, ORDER)]} />
+                <T s="تجاوز عشر دقائق: {0} من {1}." a={[<span key="0" className="nums font-bold text-ink">{formatShare(s30.slowBp)}</span>, countNounGen(s30.measured, ORDER)]} />
                 {sPrev.medianSec !== null && <Fragment> <T s="وفي الثلاثين يوماً قبلها كان الوسيط {0}." a={[formatDuration(sPrev.medianSec)]} /></Fragment>}
                 {s30.forgotten > 0 && <Fragment> <T s="و{0} بقيت على الشاشة أكثر من ساعة، فهي منسية على الأرجح ولا تدخل الحساب." a={[countNoun(s30.forgotten, ORDER)]} /></Fragment>}
-                {perf.speed.last30.unread > 0 && <span className="mt-1 block font-bold text-warn"><T s="{0} من {1} لم يُقرأ وقتها من فودكس بعد، فالأرقام عن جزء من الطلبات." a={[countNoun(perf.speed.last30.unread, ORDER), countNoun(perf.speed.last30.closedOrders, ORDER)]} /></span>}
+                {perf.speed.last30.unread > 0 && <span className="mt-1 block font-bold text-warn"><T s="{0} من {1} لم يُقرأ وقتها من فودكس بعد، فالأرقام عن جزء من الطلبات." a={[countNoun(perf.speed.last30.unread, ORDER), countNounGen(perf.speed.last30.closedOrders, ORDER)]} /></span>}
               </p>
             </Card>
             <ColumnChart
@@ -229,7 +229,7 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
             <p className="nums mt-1 text-xl font-semibold">{formatShare(k.refundsBp)}</p>
             <p className="mt-1 text-[11px] leading-relaxed text-muted">
               {perf.returns.answered > 0
-                ? <T s="آخر تسعين يوماً: قال الكاشير إن المكونات هُدرت في {0} من {1}." a={[countNoun(perf.returns.wastedOrders, ORDER), countNoun(perf.returns.returnOrders, ORDER)]} />
+                ? <T s="آخر تسعين يوماً: قال الكاشير إن المكونات هُدرت في {0} من {1}." a={[countNounGen(perf.returns.wastedOrders, ORDER), countNounGen(perf.returns.returnOrders, ORDER)]} />
                 : "مما دفعه الزبائن"}
             </p>
           </Card>

@@ -20,13 +20,13 @@ import { isValidSaudiVat, type InputVatStatus } from "@/lib/validation";
 import { companyConfig } from "@/config/drive";
 import { TOTAL_ROUNDING_TOLERANCE_MINOR } from "@/lib/money";
 import {
-  computeVatReturn, includedByDefault, invoiceIncluded, invoiceVat, isIncluded, machineEligible, monthsBefore,
+  computeVatReturn, filingDeadline, includedByDefault, invoiceIncluded, invoiceVat, isIncluded, machineEligible, monthsBefore,
   nextQuarter, parseVatPeriod, periodBounds, periodKey, periodMonths, previousQuarter, quarterOfMonth,
   SETTLEMENT_MAX_LAG_DAYS, settlementTail, txBlocked, txCaution, txVat, unfiledPastQuarters, vatDay,
   type SettlementTail,
   type VatInvoice, type VatPeriod, type VatQuarter, type VatReturn, type VatTx,
 } from "@/lib/vat-return";
-import { todayInRiyadh, monthEndDay } from "@/lib/riyadh-time";
+import { addDays, todayInRiyadh, monthEndDay } from "@/lib/riyadh-time";
 import { toCanonical } from "@/lib/bank/canonical";
 
 /**
@@ -45,6 +45,7 @@ function readableBeneficiary(r: { description: string | null; beneficiary_raw: s
 }
 import type { Conn } from "./types";
 import { vatInsideGross, vatOnNet } from "@/lib/vat";
+import { untilCommit } from "@/lib/until-commit";
 
 /** رسومٌ لا ضريبةَ تُستردّ منها بذاتها — ضريبتُها في حركتها المستقلّة، فعرضُها للاختيار يعدّها مرّتين. */
 const FEE_ONLY: ReadonlySet<string> = new Set(["POS_FEE", "BANK_FEE"]);
@@ -294,7 +295,32 @@ export async function loadUnfiledPastQuarters(today: string = todayInRiyadh(), c
   return unfiledPastQuarters(withData.rows.map((r) => r.k), new Set(filed.rows.map((r) => r.k)), quarterOfMonth(today.slice(0, 7)));
 }
 
+/**
+ * سدادٌ للهيئة بين نهاية الربع وموعده (وأسبوعين بعده) — دليلُ تقديمٍ لم يُسجَّل، لا ضريبةٌ مستحقّة.
+ *
+ * الربعُ الثاني ٢٠٢٦ سُدِّد ١٤٬٢٠٩٫٣٢ يوم موعده (٣١ يوليو): كان الطابورُ يقول «فات منذ ١٤٣ يوماً»، ولمّا صحّح
+ * بقيت الرئيسيّةُ و«الوضع الآن» و«النقد القادم» تعدّ ضريبتَه المحسوبة ممّا يخرج هذا الأسبوع. فالدليلُ
+ * هنا مرّةً واحدة، يقرؤه التذكيرُ والمستحقُّ معاً.
+ */
+export async function loadTaxPaymentEvidence(quarter: VatQuarter, conn: Conn = db): Promise<{ day: string; amountMinor: number } | null> {
+  const { rows: [paid] } = await conn.execute<{ day: string; amount_minor: number }>(sql`
+    select to_char(bt.value_date at time zone 'Asia/Riyadh', 'YYYY-MM-DD') as day, bt.amount_minor
+      from bank_transactions bt
+     where bt.direction = 'DEBIT'
+       and (bt.description ilike '%Zakat, Tax and Customs%' or bt.description ilike '%ZATCA%' or bt.description like '%هيئ_ الزكا_%')
+       and (bt.value_date at time zone 'Asia/Riyadh')::date >= ${periodBounds(quarter).until}::date
+       and (bt.value_date at time zone 'Asia/Riyadh')::date <= ${addDays(filingDeadline(quarter), 14)}::date
+     order by bt.value_date limit 1`);
+  return paid ? { day: paid.day, amountMinor: Number(paid.amount_minor) } : null;
+}
+
 export async function loadVatReturn(period: VatPeriod, conn: Conn = db): Promise<VatReturnView> {
+  return conn === db ? returnUntilCommit(JSON.stringify(period)) : readVatReturn(period, conn);
+}
+
+const returnUntilCommit = untilCommit((period) => readVatReturn(JSON.parse(period) as VatPeriod, db));
+
+async function readVatReturn(period: VatPeriod, conn: Conn): Promise<VatReturnView> {
   const { from, until } = periodBounds(period);
   const months = periodMonths(period);
   const monthList = sql.join(months.map((m) => sql`${m}`), sql`, `);

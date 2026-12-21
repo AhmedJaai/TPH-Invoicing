@@ -16,7 +16,7 @@ import {
   setOpenings, startCount,
 } from "@/services/inventory.service";
 import { parseCountRequest } from "@/lib/inventory/count-request";
-import { ITEM, countNoun } from "@/lib/arabic";
+import { ITEM, countNoun, countNounGen } from "@/lib/arabic";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -95,8 +95,8 @@ export async function POST(request: Request) {
           user.id,
         );
         const parts = [
-          r.set > 0 ? `سُجّل الرصيد الافتتاحي لـ${countNoun(r.set, ITEM)}` : null,
-          r.cleared > 0 ? `ومُسح الرصيد لـ${countNoun(r.cleared, ITEM)} فعاد غير معروف` : null,
+          r.set > 0 ? `سُجّل الرصيد الافتتاحي لـ${countNounGen(r.set, ITEM)}` : null,
+          r.cleared > 0 ? `ومُسح الرصيد لـ${countNounGen(r.cleared, ITEM)} فعاد غير معروف` : null,
         ].filter(Boolean);
         return NextResponse.json({ ok: true, message: parts.length > 0 ? `${parts.join(" ")}.` : "لا تغيير." });
       }

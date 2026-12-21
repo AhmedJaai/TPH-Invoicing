@@ -1,6 +1,6 @@
 import { notFound, redirect } from "next/navigation";
 import { deductionPeriod } from "@/lib/payroll/period";
-import { DAY, MINUTE, countNoun } from "@/lib/arabic";
+import { MINUTE, countNoun } from "@/lib/arabic";
 import { ArrowRight } from "lucide-react";
 import { currentUser } from "@/lib/session";
 import { can } from "@/lib/permissions";

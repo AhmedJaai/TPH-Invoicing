@@ -128,7 +128,7 @@ export function buildCommitments(input: CommitmentsInput): Commitments {
       const o = occursIn(r, month);
       if (!o.occurs) continue;
       if (month === thisMonth && input.paidThisMonth?.has(r.id)) continue;
-      const c: Commitment = { id: `rec:${r.id}:${month}`, kind: "RECURRING", label: r.label, amountMinor: r.amountMinor, href: "/settings#recurring" };
+      const c: Commitment = { id: `rec:${r.id}:${month}`, kind: "RECURRING", label: r.label, amountMinor: r.amountMinor, href: "/money/recurring#registered" };
       if (o.day === null) undated.set(month, [...(undated.get(month) ?? []), c]);
       else put(`${month}-${String(Math.min(o.day, daysInMonth(month))).padStart(2, "0")}`, c);
     }

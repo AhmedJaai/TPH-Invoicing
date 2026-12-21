@@ -6,7 +6,7 @@ import { products } from "@/db/schema";
 import { currentUser } from "@/lib/session";
 import { can } from "@/lib/permissions";
 import { PageShell } from "@/components/page-shell";
-import { ArrowLeft, BookOpen, CircleCheck, Link2, Upload } from "lucide-react";
+import { ArrowLeft, BookOpen, ChevronLeft, CircleCheck, Link2, Upload } from "lucide-react";
 import { Badge, LinkButton, LinkTabs, Meter, NoAccess, Section } from "@/components/ui";
 import { PRODUCT, countNoun } from "@/lib/arabic";
 import { RecipeEditor } from "@/components/recipe-editor";
@@ -19,6 +19,7 @@ import { addDays, formatDay, todayInRiyadh } from "@/lib/riyadh-time";
 import { GAP_LABEL, recipeCoverage, type RecipeGap, type RecipeGapKind } from "@/lib/inventory/recipe-gaps";
 import { loadSalesImpact } from "@/services/recipe-impact.service";
 import { share } from "@/components/loss-trend";
+import { T } from "@/components/i18n/t";
 
 /** النقصُ بفئته — الفئةُ في العنوان فتُحفظ وتُشارك */
 const GAP_FILTERS: { key: string; label: string; kinds: readonly RecipeGapKind[] }[] = [
@@ -31,6 +32,8 @@ const GAP_TONE: Record<RecipeGapKind, "danger" | "warn" | "muted"> = {
   NO_RECIPE: "danger", DRAFT: "danger", UNKNOWN_COST: "warn", COST_DISAGREES: "warn", CATALOG_ONLY: "muted",
 };
 const IMPACT_DAYS = 30;
+/** ما دون نصفٍ بالمئة من المبيعات ذيلٌ يُطوى. */
+const TAIL_SHARE_BP = 50;
 
 export const dynamic = "force-dynamic";
 
@@ -104,6 +107,22 @@ export default async function RecipesPage({
   }));
 
   const canWriteManually = menuProducts.length > 0 && ingredients.length > 0;
+  /* ما يؤثّر فوق، وما لا يكاد يؤثّر مجموعاً تحته — «Beans بأربعة ريالات» لا تأخذ مكانَ ما بألفين */
+  const isTail = (g: RecipeGap) => g.soldMinor !== null && (g.shareBp ?? 0) < TAIL_SHARE_BP;
+  const small = shownGaps.filter(isTail);
+  const tailGaps = small.length > 2 ? small : [];
+  const headGaps = tailGaps.length > 0 ? shownGaps.filter((g) => !isTail(g)) : shownGaps;
+  const gapRow = (g: RecipeGap) => (
+    <GapRow
+      key={`${g.kind}:${g.productId}`}
+      gap={g}
+      action={g.recipeId
+        ? <LinkButton href={`/inventory/recipes?open=${g.recipeId}${filter.key === "all" ? "" : `&gap=${filter.key}`}#recipe-${g.recipeId}`} size="sm" icon={ArrowLeft}>افتح الوصفة</LinkButton>
+        : canWriteManually
+          ? <RecipeEditor variant="secondary" label="اكتب وصفته" productId={g.productId} menuProducts={editorProducts} ingredients={editorIngredients} defaultFrom={todayInRiyadh()} />
+          : null}
+    />
+  );
 
   return (
     <PageShell
@@ -188,19 +207,19 @@ export default async function RecipesPage({
                   لا شيء في هذه الفئة.
                 </p>
               ) : (
-                <ul className="mt-3 divide-y divide-line-soft overflow-hidden rounded-xl border border-line bg-raised shadow-raised">
-                  {shownGaps.map((g) => (
-                    <GapRow
-                      key={`${g.kind}:${g.productId}`}
-                      gap={g}
-                      action={g.recipeId
-                        ? <LinkButton href={`/inventory/recipes?open=${g.recipeId}${filter.key === "all" ? "" : `&gap=${filter.key}`}#recipe-${g.recipeId}`} size="sm" icon={ArrowLeft}>افتح الوصفة</LinkButton>
-                        : canWriteManually
-                          ? <RecipeEditor variant="secondary" label="اكتب وصفته" productId={g.productId} menuProducts={editorProducts} ingredients={editorIngredients} defaultFrom={todayInRiyadh()} />
-                          : null}
-                    />
-                  ))}
-                </ul>
+                <div className="mt-3 overflow-hidden rounded-xl border border-line bg-raised shadow-raised">
+                  <ul className="divide-y divide-line-soft">{headGaps.map(gapRow)}</ul>
+                  {tailGaps.length > 0 && (
+                    /* الذيلُ معاً أقلُّ من نصفٍ بالمئة: يُقال بمجموعه، ولا يُعطى سطورَ ما فوقه */
+                    <details className="group border-t border-line first:border-t-0">
+                      <summary className="flex min-h-12 cursor-pointer list-none items-center gap-2 px-4 py-3 text-xs font-bold text-ink-soft transition-colors hover:bg-hover [&::-webkit-details-marker]:hidden">
+                        <ChevronLeft className="h-4 w-4 text-muted transition-transform group-open:-rotate-90" strokeWidth={2} aria-hidden />
+                        <span><T s="و{0} لا يكاد يؤثر: مبيعاتها معاً {1}" a={[countNoun(tailGaps.length, PRODUCT), <Money key="1" minor={tailGaps.reduce((s, g) => s + (g.soldMinor ?? 0), 0)} />]} /></span>
+                      </summary>
+                      <ul className="divide-y divide-line-soft border-t border-line-soft">{tailGaps.map(gapRow)}</ul>
+                    </details>
+                  )}
+                </div>
               )}
             </Section>
           )}

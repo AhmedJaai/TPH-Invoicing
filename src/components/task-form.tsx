@@ -26,7 +26,12 @@ function dayChips() {
  * نموذجُ المهمّة — يضيف واحدةً أو يعدّل قائمة. يُفتح في لوح، والخطأ بجانب حقله،
  * والخادمُ يعيد الفحص. وما كُتب يبقى إن فشل الحفظ.
  */
-export function TaskForm({ existing, defaultDue }: { existing?: Task; defaultDue?: string }) {
+export function TaskForm({ existing, defaultDue, detailed = false }: {
+  existing?: Task;
+  defaultDue?: string;
+  /** تحت الإضافة السريعة: بابٌ إلى التذكير والتكرار، لا زرُّ «مهمّة جديدة» ثانٍ. */
+  detailed?: boolean;
+}) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState(existing?.title ?? "");
@@ -65,9 +70,9 @@ export function TaskForm({ existing, defaultDue }: { existing?: Task; defaultDue
 
   return (
     <>
-      <button type="button" onClick={() => setOpen(true)} className={buttonClass(existing ? "quiet" : "primary", existing ? "sm" : "md")}>
+      <button type="button" onClick={() => setOpen(true)} className={buttonClass(existing || detailed ? "quiet" : "primary", existing || detailed ? "sm" : "md")}>
         {existing ? <Pencil className="h-3.5 w-3.5" strokeWidth={2} aria-hidden /> : <Plus className="h-4 w-4" strokeWidth={2} aria-hidden />}
-        {existing ? "تعديل" : "مهمّة جديدة"}
+        {existing ? "تعديل" : detailed ? "مهمّة بتذكير أو تكرار" : "مهمّة جديدة"}
       </button>
       <Sheet
         open={open}

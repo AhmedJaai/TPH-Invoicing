@@ -117,7 +117,7 @@ export function CashNeedPanel({ need }: { need: CashNeed }) {
         <Callout tone="warn" icon={Wallet} title="مبالغ لا تُعرف بعد، فلم تدخل المجموع">
           {plan.unknown.map((u) => <span key={u} className="block">{u}</span>)}
           <span className="mt-2 flex flex-wrap gap-2">
-            <LinkButton href="/settings#recurring" size="sm" variant="quiet">المصروفات المتكررة</LinkButton>
+            <LinkButton href="/money/recurring#registered" size="sm" variant="quiet">المصروفات المتكررة</LinkButton>
             <LinkButton href="/bank" size="sm" variant="quiet">كشف البنك</LinkButton>
           </span>
         </Callout>

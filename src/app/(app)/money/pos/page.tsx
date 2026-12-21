@@ -7,7 +7,7 @@ import { PageShell } from "@/components/page-shell";
 import { Money } from "@/components/money";
 import { SignalControls } from "@/components/signal-controls";
 import { Badge, Callout, DataTable, EmptyState, Fold, KeyFigure, LinkButton, NoAccess, Section } from "@/components/ui";
-import { DAY, countNoun } from "@/lib/arabic";
+import { DAY, countNoun, countNounGen } from "@/lib/arabic";
 import { formatDay, formatMonth, formatWeekday } from "@/lib/riyadh-time";
 import {
   SETTLEMENT_GRACE_DAYS, USUAL_MIN_MONTHS, formatRate, missingSettlementKey, type MonthFees, type SettlementDay,
@@ -114,7 +114,7 @@ export default async function PosPage() {
         title="أيام لم تصل تسويتها"
         icon={CalendarX}
         count={w.missing.length}
-        hint={`أيام تصل فيها التسوية عادةً في مثل هذا اليوم من الأسابيع الماضية، ولا تسوية لها في الكشف، ومضى عليها ${countNoun(SETTLEMENT_GRACE_DAYS, DAY)} على الأقل. يغطي الفحص آخر ${countNoun(MISSING_LOOKBACK_DAYS, DAY)} من الكشف.`}
+        hint={`أيام تصل فيها التسوية عادةً في مثل هذا اليوم من الأسابيع الماضية، ولا تسوية لها في الكشف، ومضى عليها ${countNoun(SETTLEMENT_GRACE_DAYS, DAY)} على الأقل. يغطي الفحص آخر ${countNounGen(MISSING_LOOKBACK_DAYS, DAY)} من الكشف.`}
       >
         {w.missing.length === 0 ? (
           <p className="rounded-xl border border-line bg-raised px-4 py-3 text-xs leading-relaxed text-muted shadow-raised">

@@ -21,7 +21,7 @@ import { can } from "@/lib/permissions";
 import { buildMonthClose } from "@/lib/month-close";
 import { gatherMonthFacts } from "@/lib/month-close-facts";
 import { recordAudit } from "@/lib/audit";
-import { WARNING, countNoun, countNounGen } from "@/lib/arabic";
+import { WARNING, countNounGen } from "@/lib/arabic";
 import { formatMonth, monthEndDay } from "@/lib/riyadh-time";
 import { describeError, logEvent } from "@/lib/log";
 import { freezePnl } from "@/services/profit.service";
@@ -186,7 +186,7 @@ async function handle(request: Request) {
   */
   if (report.warnings.length > 0 && !body.note?.trim()) {
     return NextResponse.json(
-      { error: `اكتب ملاحظة بسبب الإقفال مع ${countNoun(report.warnings.length, WARNING)}. تُحفظ الملاحظة في شهادة الإقفال.` },
+      { error: `اكتب ملاحظة بسبب الإقفال مع ${countNounGen(report.warnings.length, WARNING)}. تُحفظ الملاحظة في شهادة الإقفال.` },
       { status: 400 },
     );
   }

@@ -2,7 +2,7 @@ import { Fragment } from "react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import {
-  ArrowDownLeft, ArrowLeft, ArrowUpRight, ChartColumn, CircleAlert, Info, Landmark, PieChart, Receipt, Scale, Upload,
+  ArrowDownLeft, ArrowLeft, ArrowUpRight, ChartColumn, CircleAlert, Landmark, PieChart, Receipt, Scale, Upload,
 } from "lucide-react";
 import { currentUser } from "@/lib/session";
 import { can } from "@/lib/permissions";
@@ -10,8 +10,8 @@ import { PageShell } from "@/components/page-shell";
 import { Money } from "@/components/money";
 import { Figure } from "@/components/figure";
 import { CashFlowChart } from "@/components/cash-flow-chart";
-import { BarList, Callout, EmptyState, LinkButton, LinkTabs, NoAccess, Section } from "@/components/ui";
-import { DAY, INVOICE, TRANSACTION, countNoun } from "@/lib/arabic";
+import { BarList, EmptyState, LinkButton, LinkTabs, NoAccess, Section } from "@/components/ui";
+import { DAY, INVOICE, TRANSACTION, countNoun, countNounGen } from "@/lib/arabic";
 import { daysSinceRiyadh, formatDay, formatMonth } from "@/lib/riyadh-time";
 import { BANK_STALE_DAYS } from "@/lib/attention";
 import { loadMoneyView } from "@/services/money-view.service";
@@ -89,7 +89,7 @@ export default async function MoneyPage({
       title="أين ذهب المال"
       eyebrow={
         <span className={stale ? "font-bold text-warn" : ""}>
-          <T s="{0}من كشف البنك: {1} إلى {2}{3}" a={[stale && <CircleAlert key="0" className="me-1 inline-block h-3.5 w-3.5 align-[-2px]" strokeWidth={2} aria-hidden />, <bdi key="1">{formatDay(v.firstDay)}</bdi>, <bdi key="2">{formatDay(v.lastDay)}</bdi>, stale && <Fragment key="3"> <T s=" · آخر تحديث قبل {0}" a={[countNoun(staleDays, DAY)]} /></Fragment>]} /></span>
+          <T s="{0}من كشف البنك: {1} إلى {2}{3}" a={[stale && <CircleAlert key="0" className="me-1 inline-block h-3.5 w-3.5 align-[-2px]" strokeWidth={2} aria-hidden />, <bdi key="1">{formatDay(v.firstDay)}</bdi>, <bdi key="2">{formatDay(v.lastDay)}</bdi>, stale && <Fragment key="3"> <T s=" · آخر تحديث قبل {0}" a={[countNounGen(staleDays, DAY)]} /></Fragment>]} /></span>
       }
       intro="كل ريال خرج من حسابك وإلى أين ذهب، وما دخل إليه. الأرقام من الكشف نفسه لا تقديرات، وما لم يُصنَّف يظهر بمبلغه."
       actions={stale ? <LinkButton href="/bank#import" icon={Upload} variant="primary">استورد الأحدث</LinkButton> : undefined}
@@ -151,8 +151,9 @@ export default async function MoneyPage({
         />
       </div>
 
-      <Callout tone="info" icon={Info} className="mt-4">
-        <T s="{0} مبيعات فودكس لا تدخل في هذه الصفحة، فلا يُحسب فيها ربح ولا هامش. والصافي أعلاه حركة الحساب البنكي، لا ربح المقهى." a={[<strong key="0" className="text-ink">الإيراد غير معروف هنا.</strong>]} /></Callout>
+      <p className="mt-3 text-xs text-muted">
+        <T s="الصافي حركة الحساب البنكي لا ربح المقهى. الربح في {0}." a={[<Link key="0" href="/finance/performance" className="font-bold text-accent hover:underline">المالية</Link>]} />
+      </p>
 
       <div className="mt-10 grid grid-cols-[minmax(0,1fr)] gap-x-8 gap-y-10 xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
         {/* ── أين ذهب الصادر ── */}

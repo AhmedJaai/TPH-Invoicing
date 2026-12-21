@@ -2,14 +2,12 @@ import Link from "next/link";
 import { ProfileName } from "@/components/profile-name";
 import { redirect } from "next/navigation";
 import { sql } from "drizzle-orm";
-import { Activity, BellRing, CalendarClock, Camera, Cpu, HardDrive, Languages, Palette, Repeat, ScrollText, ShieldAlert, SlidersHorizontal, Store, UserRound, UsersRound } from "lucide-react";
+import { Activity, BellRing, CalendarClock, Camera, Cpu, HardDrive, Languages, Palette, ScrollText, ShieldAlert, SlidersHorizontal, Store, UserRound, UsersRound } from "lucide-react";
 import { CaptureLinks } from "@/components/capture-links";
 import { AppearanceSettings } from "@/components/appearance-settings";
 import { listLinks } from "@/services/capture.service";
 import { BankRules, type BankRuleRow } from "@/components/bank-rules";
 import { CATEGORY_LABEL, isTxCategory } from "@/lib/bank/rules";
-import { loadRecurringSuggestions } from "@/services/cash-outlook.service";
-import { asCadence } from "@/lib/cadence";
 import { db } from "@/db";
 import { currentUser, isAuthBypassed } from "@/lib/session";
 import { can, ROLE_LABEL } from "@/lib/permissions";
@@ -19,8 +17,6 @@ import { buildDataHealth, type HealthState } from "@/lib/data-health";
 import { gatherHealthFacts } from "@/lib/data-health-facts";
 import { loadRecentServerErrors } from "@/services/server-errors.service";
 import { loadBackupVerdict } from "@/services/backup-status.service";
-import { RecurringExpenses, type ExpenseRow } from "@/components/recurring-expenses";
-import { monthlyShare } from "@/lib/cashflow";
 import { Callout, KeyValue, LinkButton, Meter, NoAccess, Section } from "@/components/ui";
 import { ALIAS, countNoun, timeAgo } from "@/lib/arabic";
 import { UserAdmin } from "@/components/user-admin";
@@ -64,7 +60,7 @@ export default async function SettingsPage() {
     );
   }
 
-  const [[f], rulesRows, health, expenseRows, serverErrorRows, backup] = await Promise.all([
+  const [[f], rulesRows, health, serverErrorRows, backup] = await Promise.all([
     db.execute<Record<string, number>>(sql`
       select
         (select count(*)::int from suppliers where is_active)     as suppliers,
@@ -80,10 +76,6 @@ export default async function SettingsPage() {
        order by r.created_at desc
     `).then((r) => r.rows),
     gatherHealthFacts().then(buildDataHealth),
-    db.execute<{ id: string; label: string; category: string; amount_minor: number; cadence: string; is_active: boolean; starts_on: string | null }>(sql`
-      select id, label, category::text as category, amount_minor, cadence, is_active, starts_on
-        from recurring_expenses order by amount_minor desc
-    `).then((r) => r.rows),
     /* أعطابُ الخادم (107) — للمالك وحده، وقاعدةٌ بلا الجدول بعد لا تُسقط الصفحة */
     can(user.role, "audit:view") ? loadRecentServerErrors(7).catch(() => null) : Promise.resolve(null),
     can(user.role, "audit:view") ? loadBackupVerdict().catch(() => null) : Promise.resolve(null),
@@ -97,21 +89,6 @@ export default async function SettingsPage() {
     note: r.note,
   }));
 
-  const all = expenseRows.map((r) => {
-    const row = {
-      id: r.id,
-      label: r.label,
-      category: isTxCategory(r.category) ? r.category : "OTHER",
-      amountMinor: Number(r.amount_minor),
-      cadence: asCadence(r.cadence),
-    };
-    return { ...row, monthlyMinor: monthlyShare(row), isActive: r.is_active, startsOn: r.starts_on };
-  });
-  const toRow = (r: (typeof all)[number]): ExpenseRow => ({
-    id: r.id, label: r.label, category: r.category, amountMinor: r.amountMinor,
-    cadence: r.cadence, monthlyMinor: r.monthlyMinor, startsOn: r.startsOn,
-  });
-
   /*
     الإيجارُ والرواتبُ مبالغ — ومديرُ المشتريات لا يرى المبالغ. وكان القسمُ
     يُعرض لكلّ من يرى المورّدين، فيقرأ رواتبَ زملائه. وقواعدُ التصنيف نصوصُ
@@ -122,8 +99,6 @@ export default async function SettingsPage() {
   /* إدارةُ المستخدمين للمالك وحده — والخادمُ يحرسها بالقدرة نفسها (`/api/users`) */
   /* ما أنفقه القارئُ هذا الشهر — `null` إن لم يُعرف (لا يُعرض صفراً)، وصفرُ نداءٍ «لم يُقيَّد شيء» */
   const spend = showMoney ? await aiSpendThisMonth() : null;
-  /* دفعةٌ مقدّمة معروفة (إيجارُ نصفِ سنة) يُقترح تسجيلُها متكرّرةً — لمن يرى المبالغ ويحرّر المصروفات وحده */
-  const recurringSuggestions = showMoney && can(user.role, "expense:edit") ? await loadRecurringSuggestions() : [];
   const aiSpend = spend && spend.calls > 0 ? spend : null;
   const aiBudget = dailyBudgetMicroUsd(process.env.AI_DAILY_BUDGET_USD);
   /* رصيدُ المزوّد كما وجده فحصُ الصباح — والمجهولُ «غير معروف» لا صفر */
@@ -148,9 +123,8 @@ export default async function SettingsPage() {
       ...(managedUsers ? [{ id: "users", label: "المستخدمون", icon: UsersRound }] : []),
       ...(captureLinks ? [{ id: "team-links", label: "روابط التصوير", icon: Camera }] : []),
     ] }] : []),
-    ...(showMoney || can(user.role, "reports:view") ? [{ id: "recurring-group", title: "ما يتكرر وما ينتهي", hint: "المصروفات التي تتكرر بلا فاتورة، والوثائق والتراخيص التي لها تاريخ انتهاء.", items: [
-      ...(showMoney ? [{ id: "recurring", label: "المصروفات المتكررة", icon: Repeat }] : []),
-      ...(can(user.role, "reports:view") ? [{ id: "obligations", label: "الوثائق والتراخيص", icon: CalendarClock }] : []),
+    ...(can(user.role, "reports:view") ? [{ id: "obligations-group", title: "ما له تاريخ انتهاء", hint: "الرخص والشهادات والإقامات والعقود، ومتى ينتهي كل منها.", items: [
+      { id: "obligations", label: "الوثائق والتراخيص", icon: CalendarClock },
     ] }] : []),
     ...(showRules ? [{ id: "bank-group", title: "تصنيف البنك", hint: "ما اخترته مرة لحركة في الكشف فصار يُطبَّق وحده بعدها.", items: [
       { id: "rules", label: "قواعد التصنيف", icon: SlidersHorizontal },
@@ -168,7 +142,7 @@ export default async function SettingsPage() {
   const otherMetrics = health.metrics.filter((m) => m.state !== "GOOD");
 
   return (
-    <PageShell user={user} width="wide" title="الإعدادات" intro={`إعدادات تضبطها مرة واحدة: ${[showMoney ? "المصروفات المتكررة" : null, showRules ? "قواعد التصنيف" : null, "حالة الربط"].filter(Boolean).join("، و")}.`}>
+    <PageShell user={user} width="wide" title="الإعدادات" intro={`إعدادات تضبطها مرة واحدة: ${["المظهر واللغة", showRules ? "قواعد التصنيف" : null, "حالة الربط"].filter(Boolean).join("، و")}.`}>
       {/* `minmax(0,1fr)` على الجوّال أيضاً — عمودٌ ضمنيّ بعرض محتواه يمدّه صفُّ الفهرس فتفيض الصفحة كلُّها عرضاً */}
       <div className="grid grid-cols-[minmax(0,1fr)] gap-10 lg:grid-cols-[13rem_minmax(0,1fr)]">
         <nav aria-label="أقسام الإعدادات" className="min-w-0 lg:sticky lg:top-24 lg:self-start">
@@ -283,18 +257,7 @@ export default async function SettingsPage() {
             </Section>
           )}
 
-          <JobGroup group={groupOf("recurring-group")} />
-          {showMoney && (
-            <Section
-              id="recurring"
-              title="المصروفات المتكررة"
-              icon={Repeat}
-              hint="مصروفات تتكرر بلا فاتورة: الإيجار والاشتراكات والخدمات. يعتمد عليها «النقد القادم»، ويقارن بها المتوقع بالفعلي. والرواتب يحملها مسيّر الرواتب."
-              action={can(user.role, "bank:view") ? <Link href="/cash" className="inline-flex min-h-11 items-center text-xs font-bold text-accent hover:underline sm:min-h-0">النقد القادم</Link> : undefined}
-            >
-              <RecurringExpenses rows={all.filter((r) => r.isActive).map(toRow)} inactive={all.filter((r) => !r.isActive).map(toRow)} canEdit={can(user.role, "expense:edit")} suggestions={recurringSuggestions.flatMap((s) => (isTxCategory(s.category) ? [{ ...s, category: s.category }] : []))} />
-            </Section>
-          )}
+          <JobGroup group={groupOf("obligations-group")} />
           {can(user.role, "reports:view") && (
             <div id="obligations" className="scroll-mt-24">
             <Callout tone="accent" icon={CalendarClock} className="mt-6" title="الوثائق والتراخيص" action={<LinkButton href="/settings/obligations" variant="secondary" size="sm">افتح الوثائق</LinkButton>}>
@@ -305,7 +268,7 @@ export default async function SettingsPage() {
 
           <JobGroup group={groupOf("bank-group")} />
           {showRules && (
-            <Section id="rules" title="قواعد تصنيف الحركات" icon={SlidersHorizontal} count={rules.length} hint="تصنيف اخترته مرة عند استيراد كشف، فيُطبَّق على كل حركة فيها هذا النص في الكشوف التالية.">
+            <Section id="rules" title="قواعد تصنيف الحركات" icon={SlidersHorizontal} count={rules.length} hint="تصنيف اخترته مرة عند استيراد كشف. إن وصلت في كشف تالٍ حركة لا يعرفها النظام وفيها هذا النص، صنّفها به ولم يسألك. وما عُرف صاحبه من قبل يبقى على ما أكّدته.">
               <BankRules rows={rules} canEdit={can(user.role, "bank:edit")} />
             </Section>
           )}

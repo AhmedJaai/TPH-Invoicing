@@ -57,6 +57,8 @@ export interface PurchaseLineInput {
    * خفّض كلفةَ الوحدة بكمّيّةٍ لم يُدفَع عنها شيءٌ معروف.
    */
   costKnown?: boolean;
+  /** أثاثٌ أو صيانةٌ أو صنفٌ خارج المخزون — لا يدخل معادلةَ الجرد ولا فجواتِه. */
+  notStock?: boolean;
 }
 
 export type PurchaseGapReason =

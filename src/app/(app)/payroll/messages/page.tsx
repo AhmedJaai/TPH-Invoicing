@@ -37,7 +37,7 @@ export default async function TeamMessagesPage() {
       <Section title="مفتوحة" icon={Inbox} count={open.length} hint={unread > 0 ? `${unread} لم تُقرأ بعد. علّمها مقروءة أو رُدّ عليها فتخرج من «يحتاج قرارك».` : undefined}>
         {open.length === 0 ? (
           <EmptyState icon={Inbox} title="لا رسائل مفتوحة." hint={`يرسلها الموظفون من تبويب «رسالة للإدارة» في ${TEAM_APP_NAME}.`}
-            action={<Link href="/payroll/attendance" className="text-sm font-bold text-accent hover:underline">روابط الموظفين في الحضور</Link>} />
+            action={<Link href="/payroll/team#links" className="text-sm font-bold text-accent hover:underline">روابط الموظفين</Link>} />
         ) : (
           <ul className="space-y-3">{open.map((m) => <MessageCard key={m.id} m={m} canEdit={canEdit} />)}</ul>
         )}

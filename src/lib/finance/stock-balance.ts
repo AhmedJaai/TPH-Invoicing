@@ -122,6 +122,13 @@ export function runningOut<T extends Pick<BalanceItem, "cover">>(items: readonly
     .sort((a, b) => a.cover!.daysLeft! - b.cover!.daysLeft!);
 }
 
+/** ما على الرفّ الآن بتقديره: ما عُرف له كم يكفي، الأقربُ نفاداً أوّلاً. وما لا صرفَ له لا يُرتَّب بأيّامٍ لا تُعرف. */
+export function shelfNow<T extends Pick<BalanceItem, "cover" | "name">>(items: readonly T[]): T[] {
+  return items
+    .filter((x) => x.cover !== null && x.cover.daysLeft !== null)
+    .sort((a, b) => a.cover!.daysLeft! - b.cover!.daysLeft! || a.name.localeCompare(b.name, "ar"));
+}
+
 /** الأكملُ من المصدرين حتى تاريخ: كمّيّتُه وقيمتُه. `null` لا يُعرَف من أيّهما. */
 function best(r: RangeFigures): { milli: number; minor: number } | null {
   const ours = r.invoicesMilli === null ? null : { milli: r.invoicesMilli, minor: r.invoicesMinor };

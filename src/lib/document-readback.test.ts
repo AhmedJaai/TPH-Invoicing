@@ -65,3 +65,11 @@ describe("readback — المقروء بجانب المسجَّل", () => {
     expect(rows.some((r) => r.money)).toBe(false);
   });
 });
+
+it("كشفُ الحساب لا يُسأل عن رقم فاتورةٍ لا وجودَ له فيه، ويبقى ما قُرئ منه", () => {
+  const statement: ReadbackInput = { ...base, reading: { ...base.reading!, invoiceNumber: null }, recorded: { kind: "SUPPLIER_STATEMENT", supplierName: "مورّد تجريبي", invoice: null } };
+  const all = readback(statement).map((r) => r.field);
+  const kept = readback({ ...statement, invoiceFields: false }).map((r) => r.field);
+  expect(all.filter((f) => !kept.includes(f))).toHaveLength(1);
+  expect(kept).toContain("total");
+});

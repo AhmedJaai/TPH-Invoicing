@@ -1,5 +1,5 @@
 import {
-  BLOCKER, DAY, DOCUMENT, INVOICE, ITEM, PAYMENT, PAYMENT_RECORD, PRODUCT, SUPPLIER, TRANSACTION, TRANSFER, countNoun, countNounGen, type NounForms, EMPLOYEE, MONTH, COMPLAINT, MESSAGE,
+  BLOCKER, DAY, DOCUMENT, INVOICE, ITEM, PAYMENT, PAYMENT_RECORD, PRODUCT, SUPPLIER, TRANSACTION, TRANSFER, countNoun, countNounGen, type NounForms, EMPLOYEE, MONTH, COMPLAINT, MESSAGE, ORDER,
 } from "./arabic";
 import { OVERDUE_DAYS } from "./invoice-filter";
 import type { Capability } from "./permissions";
@@ -10,12 +10,16 @@ import { schemeLabel } from "./bank/pos-watch";
 import type { BankOverCause, UnusualScheme } from "./foodics/takings";
 import { txHref } from "@/lib/inspector";
 import { driftLine, driftMagnitude } from "./month-seal";
+import { mainSegments, type Trend } from "./growth/trend";
+import type { Measured } from "./growth/experiment";
+import { VERDICT_LABEL, causeOf, headline } from "./growth/words";
 
 /** «رقم» لما تغيّر من أرقام الشهر المقفل. */
 const FIGURE: NounForms = { one: "رقم واحد", two: "رقمان", few: "أرقام", many: "رقماً" };
 
 /** «وثيقة» لما له تاريخُ انتهاء — غيرُ «مستند» الفواتير والكشوف. */
 const TASK: NounForms = { one: "مهمّة", two: "مهمّتان", few: "مهامّ", many: "مهمّةً" };
+const EXPERIMENT: NounForms = { one: "تجربة", two: "تجربتان", few: "تجارب", many: "تجربةً" };
 const PAPER: NounForms = { one: "وثيقة", two: "وثيقتان", few: "وثائق", many: "وثيقةً" };
 
 /** بعد كم يوماً من آخر كشفٍ يصير وقوفُه بنداً — الكشفُ يُستورَد أسبوعيّاً. */
@@ -36,9 +40,10 @@ export const BANK_STALE_DAYS = 7;
 export type AttentionSeverity = "CRITICAL" | "HIGH" | "MEDIUM" | "OPPORTUNITY";
 
 export type AttentionArea =
-  | "INVOICES" | "VAT" | "BANK" | "PAYMENTS" | "SUPPLIERS" | "DATA";
+  | "SALES" | "INVOICES" | "VAT" | "BANK" | "PAYMENTS" | "SUPPLIERS" | "DATA";
 
 export const AREA_LABEL: Record<AttentionArea, string> = {
+  SALES: "المبيعات",
   INVOICES: "الفواتير",
   VAT: "الضريبة",
   BANK: "البنك",
@@ -89,6 +94,7 @@ export type ImpactKind =
   | "ANNUAL"       // أثرٌ سنويّ مقدَّر لا مبلغ واقع
   | "OWED"         // مالٌ مستحقّ عليك، لا مالٌ يضيع
   | "BLOCKED"      // لا مبلغ، لكنّه يوقف عملاً
+  | "SLIPPING"     // مبيعاتٌ أقلّ ممّا كانت — ليست مالاً خرج ولا ربحاً ضاع كلُّه
   | "UNATTRIBUTED"; // مبلغ معلوم لم يُنسب إلى وجهه بعد
 
 export interface AttentionImpact {
@@ -103,6 +109,7 @@ export const IMPACT_LABEL: Record<ImpactKind, string> = {
   ANNUAL: "أثر سنوي مقدَّر",
   OWED: "مستحق عليك",
   BLOCKED: "يوقف عملاً",
+  SLIPPING: "نقص في المبيعات",
   UNATTRIBUTED: "لم يُنسب بعد",
 };
 
@@ -295,6 +302,12 @@ export interface AttentionFacts {
   unitCostSuspects?: { name: string; ratio: number }[];
   /** يومُ عملٍ مكتملٌ بيعُه دون معتاد يومه بكثير (`lowSalesDay`). */
   lowSalesDay?: { day: string; paidMinor: number; vsBp: number } | null;
+  /** مبيعاتُ آخر أربعة أسابيع أقلُّ ولا تجربةَ قائمة (`growth.service.ts`). */
+  salesSlide?: Trend | null;
+  /** تجاربُ اكتمل قياسُها ولم يُقل أتُبقى أم تُوقَف. */
+  experimentsReady?: { id: string; title: string; measured: Measured }[];
+  /** فواتيرُ كبيرةٌ لا صنفَ مخزونٍ فيها ولم يُحكم عليها (`non-stock.service.ts`). */
+  equipmentQuestions?: { supplierName: string; day: string; netMinor: number; what: string | null; invoiceId: string }[];
   /** جردُ الأسبوع الماضي لم يُقفل بعد يومين من نهايته (`lateWeeklyCount`). */
   lateCount?: { weekStart: string; weekEnd: string; daysLate: number; draft: boolean } | null;
   /** أبوابٌ تجاوزت ميزانيةَ الشهر الجاري (111). */
@@ -1160,6 +1173,71 @@ export function buildAttention(f: AttentionFacts): AttentionItem[] {
     });
   }
 
+  /*
+    المبيعاتُ تنزل أسابيعَ — كلُّ شاشةٍ كانت تقارن بالأسبوع الماضي، فنزلت نحو الثلث في أربعة أشهرٍ ولم
+    يقلها أحد. والحكمُ أسبوعيّ فلا يتبدّل المبلغُ كلَّ صباح ولا ينفكّ تأجيلُه.
+  */
+  if (f.salesSlide) {
+    const t = f.salesSlide;
+    const falling = t.direction === "FALLING";
+    const amountMinor = Math.abs(falling ? t.deltaMinor : t.vsBestMinor);
+    out.push({
+      id: "sales-slide",
+      area: "SALES",
+      severity: falling ? "HIGH" : "MEDIUM",
+      title: headline(t),
+      detail: [
+        falling ? `آخر أربعة أسابيع مقابل الأربعة التي قبلها.` : `آخر أربعة أسابيع مقابل أفضل أربعة أسابيع بلغها المقهى.`,
+        causeOf(t),
+      ].filter(Boolean).join(" "),
+      action: "افتح «النموّ» لترى أي وقت نقص أكثر. غيّر فيه شيئاً واحداً وسجّله تجربة، ويقيس النظام أثره.",
+      actionLabel: "افتح النموّ",
+      href: "/finance/growth",
+      count: 1,
+      amountMinor,
+      impact: { kind: "SLIPPING", amountMinor },
+      evidence: falling ? mainSegments(t).map((s) => ({ label: s.label, sub: `${countNoun(s.now.orders, ORDER)} بدل ${s.before.orders}`, amountMinor: Math.abs(s.deltaMinor) })) : [],
+      needs: "amounts:view",
+    });
+  }
+  const ready = f.experimentsReady ?? [];
+  if (ready.length > 0) {
+    out.push({
+      id: "experiment-ready",
+      area: "SALES",
+      severity: "OPPORTUNITY",
+      title: ready.length === 1 ? `ظهرت نتيجة «${ready[0].title}»: ${VERDICT_LABEL[ready[0].measured.verdict]}` : `${countNoun(ready.length, EXPERIMENT)} ظهرت نتائجها`,
+      detail: "اكتمل قياس الأثر على المبيعات، وبقي قرارك: تبقيها أم توقفها. تذكّر أن الرقم مبيعات لا ربح.",
+      action: "اقرأ الأثر، ثم اضغط «أبقِها» أو «أوقفها».",
+      actionLabel: "احسمها",
+      href: ready.length === 1 ? `/finance/growth#experiment-${ready[0].id}` : "/finance/growth#experiments",
+      count: ready.length,
+      impact: { kind: "BLOCKED", amountMinor: null },
+      evidence: ready.map((e) => ({ label: e.title, sub: VERDICT_LABEL[e.measured.verdict], href: `/finance/growth#experiment-${e.id}` })),
+      needs: "growth:edit",
+    });
+  }
+
+  const equipment = f.equipmentQuestions ?? [];
+  if (equipment.length > 0) {
+    const amountMinor = equipment.reduce((s, e) => s + e.netMinor, 0);
+    out.push({
+      id: "equipment-question",
+      area: "INVOICES",
+      severity: "MEDIUM",
+      title: equipment.length === 1 ? `فاتورة ${equipment[0].supplierName}: تجهيز للمقهى أم بضاعة؟` : `${countNoun(equipment.length, INVOICE)}: تجهيز للمقهى أم بضاعة؟`,
+      detail: "لا صنف من المخزون فيها، وهي محسوبة الآن في تكلفة المبيعات فتُنقص ربح شهرها كله. ما يبقى سنوات كالثلاجة والأثاث واللوحة تجهيز، وما يُستهلك مصروف.",
+      action: "قل لكل فاتورة ما هي، مرة واحدة. ضريبتها تبقى في إقرارك في الحالين.",
+      actionLabel: "أجب عنها",
+      href: "/attention?item=equipment-question",
+      count: equipment.length,
+      amountMinor,
+      impact: { kind: "UNATTRIBUTED", amountMinor },
+      evidence: equipment.map((e) => ({ label: e.supplierName, sub: e.what ?? "لم تُقرأ بنودها", amountMinor: e.netMinor, href: `/purchases/invoices/${e.invoiceId}` })),
+      needs: "invoice:edit",
+    });
+  }
+
   /* جردُ الأسبوع متأخّر — كلُّ يومٍ يُبعد العدَّ عن يومه فيكبر ما لا يُفسَّر من الفرق */
   if (f.lateCount) {
     const c = f.lateCount;
@@ -1556,10 +1634,14 @@ export function buildAttention(f: AttentionFacts): AttentionItem[] {
       title: list.length === 1
         ? `«${list[0].label.slice(0, 40)}» ${list[0].kind === "TWICE" ? "خُصم مرتين هذا الشهر" : "ارتفع عن المعتاد"}`
         : `${list.length} خصومات متكررة خرجت عن المعتاد`,
-      detail: "جهة يُخصم لها كل شهر مبلغ متقارب، وآخر خصم لها تكرر في الشهر نفسه أو زاد بأكثر من 10٪.",
-      action: "راجعها: طالب بما خُصم مرتين، واسأل عن الزيادة، أو أسكت التنبيه إن كانت الزيادة متفقاً عليها.",
-      actionLabel: "افتح المتكرر",
-      href: "/money/recurring",
+      detail: salary
+        ? "موظف حُوّل له راتبه أكثر من مرة في الشهر نفسه."
+        : "جهة يُخصم لها كل شهر مبلغ متقارب، وآخر خصم لها تكرر في الشهر نفسه أو زاد بأكثر من 10٪.",
+      action: salary
+        ? "قارن ما حُوّل له بما يستحقه في كشف الرواتب، أو أسكت التنبيه إن كانت الحوالة الثانية مقصودة."
+        : "راجعها: طالب بما خُصم مرتين، واسأل عن الزيادة، أو أسكت التنبيه إن كانت الزيادة متفقاً عليها.",
+      actionLabel: salary ? "افتح الرواتب" : "افتح المتكرر",
+      href: salary ? "/payroll" : "/money/recurring",
       count: list.length,
       amountMinor: twiceMinor > 0 ? twiceMinor : undefined,
       impact: { kind: "RECOVERABLE", amountMinor: twiceMinor > 0 ? twiceMinor : null },

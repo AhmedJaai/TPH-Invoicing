@@ -3,7 +3,7 @@ import { Suspense } from "react";
 import { WasteBoardSection } from "@/components/waste-board";
 import { SectionBoundary } from "@/components/ui-client";
 import Link from "next/link";
-import { ClipboardCheck, TrendingUp } from "lucide-react";
+import { ClipboardCheck } from "lucide-react";
 import { currentUser } from "@/lib/session";
 import { can } from "@/lib/permissions";
 import { PageShell } from "@/components/page-shell";
@@ -13,7 +13,7 @@ import { loadInventorySetup, setupProgress } from "@/services/inventory-overview
 import { Money } from "@/components/money";
 import { listCounts, type CountSummary } from "@/services/inventory.service";
 import { formatBp } from "@/lib/inventory/equation";
-import { READINESS_LABEL } from "@/lib/inventory/coverage";
+import { coverageLabel, isThin } from "@/lib/inventory/coverage";
 import { T } from "@/components/i18n/t";
 import { share } from "@/components/loss-trend";
 
@@ -48,6 +48,11 @@ export default async function InventoryHistoryPage() {
   const ratePrev = previous?.summary.shortageRateBp ?? null;
   const progress = setupProgress(setup);
 
+  /* كلُّها مقفلة ومقروءة: «مقفل» في كلّ سطرٍ لا يفرّق بينها. والحالُ يُعرض حين يختلف جردٌ واحد */
+  const oneState = rows.every((r) => r.status === "FINALISED" && r.readiness !== "BLOCKED" && !isThin(r.coverage));
+  /* فرعٌ واحد لا يفرّق سطراً عن سطر */
+  const manyBranches = new Set(rows.map((r) => r.branchName)).size > 1;
+
   const columns: readonly Column<CountSummary>[] = [
     {
       key: "period", header: "الفترة", primary: true,
@@ -55,25 +60,24 @@ export default async function InventoryHistoryPage() {
         <span className="block min-w-0">
           <Link href={`/inventory/counts/${r.id}`} className="font-bold hover:text-accent">
             <T s="أسبوع {0}" a={[formatWeek(r.periodStart, r.periodEnd)]} /></Link>
-          {r.branchName && <span className="mt-0.5 block text-[11px] font-normal text-muted">{r.branchName}</span>}
+          {manyBranches && r.branchName && <span className="mt-0.5 block text-[11px] font-normal text-muted">{r.branchName}</span>}
         </span>
       ),
     },
-    {
+    ...(oneState ? [] : [{
       key: "status", header: "الحالة",
-      cell: (r) => (
+      cell: (r: CountSummary) => (
         <span className="flex flex-wrap gap-1">
           <Badge tone={r.status === "FINALISED" ? undefined : "accent"} dot>
             {r.status === "FINALISED" ? "مقفل" : "مسودة"}
           </Badge>
-          {r.readiness && r.readiness !== "READY" && (
-            <Badge tone={r.readiness === "BLOCKED" ? "danger" : "warn"}>
-              {READINESS_LABEL[r.readiness]}
-            </Badge>
-          )}
+          {r.readiness === "BLOCKED"
+            ? <Badge tone="danger">{coverageLabel(r.coverage)}</Badge>
+            /* نصيبُ المبيعات رقماً — «جزئي» كانت حالَ كلّ جرد فلا تفرّق بينها */
+            : <span className={`self-center text-[11px] ${isThin(r.coverage) ? "font-bold text-warn" : "text-muted"}`}>{coverageLabel(r.coverage)}</span>}
         </span>
       ),
-    },
+    } satisfies Column<CountSummary>]),
     {
       key: "sales", header: "مبيعات الفترة", numeric: true,
       cell: (r) => (r.salesMinor === null ? <span className="text-muted">غير معروف</span> : <Money minor={r.salesMinor} />),
@@ -127,7 +131,6 @@ export default async function InventoryHistoryPage() {
       width="wide"
       title="سجل الجرد"
       intro="يبقى كل جرد مقفل كما أُقفل، فلا تغيّره وصفة عُدّلت بعده ولا فاتورة وصلت لاحقاً."
-      actions={setup.finalised > 0 ? <LinkButton href="/inventory/trend" size="sm" icon={TrendingUp}>الاتجاه</LinkButton> : undefined}
     >
       {drafts.length > 0 && (
         <div className="mb-6 flex flex-wrap items-center gap-3 rounded-xl border border-accent-line bg-accent-soft/60 px-4 py-3">
@@ -176,7 +179,7 @@ export default async function InventoryHistoryPage() {
         keyOf={(r) => r.id}
         hrefOf={(r) => `/inventory/counts/${r.id}`}
         searchOf={(r) => `${formatWeek(r.periodStart, r.periodEnd)} ${r.periodStart} ${r.branchName ?? ""}`}
-        searchLabel="ابحث بالأسبوع أو الفرع"
+        searchLabel={manyBranches ? "ابحث بالأسبوع أو الفرع" : "ابحث بالأسبوع أو الشهر"}
         empty={
           <EmptyState
             icon={ClipboardCheck}

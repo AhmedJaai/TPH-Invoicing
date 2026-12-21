@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { Handshake } from "lucide-react";
 import { Money } from "./money";
-import { DAY, INVOICE, SUPPLIER, countNoun } from "@/lib/arabic";
+import { DAY, INVOICE, SUPPLIER, countNoun, countNounGen } from "@/lib/arabic";
 import { MIN_PAY_SAMPLE } from "@/lib/supplier-leverage";
 import { shareText } from "@/lib/vat-compare";
 import { LEVERAGE_MONTHS, loadSupplierLeverage } from "@/services/supplier-leverage.service";
@@ -24,12 +24,12 @@ export async function SupplierLeverage() {
             <><T s="متوسط أيام السداد {0}. يحتاج حسابه إلى {1} فواتير مسدّدة بدفعة معروفة التاريخ، والمتوفر {2}." a={[<span key="0" className="font-bold text-muted">غير معروف</span>, MIN_PAY_SAMPLE, pay.sampleCount]} /></>
           ) : (
             <>
-              <T s="تدفع في المتوسط بعد {0} من تاريخ الفاتورة، مرجّحاً بالمبلغ ({1} مسدّدة). {2}." a={[<span key="0" className="font-bold text-ink">{pay.weightedDays === 0 ? "صفر أيام" : countNoun(pay.weightedDays, DAY)}</span>, countNoun(pay.sampleCount, INVOICE), <Link key="2" href="/suppliers?view=owed" className="font-bold text-accent hover:underline">المورّدون الذين لهم مستحقات عليك الآن</Link>]} /></>
+              <T s="تدفع في المتوسط بعد {0} من تاريخ الفاتورة، مرجّحاً بالمبلغ ({1} مسدّدة). {2}." a={[<span key="0" className="font-bold text-ink">{pay.weightedDays === 0 ? "صفر أيام" : countNounGen(pay.weightedDays, DAY)}</span>, countNoun(pay.sampleCount, INVOICE), <Link key="2" href="/suppliers?view=owed" className="font-bold text-accent hover:underline">المورّدون الذين لهم مستحقات عليك الآن</Link>]} /></>
           )}
         </li>
         {spend && (
           <li>
-            <T s="أكبر {0} يمثّلون {1} من مشترياتك ({2} عند {3}): {4}.{5}" a={[spend.top.length === 1 ? "مورّد" : countNoun(spend.top.length, SUPPLIER), <bdi key="1" className="font-bold text-ink">{shareText(spend.topShareBp)}</bdi>, <Money key="2" minor={spend.totalMinor} />, countNoun(spend.supplierCount, SUPPLIER), spend.top.map((t, i) => (
+            <T s="أكبر {0} يمثّلون {1} من مشترياتك ({2} عند {3}): {4}.{5}" a={[spend.top.length === 1 ? "مورّد" : countNounGen(spend.top.length, SUPPLIER), <bdi key="1" className="font-bold text-ink">{shareText(spend.topShareBp)}</bdi>, <Money key="2" minor={spend.totalMinor} />, countNounGen(spend.supplierCount, SUPPLIER), spend.top.map((t, i) => (
               <span key={t.supplierId}>
                 {i > 0 && "، "}
                 <Link href={`/suppliers/${t.slug}`} className="font-bold hover:underline" dir="auto">{t.name}</Link> <bdi>{shareText(t.shareBp)}</bdi>

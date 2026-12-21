@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { CircleCheck, CircleSlash, ListChecks, Lock, Undo2 } from "lucide-react";
@@ -9,65 +10,86 @@ import { PostAction } from "@/components/post-action";
 import { Badge, Callout, EmptyState, LinkButton, NoAccess, Section } from "@/components/ui";
 import { ITEM, countNoun } from "@/lib/arabic";
 import {
-  CHOICE_GROUP_HINT, CHOICE_GROUP_LABEL, CHOICE_STATE_LABEL, type ChoiceRow, type ChoiceState,
+  CHOICE_GROUP_HINT, CHOICE_GROUP_LABEL, CHOICE_STATE_LABEL, type ChoiceRow,
 } from "@/lib/choices";
 import { formatDay } from "@/lib/riyadh-time";
 import { loadChoiceLedger } from "@/services/choices.service";
+import { T } from "@/components/i18n/t";
 import type { Role } from "@/lib/permissions";
 
 export const dynamic = "force-dynamic";
 
-const STATE_UI: Record<ChoiceState, { tone: "ok" | "warn" | "muted"; icon: typeof CircleCheck }> = {
-  APPLIED: { tone: "ok", icon: CircleCheck },
-  NOT_APPLIED: { tone: "warn", icon: CircleSlash },
-  LOCKED: { tone: "muted", icon: Lock },
-};
+/** أجزاءُ العنوان كلٌّ بعزله — «Saudi Energy — 1 نوفمبر» كانت تُقرأ «نوفمبر Saudi Energy — 1». */
+function Subject({ text }: { text: string }) {
+  return <>{text.split(" — ").map((part, i) => <Fragment key={i}>{i > 0 && " — "}<bdi>{part}</bdi></Fragment>)}</>;
+}
 
+/** الاختيارُ سطرٌ: ما هو، وأثرُه، وزرُّه. «يعمل» يقولها رأسُ الصفحة مرّةً، والشارةُ لما لا يعمل وحده. */
 function Row({ row: r, role }: { row: ChoiceRow; role: Role }) {
-  const ui = STATE_UI[r.state];
   return (
-    <li className="px-4 py-3.5 sm:px-5">
-      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1.5">
-        <div className="min-w-0 flex-1 basis-56">
-          <p className="break-words text-[13px] font-bold leading-snug [overflow-wrap:anywhere]" dir="auto">
-            {r.href ? <Link href={r.href} className="hover:underline">{r.subject}</Link> : r.subject}
-          </p>
-          <p className="mt-0.5 break-words text-xs leading-relaxed text-ink-soft [overflow-wrap:anywhere]" dir="auto">{r.choice}</p>
-          <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-muted">
-            <Badge tone={ui.tone} dot>{CHOICE_STATE_LABEL[r.state]}</Badge>
-            <span>{r.decidedOn ? formatDay(r.decidedOn) : "تاريخه غير محفوظ"}</span>
-          </p>
-        </div>
-        <div className="shrink-0 text-end">
-          {r.effectMinor !== null ? (
-            <>
-              <span className="block text-[11px] text-muted">{r.effectLabel}</span>
-              <span className="block text-sm font-bold"><Money minor={r.effectMinor} signed /></span>
-            </>
-          ) : (
-            <span className="block text-[11px] text-muted">لا أثر له يُحسب بالريال</span>
-          )}
-        </div>
+    <li className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2.5 sm:px-5">
+      <div className="min-w-0 flex-1 basis-56">
+        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 break-words text-[13px] font-bold leading-snug [overflow-wrap:anywhere]">
+          {r.href ? <Link href={r.href} className="hover:underline"><Subject text={r.subject} /></Link> : <span><Subject text={r.subject} /></span>}
+          {r.state === "NOT_APPLIED" && <Badge tone="warn" dot>{CHOICE_STATE_LABEL[r.state]}</Badge>}
+        </p>
+        <p className="mt-0.5 break-words text-[11px] leading-relaxed text-muted [overflow-wrap:anywhere]">
+          <bdi>{r.choice}</bdi> · {r.decidedOn ? formatDay(r.decidedOn) : "تاريخه غير محفوظ"}
+        </p>
+        {r.reason && <p className={`mt-0.5 text-[11px] leading-relaxed ${r.state === "NOT_APPLIED" ? "font-bold text-warn" : "text-ink-soft"}`}>{r.reason}</p>}
       </div>
-      {r.reason && (
-        <p className={`mt-2 rounded-lg border px-3 py-2 text-[11px] leading-relaxed ${r.state === "NOT_APPLIED" ? "border-warn/25 bg-warn-bg text-ink" : "border-line-soft bg-sunken/60 text-ink-soft"}`} dir="auto">
-          {r.reason}
+      {r.effectMinor !== null && r.state !== "NOT_APPLIED" && (
+        <p className="shrink-0 text-end">
+          <span className="block text-sm font-bold"><Money minor={r.effectMinor} signed /></span>
+          <span className="block text-[11px] text-muted">{r.effectLabel}</span>
         </p>
       )}
-      <div className="mt-2.5 flex flex-wrap items-center gap-2">
-        {r.revoke && can(role, r.revoke.needs) && (
-          <PostAction url={r.revoke.url} body={r.revoke.body} variant="secondary" done="سُحب الاختيار">
-            <Undo2 className="h-3.5 w-3.5" strokeWidth={2} aria-hidden />
-            {r.revoke.label}
-          </PostAction>
-        )}
-        {!r.revoke && r.href && (
-          <LinkButton href={r.href} size="sm" variant="quiet">
-            {r.state === "LOCKED" ? "افتح الإقرار" : "غيّره من مكانه"}
-          </LinkButton>
-        )}
-      </div>
+      {r.revoke && can(role, r.revoke.needs) ? (
+        <PostAction url={r.revoke.url} body={r.revoke.body} variant="quiet" done="سُحب الاختيار">
+          <Undo2 className="h-3.5 w-3.5" strokeWidth={2} aria-hidden />
+          {r.revoke.label}
+        </PostAction>
+      ) : !r.revoke && r.href ? (
+        <LinkButton href={r.href} size="sm" variant="quiet">
+          {r.state === "LOCKED" ? "افتح الإقرار" : "غيّره من مكانه"}
+        </LinkButton>
+      ) : null}
     </li>
+  );
+}
+
+/**
+ * ما يُفعل له شيء أوّلاً: ما لا يعمل ثم ما يعمل، والمقفلُ بإقرارٍ قُدّم سطرٌ واحد يُفتح — كانت ثلاثون
+ * بطاقةً تكرّر «مقفل لأن الإقرار قُدّم» و«افتح الإقرار» قبل أوّل ما يُسحب.
+ */
+function GroupRows({ rows, role }: { rows: readonly ChoiceRow[]; role: Role }) {
+  const locked = rows.filter((r) => r.state === "LOCKED");
+  const live = [...rows.filter((r) => r.state === "NOT_APPLIED"), ...rows.filter((r) => r.state === "APPLIED")];
+  return (
+    <>
+      {live.length > 0 && <ul className="divide-y divide-line-soft">{live.map((r) => <Row key={r.id} row={r} role={role} />)}</ul>}
+      {locked.length > 0 && (
+        <details className={live.length > 0 ? "border-t border-line-soft" : "mt-2"}>
+          <summary className="flex min-h-11 cursor-pointer items-center gap-2 px-4 py-2.5 text-xs font-bold text-ink-soft hover:text-accent sm:px-5">
+            <Lock className="h-3.5 w-3.5 shrink-0 text-muted" strokeWidth={2} aria-hidden />
+            <T s="مقفلة في إقرار قُدّم: {0}" a={[countNoun(locked.length, ITEM)]} />
+          </summary>
+          <ul className="divide-y divide-line-soft border-t border-line-soft bg-sunken/30">
+            {locked.map((r) => (
+              <li key={r.id} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 px-4 py-2.5 text-[13px] sm:px-5">
+                <span className="min-w-0 flex-1 basis-56">
+                  <span className="block break-words font-bold [overflow-wrap:anywhere]">
+                    {r.href ? <Link href={r.href} className="hover:text-accent hover:underline"><Subject text={r.subject} /></Link> : <Subject text={r.subject} />}
+                  </span>
+                  <span className="block text-[11px] leading-relaxed text-muted">{r.choice}{r.reason && <> · {r.reason}</>}</span>
+                </span>
+                {r.effectMinor !== null && <span className="shrink-0 font-bold"><Money minor={r.effectMinor} signed /></span>}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </>
   );
 }
 
@@ -136,13 +158,11 @@ export default async function ChoicesPage() {
                     <span className="nums text-xs text-muted">{countNoun(g.rows.length, ITEM)}</span>
                     {/* «يعمل» يقوله السطرُ الأخضر أعلاه مرّةً واحدة؛ والشارةُ لما يختلف وحده */}
                     {broken > 0 && <Badge tone="warn" dot>{`${countNoun(broken, ITEM)} لا تعمل`}</Badge>}
-                    {g.group === "rule" && idleRules.length > 0 && <Badge tone="muted">{`${idleRules.length} لم تطابق حركة بعد`}</Badge>}
+                    {g.group === "rule" && idleRules.length > 0 && <Badge tone="muted">{`${idleRules.length} لم يُحتج إليها بعد`}</Badge>}
                   </summary>
                   <div className="border-t border-line-soft">
                     <p className="px-4 pt-3 text-xs leading-relaxed text-muted sm:px-5">{CHOICE_GROUP_HINT[g.group]}</p>
-                    <ul className="divide-y divide-line-soft">
-                      {g.rows.map((r) => <Row key={r.id} row={r} role={user.role} />)}
-                    </ul>
+                    <GroupRows rows={g.rows} role={user.role} />
                   </div>
                 </details>
               );

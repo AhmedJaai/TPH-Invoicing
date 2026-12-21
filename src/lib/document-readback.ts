@@ -55,6 +55,8 @@ export interface ReadbackInput {
   /** `documents.field_confidence` — مفاتيحُه `amounts` · `invoiceDate` · `invoiceNumber` · … */
   confidence: Record<string, number> | null;
   kindLabel: (kind: string) => string;
+  /** أيُنتظر من هذا النوع رقمٌ وضريبةٌ وبنود؟ كشفُ الحساب لا — فحقلٌ لا قُرئ ولا سُجّل يُترك فيه. */
+  invoiceFields?: boolean;
   showAmounts: boolean;
 }
 
@@ -116,7 +118,7 @@ export function readback(input: ReadbackInput): ReadbackRow[] {
     field: "lines", label: "البنود", money: false, ...trustOf("lines"),
     read: r && r.lineCount > 0 ? String(r.lineCount) : null, recorded: null, match: "unrecorded",
   });
-  return rows;
+  return input.invoiceFields === false ? rows.filter((x) => x.read !== null || x.recorded !== null) : rows;
 }
 
 /** ملخّصٌ في سطر: كم حقلاً ضعيفاً، وكم غيّره القيد — لرأس الجدول. */

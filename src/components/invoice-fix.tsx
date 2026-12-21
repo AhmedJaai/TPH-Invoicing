@@ -143,14 +143,11 @@ export function InvoiceFix({
   if (reasons.every((r) => r.severity === "INFO") && !open) {
     return (
       <div className="space-y-1.5">
-        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
-          <span className="inline-flex items-center gap-1.5 font-bold text-ok">
-            <T s="{0}مستوفية للشروط الضريبية، ولا ينقصها شيء." a={[<CircleCheck key="0" className="h-4 w-4" strokeWidth={2} aria-hidden />]} /></span>
-          {canEdit && (
-            <button type="button" onClick={() => setOpen(true)} className={buttonClass("quiet", "sm")}>
-              <T s="{0}صحّح معلومة على أي حال" a={[<PenLine key="0" className="h-3.5 w-3.5" strokeWidth={2} aria-hidden />]} /></button>
-          )}
-        </p>
+        {/* «مستوفية» يقولها صفُّ «الحالة الضريبية» فوقه — وهنا الفعلُ وحده */}
+        {canEdit && (
+          <button type="button" onClick={() => setOpen(true)} className={buttonClass("quiet", "sm")}>
+            <PenLine className="h-3.5 w-3.5" strokeWidth={2} aria-hidden />صحّح معلومة</button>
+        )}
         {reasons.map((r) => (
           <p key={r.code} className="text-[11px] leading-relaxed text-muted">
             <T s="للعلم: {0}. {1}" a={[r.what, r.fix]} /></p>

@@ -35,6 +35,9 @@ export function CashAnswerHero({ a, canImport }: { a: CashAnswer; canImport: boo
   const dayOf = (day: string) => a.days.find((d) => d.day === day);
   const thisMonth = (day: string) => day === "now" || day.slice(0, 7) <= a.monthEnd.month;
 
+  /* أضيقُ يومٍ هو آخرُ ما نعرف خروجه: رقمُه رقمُ آخر الشهر القادم — فلا يُكتب ثلاثَ مرّات */
+  const narrowsToEnd = a.tightest !== null && a.tightest.afterMinor === a.horizonEnd.afterMinor;
+
   let tone: Tone;
   let Icon: LucideIcon;
   let head: React.ReactNode;
@@ -70,7 +73,9 @@ export function CashAnswerHero({ a, canImport }: { a: CashAnswer; canImport: boo
     tone = "ok";
     Icon = CircleCheck;
     head = `نعم، يكفي حتى آخر ${next}`;
-    sub = a.tightest
+    sub = narrowsToEnd
+      ? <>ينزل مع كل دفعة معروفة، وأقل ما يصل إليه في آخر {next}.</>
+      : a.tightest
       ? <>أضيق يوم <bdi className="font-bold text-ink">{dayLabel(a.tightest.day)}</bdi>، ويبقى بعده <b className="text-ink"><Money minor={a.tightest.afterMinor} /></b> على الأقل.</>
       : "المبالغ المعروفة لا تُنقص الرصيد في هذه الفترة.";
   }
@@ -86,7 +91,7 @@ export function CashAnswerHero({ a, canImport }: { a: CashAnswer; canImport: boo
           <Icon className="h-6 w-6" strokeWidth={2} aria-hidden />
         </span>
         <div className="min-w-0 flex-1">
-          <p className="text-xs font-bold text-muted">هل يكفي المال حتى آخر {month}؟ ومتى يضيق؟</p>
+          <p className="text-xs font-bold text-muted">هل يكفي المال؟ ومتى يضيق؟</p>
           <h2 id="cash-answer" className={`mt-1 text-[1.4rem] font-bold leading-snug sm:text-[1.7rem] ${tone === "danger" ? "text-danger" : "text-ink"}`}>{head}</h2>
           <p className="mt-2 max-w-3xl text-[13px] leading-relaxed text-ink-soft">{sub}</p>
           {a.balanceMinor === null && canImport && (
@@ -99,12 +104,16 @@ export function CashAnswerHero({ a, canImport }: { a: CashAnswer; canImport: boo
         <Fact label="آخر رصيد معروف" href={a.balanceMinor === null ? "/bank#import" : "/bank"}
           value={a.balanceMinor === null ? <span className="text-muted">غير معروف</span> : <Money minor={a.balanceMinor} />}
           note={a.balanceMinor === null ? "لا كشف فيه الرصيد" : a.balanceAsOf ? <>في <bdi>{formatDay(a.balanceAsOf)}</bdi></> : "يومه غير معروف"} />
+        {narrowsToEnd && a.monthEnd.afterMinor !== null ? (
+          <Fact label={`آخر ${month}`} value={<span className={a.monthEnd.afterMinor < 0 ? "text-danger" : ""}><Money minor={a.monthEnd.afterMinor} /></span>} note="بعد كل ما هو معروف" />
+        ) : (
         <Fact label="أضيق يوم" href={a.tightest ? `#day-${a.tightest.day}` : undefined}
           value={a.tightest ? <span className={a.tightest.afterMinor < 0 ? "text-danger" : ""}><Money minor={a.tightest.afterMinor} /></span> : <span className="text-muted">{a.balanceMinor === null ? "غير معروف" : "لا يوجد"}</span>}
           note={a.tightest ? <>يبقى بعد <bdi>{dayLabel(a.tightest.day)}</bdi> على الأقل</> : a.balanceMinor === null ? "يحتاج رصيداً معروفاً" : "لا يخرج مبلغ معروف"} />
+        )}
         <Fact label={`آخر ${next}`}
           value={a.horizonEnd.afterMinor === null ? <span className="text-muted">غير معروف</span> : <span className={a.horizonEnd.afterMinor < 0 ? "text-danger" : ""}><Money minor={a.horizonEnd.afterMinor} /></span>}
-          note={a.monthEnd.afterMinor === null ? "بعد كل ما هو معروف" : <>وآخر {month}: <Money minor={a.monthEnd.afterMinor} /></>} />
+          note={a.monthEnd.afterMinor === null || narrowsToEnd ? "بعد كل ما هو معروف، ولم يُحسب ما يدخل" : <>وآخر {month}: <Money minor={a.monthEnd.afterMinor} /></>} />
       </dl>
 
       <div className="flex flex-col gap-2 border-t border-line-soft bg-sunken/50 px-4 py-3 sm:flex-row sm:items-start sm:px-6">
@@ -183,11 +192,11 @@ export function CashDays({ a, hrefFor }: { a: CashAnswer; hrefFor: (c: Commitmen
               </p>
             </div>
             <ul className="min-w-0">
-              {d.items.map((c) => <Item key={c.id} c={c} href={hrefFor(c)} />)}
+              {d.items.map((c) => <Item key={c.id} c={c} href={hrefFor(c)} alone={d.items.length === 1} />)}
             </ul>
             <div className="flex items-baseline justify-between gap-3 border-t border-line-soft pt-2 sm:block sm:border-0 sm:pt-0 sm:text-end">
               <p className="text-[13px] font-bold">
-                {d.outMinor > 0 ? <>− <Money minor={d.outMinor} /></> : <span className="text-[11px] font-medium text-warn">مبلغ غير معروف</span>}
+                {d.outMinor > 0 ? <Money minor={-d.outMinor} /> : <span className="text-[11px] font-medium text-warn">مبلغ غير معروف</span>}
                 {d.outMinor > 0 && d.unknownCount > 0 && <span className="block text-[11px] font-medium text-warn">+ مبلغ غير معروف</span>}
               </p>
               {d.afterMinor !== null && (
@@ -203,7 +212,8 @@ export function CashDays({ a, hrefFor }: { a: CashAnswer; hrefFor: (c: Commitmen
   );
 }
 
-function Item({ c, href }: { c: Commitment; href: string | null }) {
+/** `alone`: بندٌ وحيدٌ في يومه مبلغُه هو مجموعُ اليوم المكتوبُ بجانبه — فلا يُكتب مرّتين في سطرٍ واحد. */
+function Item({ c, href, alone }: { c: Commitment; href: string | null; alone: boolean }) {
   const Icon = ICON[c.kind];
   const body = (
     <>
@@ -214,7 +224,7 @@ function Item({ c, href }: { c: Commitment; href: string | null }) {
         <span className="block break-words text-[13px] leading-snug">{c.label}</span>
         {c.sub && <span className="block text-[11px] leading-snug text-muted">{c.sub}</span>}
       </span>
-      {c.amountMinor === null
+      {alone ? null : c.amountMinor === null
         ? <span className="shrink-0 text-[11px] font-bold text-warn">غير معروف</span>
         : <span className="nums-col shrink-0 text-[13px] text-ink-soft"><Money minor={c.amountMinor} /></span>}
     </>

@@ -87,6 +87,9 @@ export default async function ClosePage({ searchParams }: { searchParams: Promis
   ]);
   const status = closed.some((c) => c.month === selected) ? "CLOSED" : "OPEN";
 
+  const correctionFirst = inCorrection.some((m) => m.month !== selected);
+  const correction = <MonthCorrection open={inCorrection} closed={closed.map((c) => c.month)} canReopen={can(user.role, "month:reopen")} selected={selected} />;
+
   return (
     <PageShell
       user={user}
@@ -94,10 +97,8 @@ export default async function ClosePage({ searchParams }: { searchParams: Promis
       eyebrow={previousClosed ? `${formatMonth(previous)} مقفل · يُجهَّز ${formatMonth(current)}` : `الشهر الماضي: ${formatMonth(previous)}`}
       intro="أكّد أن الشهر اكتمل: وصلت كل فواتيره، وعولجت كل المشكلات أو قبلتها عن علم. بعدها تحصل على حزمة واحدة جاهزة للمحاسب."
     >
-      {/* التصحيحُ في الماضي بخطوتين: فتحٌ جماعيّ بسبب، ثمّ إقفالٌ جماعيّ بعد رؤية الفرق */}
-      <div className="mb-8">
-        <MonthCorrection open={inCorrection} closed={closed.map((c) => c.month)} canReopen={can(user.role, "month:reopen")} />
-      </div>
+      {/* التصحيحُ في الماضي بخطوتين: فتحٌ جماعيّ بسبب، ثمّ إقفالٌ جماعيّ بعد رؤية الفرق. والشهرُ المعروض وحده مفتوحٌ للتصحيح: حالُه أمامه، فلا يسبقه بابٌ عنه */}
+      {correctionFirst && <div className="mb-8">{correction}</div>}
       <div className="grid grid-cols-[minmax(0,1fr)] gap-10 xl:grid-cols-[minmax(0,1fr)_18rem]">
         {/* المفتاحُ الشهر: رابطُ «أشهر مقفلة» يعيد بناءه بشهره لا بحاله القديمة */}
         <MonthClose key={selected} months={months} initialMonth={selected} initialReport={report} initialStatus={status} />
@@ -126,6 +127,8 @@ export default async function ClosePage({ searchParams }: { searchParams: Promis
               </ul>
             )}
           </Section>
+          {/* وإلّا فبابُه تحت الأشهر المقفلة لا فوق الشهر الذي يُقفل */}
+          {!correctionFirst && correction}
         </aside>
       </div>
     </PageShell>

@@ -6,7 +6,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { readJson } from "@/lib/request-body";
 import { formatRiyalsDisplay } from "@/lib/money";
-import { countNoun, countNounGen, INVOICE } from "@/lib/arabic";
+import { countNounGen, INVOICE } from "@/lib/arabic";
 import { guard, respondTo } from "@/services/guard";
 import { applyUnbackedPaymentToOpenInvoices } from "@/services/unbacked-credit.service";
 

@@ -166,7 +166,6 @@ export default async function SuppliersPage({
   const oldestOverdue = overdue.reduce((m, o) => Math.max(m, o.oldestDays), 0);
 
   const needContract = rows.filter((r) => r.contract);
-  const paperOnly = rows.filter((r) => r.paper);
 
   const findings: FindingView[] = open.map((f) => ({
     id: f.id, supplierId: f.supplierId, supplierName: f.supplierName, supplierSlug: f.supplierSlug,
@@ -327,7 +326,7 @@ export default async function SuppliersPage({
                 <span className="text-muted">لا مستحق</span>
               ) : (
                 <Badge tone={ageTone(r.ageing.oldestOwedDays) === "muted" ? undefined : ageTone(r.ageing.oldestOwedDays)} dot>
-                  <T s="منذ {0}" a={[countNoun(r.ageing.oldestOwedDays, DAY)]} /></Badge>
+                  <T s="منذ {0}" a={[countNounGen(r.ageing.oldestOwedDays, DAY)]} /></Badge>
               ),
           },
         ] satisfies Column<Row>[])
@@ -479,21 +478,16 @@ export default async function SuppliersPage({
           />
         </div>
 
-        {(needContract.length > 0 || paperOnly.length > 0) && view === "all" && (
+        {/* «فواتيره ورقية» شارةٌ على صفّه، وما ينقص منها بندٌ في «يحتاج قرارك» — كان تنبيهاً دائماً لا يزول */}
+        {needContract.length > 0 && view === "all" && (
           <Callout tone="warn" icon={Clock} className="mb-3" title="مطلوب من بعض المورّدين">
-            {needContract.length > 0 && (
-              <p id="no-contract" className="scroll-mt-24">
+            <p id="no-contract" className="scroll-mt-24">
                 <T s="{0}، لأنهم لا يصدرون فواتير ضريبية، وبدون عقد مكتوب لا يمكن خصم الضريبة ولا إثبات المصروف: {1}. وإن كان المورّد لا يحتاج عقداً فأوقف ذلك من صفحته." a={[<span key="0" className="font-bold text-ink"><T s="{0} يحتاج عقد توريد" a={[countNoun(needContract.length, SUPPLIER)]} /></span>, needContract.map((r, i) => (
                   <span key={r.id}>
                     {i > 0 && " · "}
                     <Link href={`/suppliers/${r.slug}?tab=profile`} className="font-medium underline underline-offset-4 hover:text-ink">{r.nameAr}</Link>
                   </span>
                 ))]} /></p>
-            )}
-            {paperOnly.length > 0 && (
-              <p className={needContract.length > 0 ? "mt-1" : ""}>
-                <T s="{0}: فاتورته في يدك، وكل المطلوب أن تصوّرها وترفعها: {1}." a={[<span key="0" className="font-bold text-ink"><T s="{0} فواتيره ورقية" a={[countNoun(paperOnly.length, SUPPLIER)]} /></span>, paperOnly.map((r) => r.nameAr).join(" · ")]} /></p>
-            )}
           </Callout>
         )}
 

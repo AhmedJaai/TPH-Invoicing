@@ -232,6 +232,8 @@ export async function InvoiceView({
     { id: "archived", title: "أُرشفت الفاتورة", meta: formatDay(inv.createdAt), icon: FileText, body: doc.uploadedBy ? <><T s="رفعها {0}" a={[<bdi key="0">{doc.uploadedBy}</bdi>]} /></> : undefined },
   ];
 
+  const seesAudit = can(user.role, "audit:view");
+
   const confidence = doc.fieldConfidence ? Object.entries(doc.fieldConfidence).sort(([, a], [, b]) => a - b) : [];
 
   return (
@@ -259,11 +261,12 @@ export async function InvoiceView({
       {/* ── الحالُ والخطوةُ التالية ── */}
       <section
         aria-label="المبلغ المتبقي"
-        className="grid grid-cols-[minmax(0,1fr)] overflow-hidden rounded-2xl border border-line bg-raised shadow-raised @3xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]"
+        className={`grid grid-cols-[minmax(0,1fr)] overflow-hidden rounded-2xl border border-line bg-raised shadow-raised ${p.settled ? "" : "@3xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]"}`}
       >
         <div className="p-5 sm:p-6">
           <div className="flex flex-wrap items-center gap-2">
-            <Badge tone={payBadge.tone} dot>{payBadge.text}</Badge>
+            {/* المسدّدةُ يقولها السطرُ الكبير تحتها */}
+            {!p.settled && <Badge tone={payBadge.tone} dot>{payBadge.text}</Badge>}
             <Link href="#tax" className="rounded-full">
               <Badge tone={taxTone} dot={!untaxed}>{untaxed ? UNTAXED_LABEL : (TAX_LABEL[inv.taxStatus as keyof typeof TAX_LABEL] ?? inv.taxStatus)}</Badge>
             </Link>
@@ -272,8 +275,8 @@ export async function InvoiceView({
             )}
             {inv.isFixedAsset && <Badge tone="info">خارج تكلفة المبيعات</Badge>}
           </div>
-          <p className="mt-5 text-xs font-bold text-muted">{p.settled ? "لا شيء متبقٍ" : "المتبقي عليها"}</p>
-          <p className={`mt-1.5 text-[2.2rem] font-bold leading-none tracking-tight sm:text-[2.6rem] ${p.settled ? "text-ok" : ""}`}>
+          {!p.settled && <p className="mt-5 text-xs font-bold text-muted">المتبقي عليها</p>}
+          <p className={`${p.settled ? "mt-5" : "mt-1.5"} text-[2.2rem] font-bold leading-none tracking-tight sm:text-[2.6rem] ${p.settled ? "text-ok" : ""}`}>
             {p.settled ? (
               <span className="inline-flex items-center gap-2">
                 <CircleCheck className="h-8 w-8" strokeWidth={2} aria-hidden />
@@ -295,12 +298,10 @@ export async function InvoiceView({
           </div>
         </div>
 
-        <div className="border-t border-line bg-sunken/50 p-5 sm:p-6 @3xl:border-s @3xl:border-t-0">
+        {/* المسدّدةُ لا خطوةَ لها — نصفُ البطاقة كان يقول «لا شيء مطلوب منك» */}
+        {!p.settled && <div className="border-t border-line bg-sunken/50 p-5 sm:p-6 @3xl:border-s @3xl:border-t-0">
           <p className="mb-3 text-xs font-bold text-muted">الخطوة التالية</p>
-          {p.settled ? (
-            <p className="text-sm leading-relaxed text-ink-soft">
-              <T s="لا شيء مطلوب منك. {0}" a={[p.allocations.length > 0 && <Link key="0" href="#pay" className="font-bold text-accent hover:underline">انظر كيف سُدّدت</Link>]} /></p>
-          ) : canPay ? (
+          {canPay ? (
             <>
               <MarkInvoicePaid invoiceId={inv.id} label={formatRiyals(p.remainingMinor)} layout="panel" startOpen={act === "pay"} invoiceDay={todayInRiyadh(inv.date)} />
               <p className="mt-3 text-[11px] leading-relaxed text-muted">
@@ -313,7 +314,7 @@ export async function InvoiceView({
               تُطابَق الفاتورة حين تظهر حوالتها في كشف البنك. أما تسجيل السداد فلمن يملك صلاحية اعتماده.
             </p>
           )}
-        </div>
+        </div>}
       </section>
 
       {/*
@@ -518,17 +519,17 @@ export async function InvoiceView({
           )}
         </div>
 
-        <aside className="min-w-0">
+        <aside className="mt-10 min-w-0 @4xl:mt-0">
           {/* ── المبالغ والضريبة ── */}
-          <Section id="tax" icon={ShieldCheck} title="المبالغ والضريبة" className="mt-10 @4xl:mt-0">
+          <Section id="tax" icon={ShieldCheck} title="المبالغ والضريبة">
             <dl className="divide-y divide-line-soft overflow-hidden rounded-xl border border-line bg-raised text-xs shadow-raised">
               <Row label="الصافي قبل الضريبة">{inv.subtotalMinor === null ? <Unknown /> : <Money minor={inv.subtotalMinor} />}</Row>
               <Row label="الضريبة">{inv.vatMinor === null ? <Unknown /> : <Money minor={inv.vatMinor} />}</Row>
               {inv.discountMinor !== null && (
-                <Row label="خصم بعد الضريبة"><span className="text-ok">− <Money minor={inv.discountMinor} /></span></Row>
+                <Row label="خصم بعد الضريبة"><span dir="ltr" className="text-ok">−<Money minor={inv.discountMinor} /></span></Row>
               )}
               {inv.chargesMinor !== null && (
-                <Row label="رسوم بعد الضريبة (كالتوصيل)"><span>+ <Money minor={inv.chargesMinor} /></span></Row>
+                <Row label="رسوم بعد الضريبة (كالتوصيل)"><span dir="ltr">+<Money minor={inv.chargesMinor} /></span></Row>
               )}
               <Row label={inv.discountMinor !== null || inv.chargesMinor !== null ? "المستحق" : "الإجمالي"}><span className="text-sm font-bold"><Money minor={inv.totalMinor} /></span></Row>
               <Row label="الرقم الضريبي للبائع">{inv.sellerVat ? <bdi className="nums">{inv.sellerVat}</bdi> : <Unknown text="لا رقم" />}</Row>
@@ -611,8 +612,8 @@ export async function InvoiceView({
                   <p className="text-xs text-muted">لم تُحفظ درجة الثقة لهذه القراءة.</p>
                 ) : confidence.every(([, v]) => v >= LOW_CONFIDENCE) ? (
                   <p className="flex items-center gap-1.5 text-xs font-bold text-ok">
-                    <CircleCheck className="h-3.5 w-3.5" strokeWidth={2.25} aria-hidden />
-                    <T s="القراءة جيدة في الحقول كلها ({0})" a={[confidence.map(([k]) => FIELD_LABEL[k] ?? k).join("، ")]} />
+                    <CircleCheck className="h-3.5 w-3.5 shrink-0" strokeWidth={2.25} aria-hidden />
+                    القراءة جيدة في الحقول كلها
                   </p>
                 ) : (
                   <>
@@ -649,12 +650,14 @@ export async function InvoiceView({
             </p>
           </Section>
 
-          {/* ── ما وقع عليها ── */}
-          <Section icon={History} title="سجل الفاتورة">
-            <div className="rounded-xl border border-line bg-raised p-4 shadow-raised">
-              <Timeline items={historyItems} />
-            </div>
-          </Section>
+          {/* ── ما وقع عليها ── لمن لا يرى «سجلّ القرار» أسفلَ الصفحة؛ فمن يراه كان يقرأ الأحداثَ نفسها مرّتين */}
+          {!seesAudit && (
+            <Section icon={History} title="سجل الفاتورة">
+              <div className="rounded-xl border border-line bg-raised p-4 shadow-raised">
+                <Timeline items={historyItems} />
+              </div>
+            </Section>
+          )}
 
           {/*
             إجراءان نادران كانا قسمين مفتوحين في كلّ فاتورة. صارا سطراً واحداً يُفتح —
@@ -704,7 +707,7 @@ export async function InvoiceView({
         </aside>
       </div>
       {/* سجلُّ القرار: الفاتورةُ ومستندُها ودفعاتُها — مَن فعل ماذا ومتى ولماذا */}
-      {can(user.role, "audit:view") && (
+      {seesAudit && (
         <RecordHistory
           viewerId={user.id}
           entities={[

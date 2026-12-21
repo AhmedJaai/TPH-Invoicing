@@ -5,24 +5,24 @@ import { MONTH, countNoun } from "@/lib/arabic";
 import { useRouter } from "next/navigation";
 import { Lock, LockOpen, LoaderCircle } from "lucide-react";
 import { postJson } from "@/lib/http-client";
-import { formatRiyalsDisplay } from "@/lib/money";
+import { formatSignedRiyalsDisplay } from "@/lib/money";
 import { formatMonth } from "@/lib/riyadh-time";
 import { buttonClass } from "./ui-tokens";
 import { toast } from "./ui-client";
 import type { MonthInCorrection } from "@/services/month-correction.service";
-
-const signed = (minor: number) => `${minor > 0 ? "+" : minor < 0 ? "−" : ""}${formatRiyalsDisplay(Math.abs(minor))}`;
 
 /**
  * التصحيحُ في أشهرٍ مقفلة بخطوتين لا بستّ: تُفتح الأشهرُ معاً بسببٍ واحد، ويُرى كم تغيّر ربحُ
  * كلٍّ منها عمّا خُتم وهو يُصحَّح، ثمّ تُقفل معاً — شهراً بعد شهر من باب الإقفال نفسه، فإن
  * منع مانعٌ شهراً وقف عنده وقيل سببُه، وما قبله أُقفل.
  */
-export function MonthCorrection({ open, closed, canReopen }: {
+export function MonthCorrection({ open, closed, canReopen, selected }: {
   open: MonthInCorrection[];
   /** الأشهرُ المقفلة الآن — مرشّحاتُ الفتح. */
   closed: string[];
   canReopen: boolean;
+  /** الشهرُ المعروض تحته — زرُّ إقفاله هناك. */
+  selected: string;
 }) {
   const router = useRouter();
   const [picking, setPicking] = useState(false);
@@ -114,18 +114,19 @@ export function MonthCorrection({ open, closed, canReopen }: {
                 <span className="text-xs text-ink-soft">
                   {o.deltaMinor === null ? "الفرق غير معروف" : o.deltaMinor === 0
                     ? "الربح كما خُتم"
-                    : <>الربح <bdi className="nums font-bold">{signed(o.deltaMinor)}</bdi> عمّا خُتم ({formatRiyalsDisplay(o.frozenProfitMinor ?? 0)} ← {formatRiyalsDisplay(o.liveProfitMinor ?? 0)})</>}
+                    : <>الربح <bdi className="nums font-bold">{formatSignedRiyalsDisplay(o.deltaMinor, { plus: true })}</bdi> عمّا خُتم ({formatSignedRiyalsDisplay(o.frozenProfitMinor ?? 0)} ← {formatSignedRiyalsDisplay(o.liveProfitMinor ?? 0)})</>}
                 </span>
               </li>
             ))}
           </ul>
-          <div className="mt-3 flex flex-wrap items-center gap-3">
+          {/* شهرٌ واحد وهو المعروض تحته: يُقفل بزرّه هناك — لا زرّان لفعلٍ واحد */}
+          {!(open.length === 1 && open[0].month === selected) && <div className="mt-3 flex flex-wrap items-center gap-3">
             <button type="button" onClick={() => void closeAll()} disabled={busy !== null} aria-busy={busy !== null} className={buttonClass("primary")}>
               <Lock className="h-4 w-4" strokeWidth={2} aria-hidden />
               {open.length > 1 ? `أعد إقفالها كلها (${open.length})` : `أعد إقفال ${formatMonth(open[0].month)}`}
             </button>
             <span className="text-[11px] text-muted">يُفحص كل شهر قبل إقفاله، ويُجمَّد ربحه ويُختم من جديد.</span>
-          </div>
+          </div>}
         </>
       )}
       {busy && (

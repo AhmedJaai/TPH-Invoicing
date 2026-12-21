@@ -88,3 +88,17 @@ describe("suggestStockItem — الأوصافُ المشتركة لا تقترح
     expect(suggestStockItem("كولومبي عنب 1 كيلو", options)?.id).toBe("grapes");
   });
 });
+
+describe("suggestStockItem — كلمةٌ واحدة من اسمٍ طويل ليست اقتراحاً", () => {
+  const options = [
+    { id: "syrup", nameAr: "شراب شاي الخوخ المركّز للمشروبات الباردة" },
+    { id: "sugar", nameAr: "سكر" },
+  ];
+  it("«شاي» في السطر لا يقترح شراباً باسمٍ من ستّ كلمات", () => {
+    expect(suggestStockItem("ترمس شاي ستانلس", options)).toBeNull();
+    expect(suggestStockItem("شاي الكبوس 454 غرام", options)).toBeNull();
+  });
+  it("واسمٌ من كلمةٍ واحدة يكفيه ذكرُها", () => {
+    expect(suggestStockItem("سكر الاسرة 5 كيلو", options)?.id).toBe("sugar");
+  });
+});

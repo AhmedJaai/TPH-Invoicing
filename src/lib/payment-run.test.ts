@@ -35,6 +35,17 @@ describe("دفعة أوّل الشهر", () => {
     expect(run.readyTotalMinor).toBe(6_000);
   });
 
+  it("بقيّةٌ بنصف ريال لا تُقترح لها حوالة، وتدخل مع الفاتورة القادمة", () => {
+    const residue = inv({ invoiceId: "old", totalMinor: 10_050, allocatedMinor: 10_000 });
+    const alone = buildPaymentRun([residue], "2026-08");
+    expect(alone.ready).toHaveLength(0);
+    expect(alone.readyTotalMinor).toBe(0);
+    expect(alone.tooSmall[0].totalMinor).toBe(50);
+    const next = buildPaymentRun([residue, inv({ invoiceId: "new", totalMinor: 5_000 })], "2026-08");
+    expect(next.tooSmall).toHaveLength(0);
+    expect(next.ready[0].totalMinor).toBe(5_050);
+  });
+
   it("تتسامح بهللة تقريب فلا تدرج المسدّدة", () => {
     const run = buildPaymentRun([inv({ invoiceId: "x", totalMinor: 10_000, allocatedMinor: 9_999 })], "2026-08");
     expect(run.ready).toHaveLength(0);

@@ -117,12 +117,15 @@ export function MatchExplain({
   */
   return (
     <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1">
-      {d && (
-        <Badge tone={d.tone}>
-          <d.icon className="h-3 w-3" strokeWidth={2.25} aria-hidden />
-          {d.label}
-        </Badge>
-      )}
+      {/* ما ليس سداداً حالٌ معتاد (كلُّ حوالةٍ شخصيّة وراتب) — يُقال هامساً لا شارةً في كلّ سطر */}
+      {d && (isNotAPayment(match)
+        ? <span className="text-[11px] text-muted">ليست سداد فاتورة</span>
+        : (
+          <Badge tone={d.tone}>
+            <d.icon className="h-3 w-3" strokeWidth={2.25} aria-hidden />
+            {d.label}
+          </Badge>
+        ))}
       <Popover
         width="26rem"
         buttonClassName="relative z-10 inline-flex min-h-11 items-center gap-1 rounded-md px-1.5 text-[11px] font-bold text-muted transition-colors hover:bg-hover hover:text-ink sm:min-h-7"

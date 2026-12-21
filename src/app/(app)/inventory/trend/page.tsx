@@ -4,20 +4,19 @@ import Link from "next/link";
 import { currentUser } from "@/lib/session";
 import { can } from "@/lib/permissions";
 import { PageShell } from "@/components/page-shell";
-import { ArrowLeft, History, Repeat, TrendingDown, TrendingUp } from "lucide-react";
+import { ArrowLeft, TrendingDown, TrendingUp } from "lucide-react";
 import { DataTable, EmptyState, LinkButton, LinkTabs, NoAccess, Section, Stat, StatGrid, type Column } from "@/components/ui";
-import { COUNT, DIRECTION, MagnitudeBar, VarianceSplit, formatWeek } from "@/components/inventory-ui";
-import { READINESS_LABEL } from "@/lib/inventory/coverage";
-import { PRODUCT, countNoun } from "@/lib/arabic";
+import { COUNT, VarianceSplit, formatWeek } from "@/components/inventory-ui";
+import { PRODUCT, STOCK_COUNT, countNoun, countNounGen } from "@/lib/arabic";
+import { isThin } from "@/lib/inventory/coverage";
 import { Money } from "@/components/money";
-import { listCounts, recurringVariances, type RecurringItem } from "@/services/inventory.service";
+import { listCounts } from "@/services/inventory.service";
 import { loadProductTrends } from "@/services/inventory-trend.service";
 import { judgeTrend, type ProductTrend, type TrendPoint } from "@/lib/inventory/waste-trend";
 import { LossBars, PartialNote, TrendBadge, TrendSentence, TrendSpark, share } from "@/components/loss-trend";
 import { formatBp } from "@/lib/inventory/equation";
 import { combineSummaries } from "@/lib/inventory/variance-summary";
-import { formatQuantity, formatSignedQuantity } from "@/lib/inventory/units";
-import { storedUnitLabel } from "@/lib/unit-conversion";
+import { readableQuantity } from "@/lib/finance/quantity";
 import { todayInRiyadh, addDays } from "@/lib/riyadh-time";
 import { T } from "@/components/i18n/t";
 
@@ -71,7 +70,7 @@ export default async function InventoryTrendPage({
   const all = await listCounts(80);
   const finalisedAll = all.filter((c) => c.status === "FINALISED").length;
   const inWindow = all.filter((c) => c.status === "FINALISED" && c.periodEnd >= since);
-  const [recurring, productTrends] = await Promise.all([recurringVariances(since), loadProductTrends(since)]);
+  const productTrends = await loadProductTrends(since);
 
   /*
     ── المقاديرُ تُجمَع، لا الصافي ──
@@ -81,16 +80,18 @@ export default async function InventoryTrendPage({
   */
   const total = combineSummaries(inWindow.map((c) => c.summary));
   const counted = inWindow.length;
-  const coveredWeeks = inWindow.filter((c) => c.readiness === "READY").length;
+  const thinCounts = inWindow.filter((c) => isThin(c.coverage)).length;
+  /* متوسّطُ ما دخل الحسابَ من المبيعات — «٠ من ١٣ مكتملة» كانت حالَ كلّ جرد فلا تقول شيئاً */
+  const covered = inWindow.flatMap((c) => (c.coverage.unitsCoveredBp === null ? [] : [c.coverage.unitsCoveredBp]));
+  const coveredBp = covered.length === 0 ? null : Math.round(covered.reduce((s, x) => s + x, 0) / covered.length);
 
-  const maxWeek = Math.max(1, ...inWindow.map((c) => Math.max(c.summary.shortageCostMinor, c.summary.overageCostMinor)));
   const chrono = [...inWindow].reverse();
 
   /* حكمُ المقهى كلِّه: نسبةُ نقص كلّ جردٍ من استهلاكه، بالقاعدة نفسها التي تحكم كلَّ صنف */
   const overallPoints: TrendPoint[] = chrono.map((c) => ({
     countId: c.id, periodEnd: c.periodEnd, shortageBp: c.summary.linesMeasured === 0 ? null : c.summary.shortageRateBp,
     shortageMilli: 0, shortageCostMinor: c.summary.shortageCostMinor, recordedWasteMilli: 0,
-    partial: Boolean(c.readiness && c.readiness !== "READY"),
+    partial: isThin(c.coverage),
   }));
   const overall = judgeTrend(overallPoints);
   const shown = show === "all" ? productTrends : productTrends.filter((t) => t.judgement.verdict === show);
@@ -108,7 +109,6 @@ export default async function InventoryTrendPage({
       width="wide"
       title="اتجاه الجرد"
       intro="هل يتحسن الجرد أم يسوء؟ تحليل لما حدث فعلاً، بلا توقعات."
-      actions={<LinkButton href="/inventory/history" size="sm" icon={History}>سجل الجرد</LinkButton>}
     >
       {/* المدّةُ لا تُختار قبل أن يوجد ما يُحلَّل */}
       {finalisedAll > 0 && (
@@ -157,7 +157,7 @@ export default async function InventoryTrendPage({
                   <div className="min-w-0">
                     <h3 className="flex items-center gap-1.5 text-[13px] font-bold text-danger">
                       <TrendingUp className="h-4 w-4" strokeWidth={2} aria-hidden />
-                      <T s="يسوء في {0}، أغلاها نقصاً أولاً" a={[countNoun(worsening.length, PRODUCT)]} />
+                      <span><T s="يسوء في {0}، أغلاها نقصاً أولاً" a={[countNounGen(worsening.length, PRODUCT)]} /></span>
                     </h3>
                     <ul className="mt-2 divide-y divide-line-soft rounded-xl border border-line">
                       {worsening.slice(0, 4).map((t) => (
@@ -181,7 +181,7 @@ export default async function InventoryTrendPage({
                     </ul>
                     {worsening.length > 4 && (
                       <Link href={`${tabHref(chosen.key, "WORSENING")}#products`} className="mt-2 inline-flex min-h-11 items-center text-xs font-bold text-accent hover:underline sm:min-h-0">
-                        <T s="كل ما يسوء ({0})" a={[<span key="0" className="nums">{worsening.length}</span>]} />
+                        <span><T s="كل ما يسوء ({0})" a={[<span key="0" className="nums">{worsening.length}</span>]} /></span>
                       </Link>
                     )}
                   </div>
@@ -190,7 +190,7 @@ export default async function InventoryTrendPage({
                   <div className="min-w-0">
                     <h3 className="flex items-center gap-1.5 text-[13px] font-bold text-ok">
                       <TrendingDown className="h-4 w-4" strokeWidth={2} aria-hidden />
-                      <T s="يتحسّن في {0}" a={[countNoun(improving.length, PRODUCT)]} />
+                      <T s="يتحسّن في {0}" a={[countNounGen(improving.length, PRODUCT)]} />
                     </h3>
                     <p className="mt-2 text-sm leading-relaxed text-ink-soft">
                       {improving.slice(0, 6).map((t) => t.productName).join(" · ")}
@@ -212,6 +212,7 @@ export default async function InventoryTrendPage({
               linesShort={total.linesShort}
               linesOver={total.linesOver}
               showAmounts
+              across="times"
               measured={total.linesMeasured > 0}
               foot={
                 <StatGrid>
@@ -227,10 +228,10 @@ export default async function InventoryTrendPage({
                   />
                   <Stat label="الجرود في المدة" value={countNoun(counted, COUNT)} sub={`من ${formatWeek(chrono[0].periodStart, chrono[chrono.length - 1].periodEnd)}`} />
                   <Stat
-                    label="الجرود المكتملة التغطية"
-                    value={`${coveredWeeks} من ${counted}`}
-                    tone={coveredWeeks < counted ? "warn" : undefined}
-                    sub={coveredWeeks < counted ? "والباقي جزئي، ففرقه ناقص وليس صغيراً" : "دخل كل ما بيع في الحساب"}
+                    label="ما دخل من المبيعات في الحساب"
+                    value={coveredBp === null ? "غير معروف" : formatBp(coveredBp).replace("+", "")}
+                    tone={thinCounts > 0 ? "warn" : undefined}
+                    sub={thinCounts > 0 ? `ناقص في ${countNounGen(thinCounts, STOCK_COUNT)}، ففرقها أقل من الحقيقي` : "يكفي لقراءة الفرق في كل الجرود"}
                   />
                 </StatGrid>
               }
@@ -245,7 +246,7 @@ export default async function InventoryTrendPage({
             id="products"
             title="فاقد كل صنف عبر الجرود"
             count={shown.length}
-            hint="كلُّ صنفٍ قيس فرقُه في جردٍ مقفل، ويسوء أوّلاً. الهدرُ المسجَّل مخصومٌ من المتوقَّع أصلاً فيُعرض بجانب النقص ولا يُجمع إليه. افتح صنفاً ليظهر رسمُه جرداً جرداً."
+            hint="كلُّ صنفٍ قيس فرقُه في جردٍ مقفل، ويسوء أوّلاً. وما نقص في كلّ جردٍ خللٌ في الطريقة (وصفةٌ أو كمّيّة أو ميزان) يمكن إصلاحُه، والنقصُ مرّةً واحدة حادثة. الهدرُ المسجَّل مخصومٌ من المتوقَّع أصلاً فيُعرض بجانب النقص ولا يُجمع إليه. افتح صنفاً ليظهر رسمُه جرداً جرداً."
           >
             <LinkTabs
               label="تصفية الأصناف بحكمها"
@@ -262,55 +263,6 @@ export default async function InventoryTrendPage({
             </div>
           </Section>
 
-          <Section
-            title="أسبوعاً بأسبوع"
-            hint="يظهر نقص كل أسبوع وزيادته في شريطين متجاورين، ولا يُلغي أحدهما الآخر. الشريط الأطول هو الأكبر في هذه المدة."
-          >
-            <ul className="overflow-hidden rounded-xl border border-line bg-raised shadow-raised">
-              {chrono.map((c) => (
-                <li key={c.id} className="border-b border-line-soft last:border-b-0">
-                  <Link href={`/inventory/counts/${c.id}`} className="grid grid-cols-[minmax(0,1fr)] gap-x-5 gap-y-2 px-4 py-3 transition-colors hover:bg-hover sm:grid-cols-[11rem_minmax(0,1fr)_5rem]">
-                    <span className="min-w-0">
-                      <span className="block text-[13px] font-bold">{formatWeek(c.periodStart, c.periodEnd)}</span>
-                      {c.readiness && c.readiness !== "READY" && (
-                        <span className="mt-0.5 block text-[11px] text-warn"><T s="تقرير {0}" a={[READINESS_LABEL[c.readiness]]} /></span>
-                      )}
-                    </span>
-                    <span className="min-w-0 space-y-1.5">
-                      {(["short", "over"] as const).map((d) => {
-                        const minor = d === "short" ? c.summary.shortageCostMinor : c.summary.overageCostMinor;
-                        return (
-                          <span key={d} className="flex items-center gap-3">
-                            <span className={`w-12 shrink-0 text-[11px] font-bold ${DIRECTION[d].text}`}>{DIRECTION[d].label}</span>
-                            <span className="min-w-0 flex-1"><MagnitudeBar value={minor} max={maxWeek} direction={d} /></span>
-                            <span className="w-24 shrink-0 text-end text-xs">{c.summary.linesMeasured === 0 ? <span className="text-muted">غير معروف</span> : <Money minor={minor} />}</span>
-                          </span>
-                        );
-                      })}
-                    </span>
-                    <span className="text-xs text-muted sm:text-end">
-                      <span className="nums">{c.summary.shortageRateBp === null ? "—" : formatBp(-c.summary.shortageRateBp)}</span>
-                      <span className="block text-[10px]">من الاستهلاك</span>
-                    </span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </Section>
-
-          <Section
-            title="أصناف يتكرر فيها الفرق"
-            hint="الفرق الصغير المتكرر يدل على خلل في طريقة العمل، كالوصفة أو الكمية أو الميزان. أما الفرق الكبير الذي حدث مرة واحدة فحادثة عابرة. والنوع الأول هو الذي يمكن إصلاحه."
-          >
-            <DataTable
-              columns={recurringColumns}
-              rows={recurring}
-              keyOf={(r) => r.productId}
-              hrefOf={(r) => `/inventory/items/${r.productId}`}
-              empty={<EmptyState compact icon={Repeat} title="لم يتكرر الفرق في أي صنف خلال هذه المدة." hint="هنا يظهر الصنف الذي ينقص أو يزيد في أكثر من جرد." />}
-            />
-          </Section>
-
           <p className="mt-6 rounded-xl border border-line bg-sunken/60 px-4 py-3 text-[11px] leading-relaxed text-ink-soft">
             <T s="الهدر المسجّل مخصوم من هذه الأرقام أصلاً، فما تراه هنا هو {0} فقط. وكلما سجّلت الهدر أكثر صار هذا الرقم أدق في التعبير عما لا نعرف سببه." a={[<strong key="0">الفرق غير المفسَّر</strong>]} /></p>
         </>
@@ -319,40 +271,40 @@ export default async function InventoryTrendPage({
   );
 }
 
-const recurringColumns: readonly Column<RecurringItem>[] = [
-  { key: "name", header: "الصنف", primary: true, cell: (r) => <span className="font-bold">{r.productName}</span> },
-  {
-    key: "pattern", header: "النمط",
-    cell: (r) => (
-      <span className={r.negativePeriods === r.periods && r.periods >= 2 ? "font-bold text-danger" : "text-ink-soft"}>
-        <T s="نقص في {0} من {1}" a={[<span key="0" className="nums">{r.negativePeriods}</span>, <span key="1" className="nums">{r.periods}</span>]} /></span>
-    ),
-  },
-  { key: "qty", header: "النقص بالكمية", numeric: true, cell: (r) => <span className="nums">{formatSignedQuantity(-r.shortageMilli, r.baseUnit)}</span> },
-  { key: "worst", header: "أسوأ نسبة", numeric: true, secondary: true, cell: (r) => <span className="nums text-muted">{formatBp(r.worstBp)}</span> },
-  { key: "shortage", header: "النقص", numeric: true, cell: (r) => <Money minor={r.shortageCostMinor} tone={r.shortageCostMinor > 0 ? "danger" : undefined} /> },
-  {
-    key: "overage", header: "الزيادة", numeric: true, secondary: true,
-    cell: (r) => r.overageCostMinor > 0 ? <span className="text-info"><Money minor={r.overageCostMinor} /></span> : <span className="text-muted">لا شيء</span>,
-  },
-];
-
 const productColumns: readonly Column<ProductTrend>[] = [
-  { key: "name", header: "الصنف", primary: true, cell: (r) => <span className="break-words font-bold">{r.productName}</span> },
+  {
+    key: "name", header: "الصنف", primary: true,
+    /* المتكرّرُ خللٌ في الطريقة (وصفةٌ أو ميزان)، والمرّةُ الواحدة حادثة — كان له جدولٌ ثانٍ بالأصناف نفسها */
+    cell: (r) => {
+      const measured = r.points.filter((p) => p.shortageBp !== null);
+      const short = measured.filter((p) => p.shortageBp! > 0).length;
+      return (
+        <span className="block min-w-0">
+          <span className="break-words font-bold">{r.productName}</span>
+          {measured.length > 0 && (
+            <span className={`mt-0.5 block text-[11px] ${short === measured.length && short >= 3 ? "font-bold text-danger" : "font-normal text-muted"}`}>
+              <T s="نقص في {0} من {1}" a={[<span key="0" className="nums">{short}</span>, <span key="1" className="nums">{measured.length}</span>]} />
+            </span>
+          )}
+        </span>
+      );
+    },
+  },
   { key: "verdict", header: "الاتجاه", cell: (r) => <TrendBadge verdict={r.judgement.verdict} /> },
   { key: "spark", header: "جرداً جرداً", secondary: true, cell: (r) => <TrendSpark points={r.points} verdict={r.judgement.verdict} /> },
   {
-    key: "move", header: "الأوّل ← الأخير", numeric: true,
+    /* ليس `numeric`: عمودُ الرقم يُكتب من اليسار، فكان «من ← إلى» يُقرأ معكوساً والصنفُ الذي يسوء كأنّه يتحسّن */
+    key: "move", header: "من ← إلى",
     cell: (r) => r.judgement.earlierBp === null || r.judgement.recentBp === null
       ? <span className="text-muted">—</span>
-      : <span className="nums text-ink-soft">{share(r.judgement.earlierBp)} ← {share(r.judgement.recentBp)}</span>,
+      : <span className="whitespace-nowrap text-ink-soft"><span className="nums">{share(r.judgement.earlierBp)}</span> ← <span className="nums">{share(r.judgement.recentBp)}</span></span>,
   },
   { key: "avg", header: "متوسط النقص", numeric: true, secondary: true, cell: (r) => <span className="nums text-muted">{r.averageBp === null ? "—" : share(r.averageBp)}</span> },
   { key: "last", header: "آخر جرد", numeric: true, cell: (r) => <span className="nums">{r.lastBp === null ? "—" : share(r.lastBp)}</span> },
-  { key: "qty", header: "النقص بالكمية", numeric: true, secondary: true, cell: (r) => <span className="nums">{r.totalShortageMilli === 0 ? "—" : formatSignedQuantity(-r.totalShortageMilli, r.baseUnit)}</span> },
+  { key: "qty", header: "النقص بالكمية", numeric: true, secondary: true, cell: (r) => <span className="nums">{r.totalShortageMilli === 0 ? "—" : readableQuantity(r.totalShortageMilli, r.baseUnit)}</span> },
   {
     key: "cost", header: "كلفة النقص", numeric: true,
     cell: (r) => r.totalShortageCostMinor === null ? <span className="text-[11px] text-muted">غير معروفة</span> : <Money minor={r.totalShortageCostMinor} tone={r.totalShortageCostMinor > 0 ? "danger" : undefined} />,
   },
-  { key: "waste", header: "هدرٌ مسجَّل", numeric: true, secondary: true, cell: (r) => <span className="nums text-muted">{r.totalRecordedWasteMilli === 0 ? "—" : `${formatQuantity(r.totalRecordedWasteMilli, r.baseUnit)} ${storedUnitLabel(r.baseUnit)}`}</span> },
+  { key: "waste", header: "هدرٌ مسجَّل", numeric: true, secondary: true, cell: (r) => <span className="nums text-muted">{r.totalRecordedWasteMilli === 0 ? "—" : readableQuantity(r.totalRecordedWasteMilli, r.baseUnit)}</span> },
 ];

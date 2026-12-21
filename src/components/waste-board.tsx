@@ -19,10 +19,30 @@ function trimUnits(milli: number): string {
   return milliToDecimal(milli).replace(/\.?0+$/, "");
 }
 
+/** ما يظهر من الأصناف قبل «بقيّة الأصناف» — كانت إحدى وعشرين بجانب بطاقةٍ قصيرة. */
+const TOP_WASTE = 8;
+
 export async function WasteBoardSection() {
   const b = await loadWasteBoard();
   /* المجهولُ من سجلّات اليد وحدها — مكوّناتُ المرتجع تُعَدّ مكوّناتٍ لا «مرّات» */
   const recordsUnknown = b.unknownCount - b.returnedAfterPrep.unknownCount;
+  const products = (list: typeof b.products, max?: number) => (
+    <BarList
+      max={max}
+      items={list.map((p) => {
+        const costless = p.costMinor === 0 && p.unknownCount > 0;
+        return {
+          key: p.productId,
+          label: p.productName,
+          minor: p.costMinor,
+          /* المجهولُ ليس صفراً: «تكلفته غير معروفة» لا «0.00» */
+          display: costless ? <span className="text-xs font-bold text-warn">تكلفته غير معروفة</span> : undefined,
+          sub: p.count === 0 ? "من المرتجع الذي هُدرت مكوّناته" : p.returned ? `${countNoun(p.count, TIME)} · ومن المرتجع` : countNoun(p.count, TIME),
+          href: `/inventory/items/${p.productId}`,
+        };
+      })}
+    />
+  );
   return (
     <Section
       id="waste"
@@ -73,20 +93,13 @@ export async function WasteBoardSection() {
               <p className="mt-3 text-xs leading-relaxed text-muted">لا أصناف مهدرة في هذه الأسابيع.</p>
             ) : (
               <div className="mt-3">
-                <BarList
-                  items={b.products.map((p) => {
-                    const costless = p.costMinor === 0 && p.unknownCount > 0;
-                    return {
-                      key: p.productId,
-                      label: p.productName,
-                      minor: p.costMinor,
-                      /* المجهولُ ليس صفراً: «تكلفته غير معروفة» لا «0.00» */
-                      display: costless ? <span className="text-xs font-bold text-warn">تكلفته غير معروفة</span> : undefined,
-                      sub: p.count === 0 ? "من المرتجع الذي هُدرت مكوّناته" : p.returned ? `${countNoun(p.count, TIME)} · ومن المرتجع` : countNoun(p.count, TIME),
-                      href: `/inventory/items/${p.productId}`,
-                    };
-                  })}
-                />
+                {products(b.products.slice(0, TOP_WASTE))}
+                {b.products.length > TOP_WASTE && (
+                  <details>
+                    <summary className="flex min-h-11 cursor-pointer items-center px-2.5 text-xs font-bold text-accent hover:underline sm:min-h-9"><span><T s="بقية الأصناف ({0})" a={[<span key="0" className="nums nums-count">{b.products.length - TOP_WASTE}</span>]} /></span></summary>
+                    {products(b.products.slice(TOP_WASTE), b.products[0].costMinor)}
+                  </details>
+                )}
               </div>
             )}
             {b.repeatedExpiry.length > 0 && (

@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { ArrowRight, CheckCircle2, ChevronLeft, CircleDashed, HandCoins, ListChecks, Plus, Zap } from "lucide-react";
+import { ArrowRight, CheckCircle2, ChevronLeft, CircleDashed, HandCoins, ListChecks, Lock, Plus, Zap } from "lucide-react";
 import { currentUser } from "@/lib/session";
 import { can } from "@/lib/permissions";
 import { PageShell } from "@/components/page-shell";
@@ -7,11 +7,11 @@ import { Money } from "@/components/money";
 import { PostAction } from "@/components/post-action";
 import { DeclarationForm, type SpreadCandidate } from "@/components/finance-declaration-form";
 import { UtilityMonths } from "@/components/utility-months";
-import { Badge, EmptyState, LinkButton, NoAccess, Section } from "@/components/ui";
+import { DataTable, EmptyState, LinkButton, NoAccess, Section, type Column } from "@/components/ui";
 import { CATEGORY_LABEL, isTxCategory, type TxCategory } from "@/lib/bank/rules";
 import { monthsBetween, spreadShare } from "@/lib/finance/pnl";
 import { formatRiyalsDisplay } from "@/lib/money";
-import { countNoun, MONTH } from "@/lib/arabic";
+import { countNoun, countNounGen, MONTH } from "@/lib/arabic";
 import { currentMonthRiyadh, formatDay, formatMonth } from "@/lib/riyadh-time";
 import { DECLARABLE_CATEGORIES, loadDeclarations, loadPnlSeries, loadSpreadCandidates, loadUnassignedUtilityBills } from "@/services/profit.service";
 import { loadCashCustody } from "@/services/app-settings.service";
@@ -85,6 +85,61 @@ export default async function FinanceInputsPage({ searchParams }: { searchParams
   const askedElsewhere = !!q.category && !(q.category === "RENT" && lumps.length > 0) && !missing.has(q.category as "RENT" | "SALARY");
   const forms = { categories: CATEGORIES.map((c) => ({ value: c, label: CATEGORY_LABEL[c] })), candidates };
 
+  /*
+    ما نُسب إلى شهرٍ واحد من فواتير المرافق (عشرون سطراً متشابهاً) جدولٌ وحده، وما أُضيف (إيجار، راتب،
+    إهلاك) جدولٌ وحده — كانت اثنتين وثلاثين بطاقةً، على أكثرها الجملةُ نفسها عن الشهر المقفل.
+  */
+  type Declaration = (typeof sorted)[number];
+  const isBill = (d: Declaration) => d.category === "UTILITY" && d.kind === "SPREAD" && d.fromMonth === d.toMonth;
+  const added = sorted.filter((d) => !isBill(d));
+  const assignedBills = sorted.filter(isBill).sort((a, b) => b.fromMonth.localeCompare(a.fromMonth) || a.label.localeCompare(b.label));
+  const withdraw: Column<Declaration> = {
+    key: "act", header: "", align: "end",
+    cell: (d) => !canEdit ? null
+      : monthsBetween(d.fromMonth, d.toMonth).some((m) => closed.has(m))
+        ? <span className="inline-flex items-center gap-1 whitespace-nowrap text-[11px] text-muted" title="يغطي شهراً مقفلاً، فأعد فتحه لتسحبه"><Lock className="h-3 w-3" strokeWidth={2} aria-hidden />شهر مقفل</span>
+        : <PostAction url="/api/finance/declaration" body={{ action: "void", id: d.id }} variant="quiet" done="سُحبت الإضافة">اسحبها</PostAction>,
+  };
+  const columns: readonly Column<Declaration>[] = [
+    {
+      key: "label", header: "ما أضفته", primary: true,
+      cell: (d) => <span><span className="font-bold">{d.label}</span><span className="block text-[11px] font-normal text-muted">{CATEGORY_LABEL[d.category]} · {KIND_LABEL[d.kind]}</span></span>,
+    },
+    {
+      key: "span", header: "يغطّي",
+      cell: (d) => {
+        const months = monthsBetween(d.fromMonth, d.toMonth);
+        return (
+          <span className="text-xs text-ink-soft">
+            {d.fromDay && d.toDay ? <T s="من {0} إلى {1} بالأيام" a={[formatDay(d.fromDay), formatDay(d.toDay)]} />
+              : d.fromMonth === d.toMonth ? formatMonth(d.fromMonth)
+              : <T s="من {0} إلى {1} ({2})" a={[formatMonth(d.fromMonth), formatMonth(d.toMonth), countNoun(months.length, MONTH)]} />}
+            {/* بالأيّام: حصّةُ كلّ شهرٍ تختلف — تُسرد لا «بواقع» واحد */}
+            {d.kind === "SPREAD" && d.fromDay && d.toDay && (
+              <span className="mt-0.5 block text-[11px] text-muted">{months.map((m) => `${formatMonth(m)} ${formatRiyalsDisplay(spreadShare(d.amountMinor, d.fromMonth, d.toMonth, m, { fromDay: d.fromDay!, toDay: d.toDay! }))}`).join(" · ")}</span>
+            )}
+          </span>
+        );
+      },
+    },
+    { key: "amount", header: "المبلغ", numeric: true, cell: (d) => (d.kind === "NONE" ? <span className="text-xs text-muted">لا يوجد</span> : <Money minor={d.amountMinor} />) },
+    {
+      key: "monthly", header: "في الشهر", numeric: true, secondary: true,
+      cell: (d) => d.kind === "NONE" ? <span className="text-muted">—</span>
+        : d.kind !== "SPREAD" ? <Money minor={d.amountMinor} />
+        : d.fromDay && d.toDay ? <span className="text-[11px] text-muted">بالأيام</span>
+        : <Money minor={spreadShare(d.amountMinor, d.fromMonth, d.toMonth, d.fromMonth)} />,
+    },
+    withdraw,
+  ];
+  const billColumns: readonly Column<Declaration>[] = [
+    /* الشهرُ عمودٌ — فلا يُعاد في اسم الفاتورة */
+    { key: "label", header: "الفاتورة", primary: true, cell: (d) => <bdi className="font-bold">{d.label.split(" — ")[0]}</bdi> },
+    { key: "month", header: "شهرها", cell: (d) => <span className="text-xs text-ink-soft">{formatMonth(d.fromMonth)}</span> },
+    { key: "amount", header: "المبلغ", numeric: true, cell: (d) => <Money minor={d.amountMinor} /> },
+    withdraw,
+  ];
+
   return (
     <PageShell
       user={user}
@@ -105,7 +160,7 @@ export default async function FinanceInputsPage({ searchParams }: { searchParams
             const { from, to } = spanOf(months);
             return (
               <Item key={cat} open={q.category === cat}
-                title={<T s="{0}: لا يظهر في الكشف في {1}" a={[CATEGORY_LABEL[cat], countNoun(months.length, MONTH)]} />}
+                title={<T s="{0}: لا يظهر في الكشف في {1}" a={[CATEGORY_LABEL[cat], countNounGen(months.length, MONTH)]} />}
                 detail={<T s="{0}. إن دفعته نقداً أو من حساب شخصي فاكتب مبلغ الشهر، وإن لم يكن عليك فاختر «لا يوجد». وإلى أن تجيب يبقى ربح هذه الأشهر «ربحاً قبل {1}»." a={[monthsText(months), cat === "RENT" ? "الإيجار" : "الرواتب"]} />}>
                 {canEdit && <DeclarationForm {...forms} bare kinds={cat === "RENT" ? ["OFF_BOOK", "SPREAD", "NONE"] : ["OFF_BOOK", "NONE"]} defaults={{ category: cat, month: from, toMonth: to, kind: "OFF_BOOK" }} />}
               </Item>
@@ -166,45 +221,21 @@ export default async function FinanceInputsPage({ searchParams }: { searchParams
         </details>
       )}
 
-      <Section title="ما أضفته" icon={HandCoins} count={sorted.length} hint="يظهر كل ما تضيفه في قائمة الدخل ضمن أشهره وباسمه، وإذا سحبته عاد الشهر إلى ما يظهره الكشف.">
-        {sorted.length === 0 ? (
-          <EmptyState icon={HandCoins} title="لم تضف شيئاً بعد." hint="بدون الإيجار والرواتب يبقى رقم الشهر «ربحاً قبل الإيجار»، لا «صافي الربح»." />
-        ) : (
-          <ul className="space-y-2">
-            {sorted.map((d) => {
-              const months = monthsBetween(d.fromMonth, d.toMonth);
-              return (
-                <li key={d.id} className="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-raised px-4 py-3 shadow-raised">
-                  <div className="min-w-0 flex-1 basis-56">
-                    <p className="flex flex-wrap items-center gap-2 text-sm font-bold">
-                      {d.label}
-                      <Badge tone="accent">{KIND_LABEL[d.kind]}</Badge>
-                      <Badge tone="muted">{CATEGORY_LABEL[d.category]}</Badge>
-                    </p>
-                    <p className="mt-1 text-xs leading-relaxed text-ink-soft">
-                      {d.fromDay && d.toDay
-                        ? <T s="من {0} إلى {1} بالأيام" a={[formatDay(d.fromDay), formatDay(d.toDay)]} />
-                        : d.fromMonth === d.toMonth ? formatMonth(d.fromMonth) : <><T s="من {0} إلى {1} ({2})" a={[formatMonth(d.fromMonth), formatMonth(d.toMonth), countNoun(months.length, MONTH)]} /></>}
-                      {d.kind === "SPREAD" && (d.fromDay && d.toDay
-                        /* بالأيّام: حصّةُ كلّ شهرٍ تختلف — تُسرد لا «بواقع» واحد */
-                        ? <> <T s=" · {0} موزّعة: {1}" a={[<Money key="0" minor={d.amountMinor} />, months.map((m) => `${formatMonth(m)} ${formatRiyalsDisplay(spreadShare(d.amountMinor, d.fromMonth, d.toMonth, m, { fromDay: d.fromDay!, toDay: d.toDay! }))}`).join(" · ")]} /></>
-                        : months.length === 1
-                          ? <> <T s=" · {0} مدفوعة، تُحسب في هذا الشهر" a={[<Money key="0" minor={d.amountMinor} />]} /></>
-                          : <> <T s=" · {0} موزّعة، بواقع {1} شهرياً" a={[<Money key="0" minor={d.amountMinor} />, <Money key="1" minor={spreadShare(d.amountMinor, d.fromMonth, d.toMonth, d.fromMonth)} />]} /></>)}
-                      {d.kind === "OFF_BOOK" && <> <T s=" · {0} شهرياً" a={[<Money key="0" minor={d.amountMinor} />]} /></>}
-                    </p>
-                  </div>
-                  {canEdit && (
-                    monthsBetween(d.fromMonth, d.toMonth).some((m) => closed.has(m))
-                      ? <span className="text-[11px] leading-relaxed text-muted"><T s="تغطّي شهراً مقفلاً، فأعد فتحه لتسحبها" /></span>
-                      : <PostAction url="/api/finance/declaration" body={{ action: "void", id: d.id }} variant="quiet" done="سُحبت الإضافة">اسحبها</PostAction>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        )}
+      <Section title="ما أضفته" icon={HandCoins} count={added.length} hint="يظهر كل ما تضيفه في قائمة الدخل ضمن أشهره وباسمه، وإذا سحبته عاد الشهر إلى ما يظهره الكشف. وما غطّى شهراً مقفلاً يُسحب بعد إعادة فتح شهره.">
+        <DataTable
+          columns={columns} rows={added} keyOf={(d) => d.id}
+          empty={<EmptyState icon={HandCoins} title="لم تضف شيئاً بعد." hint="بدون الإيجار والرواتب يبقى رقم الشهر «ربحاً قبل الإيجار»، لا «صافي الربح»." />}
+        />
       </Section>
+
+      {assignedBills.length > 0 && (
+        <Section title="فواتير مرافق نُسبت إلى شهرها" icon={Zap} count={assignedBills.length} hint="دفعات من الكشف نقلتها إلى شهر استهلاكها، فيحملها ربح ذلك الشهر لا شهر الدفع.">
+          <DataTable
+            columns={billColumns} rows={assignedBills} keyOf={(d) => d.id}
+            searchOf={(d) => `${d.label} ${formatMonth(d.fromMonth)}`} searchLabel="ابحث بالجهة أو الشهر"
+          />
+        </Section>
+      )}
     </PageShell>
   );
 }

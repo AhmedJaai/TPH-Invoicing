@@ -67,11 +67,14 @@ export function normalizeDeclaredType(sqlType: string): string {
   return t;
 }
 
+/** اسمُ عنصر المصفوفة في القاعدة داخليّ (`_int4`)، وفي drizzle اسمُه المعياريّ. */
+const ARRAY_ITEM: Readonly<Record<string, string>> = { int4: "integer", int8: "bigint", int2: "smallint", bool: "boolean" };
+
 /** نوعُ `information_schema` بالصيغة نفسها. */
 export function normalizeActualType(c: Pick<InformationSchemaColumn, "data_type" | "udt_name" | "numeric_precision" | "numeric_scale">): string {
   const t = c.data_type.toLowerCase();
   if (t === "user-defined") return c.udt_name;
-  if (t === "array") return `${c.udt_name.replace(/^_/, "")}[]`;
+  if (t === "array") { const item = c.udt_name.replace(/^_/, ""); return `${ARRAY_ITEM[item] ?? item}[]`; }
   if (t === "numeric" && c.numeric_precision !== null) return `numeric(${c.numeric_precision},${c.numeric_scale ?? 0})`;
   return t;
 }

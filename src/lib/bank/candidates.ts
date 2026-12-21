@@ -15,7 +15,7 @@
 import type { Outcome } from "./taxonomy";
 import { MAX_FEE_MINOR, MAX_FEE_RATIO, splitBankFee } from "./fees";
 import { fitToProfile, type SupplierProfile } from "./supplier-profile";
-import { DAY, INVOICE, countNoun } from "@/lib/arabic";
+import { DAY, INVOICE, countNoun, countNounGen } from "@/lib/arabic";
 import { formatRiyalsDisplay } from "@/lib/money";
 import { riyadhDayNumber } from "@/lib/riyadh-time";
 
@@ -446,7 +446,7 @@ function futureDateConflict(txDate: Date, subset: readonly OpenInvoice[]): strin
   const tx = riyadhDayNumber(txDate);
   const lead = Math.max(...subset.map((i) => riyadhDayNumber(i.invoiceDate) - tx));
   if (lead <= FUTURE_WINDOW_DAYS) return undefined;
-  return `الفاتورة مؤرّخة بعد الدفعة بـ${countNoun(lead, DAY)}، فلا تُطابَق تلقائياً. أكّدها إن كان تاريخها خطأً`;
+  return `الفاتورة مؤرّخة بعد الدفعة بـ${countNounGen(lead, DAY)}، فلا تُطابَق تلقائياً. أكّدها إن كان تاريخها خطأً`;
 }
 
 export function generateCandidates(

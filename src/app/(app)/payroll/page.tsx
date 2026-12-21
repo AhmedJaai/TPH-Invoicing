@@ -98,7 +98,7 @@ export default async function PayrollPage({ searchParams }: { searchParams: Prom
   const counts = statusCounts(sheet.rows);
   const owedCount = counts.NONE + counts.PARTIAL;
   const toPayday = daysToPayday(month, todayInRiyadh(), PAYDAY);
-  const paydayText = toPayday === null ? null : toPayday === 0 ? "يُصرف الراتب اليوم" : toPayday === 1 ? "يُصرف الراتب غداً" : `يُصرف الراتب بعد ${countNoun(toPayday, DAY)}`;
+  const paydayText = toPayday === null ? null : toPayday === 0 ? "يُصرف الراتب اليوم" : toPayday === 1 ? "يُصرف الراتب غداً" : `يُصرف الراتب بعد ${countNounGen(toPayday, DAY)}`;
 
   return (
     <PageShell
@@ -110,7 +110,7 @@ export default async function PayrollPage({ searchParams }: { searchParams: Prom
           {canEdit && latesOpen > 0 && (
             <PostAction url="/api/payroll/entry" body={{ action: "lates-waive", month }} variant="secondary" done="أُعفي الجميع"
               undo={{ body: { action: "lates-unwaive", month } }}>
-              اعفُ الجميع من تأخيرات الشهر ({latesOpen})
+              <span>{`اعفُ الجميع من تأخيرات الشهر (${latesOpen})`}</span>
             </PostAction>
           )}
           {canEdit && latesWaived > 0 && latesOpen === 0 && (
@@ -150,7 +150,7 @@ export default async function PayrollPage({ searchParams }: { searchParams: Prom
                     <p className="mt-1.5 text-[clamp(1.5rem,6vw,2.25rem)] font-bold leading-tight tracking-tight">
                       باقٍ عليك <Money minor={totals.remainingMinor} tone="warn" currency />
                     </p>
-                    <p className="mt-1 text-sm text-ink-soft">لـ{countNoun(owedCount, EMPLOYEE)}{counts.UNKNOWN > 0 && <>، و<a href="#pay-unknown" className="font-bold text-danger underline-offset-2 hover:underline">{countNoun(counts.UNKNOWN, EMPLOYEE)} مستحقهم غير معروف</a> فالمبلغ ناقص</>}.</p>
+                    <p className="mt-1 text-sm text-ink-soft">لـ{countNounGen(owedCount, EMPLOYEE)}{counts.UNKNOWN > 0 && <>، و<a href="#pay-unknown" className="font-bold text-danger underline-offset-2 hover:underline">{countNoun(counts.UNKNOWN, EMPLOYEE)} مستحقهم غير معروف</a> فالمبلغ ناقص</>}.</p>
                   </>
                 ) : counts.UNKNOWN > 0 ? (
                   <p className="mt-1.5 text-2xl font-bold leading-tight text-danger">
@@ -161,8 +161,8 @@ export default async function PayrollPage({ searchParams }: { searchParams: Prom
                     <CircleCheck className="h-7 w-7" strokeWidth={2} aria-hidden /> وصل كل موظف مستحقه
                   </p>
                 )}
-                {/* الحالُ بعددها — كلُّ واحدةٍ تنزل إلى مجموعتها */}
-                <ul className="mt-4 flex flex-wrap gap-2">
+                {/* الحالُ بعددها — كلُّ واحدةٍ تنزل إلى مجموعتها؛ وحالٌ واحدة لا تُصفّى */}
+                {PAY_STATUS_ORDER.filter((st) => counts[st] > 0).length > 1 && <ul className="mt-4 flex flex-wrap gap-2">
                   {PAY_STATUS_ORDER.filter((st) => counts[st] > 0).map((st) => (
                     <li key={st}>
                       <a href={`#pay-${st.toLowerCase()}`} className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-line bg-raised px-3 text-xs font-bold text-ink-soft transition-colors hover:border-accent-line hover:text-ink sm:min-h-9">
@@ -172,9 +172,10 @@ export default async function PayrollPage({ searchParams }: { searchParams: Prom
                       </a>
                     </li>
                   ))}
-                </ul>
+                </ul>}
               </div>
-              <dl className="grid w-full grid-cols-3 gap-3 text-xs sm:w-auto sm:min-w-80">
+              {/* قبل أوّل حوالة: المستحقُّ هو الباقي المكتوب كبيراً، و«حُوّل ٠٫٠٠» وشريطٌ فارغ لا يقولان شيئاً */}
+              {(totals.paidMinor > 0 || counts.DONE > 0) && <dl className="grid w-full grid-cols-2 gap-3 text-xs sm:w-auto sm:min-w-80">
                 <div>
                   <dt className="text-muted">المستحق</dt>
                   <dd className="mt-1 text-[15px] font-bold"><Money minor={totals.dueMinor} /></dd>
@@ -183,12 +184,8 @@ export default async function PayrollPage({ searchParams }: { searchParams: Prom
                   <dt className="text-muted">حُوّل</dt>
                   <dd className="mt-1 text-[15px] font-bold"><Money minor={totals.paidMinor} /></dd>
                 </div>
-                <div>
-                  <dt className="text-muted">الباقي</dt>
-                  <dd className="mt-1 text-[15px] font-bold"><Money minor={totals.remainingMinor} tone={totals.remainingMinor > 0 ? "warn" : "ok"} /></dd>
-                </div>
                 {totals.dueMinor > 0 && (
-                  <div className="col-span-3">
+                  <div className="col-span-2">
                     <Meter value={Math.min(totals.paidMinor, totals.dueMinor)} max={totals.dueMinor} tone={settled === sheet.rows.length ? "ok" : "accent"} label="ما حُوّل مما يستحقه الموظفون" />
                     <p className="mt-1.5 text-[11px] text-muted">
                       اكتمل <span className="nums nums-count">{settled}</span> من {countNounGen(sheet.rows.length, EMPLOYEE)}
@@ -196,7 +193,7 @@ export default async function PayrollPage({ searchParams }: { searchParams: Prom
                     </p>
                   </div>
                 )}
-              </dl>
+              </dl>}
             </div>
             {/* «٠٫٠٠ حُوّل» فوق حوالاتٍ لم توزَّع يُقرأ «لم أحوّل شيئاً» — فيُقال ما ينتظر التوزيع بجانب الرقم ويُفتح */}
             {salaryOpen.length > 0 && (
@@ -229,7 +226,7 @@ export default async function PayrollPage({ searchParams }: { searchParams: Prom
         )}
         {salaryOpen.length === 0 ? (
           start.has.bank
-            ? <EmptyState compact icon={Link2} title="كل حوالات الرواتب موزّعة." hint="حين تصل حوالة رواتب جديدة في الكشف تظهر هنا." />
+            ? <EmptyState compact icon={Link2} title="كل حوالات الرواتب موزّعة." />
             /* «كلُّها موزّعة» عن كشفٍ لم يُستورد صدقٌ على المجموعة الفارغة */
             : <EmptyState compact icon={Link2} title="لم يُستورد كشف بنك بعد." hint="منه تُقرأ حوالات الرواتب لتوزَّع على أصحابها." action={<LinkButton href="/bank#import" size="sm">استورد الكشف</LinkButton>} />
         ) : (
@@ -250,10 +247,8 @@ export default async function PayrollPage({ searchParams }: { searchParams: Prom
         )}
       </Section>
 
-      <Section title={`ما وُزّع عن ${formatMonth(month)}`} icon={Link2} count={allLinks.length} hint="كل حوالة وما نُسب منها لكل موظف بغرضه. فكّ أي جزء يعيده إلى «لم توزَّع».">
-        {allLinks.length === 0 ? (
-          <EmptyState icon={Link2} title="لم توزَّع حوالات على هذا الشهر بعد." hint="وزّعها من «لم توزَّع» أعلاه، أو اختر شهراً آخر." />
-        ) : (
+      {/* «لم يصلهم شيء» قالها أعلى الصفحة — فلا قسمَ فارغ يعيدها */}
+      {allLinks.length > 0 && <Section title={`ما وُزّع عن ${formatMonth(month)}`} icon={Link2} count={allLinks.length} hint="كل حوالة وما نُسب منها لكل موظف بغرضه. فكّ أي جزء يعيده إلى «لم توزَّع».">
           <ul className="space-y-2">
             {groups.map((g) => (
               <li key={g.txId} className="rounded-xl border border-line bg-raised shadow-raised">
@@ -273,8 +268,7 @@ export default async function PayrollPage({ searchParams }: { searchParams: Prom
               </li>
             ))}
           </ul>
-        )}
-      </Section>
+      </Section>}
     </PageShell>
   );
 }

@@ -33,6 +33,8 @@ export interface ChartPoint {
   href?: string;
   /** فترةٌ لم تكتمل — تُرسم باهتةً مخطّطة. */
   faded?: boolean;
+  /** عمودٌ من الفترة المقصودة (آخرُ أربعة أسابيع): يبقى بلونه كاملاً ويخفّ ما سواها. */
+  strong?: boolean;
   /** سطرٌ في التلميح: «جزئي · حتى 2 ديسمبر». */
   note?: string;
   /** أسطرٌ إضافيّة في التلميح، منسَّقةً نصّاً: «الهامش: 23.5٪». */
@@ -103,11 +105,16 @@ export function ColumnChart({
   const single = series.length === 1;
   const activeIdx = active ? points.findIndex((p) => p.key === active) : -1;
   /* الرقمُ المكتوب فوق عموده: المختارُ، وإلّا الأعلى — رقمٌ واحدٌ لا رقمٌ على كلّ عمود */
+  const anyStrong = single && points.some((p) => p.strong);
   const labelIdx = single
     ? activeIdx >= 0
       ? activeIdx
       : points.reduce((best, p, i) => ((p.values[0] ?? -Infinity) > (points[best].values[0] ?? -Infinity) ? i : best), 0)
     : -1;
+  /* رقمُ العمود الأعلى يعلوه: إن لامس العمودُ سقفَ المحور خرج الرقمُ من البطاقة وركب ما فوقها — فيُفسَح له */
+  const labelled = labelIdx >= 0 ? points[labelIdx].values[0] : null;
+  const headroom = compact || labelled === null || labelled === undefined ? 0
+    : Math.max(0, Math.ceil(20 - (topPct(scale, Math.max(labelled, 0)) * height) / 100));
   const every = Math.max(1, Math.ceil(n / (compact ? 8 : 12)));
   const shownLabel = (i: number) => (n - 1 - i) % every === 0 || i === activeIdx;
   const tip = hover;
@@ -134,7 +141,7 @@ export function ColumnChart({
         </div>
       )}
 
-      <div className="flex gap-2" aria-hidden>
+      <div className="flex gap-2" style={headroom > 0 ? { paddingTop: headroom } : undefined} aria-hidden>
         {!compact && (
           <div className="relative w-11 shrink-0" style={{ height }}>
             {scale.ticks.map((t) => (
@@ -164,7 +171,7 @@ export function ColumnChart({
                 const colWidth = `min(24px, ${(66 / series.length).toFixed(1)}%)`;
                 const cols = series.map((_, s) => {
                   const v = p.values[s] ?? null;
-                  const dim = single && activeIdx >= 0 && !on;
+                  const dim = anyStrong ? !p.strong : single && activeIdx >= 0 && !on;
                   return (
                     <span key={s} className="relative h-full min-w-[2px] shrink-0" style={{ width: colWidth }}>
                       {v === null ? (

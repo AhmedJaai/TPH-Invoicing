@@ -50,7 +50,7 @@ export default async function CommitmentsPage() {
       user={user}
       title="تقويم الالتزامات"
       intro={`ما ستدفعه وما سينتهي يوماً بيوم في ${COMMITMENT_MONTHS === 3 ? "الأشهر الثلاثة" : `${COMMITMENT_MONTHS} أشهر`} القادمة: دفعات المورّدين، والرواتب، والمصروفات المتكررة، وموعد الإقرار الضريبي، وانتهاء الوثائق.`}
-      actions={<LinkButton href="/settings#recurring" icon={Plus} variant="secondary">مصروف متكرر</LinkButton>}
+      actions={<LinkButton href="/money/recurring#registered" icon={Plus} variant="secondary">مصروف متكرر</LinkButton>}
     >
       {nothing ? (
         <EmptyState
@@ -59,7 +59,7 @@ export default async function CommitmentsPage() {
           hint="يُبنى التقويم من خمسة مصادر: دفعات المورّدين، والرواتب من المسيّر، والمصروفات المتكررة المسجّلة بأيامها، والإقرار الضريبي، والوثائق التي لها تاريخ انتهاء. سجّل الإيجار والاشتراكات كمصروفات متكررة، وأضف وثائق المقهى."
           action={
             <>
-              <LinkButton href="/settings#recurring" variant="primary" icon={Plus}>سجّل مصروفاً متكرراً</LinkButton>
+              <LinkButton href="/money/recurring#registered" variant="primary" icon={Plus}>سجّل مصروفاً متكرراً</LinkButton>
               {canDocs && <LinkButton href="/settings/obligations" variant="secondary" icon={FileBadge}>أضف وثيقة</LinkButton>}
             </>
           }
@@ -92,8 +92,8 @@ export default async function CommitmentsPage() {
                       </p>
                       {(d.totalMinor > 0 || d.hasUnknown) && (
                         <p className="text-sm font-bold">
-                          {d.totalMinor > 0 && <Money minor={d.totalMinor} />}
-                          {d.hasUnknown && <span className="ms-2 text-[11px] font-medium text-warn">{d.totalMinor > 0 ? "+ بنود مبالغها غير معروفة" : "مبلغ غير معروف"}</span>}
+                          {d.totalMinor > 0 && d.items.length > 1 && <Money minor={d.totalMinor} />}
+                          {d.hasUnknown && d.items.length > 1 && <span className="ms-2 text-[11px] font-medium text-warn">{d.totalMinor > 0 ? "+ بنود مبالغها غير معروفة" : "مبلغ غير معروف"}</span>}
                         </p>
                       )}
                     </div>
@@ -113,7 +113,7 @@ export default async function CommitmentsPage() {
               title="بلا يوم محدد"
               icon={Repeat}
               hint="مصروفات متكررة تقع في هذا الشهر بلا تاريخ استحقاق أول، والنظام لن يخترع لها يوماً. أضف تاريخها من الإعدادات لتظهر في التقويم."
-              action={<LinkButton href="/settings#recurring" variant="secondary" size="sm">حدّد يومها</LinkButton>}
+              action={<LinkButton href="/money/recurring#registered" variant="secondary" size="sm">حدّد يومها</LinkButton>}
             >
               <ul className="space-y-2">
                 {c.undated.map((u) => (
@@ -137,7 +137,7 @@ export default async function CommitmentsPage() {
           )}
 
           <p className="mt-8 text-xs leading-relaxed text-muted">
-            <T s="لا يشمل التقويم المبالغ الداخلة، ولا المصروفات غير المسجّلة كمتكررة. لمقارنة هذه الالتزامات بالرصيد افتح {0}." a={[<Link key="0" href="/cash" className="font-bold text-accent hover:underline">السيولة القادمة</Link>]} /></p>
+            <T s="لا يشمل التقويم المبالغ الداخلة، ولا المصروفات غير المسجّلة كمتكررة. لمقارنة هذه الالتزامات بالرصيد افتح {0}." a={[<Link key="0" href="/cash" className="font-bold text-accent hover:underline">النقد القادم</Link>]} /></p>
         </>
       )}
     </PageShell>

@@ -2,11 +2,11 @@
 
 الحَكَم هو `src/db/schema.ts` ومجلّد `drizzle/sql/`. **اقرأ هذا** قبل أن تكتب هجرة.
 
-## الجداول — ١١٣
+## الجداول — ١١٤
 
 `users` `accounts` `sessions` `verification_tokens` · `documents` `invoices` `invoice_lines` `issues`
 `suppliers` `supplier_aliases` `supplier_products` `supplier_item_aliases` `supplier_merges` · `payments` `payment_allocations` `payment_hold_overrides`
-`bank_imports` `bank_transactions` `bank_held_rows` `bank_rules` · `statements` `statement_lines` · `month_closes` `month_seals` · `job_state` `daily_figures` `daily_checks` `push_subscriptions`
+`bank_imports` `bank_transactions` `bank_held_rows` `bank_rules` · `statements` `statement_lines` · `month_closes` `month_seals` · `experiments` · `job_state` `daily_figures` `daily_checks` `push_subscriptions`
 `products` `recurring_expenses` · `sales` `sale_lines` `sales_sources` `pos_products`
 `audit_logs` `rate_limits` `ai_usage` `expenses` `budget_lines` · `obligations` `app_settings`
 `counterparties` `counterparty_evidence` · `branches` `bank_accounts` `reconciliation_periods`
@@ -174,6 +174,7 @@
 | `096_declaration_month_lock.sql` | مؤثِّرُ `finance_declarations`: «ما لا يظهر في الكشف» لا يُضاف ولا يُسحب على شهرٍ مقفل في مدّته — كما ٠٢٨ للفاتورة والمصروف |
 | `124_declaration_paid_month_lock.sql` | وشهرُ دفع الحركة الموزَّعة كذلك: مرفقٌ يُنسب إلى ما قبل دفعه يغيّر ربحَ شهر الدفع — استبدالُ دالّةِ ٠٩٦ |
 | `125_receipt_lock_allows_supplier_merge.sql` | قفلُ الجرد يسمح بتغيير مورّد الاستلام وحده (دمجُ المورّد وتراجعُه)، ويبقى ما سواه مرفوضاً — استبدالُ دالّةِ ٠٤١ |
+| `126_experiments.sql` | `experiments` — ما جرّبه صاحبُ المقهى (يومُ البدء والساعاتُ وأيّامُ الأسبوع) ليُقاس أثرُه على المبيعات في «النموّ»؛ يُسحب ولا يُحذف — لا يمسّ مالاً، إضافةٌ خالصة |
 
 والمشغّل لا يعيد هجرةً مطبَّقة تغيّر ملفّها إلّا بـ`--reapply <الاسم>`، وبقفلٍ استشاريّ ضدّ تشغيلين.
 

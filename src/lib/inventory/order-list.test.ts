@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  buildOrderList, buildOrderMessage, lastPurchaseFromLine, lineCost, proposeQuantity, supplierTotals,
+  buildOrderList, buildOrderMessage, lastPurchaseFromLine, lineCost, proposeQuantity, purchaseRhythm, supplierTotals,
   type LastInvoiceLine, type LastPurchase, type OrderCandidate,
 } from "./order-list";
 
@@ -146,5 +146,29 @@ describe("رسالة الطلب", () => {
   });
   it("بلا اسم مورّد تبقى مهذّبة", () => {
     expect(buildOrderMessage(null, []).startsWith("السلام عليكم،")).toBe(true);
+  });
+});
+
+describe("دورةُ الشراء — الكمّيّةُ على عادة الصنف لا على أسبوعين للكلّ", () => {
+  it("وسيطُ الفواصل، ولا دورةَ دون ثلاث مرّات، والحدّان يُحترمان", () => {
+    expect(purchaseRhythm(["2026-12-01", "2026-12-07", "2026-12-13"])).toBe(6);
+    expect(purchaseRhythm(["2026-12-13", "2026-12-01", "2026-12-07", "2026-12-07"])).toBe(6);
+    // عطلةٌ واحدة (٢٦ يوماً) لا تجرّ الوسيط
+    expect(purchaseRhythm(["2026-11-01", "2026-11-07", "2026-12-03", "2026-12-09"])).toBe(6);
+    expect(purchaseRhythm(["2026-12-01", "2026-12-07"])).toBeNull();
+    expect(purchaseRhythm([])).toBeNull();
+    expect(purchaseRhythm(["2026-12-01", "2026-12-02", "2026-12-03"])).toBe(3);
+    expect(purchaseRhythm(["2026-01-01", "2026-04-01", "2026-07-01"])).toBe(30);
+  });
+
+  it("حليبٌ يُشترى كلَّ ستّة أيّام يُطلب له ما يكفيها، وما لا دورةَ له أسبوعان", () => {
+    const milk = { productId: "m", name: "حليب", baseUnit: "ML" as const, cover: { onShelfMilli: 10_060_000, dailyUseMilli: 3_850_000, daysLeft: 2 } };
+    const last = (rhythmDays: number | null): LastPurchase => ({
+      supplierId: "s", supplierName: "مورّد", supplierSlug: "s", phoneE164: null, description: "حليب", day: "2026-12-17",
+      packMilli: 1_500_000, packPriceMinor: 910, rhythmDays,
+    });
+    const line = (r: number | null) => buildOrderList([milk], new Map([["m", last(r)]]))[0].lines[0];
+    expect(line(6)).toMatchObject({ packs: 14, coverDays: 6, rhythm: true });
+    expect(line(null)).toMatchObject({ packs: 35, coverDays: 14, rhythm: false });
   });
 });

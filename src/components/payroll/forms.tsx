@@ -8,7 +8,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { whatsappLink } from "@/lib/whatsapp";
-import { Calculator, Copy, Link2, MessageCircle, Plus, X } from "lucide-react";
+import { Calculator, Copy, Link2, MessageCircle, Pencil, Plus, X } from "lucide-react";
 import { postJson } from "@/lib/http-client";
 import { formatRiyals, formatRiyalsDisplay, parseRiyals } from "@/lib/money";
 import { countNoun, DAY, EMPLOYEE } from "@/lib/arabic";
@@ -173,8 +173,31 @@ const weekKey = (w: WeekDraft) => JSON.stringify(Object.entries(w).filter(([, v]
 export function ShiftSchedule({ rows }: { rows: readonly ShiftRow[] }) {
   return (
     <ul className="divide-y divide-line rounded-xl border border-line bg-raised shadow-raised">
-      {/* المفتاحُ بما حُفظ: تغييرٌ بتاريخٍ قادم يُعيد السطرَ إلى دوام اليوم ويُظهر القادمَ تحته */}
-      {rows.map((r) => <ShiftLine key={`${r.id}:${JSON.stringify([r.shiftStart, r.shiftEnd, r.lateGraceMinutes, r.daysOff, r.week, r.upcoming])}`} row={r} />)}
+      {rows.map((r) => {
+        const length = r.shiftStart && r.shiftEnd ? shiftLength(r.shiftStart, r.shiftEnd) : null;
+        const off = WEEKDAY_LABEL.filter((_, i) => r.daysOff.includes(String(i)));
+        return (
+          <li key={r.id}>
+            {/* واحدٌ يُحرَّر في الوقت الواحد (`name` يغلق جارَه): كانت تسعةُ نماذج مفتوحةٍ معاً تطيل الصفحة أربعَ شاشات */}
+            <details name="shift" className="group">
+              <summary className="flex min-h-12 cursor-pointer list-none flex-wrap items-center gap-x-4 gap-y-0.5 px-4 py-2.5 hover:bg-hover">
+                <span className="min-w-0 flex-1 basis-40 text-sm font-bold">{r.name}</span>
+                <span className="text-xs text-ink-soft">
+                  {length !== null
+                    ? <><span className="nums">{shiftRange(r.shiftStart, length)}</span>{r.week.length > 0 && " · وأيام بوقت مخصّص"}{off.length > 0 && ` · راحته ${off.join(" و")}`}{r.kind === "MONTHLY" && ` · سماح ${r.lateGraceMinutes} د`}</>
+                    : r.kind === "PART_TIME" ? <span className="text-muted">جزئي، بالساعة</span> : <span className="font-bold text-warn">بلا وقت دوام</span>}
+                </span>
+                {r.upcoming && <span className="text-[11px] font-bold text-accent">يتغيّر من {formatDay(r.upcoming.fromDay)}</span>}
+                <span className="inline-flex items-center gap-1 text-xs font-bold text-accent"><Pencil className="h-3.5 w-3.5" aria-hidden /><span className="group-open:hidden">عدّل</span><span className="hidden group-open:inline">اطوِ</span></span>
+              </summary>
+              <div className="border-t border-line-soft bg-sunken/30">
+                {/* المفتاحُ بما حُفظ: تغييرٌ بتاريخٍ قادم يُعيد السطرَ إلى دوام اليوم ويُظهر القادمَ تحته */}
+                <ShiftLine key={JSON.stringify([r.shiftStart, r.shiftEnd, r.lateGraceMinutes, r.daysOff, r.week, r.upcoming])} row={r} />
+              </div>
+            </details>
+          </li>
+        );
+      })}
     </ul>
   );
 }
@@ -209,7 +232,7 @@ function ShiftLine({ row }: { row: ShiftRow }) {
   const setDay = (i: number, patch: Partial<{ start: string; end: string }>) => setWeek((w) => ({ ...w, [i]: { ...(w[i] ?? { start: "", end: "" }), ...patch } }));
   const toggle = (d: number) => setDaysOff((x) => (x.includes(String(d)) ? x.replace(String(d), "") : [...x, String(d)].sort().join("")));
   return (
-    <li className="px-4 py-3">
+    <div className="px-4 py-3">
       <form className="grid grid-cols-2 items-end gap-3 sm:grid-cols-[8.5rem_8.5rem_5.5rem_9.5rem_auto] xl:grid-cols-[minmax(0,1fr)_8.5rem_8.5rem_5.5rem_9.5rem_auto]" onSubmit={(e) => {
         e.preventDefault();
         if (!valid) return;
@@ -322,7 +345,7 @@ function ShiftLine({ row }: { row: ShiftRow }) {
       {start && end && minutes === null && <p className="mt-1.5 text-[11px] font-bold text-danger">النهاية بين ساعة و16 ساعة بعد البداية.</p>}
       {Boolean(start) !== Boolean(end) && <p className="mt-1.5 text-[11px] font-bold text-warn">اكتب البداية والنهاية معاً.</p>}
       <ErrorLine error={error} />
-    </li>
+    </div>
   );
 }
 

@@ -19,7 +19,7 @@ import { detectAnomalies } from "./bank/lifecycle";
 import { pendingDecision } from "./bank/pending";
 import { needsContractSql } from "./supplier-policy-rules";
 import { loadOverdueBalances } from "@/services/supplier-balance.service";
-import { loadUnfiledPastQuarters } from "@/services/vat-return.service";
+import { loadTaxPaymentEvidence, loadUnfiledPastQuarters } from "@/services/vat-return.service";
 import { DAY, TIME, countNoun, countNounGen } from "./arabic";
 import { invoiceHref } from "./invoice-profile";
 import { loadMissingStatementSuppliers, loadUnbackedPayments } from "@/services/supplier-followups.service";
@@ -38,7 +38,7 @@ const PRICE_RISE_RECENT_DAYS = 120;
 import { loadPriceLines } from "@/services/price-watch.service";
 import { loadLineReview, type QtySuspectRow } from "@/services/line-review.service";
 import { todayInRiyadh } from "./riyadh-time";
-import { SETTLEMENT_TAIL_DAYS, filingDeadline, periodBounds, periodKey, quarterLabel, quarterOfMonth } from "./vat-return";
+import { SETTLEMENT_TAIL_DAYS, filingDeadline, periodKey, quarterLabel, quarterOfMonth } from "./vat-return";
 
 interface Row {
   [key: string]: unknown;
@@ -801,21 +801,10 @@ async function vatReturnsDue(): Promise<NonNullable<AttentionFacts["vatReturnsDu
   const due = await loadUnfiledPastQuarters();
   return Promise.all(due.map(async (q) => {
     const deadline = filingDeadline(q);
-    /*
-      سدادٌ للهيئة بين نهاية الربع وموعده (وأسبوعين بعده) دليلُ تقديمٍ لم يُسجَّل — لا «فات الموعد».
-      الربعُ الثاني ٢٠٢٦ سُدِّد ١٤٬٢٠٩٫٣٢ يوم موعده (٣١ يوليو) وبقي البندُ يقول «فات منذ ١٤٣ يوماً».
-    */
-    const { rows: [paid] } = await db.execute<{ day: string; amount_minor: number }>(sql`
-      select to_char(bt.value_date at time zone 'Asia/Riyadh', 'YYYY-MM-DD') as day, bt.amount_minor
-        from bank_transactions bt
-       where bt.direction = 'DEBIT'
-         and (bt.description ilike '%Zakat, Tax and Customs%' or bt.description ilike '%ZATCA%' or bt.description like '%هيئ_ الزكا_%')
-         and (bt.value_date at time zone 'Asia/Riyadh')::date >= ${periodBounds(q).until}::date
-         and (bt.value_date at time zone 'Asia/Riyadh')::date <= ${addDays(deadline, 14)}::date
-       order by bt.value_date limit 1`);
+    const paid = await loadTaxPaymentEvidence(q);
     return {
       periodKey: periodKey(q), label: quarterLabel(q), deadline, daysLeft: -daysSinceRiyadh(deadline),
-      paid: paid ? { day: paid.day, amountMinor: Number(paid.amount_minor) } : null,
+      paid,
     };
   }));
 }

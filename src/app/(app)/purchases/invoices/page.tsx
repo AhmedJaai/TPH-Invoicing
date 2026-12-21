@@ -2,7 +2,7 @@ import Link from "next/link";
 import { isUntaxedInvoice, UNTAXED_HINT, UNTAXED_LABEL } from "@/lib/invoice-tax-display";
 import { redirect } from "next/navigation";
 import { and, asc, desc, eq, or, sql, type SQL } from "drizzle-orm";
-import { ArrowLeft, ArrowRight, CircleCheck, FileText, Receipt, Scale, Search, Upload, Wallet, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, CircleCheck, FileText, Receipt, Scale, Search, Upload, Wallet, X } from "lucide-react";
 import { db } from "@/db";
 import { documents, invoices, suppliers } from "@/db/schema";
 import { evaluateInvoice, missingPillars } from "@/lib/invoice-findings";
@@ -441,12 +441,15 @@ export default async function InvoicesPage({
                       return <span title={UNTAXED_HINT}><Badge tone="muted">{UNTAXED_LABEL}</Badge></span>;
                     }
                     const badge = (
-                      <Badge tone={r.taxStatus === "VALID" ? "ok" : r.taxStatus === "INVALID" ? "danger" : "muted"} dot>
+                      <Badge tone={r.taxStatus === "INVALID" ? "danger" : "muted"} dot>
                         {TAX_LABEL[r.taxStatus as keyof typeof TAX_LABEL] ?? r.taxStatus}
                       </Badge>
                     );
-                    if (r.taxStatus === "VALID" && Number(r.lineCount) > 0) return badge;
-                    const gaps = r.taxStatus === "VALID" ? [] : missingPillars(evaluateInvoice(
+                    /* السليمُ يهمس والناقصُ يُرى: كانت شارةٌ خضراء في كلّ صفّ فتضيع بينها الحمراء */
+                    if (r.taxStatus === "VALID") {
+                      return <span className="inline-flex items-center gap-1 align-middle text-xs text-muted" title={TAX_LABEL.VALID}><Check className="h-3.5 w-3.5 text-ok" strokeWidth={2.25} aria-hidden />مكتملة</span>;
+                    }
+                    const gaps = missingPillars(evaluateInvoice(
                       { kind: r.kind, invoiceNumber: r.number, sellerVat: r.sellerVat, buyerVat: r.buyerVat,
                         subtotalMinor: r.subtotalMinor, vatMinor: r.vatMinor, totalMinor: r.total, discountMinor: r.discountMinor, chargesMinor: r.chargesMinor },
                       r.issuesInvoices === null ? null : { issuesInvoices: r.issuesInvoices, contractOnFile: r.contractOnFile ?? false },
@@ -481,7 +484,7 @@ export default async function InvoicesPage({
                   numeric: true,
                   cell: (r: Row) => {
                     const rem = r.total - Number(r.allocated);
-                    if (rem <= SETTLED_TOLERANCE_MINOR) return <Badge tone="ok" dot>مسدّدة</Badge>;
+                    if (rem <= SETTLED_TOLERANCE_MINOR) return <span className="inline-flex items-center gap-1 align-middle text-xs text-muted"><Check className="h-3.5 w-3.5 text-ok" strokeWidth={2.25} aria-hidden />مسدّدة</span>;
                     return (
                       <span className="inline-flex flex-col items-end">
                         <span className="font-bold"><Money minor={rem} tone="warn" /></span>

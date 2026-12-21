@@ -142,12 +142,11 @@ async function act(body: Record<string, unknown>, failTitle: string): Promise<bo
  * مبيعاتُ النقد التي لم تُودَع لشهر — تُكتب شاملةَ الضريبة، والخادمُ يحوّلها هللاتٍ ويحسب.
  * الفارغُ «لم يُكتب» لا صفر.
  */
-export function VatCashField({ month, label, initial, locked, foodicsCash }: {
+export function VatCashField({ month, label, initial, foodicsCash }: {
   month: string;
   label: string;
   /** ما كُتب من قبل بالريال نصّاً — فارغٌ لم يُكتب. */
   initial: string;
-  locked?: string;
   /**
    * نقدُ فودكس للشهر بالريال نصّاً — يُعرض حين قال المالك إنّ النقد عنده لم يُودَع، فيُكتب في
    * الخانة بضغطةٍ ويحفظه هو. فودكس لا يكتب في الإقرار: الاقتراحُ يملأ الحقل، والحفظُ بيده.
@@ -168,12 +167,9 @@ export function VatCashField({ month, label, initial, locked, foodicsCash }: {
           inputMode="decimal"
           dir="ltr"
           placeholder="لم يُدخَل"
-          disabled={Boolean(locked)}
-          title={locked}
           className={FIELD}
         />
-        {locked && <span className="mt-1 block text-[11px] leading-relaxed text-muted">{locked}</span>}
-        {!locked && foodicsCash && value.trim() !== foodicsCash && (
+        {foodicsCash && value.trim() !== foodicsCash && (
           <button type="button" onClick={() => setValue(foodicsCash)} className="mt-1 block text-start text-[11px] font-bold text-accent hover:underline">
             اكتب نقد فودكس لهذا الشهر: {formatRiyalsDisplay(parseRiyals(foodicsCash) ?? 0)}
           </button>
@@ -181,8 +177,8 @@ export function VatCashField({ month, label, initial, locked, foodicsCash }: {
       </label>
       <ActionButton
         size="sm"
-        disabled={!dirty || Boolean(locked)}
-        reason={locked ?? "لم يتغيّر المبلغ"}
+        disabled={!dirty}
+        reason="لم يتغيّر المبلغ"
         onAction={async () => {
           const ok = await act({ action: "cash", month, amount: value.trim() || null }, "تعذّر حفظ مبلغ النقد");
           if (ok) start(() => { router.refresh(); });

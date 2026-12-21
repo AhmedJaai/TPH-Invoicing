@@ -25,6 +25,7 @@ import { loadSoldForReport } from "./inventory.service";
 import { loadRates, loadRevenue, type MonthRevenue } from "./profit.service";
 import { loadRecipeVersions } from "./recipe.service";
 import type { Conn } from "./types";
+import { untilCommit } from "@/lib/until-commit";
 
 export const ORDER_TYPE_LABEL: Record<number, string> = { 1: "محلّيّ", 2: "سفريّ", 3: "توصيل", 4: "من السيّارة" };
 
@@ -71,6 +72,12 @@ export interface SalesAnalysis {
 }
 
 export async function loadSalesAnalysis(month: string, conn: Conn = db): Promise<SalesAnalysis> {
+  return conn === db ? analysisUntilCommit(month) : readSalesAnalysis(month, conn);
+}
+
+const analysisUntilCommit = untilCommit((month) => readSalesAnalysis(month, db), { maxAgeMs: 60_000 });
+
+async function readSalesAnalysis(month: string, conn: Conn): Promise<SalesAnalysis> {
   const from = `${month}-01`;
   const to = monthEndDay(month);
   const prev = previousMonth(month);

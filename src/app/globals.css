@@ -381,6 +381,39 @@ body {
 }
 
 /*
+ * اسمٌ لاتينيّ في صفٍّ عربيّ يُقرأ من يساره ولا ينتقل إلى يسار الصفّ: `dir="auto"` يقلب `start` فيطير
+ * «Cup and half» إلى الطرف الآخر من عموده. فالاتّجاهُ للحروف، والمحاذاةُ للأب.
+ */
+:where([dir="auto"]:not(input, textarea)) {
+  text-align: -webkit-match-parent; /* كروم وسفاري لا يعرفانها إلّا بالبادئة */
+  text-align: match-parent;
+}
+
+/* والحقلُ الفارغ لا حروفَ فيه، فنصُّه المؤقّت باتّجاه الصفحة لا باليسار */
+:where(input, textarea)[dir="auto"]:placeholder-shown {
+  direction: rtl;
+}
+html[dir="ltr"] :where(input, textarea)[dir="auto"]:placeholder-shown {
+  direction: ltr;
+}
+
+/*
+ * القائمةُ المنسدلة بسهمٍ واحد في التطبيق كلّه — سهمُ المتصفّح يلتصق بالحافّة ويختلف بين الأجهزة.
+ * وما رسم سهمَه بنفسه (`appearance-none`) يُترك.
+ */
+select:not(.appearance-none, [multiple], [size]) {
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23857f6e' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-size: 1rem;
+  background-position: left 0.6rem center;
+  padding-inline-end: 2.1rem;
+}
+html[dir="ltr"] select:not(.appearance-none, [multiple], [size]) {
+  background-position: right 0.6rem center;
+}
+
+/*
  * ── الأرقام ──
  *
  * خطّ ثمانية سانس لا يحمل الأرقام الجدوليّة أصلاً — «11» بعرض ‎9.08px‎
@@ -426,6 +459,10 @@ body {
 .nums-col {
   direction: ltr;
   text-align: right;
+  unicode-bidi: plaintext;
+}
+/* وسطرٌ داخل الخليّة فقرةٌ وحده: كان «1.09 كيلو» في سطره يُقلب عن «17 كيلو» في الخليّة بجانبه */
+.nums-col .block {
   unicode-bidi: plaintext;
 }
 
@@ -639,6 +676,33 @@ html[data-amounts="hidden"] .icon-hidden { display: block; }
 .card-rows [data-row-link] {
   z-index: 1;
 }
+
+/* بطاقاتُ الجدول على الجوّال: ما بعد العاشرة مطويٌّ حتى يُطلب أو يُبحث (`MoreCards` في `ui-client`). */
+[data-filter-root]:not([data-expanded], [data-searching]) > ul > li[data-more] { display: none; }
+[data-filter-root]:is([data-expanded], [data-searching]) [data-more-cards] { display: none; }
+
+/*
+ * علامةُ الطيّ واحدةٌ في التطبيق كلّه: زاويةٌ تنظر إلى الداخل وتنزل حين يُفتح. كان بعضُ المطويّات بمثلّث
+ * المتصفّح الأسود وبعضُها بزاوية النظام. وما يرسم علامتَه بيده (`list-none` أو `flex`) يُستثنى.
+ */
+summary:not(.flex, .inline-flex, .list-none) { list-style: none; }
+summary:not(.flex, .inline-flex, .list-none)::-webkit-details-marker { display: none; }
+summary:not(.flex, .inline-flex, .list-none)::before {
+  content: "";
+  display: inline-block;
+  width: 0.4rem;
+  height: 0.4rem;
+  margin-inline: 0.15rem 0.55rem;
+  border-inline-end: 2px solid currentColor;
+  border-block-end: 2px solid currentColor;
+  opacity: 0.6;
+  transform: translateY(-0.12em) rotate(45deg);
+  transition: transform 150ms ease-out;
+}
+[dir="ltr"] summary:not(.flex, .inline-flex, .list-none)::before { transform: translateY(-0.12em) rotate(-45deg); }
+details[open] > summary:not(.flex, .inline-flex, .list-none)::before { transform: translateY(-0.2em) rotate(-45deg); }
+[dir="ltr"] details[open] > summary:not(.flex, .inline-flex, .list-none)::before { transform: translateY(-0.2em) rotate(45deg); }
+@media (prefers-reduced-motion: reduce) { summary::before { transition: none; } }
 
 /*
  * ── ما يطفو: يدخل ويخرج بحركة ──

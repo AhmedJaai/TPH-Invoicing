@@ -5,12 +5,12 @@ const NOW = "2026-10";
 
 describe("سؤال بالكلمات", () => {
   it("«كم دفعت للمراعي في سبتمبر؟»", () => {
-    expect(parseQuestion("كم دفعت للمراعي في سبتمبر؟", NOW)).toEqual({ kind: "PAID", month: "2026-09", supplierText: "المراعي" });
+    expect(parseQuestion("كم دفعت للمراعي في سبتمبر؟", NOW)).toEqual({ kind: "PAID", month: "2026-09", nameText: "المراعي" });
   });
 
   it("الشراء والمستحقّ بكلماتهما", () => {
-    expect(parseQuestion("كم اشتريت من بيكوف هذا الشهر", NOW)).toEqual({ kind: "BOUGHT", month: "2026-10", supplierText: "بيكوف" });
-    expect(parseQuestion("كم عليّ للمراعي", NOW)).toEqual({ kind: "OWED", month: null, supplierText: "المراعي" });
+    expect(parseQuestion("كم اشتريت من بيكوف هذا الشهر", NOW)).toEqual({ kind: "BOUGHT", month: "2026-10", nameText: "بيكوف" });
+    expect(parseQuestion("كم عليّ للمراعي", NOW)).toEqual({ kind: "OWED", month: null, nameText: "المراعي" });
   });
 
   it("شهر بلا سنة هو آخر مرّة مرّ، وبسنته كما كتب", () => {
@@ -21,8 +21,33 @@ describe("سؤال بالكلمات", () => {
   });
 
   it("حرف الجرّ لا ينزع من اسم يبدأ به", () => {
-    expect(parseQuestion("كم دفعت لبيكوف", NOW)?.supplierText).toBe("لبيكوف");
-    expect(parseQuestion("كم دفعت للكوب الذهبي", NOW)?.supplierText).toBe("الكوب الذهبي");
+    expect(parseQuestion("كم دفعت لبيكوف", NOW)?.nameText).toBe("لبيكوف");
+    expect(parseQuestion("كم دفعت للكوب الذهبي", NOW)?.nameText).toBe("الكوب الذهبي");
+  });
+
+  it("«كم بعت click ph في نوفمبر؟» — الصنفُ باسمه، وبلا اسمٍ المقهى كلُّه", () => {
+    expect(parseQuestion("كم بعت click ph في سبتمبر؟", NOW)).toEqual({ kind: "SOLD", month: "2026-09", nameText: "click ph" });
+    expect(parseQuestion("كم كوب Matcha بعنا هذا الشهر", NOW)).toEqual({ kind: "SOLD", month: "2026-10", nameText: "Matcha" });
+    expect(parseQuestion("كم بعت في سبتمبر", NOW)).toEqual({ kind: "SOLD", month: "2026-09", nameText: "" });
+    expect(parseQuestion("كم مبيعات الشهر الماضي", NOW)).toEqual({ kind: "SOLD", month: "2026-09", nameText: "" });
+    expect(parseQuestion("كم بعت", NOW)).toBeNull();
+  });
+
+  it("الأيّامُ بأسمائها: أمس وأوّلُ أمس واليوم واسمُ اليوم والأسبوع — لا تُقرأ اسمَ صنف", () => {
+    /* الثلاثاء */
+    const today = "2026-12-22";
+    const days = (q: string) => { const r = parseQuestion(q, "2026-12", today); return r && [r.nameText, r.days?.from, r.days?.to]; };
+    expect(days("كم بعت يوم الخميس الماضي")).toEqual(["", "2026-12-17", "2026-12-17"]);
+    expect(days("كم بعت الثلاثاء")).toEqual(["", "2026-12-15", "2026-12-15"]);
+    expect(days("كم بعت Matcha أمس؟")).toEqual(["Matcha", "2026-12-21", "2026-12-21"]);
+    expect(days("كم بعنا أول أمس")).toEqual(["", "2026-12-20", "2026-12-20"]);
+    expect(days("كم بعت اليوم")).toEqual(["", today, today]);
+    expect(days("كم مبيعات هذا الأسبوع")).toEqual(["", "2026-12-20", today]);
+    expect(days("كم بعت click ph الأسبوع الماضي")).toEqual(["click ph", "2026-12-13", "2026-12-19"]);
+    expect(parseQuestion("كم بعت أمس", "2026-12", today)?.days?.label).toBe("أمس، الاثنين 21");
+    /* الشهرُ يغلب، والمورّدون لا تُقرأ لهم أيّام */
+    expect(days("كم بعت في نوفمبر")).toEqual(["", undefined, undefined]);
+    expect(parseQuestion("كم دفعت للمراعي أمس", "2026-12", today)?.days).toBeUndefined();
   });
 
   it("ما ليس سؤالاً يمضي بحثاً كما كان", () => {

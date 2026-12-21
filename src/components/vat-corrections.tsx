@@ -3,7 +3,7 @@ import { Money } from "./money";
 import { Badge, Callout, Card, DataTable, Section, type Column } from "./ui";
 import { CorrectionConfirm, CorrectionRecordForm, CorrectionVoid } from "./vat-correction-actions";
 import { formatDay, formatMonth } from "@/lib/riyadh-time";
-import { formatRiyals, formatRiyalsDisplay } from "@/lib/money";
+import { formatRiyals, formatRiyalsDisplay, formatSignedRiyalsDisplay } from "@/lib/money";
 import { countNoun, TRANSACTION } from "@/lib/arabic";
 import { payableEffect } from "@/lib/vat-correction";
 import { parseVatPeriod, quarterLabel } from "@/lib/vat-return";
@@ -133,7 +133,7 @@ export async function VatCorrectionsSection({ quarter }: { quarter: VatQuarter }
         ))}
 
         {p.outputDrifts.map((d) => (
-          <Callout key={`out:${d.source}`} tone="info" icon={Scale} title={`تغيّرت ضريبة مخرجات ${labelOf(d.source)} منذ تقديمه: ${d.residualMinor > 0 ? "+" : "−"}${riyals(d.residualMinor)}`}>
+          <Callout key={`out:${d.source}`} tone="info" icon={Scale} title={`تغيّرت ضريبة مخرجات ${labelOf(d.source)} منذ تقديمه: ${formatSignedRiyalsDisplay(d.residualMinor, { plus: true })}`}>
             تغيّر ما دخل البنك من مبيعات تلك الفترة أو تصنيفه بعد التقديم. لا يُقترح تصحيحه من نفسه، فسببه يحكم فيه المحاسب. إن أقرّه فسجّله من «سجّل تصحيحاً آخر».
           </Callout>
         ))}

@@ -74,11 +74,10 @@ export default async function TasksPage({ searchParams }: { searchParams: Promis
       width="page"
       title="المهام"
       intro="الضغط على الدائرة يُنجز المهمّة، ويمكنك التراجع من الإشعار."
-      actions={canEdit ? <TaskForm /> : undefined}
     >
       <Callout tone={answer.tone} icon={answer.icon} title={answer.title}>{answer.body}</Callout>
 
-      {canEdit && <div className="mt-4"><TaskQuickAdd /></div>}
+      {canEdit && <div className="mt-4"><TaskQuickAdd /><div className="mt-1 flex justify-end"><TaskForm detailed /></div></div>}
 
       {hasOthers && (
         <div className="mt-5">

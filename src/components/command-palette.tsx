@@ -16,6 +16,8 @@ import { NavGlyph } from "./icons";
 import { PALETTE_EVENT, openCommandPalette, openShortcuts } from "@/lib/ui-events";
 import { movePaletteCursor, type PaletteKey } from "@/lib/palette-keys";
 import { parseQuestion } from "@/lib/ask";
+import { formatUnits } from "@/lib/finance/format";
+import { currentBusinessDay } from "@/lib/pulse";
 import { currentMonthRiyadh } from "@/lib/riyadh-time";
 import { followSystemTheme, toggleAmounts, toggleTheme } from "./view-controls";
 import { shortcutKey } from "@/lib/shortcut-keys";
@@ -58,11 +60,19 @@ const HIT_ICON: Record<SearchHit["kind"], LucideIcon> = {
   document: FileText,
 };
 
+/** أمثلةٌ تُضغط — السؤالُ بالكلمات كان يعمل ولا شيءَ في الشاشة يدلّ عليه. والناقصُ منها يُكمَل بالاسم. */
+const ASK_EXAMPLES = [
+  { label: "كم بعت أمس؟", text: "كم بعت أمس؟" },
+  { label: "كم بعت هذا الأسبوع؟", text: "كم بعت هذا الأسبوع؟" },
+  { label: "كم بعت من صنف…", text: "كم بعت من " },
+  { label: "كم دفعت لمورّد…", text: "كم دفعت " },
+];
+
 /** جوابُ السؤال بالكلمات كما يردّه `/api/ask` — يُقرأ بفحصٍ لا بتحويل نوع. */
 type PaletteAnswer =
-  | { state: "ANSWER"; label: string; amountMinor: number; basis: string; href: string }
+  | { state: "ANSWER"; label: string; amountMinor: number; basis: string; href: string; quantityMilli: number | null }
   | { state: "AMBIGUOUS"; names: string[] }
-  | { state: "UNKNOWN_SUPPLIER"; text: string }
+  | { state: "UNKNOWN_SUPPLIER" | "UNKNOWN_ITEM" | "NO_SALES"; text: string }
   | { state: "FAILED"; error: string }
   | { state: "NONE" };
 
@@ -70,12 +80,13 @@ function readAnswer(v: unknown): PaletteAnswer {
   if (typeof v !== "object" || v === null || !("state" in v)) return { state: "NONE" };
   if (v.state === "ANSWER" && "label" in v && typeof v.label === "string" && "amountMinor" in v && typeof v.amountMinor === "number"
     && Number.isSafeInteger(v.amountMinor) && "basis" in v && typeof v.basis === "string" && "href" in v && typeof v.href === "string" && v.href.startsWith("/")) {
-    return { state: "ANSWER", label: v.label, amountMinor: v.amountMinor, basis: v.basis, href: v.href };
+    const quantityMilli = "quantityMilli" in v && typeof v.quantityMilli === "number" && Number.isSafeInteger(v.quantityMilli) ? v.quantityMilli : null;
+    return { state: "ANSWER", label: v.label, amountMinor: v.amountMinor, basis: v.basis, href: v.href, quantityMilli };
   }
   if (v.state === "AMBIGUOUS" && "names" in v && Array.isArray(v.names)) {
     return { state: "AMBIGUOUS", names: v.names.filter((n): n is string => typeof n === "string") };
   }
-  if (v.state === "UNKNOWN_SUPPLIER" && "text" in v && typeof v.text === "string") return { state: "UNKNOWN_SUPPLIER", text: v.text };
+  if ((v.state === "UNKNOWN_SUPPLIER" || v.state === "UNKNOWN_ITEM" || v.state === "NO_SALES") && "text" in v && typeof v.text === "string") return { state: v.state, text: v.text };
   return { state: "NONE" };
 }
 
@@ -203,7 +214,7 @@ export function CommandPalette({ role, canSearch }: { role: Role; canSearch: boo
     أسؤالٌ هو، والرقمُ من الخادم. ولمن يرى المبالغ وحده — وغيرُه يمضي بحثُه كما كان.
   */
   const asking = useMemo(
-    () => canAsk && parseQuestion(q, currentMonthRiyadh()) !== null,
+    () => canAsk && parseQuestion(q, currentMonthRiyadh(), currentBusinessDay()) !== null,
     [q, canAsk],
   );
   useEffect(() => {
@@ -225,6 +236,8 @@ export function CommandPalette({ role, canSearch }: { role: Role; canSearch: boo
   }, [q, asking]);
   /* الجوابُ جوابُ ما كُتب الآن — جوابُ نصٍّ سابق لا يُعرَض فوق سؤالٍ غيره */
   const shownAnswer = asking && answer?.q === q ? answer.value : null;
+  /* «كم بعت» بلا زمنٍ ولا اسم بدايةُ سؤال — يُدَلّ على إتمامه ولا يُقال «لا نتائج» */
+  const unfinished = canAsk && !asking && /^كم(\s|$)/.test(q.trim());
 
   function onChange(value: string) {
     setQ(value);
@@ -290,7 +303,19 @@ export function CommandPalette({ role, canSearch }: { role: Role; canSearch: boo
 
   const groupOf = (r: Row) => (r.type === "hit" || r.type === "verb" ? "RECORDS" : r.type === "recent" ? "RECENT" : r.command.group);
 
+  function ask(text: string) {
+    onChange(text);
+    inputRef.current?.focus();
+  }
+
   function onKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
+    /* سؤالٌ أُجيب: ↵ يفتح مصدرَه، لا أوّلَ صفحةٍ تشبه كلماته */
+    if (e.key === "Enter" && !e.nativeEvent.isComposing && shownAnswer?.state === "ANSWER") {
+      e.preventDefault();
+      close();
+      router.push(shownAnswer.href);
+      return;
+    }
     if (rows.length === 0) return;
     if (e.key === "Enter") { e.preventDefault(); go(rows[current]); return; }
     /*
@@ -351,6 +376,24 @@ export function CommandPalette({ role, canSearch }: { role: Role; canSearch: boo
         )}
       </div>
 
+      {canAsk && q === "" && (
+        <div className="flex flex-wrap items-center gap-1.5 border-b border-line-soft px-4 py-2.5" role="group" aria-label="اسأل بالكلمات">
+          <span className="me-1 text-[11px] font-bold text-muted">اسأل</span>
+          {ASK_EXAMPLES.map((x) => (
+            <button key={x.label} type="button" onClick={() => ask(x.text)}
+              className="min-h-11 rounded-full border border-line bg-raised px-3 text-xs text-ink-soft transition-colors hover:bg-hover hover:text-ink sm:min-h-8">
+              {x.label}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {unfinished && (
+        <p className="border-b border-line-soft bg-accent-soft/50 px-4 py-3 text-xs leading-relaxed text-ink-soft" role="status">
+          أكمل السؤال باسم صنف أو مورّد، أو بزمن مثل «أمس» أو «هذا الأسبوع» أو «في نوفمبر».
+        </p>
+      )}
+
       {asking && (
         <div className="border-b border-line-soft bg-accent-soft/50 px-4 py-3" role="status">
           {shownAnswer === null ? (
@@ -358,13 +401,24 @@ export function CommandPalette({ role, canSearch }: { role: Role; canSearch: boo
           ) : shownAnswer.state === "ANSWER" ? (
             <Link href={shownAnswer.href} onClick={() => close()} className="group block">
               <span className="block text-[11px] font-bold text-ink-soft">{shownAnswer.label}</span>
-              <span className="mt-0.5 block text-xl font-bold leading-tight"><Money minor={shownAnswer.amountMinor} currency /></span>
+              {shownAnswer.quantityMilli === null ? (
+                <span className="mt-0.5 block text-xl font-bold leading-tight"><Money minor={shownAnswer.amountMinor} currency /></span>
+              ) : (
+                <span className="mt-0.5 flex flex-wrap items-baseline gap-x-2.5 leading-tight">
+                  <span className="nums text-xl font-bold">{formatUnits(shownAnswer.quantityMilli)}</span>
+                  <span className="text-[13px] font-bold text-ink-soft"><T s="بقيمة {0}" a={[<Money key="0" minor={shownAnswer.amountMinor} currency />]} /></span>
+                </span>
+              )}
               <span className="mt-0.5 block text-[11px] text-muted">{shownAnswer.basis} · <span className="font-bold text-accent group-hover:underline">افتح مصدره</span></span>
             </Link>
           ) : shownAnswer.state === "AMBIGUOUS" ? (
             <p className="text-xs leading-relaxed text-ink-soft"><T s="أيهم تقصد؟ {0}. اكتب الاسم كاملاً." a={[shownAnswer.names.join(" · ")]} /></p>
           ) : shownAnswer.state === "UNKNOWN_SUPPLIER" ? (
             <p className="text-xs leading-relaxed text-ink-soft"><T s="لا يوجد مورّد في اسمه «{0}»، فلا رقم يُعرض." a={[shownAnswer.text]} /></p>
+          ) : shownAnswer.state === "UNKNOWN_ITEM" ? (
+            <p className="text-xs leading-relaxed text-ink-soft"><T s="لم يُبع شيء باسم «{0}»، فلا رقم يُعرض." a={[shownAnswer.text]} /></p>
+          ) : shownAnswer.state === "NO_SALES" ? (
+            <p className="text-xs leading-relaxed text-ink-soft"><T s="لا مبيعات مقروءة من فودكس {0}." a={[shownAnswer.text]} /></p>
           ) : shownAnswer.state === "FAILED" ? (
             <p className="text-xs font-bold text-danger">{shownAnswer.error}</p>
           ) : null}
@@ -418,7 +472,7 @@ export function CommandPalette({ role, canSearch }: { role: Role; canSearch: boo
 
       {searching && busy && hits.length === 0 && rows.length === 0 && <p className="px-4 pb-4 text-xs text-muted">يبحث في سجلاتك…</p>}
       {failed && <p className="px-4 pb-3 text-xs text-danger"><T s="تعذّر البحث في السجلات: {0}" a={[failed]} /></p>}
-      {rows.length === 0 && !busy && !asking && (
+      {rows.length === 0 && !busy && !asking && !unfinished && (
         <p className="px-4 py-8 text-center text-xs text-muted">
           <T s="لا نتائج لـ«{0}».{1}" a={[q, canSearch && " جرّب رقم فاتورة أو مبلغاً أو اسم مورّد."]} /></p>
       )}

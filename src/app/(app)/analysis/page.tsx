@@ -2,7 +2,7 @@ import { Fragment } from "react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { desc, eq } from "drizzle-orm";
-import { CalendarClock, Info, Layers, Link2, MessageCircle, ShoppingBasket, Tags, TrendingDown, TrendingUp } from "lucide-react";
+import { Info, Layers, Link2, MessageCircle, ShoppingBasket, Tags, TrendingDown, TrendingUp } from "lucide-react";
 import { db } from "@/db";
 import { invoiceLines, invoices, suppliers } from "@/db/schema";
 import { currentUser } from "@/lib/session";
@@ -10,12 +10,12 @@ import { can } from "@/lib/permissions";
 import { Money, PageShell } from "@/components/page-shell";
 import { summarizeItems, type ItemSummary, type LineRow } from "@/lib/analytics";
 import {
-  Badge, Callout, DataTable, Delta, EmptyState, LinkButton, LinkTabs, Meter, Monogram, NoAccess, Section, Sparkline,
+  Callout, DataTable, Delta, EmptyState, LinkButton, LinkTabs, Meter, Monogram, NoAccess, Section,
 } from "@/components/ui";
 import { Figure } from "@/components/supplier-intel";
-import { PRODUCT, countNoun, DAY, TIME } from "@/lib/arabic";
+import { PRODUCT, countNoun, TIME } from "@/lib/arabic";
 import { needsLineCheck } from "@/lib/price-watch";
-import { formatDay, MS_PER_DAY, isoDay, todayInRiyadh } from "@/lib/riyadh-time";
+import { formatDay, isoDay, todayInRiyadh } from "@/lib/riyadh-time";
 import { whatsappHref } from "@/lib/supplier-edit";
 import { buildPriceRiseMessage, yearlyQuantity } from "@/lib/supplier-requests";
 import { buttonClass } from "@/components/ui-tokens";
@@ -37,7 +37,7 @@ const LINE_LIMIT = 20_000;
  * ثلاثةُ أعمالٍ لا صفحةٌ طويلة، كلٌّ في لسانٍ يُحفظ في العنوان:
  *
  *   • ما تحرّك سعرُه (الافتراضيّ — ويفتحه بندُ «ارتفعت أسعار أصناف»
- *     على `#price-moves`)، ومعه ما بلغ دورةَ شرائه المعتادة.
+ *     على `#price-moves`). وما حان شراؤه في قائمة الطلب وحدها.
  *   • الأصنافُ حسب الإنفاق — كلُّها، ويُبحث فيها.
  *   • ربطُ أصناف المورّدين بصنفٍ معياريّ — عملٌ على الأصناف لا عرضٌ لها.
  *
@@ -49,11 +49,6 @@ const LINE_LIMIT = 20_000;
  */
 
 type View = "prices" | "spend" | "mapping";
-
-function daysSince(date: Date | null): number | null {
-  if (!date) return null;
-  return Math.floor((Date.now() - date.getTime()) / MS_PER_DAY);
-}
 
 const pctOf = (i: ItemSummary) => (i.priceChange?.deltaRatio == null ? null : Math.round(i.priceChange.deltaRatio * 100));
 
@@ -155,22 +150,6 @@ export default async function ItemsAndPricesPage({
   const falls = priceMoves.filter((i) => i.priceChange!.direction === "down");
   const maxRise = Math.max(0, ...rises.map((i) => pctOf(i) ?? 0));
 
-  /*
-    دورةُ الشراء: ما حان موعدُه (من ٨٥٪ من دورته إلى ثلاثة أضعافها)، وما تجاوزها كثيراً
-    — ثلاثةُ أضعاف وفوق ٤٥ يوماً — توقّفتَ عن شرائه على الأرجح: بدّلتَ مورّده أو أُوقف
-    الصنف. كان يتصدّر القائمة «فات موعده» منذ ١٨٧ يوماً فيدفن ما يُشترى فعلاً هذا الأسبوع.
-  */
-  const cycles = items
-    .filter((i) => i.averageDaysBetweenOrders !== null && daysSince(i.lastOrderedAt) !== null)
-    .map((item) => ({ item, cycle: item.averageDaysBetweenOrders!, since: daysSince(item.lastOrderedAt)! }))
-    .filter((x) => x.since >= x.cycle * 0.85);
-  const stopped = (x: { cycle: number; since: number }) => x.since > x.cycle * 3 && x.since > 45;
-  const dueSoon = cycles
-    .filter((x) => !stopped(x))
-    .sort((a, b) => b.since / b.cycle - a.since / a.cycle)
-    .slice(0, 12);
-  const stoppedBuying = cycles.filter(stopped).sort((a, b) => a.since - b.since);
-
   const unmapped = mapping ? mapping[2].total - mapping[2].mapped : 0;
 
   const supplierCell = (i: ItemSummary) => {
@@ -247,7 +226,7 @@ export default async function ItemsAndPricesPage({
       <p className="mt-3 flex items-start gap-2 text-[11px] leading-relaxed text-muted">
         <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" strokeWidth={2} aria-hidden />
         <span>
-          <T s="هذه الصفحة لأسعار الشراء وحدها. هامش كل صنف في {0}، وتكلفة المبيعات في {1}." a={[<Link key="0" href="/finance/sales#margins" className="font-bold text-accent hover:underline">المبيعات</Link>, <Link key="1" href="/finance" className="font-bold text-accent hover:underline">الربح</Link>]} /></span>
+          <T s="هذه الصفحة لأسعار الشراء وحدها. هامش كل صنف في {0}، وتكلفة المبيعات في {1}، وما حان شراؤه في {2}." a={[<Link key="0" href="/finance/sales#margins" className="font-bold text-accent hover:underline">المبيعات</Link>, <Link key="1" href="/finance" className="font-bold text-accent hover:underline">الربح</Link>, <Link key="2" href="/inventory/order" className="font-bold text-accent hover:underline">قائمة الطلب</Link>]} /></span>
       </p>
 
       <div className="mt-8">
@@ -298,24 +277,10 @@ export default async function ItemsAndPricesPage({
                   ),
                 },
                 { key: "prev", header: "قبل", numeric: true, cell: (i) => <span className="text-ink-soft"><Money minor={i.priceChange!.previousMinor} /></span> },
-                { key: "now", header: "بعد", numeric: true, cell: (i) => <span className="font-bold"><Money minor={i.priceChange!.currentMinor} /></span> },
+                { key: "now", header: "بعد", numeric: true, headline: true, cell: (i) => <span className="font-bold"><Money minor={i.priceChange!.currentMinor} /></span> },
                 {
                   key: "delta", header: "التغيّر",
                   cell: (i) => <Delta pct={pctOf(i)} favourable={i.priceChange!.direction === "down"} />,
-                },
-                {
-                  /* سؤالُ «هل يرتفع؟» زمنيّ: آخرُ الأسعار خطّاً، الأقدمُ يميناً كما تُقرأ الصفحة */
-                  key: "trail", header: "الاتجاه", secondary: true,
-                  cell: (i) => i.priceTrail.length >= 3 ? (
-                    <Sparkline
-                      values={[...i.priceTrail].reverse()}
-                      tone={i.priceChange!.direction === "down" ? "ok" : "warn"}
-                      className="h-7 w-20"
-                      label={`سعر ${i.displayName} في آخر ${i.priceTrail.length} مرات شراء: ${i.priceChange!.direction === "down" ? "في انخفاض" : "في ارتفاع"}`}
-                    />
-                  ) : (
-                    <span className="text-[11px] text-muted">مرتان فقط</span>
-                  ),
                 },
                 {
                   key: "when", header: "موعد الشراء", secondary: true,
@@ -353,56 +318,6 @@ export default async function ItemsAndPricesPage({
               </span>
             </p>
           )}
-
-          <Section
-            title="اقترب موعد شرائه المعتاد"
-            icon={CalendarClock}
-            count={dueSoon.length > 0 ? dueSoon.length : undefined}
-            /* النظام لا يعرف المخزون — يعرف سلوكَ الشراء وحده، فيقول المقارنة ولا يوصي */
-            hint="هذه ليست توصية بإعادة الطلب، فالنظام لا يعرف كمية مخزونك. كل ما يعرفه هو عدد الأيام التي تفصل عادةً بين مرات شرائك للصنف، ومتى اشتريته آخر مرة."
-          >
-            {dueSoon.length === 0 ? (
-              <EmptyState compact icon={CalendarClock} title="لا يوجد صنف حان موعد شرائه." hint="تُحسب دورة الشراء للأصناف التي اشتريتها في يومين مختلفين على الأقل." />
-            ) : (
-              <ul className="grid grid-cols-[minmax(0,1fr)] gap-2 md:grid-cols-2">
-                {dueSoon.map((x) => {
-                  const slug = x.item.supplierId ? slugOf.get(x.item.supplierId) : undefined;
-                  const body = (
-                    <>
-                      <span className="min-w-0 flex-1">
-                        <span className="line-clamp-2 block break-words text-[13px] font-bold" dir="auto">{x.item.displayName}</span>
-                        <span className="block text-[11px] leading-relaxed text-muted">
-                          <T s="{0} · عادةً كل {1} · آخر شراء قبل {2}" a={[x.item.supplierName, countNoun(x.cycle, DAY), countNoun(x.since, DAY)]} /></span>
-                      </span>
-                      <Badge tone={x.since > x.cycle ? "warn" : undefined} dot>{x.since > x.cycle ? "فات موعده" : "حان موعده"}</Badge>
-                    </>
-                  );
-                  const cls = "flex min-h-14 items-center gap-3 rounded-xl border border-line bg-raised px-4 py-3 shadow-raised";
-                  return (
-                    <li key={x.item.key}>
-                      {/* يفتح أسعارَ الصنف عند مورّده — من تطلب، وبكم آخرَ مرّة */}
-                      {slug ? <Link href={`/suppliers/${slug}?tab=prices#detail`} className={`${cls} transition-colors hover:border-accent-line`}>{body}</Link> : <div className={cls}>{body}</div>}
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-            {stoppedBuying.length > 0 && (
-              <details className="group mt-3 rounded-xl border border-line-soft bg-sunken/40 px-4 py-2 text-[12px]">
-                <summary className="flex min-h-11 cursor-pointer items-center gap-2 font-bold text-ink-soft">
-                  <T s="{0} توقّفت عن شرائها على ما يبدو (لم تُشترَ منذ ثلاثة أضعاف دورتها)" a={[countNoun(stoppedBuying.length, PRODUCT)]} />
-                </summary>
-                <ul className="mt-1 space-y-1 pb-2 text-muted">
-                  {stoppedBuying.map((x) => (
-                    <li key={x.item.key}>
-                      <bdi dir="auto" className="text-ink-soft">{x.item.displayName}</bdi>
-                      <T s=" · {0} · آخر شراء قبل {1}" a={[x.item.supplierName, countNoun(x.since, DAY)]} />
-                    </li>
-                  ))}
-                </ul>
-              </details>
-            )}
-          </Section>
         </>
       )}
 

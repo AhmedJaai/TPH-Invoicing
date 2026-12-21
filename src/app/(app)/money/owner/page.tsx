@@ -171,7 +171,7 @@ export default async function OwnerPage({ searchParams }: { searchParams: Promis
           rows={shown}
           keyOf={(l) => l.id}
           hrefOf={(l) => l.href}
-          searchOf={(l) => `${l.label} ${OWNER_ENTRY_LABEL[l.kind]}`}
+          searchOf={(l) => `${l.label} ${l.note ?? ""} ${OWNER_ENTRY_LABEL[l.kind]}`}
           empty={<EmptyState compact title="لا حركات بهذا التصفية." hint="غيّر النوع أو الشهر." />}
           columns={[
             { key: "day", header: "التاريخ", cell: (l) => <bdi className="whitespace-nowrap">{formatDay(l.day)}</bdi> },
@@ -182,8 +182,11 @@ export default async function OwnerPage({ searchParams }: { searchParams: Promis
               cell: (l) => (
                 <span className="min-w-0">
                   <span className="block break-words font-bold">{l.label}</span>
-                  <span className="mt-0.5 block"><Badge tone={l.kind === "TOOK_OUT" ? "warn" : "ok"}>{OWNER_ENTRY_LABEL[l.kind]}</Badge></span>
-                  {l.payment && canDecide && <OwnerPaymentSource paymentId={l.payment.id} fromTransfers={l.payment.fromTransfers} />}
+                  <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-muted">
+                    <Badge tone={l.kind === "TOOK_OUT" ? "warn" : "ok"}>{OWNER_ENTRY_LABEL[l.kind]}</Badge>
+                    {l.note && <span>{l.note}</span>}
+                    {l.payment && canDecide && <OwnerPaymentSource paymentId={l.payment.id} fromTransfers={l.payment.fromTransfers} />}
+                  </span>
                 </span>
               ),
             },

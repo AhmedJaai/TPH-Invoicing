@@ -35,6 +35,7 @@ import type { SoldLineInput } from "@/lib/inventory/consumption";
 import type { PurchaseLineInput } from "@/lib/inventory/purchases";
 import { purchaseQuantity } from "@/lib/inventory/purchases";
 import { loadRecipeVersions } from "./recipe.service";
+import { isThin, type CoverageFacts } from "@/lib/inventory/coverage";
 import { isInventoryWeek, weekLabel, weekOf } from "@/lib/inventory/week";
 import { addDays } from "@/lib/riyadh-time";
 
@@ -336,11 +337,27 @@ export async function loadPurchaseLines(
            il.line_total_minor,
            sp.pack_size,
            sp.content_unit,
-           sp.content_quantity
+           sp.content_quantity,
+           /*
+             ── ما ليس بضاعةً لا يُنقص جرداً ──
+
+             ورقُ صنفرةٍ ونباتٌ وثلاجةٌ كانت «بنودَ شراءٍ كمّيّتُها غير معروفة» في كلّ جرد. ولا يُحكَم إلّا
+             بدليل: أصلٌ ثابت، أو بندٌ قال صاحبُه إنّه ليس مخزوناً، أو صنفٌ خارج المخزون، أو مورّدُ متفرّقاتٍ
+             لم يُربَط منه صنفُ مخزونٍ قطّ. ومورّدُ بنٍّ أو غلافٍ جديد يبقى سؤالاً حتى يُربط.
+           */
+           (i.is_fixed_asset
+             or (sp.product_id is not null and p.is_stock_item is false)
+             or (sp.product_id is null and (
+               exists (select 1 from alert_resolutions ar where ar.key = 'stock-link:' || sp.id and ar.decision = 'DISMISSED')
+               or (su.category in ('OTHER', 'EQUIPMENT') and not exists (
+                 select 1 from supplier_products sp2 join products p2 on p2.id = sp2.product_id
+                  where sp2.supplier_id = su.id and p2.is_stock_item))
+             ))) as not_stock
       from invoice_lines il
       join invoices i on i.id = il.invoice_id
       join suppliers su on su.id = i.supplier_id
       left join supplier_products sp on sp.id = il.supplier_product_id
+      left join products p on p.id = sp.product_id
      where coalesce(i.received_on, to_char(i.invoice_date at time zone 'Asia/Riyadh', 'YYYY-MM-DD')) >= ${from}
        and coalesce(i.received_on, to_char(i.invoice_date at time zone 'Asia/Riyadh', 'YYYY-MM-DD')) <= ${until}
        /*
@@ -395,6 +412,7 @@ export async function loadPurchaseLines(
     packSize: r.pack_size === null ? null : String(r.pack_size),
     contentUnit: isStoredUnit(r.content_unit) ? r.content_unit : null,
     contentQuantity: r.content_quantity === null ? null : String(r.content_quantity),
+    notStock: r.not_stock === true,
   } satisfies PurchaseLineInput));
 
   const manual: PurchaseLineInput[] = receipts.rows.flatMap((r) => {
@@ -833,8 +851,8 @@ export async function buildEngineInput(
     soldLines,
     salesCoveredDays,
     recipeVersions,
-    purchaseLines: purchases.inPeriod,
-    ambiguousReceipts: purchases.ambiguous,
+    purchaseLines: purchases.inPeriod.filter((l) => !l.notStock),
+    ambiguousReceipts: purchases.ambiguous.filter((l) => !l.notStock),
     openingByProduct: opening.values,
     openingSourceByProduct: opening.sources,
     receiptDuplicates: duplicates,
@@ -1757,6 +1775,8 @@ export interface CountSummary {
   branchName: string | null;
   status: "DRAFT" | "FINALISED";
   readiness: "READY" | "PARTIAL" | "BLOCKED" | null;
+  /** ما دخل الحسابَ من مبيعات الفترة — رقمٌ لا كلمة. */
+  coverage: CoverageFacts;
   salesMinor: number | null;
   /**
    * النقصُ والزيادةُ وحجمُهما ونسبةُ النقص — من الأسطر نفسِها
@@ -1771,11 +1791,25 @@ export interface CountSummary {
   finalisedAt: Date | null;
 }
 
+/** نصيبُ المبيعات وأيّامُها الناقصة من تغطية الجرد المحفوظة (`c` = `inventory_counts`). */
+export const COVERAGE_COLUMNS = sql`c.readiness::text as readiness,
+           (c.coverage -> 'sales' ->> 'unitsCoveredBp')::int as units_covered_bp,
+           jsonb_array_length(coalesce(c.coverage -> 'sales' -> 'missingDays', '[]'::jsonb))::int as missing_days`;
+
+export function coverageFacts(r: Record<string, unknown>): CoverageFacts {
+  return {
+    readiness: (r.readiness ?? null) as CoverageFacts["readiness"],
+    unitsCoveredBp: num(r.units_covered_bp),
+    missingDays: Number(r.missing_days ?? 0),
+  };
+}
+
 export async function listCounts(limit = 52, conn: Conn = db): Promise<CountSummary[]> {
   const rows = await conn.execute<Record<string, unknown>>(sql`
-    select c.id, c.period_start, c.period_end, c.status, c.readiness, c.finalised_at,
+    select c.id, c.period_start, c.period_end, c.status, c.finalised_at,
            b.name_ar as branch_name,
            (c.coverage -> 'sales' ->> 'includedTotalMinor')::bigint as sales_minor,
+           ${COVERAGE_COLUMNS},
            s.payload -> 'totals' -> 'summary' as stored_summary
       from inventory_counts c
       left join branches b on b.id = c.branch_id
@@ -1830,6 +1864,7 @@ export async function listCounts(limit = 52, conn: Conn = db): Promise<CountSumm
       branchName: r.branch_name === null ? null : String(r.branch_name),
       status: r.status as "DRAFT" | "FINALISED",
       readiness: (r.readiness ?? null) as CountSummary["readiness"],
+      coverage: coverageFacts(r),
       salesMinor: r.sales_minor === null ? null : Number(r.sales_minor),
       summary,
       varianceCostMinor: summary.netCostMinor,
@@ -1845,7 +1880,7 @@ export interface ItemHistoryRow {
   periodStart: string;
   periodEnd: string;
   status: "DRAFT" | "FINALISED";
-  /** تقريرُ هذا الجرد جزئيّ — نقصُ الصنف فيه مشوب. */
+  /** ما دخل من مبيعات هذا الجرد لا يكفي — نقصُ الصنف فيه مشوب. */
   partial: boolean;
   baseUnit: StoredUnit;
   inScope: boolean;
@@ -1873,7 +1908,7 @@ export interface ItemHistoryRow {
  */
 export async function itemHistory(productId: string, limit = 12, conn: Conn = db): Promise<ItemHistoryRow[]> {
   const rows = await conn.execute<Record<string, unknown>>(sql`
-    select c.id as count_id, c.period_start, c.period_end, c.status, c.readiness::text as readiness,
+    select c.id as count_id, c.period_start, c.period_end, c.status, ${COVERAGE_COLUMNS},
            l.base_unit, l.in_scope, l.opening_milli, l.opening_source, l.purchases_milli,
            l.manual_receipts_milli, l.theoretical_consumption_milli, l.recorded_waste_milli,
            l.theoretical_closing_milli, l.actual_milli, l.variance_milli,
@@ -1890,7 +1925,7 @@ export async function itemHistory(productId: string, limit = 12, conn: Conn = db
     periodStart: String(r.period_start),
     periodEnd: String(r.period_end),
     status: r.status as "DRAFT" | "FINALISED",
-    partial: r.readiness !== null && r.readiness !== undefined && r.readiness !== "READY",
+    partial: isThin(coverageFacts(r)),
     baseUnit: (isStoredUnit(r.base_unit) ? r.base_unit : "PIECE") as StoredUnit,
     inScope: r.in_scope !== false,
     openingMilli: num(r.opening_milli),
@@ -1905,66 +1940,6 @@ export async function itemHistory(productId: string, limit = 12, conn: Conn = db
     varianceConsumptionBp: num(r.variance_consumption_bp),
     varianceBp: num(r.variance_bp),
     varianceCostMinor: num(r.variance_cost_minor),
-  }));
-}
-
-export interface RecurringItem {
-  productId: string;
-  productName: string;
-  baseUnit: StoredUnit;
-  category: string;
-  periods: number;
-  negativePeriods: number;
-  /** مقدارُ النقص في المدّة — لا تُطفئه زيادةُ أسبوعٍ آخر. */
-  shortageCostMinor: number;
-  overageCostMinor: number;
-  /** ومقدارُ النقص بالكمّيّة — يُجمَع لأنّه صنفٌ واحدٌ بوحدةٍ واحدة. */
-  shortageMilli: number;
-  overageMilli: number;
-  worstBp: number | null;
-}
-
-/**
- * أصنافٌ يتكرّر فيها الفرق — مرتَّبةً بعدد أسابيع النقص ثمّ بمقداره.
- *
- * **والجمعُ على المقادير لا على الصافي**: صنفٌ نقص ألفاً في أسبوعٍ وزاد
- * ألفاً في آخر ليس «صنفاً سليماً»، هو صنفٌ فيه مشكلتان.
- */
-export async function recurringVariances(sinceDate: string, limit = 10, conn: Conn = db): Promise<RecurringItem[]> {
-  const rows = await conn.execute<Record<string, unknown>>(sql`
-    select l.product_id, p.name_ar as product_name, l.base_unit, p.category,
-           count(*)::int as periods,
-           count(*) filter (where l.variance_milli < 0)::int as negative_periods,
-           coalesce(sum(-l.variance_cost_minor) filter (where l.variance_cost_minor < 0), 0)::bigint as shortage_cost,
-           coalesce(sum(l.variance_cost_minor) filter (where l.variance_cost_minor > 0), 0)::bigint as overage_cost,
-           coalesce(sum(-l.variance_milli) filter (where l.variance_milli < 0), 0)::bigint as shortage_milli,
-           coalesce(sum(l.variance_milli) filter (where l.variance_milli > 0), 0)::bigint as overage_milli,
-           min(l.variance_consumption_bp) as worst_bp
-      from inventory_count_lines l
-      join inventory_counts c on c.id = l.count_id
-      join products p on p.id = l.product_id
-     where c.status = 'FINALISED'
-       and c.period_end >= ${sinceDate}
-       and l.in_scope
-       and l.variance_milli is not null
-       and l.variance_milli <> 0
-     group by l.product_id, p.name_ar, l.base_unit, p.category
-     order by negative_periods desc, shortage_cost desc
-     limit ${limit}
-  `);
-
-  return rows.rows.map((r) => ({
-    productId: String(r.product_id),
-    productName: String(r.product_name),
-    baseUnit: (isStoredUnit(r.base_unit) ? r.base_unit : "PIECE") as StoredUnit,
-    category: String(r.category),
-    periods: Number(r.periods),
-    negativePeriods: Number(r.negative_periods),
-    shortageCostMinor: Number(r.shortage_cost),
-    overageCostMinor: Number(r.overage_cost),
-    shortageMilli: Number(r.shortage_milli),
-    overageMilli: Number(r.overage_milli),
-    worstBp: r.worst_bp === null ? null : Number(r.worst_bp),
   }));
 }
 

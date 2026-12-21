@@ -156,6 +156,33 @@ export const PRODUCT: NounForms = {
   zero: "لا أصناف",
 };
 
+/** مكوّنُ وصفة. */
+export const INGREDIENT: NounForms = {
+  one: "مكوّن واحد",
+  two: "مكوّنان",
+  few: "مكوّنات",
+  many: "مكوّناً",
+  zero: "لا مكوّنات",
+};
+
+/** وحدةٌ مبيعة. */
+export const UNIT: NounForms = {
+  one: "وحدة واحدة",
+  two: "وحدتان",
+  few: "وحدات",
+  many: "وحدة",
+  zero: "لا وحدات",
+};
+
+/** صفٌّ في جدول. */
+export const ROW: NounForms = {
+  one: "صف واحد",
+  two: "صفان",
+  few: "صفوف",
+  many: "صفاً",
+  zero: "لا صفوف",
+};
+
 export const RECIPE: NounForms = {
   one: "وصفة واحدة",
   two: "وصفتين",
@@ -275,6 +302,15 @@ export const DAY: NounForms = {
 };
 
 /** مدّةُ الانتظار عند زرٍّ يعمل («منذ ١٢ ثانية») — `BusyStatus`. */
+/** جردٌ أسبوعيّ — «في 11 جرداً» (مع `countNounGen`: «في جردين»). */
+export const STOCK_COUNT: NounForms = {
+  one: "جرد واحد",
+  two: "جردان",
+  few: "جرود",
+  many: "جرداً",
+  zero: "لا جرود",
+};
+
 export const SECOND: NounForms = {
   one: "ثانية واحدة",
   two: "ثانيتين",

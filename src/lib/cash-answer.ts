@@ -12,7 +12,7 @@
 import type { Commitment, Commitments } from "./commitments";
 import { addMonths } from "./filing";
 import { daysBetween, monthEndDay } from "./riyadh-time";
-import { countNoun, DAY_AGO, EXPENSE, ITEM } from "./arabic";
+import { countNoun, countNounGen, DAY_AGO, EXPENSE, ITEM } from "./arabic";
 
 /** يومٌ يخرج فيه مال — أو «الآن» لما فات موعدُه. */
 export interface AnswerDay {
@@ -130,8 +130,8 @@ export function buildCashAnswer(input: CashAnswerInput): CashAnswer {
     lower(2, "لا يوجد رصيد معروف، فلا يمكن الحكم.");
   } else if (input.balanceAsOf) {
     const age = daysBetween(input.balanceAsOf, input.today);
-    if (age > BALANCE_STALE_DAYS) lower(2, `الرصيد من كشف قبل ${countNoun(age, DAY_AGO)}، وما خرج أو دخل بعده غير محسوب.`);
-    else if (age > BALANCE_FRESH_DAYS) lower(1, `الرصيد من كشف قبل ${countNoun(age, DAY_AGO)}، وما خرج أو دخل بعده غير محسوب.`);
+    if (age > BALANCE_STALE_DAYS) lower(2, `الرصيد من كشف قبل ${countNounGen(age, DAY_AGO)}، وما خرج أو دخل بعده غير محسوب.`);
+    else if (age > BALANCE_FRESH_DAYS) lower(1, `الرصيد من كشف قبل ${countNounGen(age, DAY_AGO)}، وما خرج أو دخل بعده غير محسوب.`);
   } else {
     lower(1, "يوم الرصيد غير معروف.");
   }

@@ -7,6 +7,7 @@
  *
  * دالّةٌ خالصة. المالُ هللاتٌ شاملةُ الضريبة (ما دفعه الزبائن)، والمجهولُ `null`.
  */
+import { addDays as shiftDay, hourInRiyadh, todayInRiyadh } from "./riyadh-time";
 
 /** ساعةُ بدء يوم العمل بتوقيت الرياض. */
 export const BUSINESS_DAY_START_HOUR = 5;
@@ -102,6 +103,11 @@ export function buildPulse(i: PulseInput): PulseView {
 /** يومُ العمل لساعةٍ ويومٍ بتوقيت الرياض: قبل الخامسة فجراً يومُ أمس. */
 export function businessDayOf(riyadhDay: string, riyadhHour: number, addDays: (d: string, n: number) => string): string {
   return riyadhHour < BUSINESS_DAY_START_HOUR ? addDays(riyadhDay, -1) : riyadhDay;
+}
+
+/** يومُ العمل الجاري الآن — «اليوم» الذي يقصده من يسأل بعد منتصف الليل والمقهى مفتوح. */
+export function currentBusinessDay(at: Date = new Date()): string {
+  return businessDayOf(todayInRiyadh(at), hourInRiyadh(at), shiftDay);
 }
 
 /** يومٌ اكتمل وبيعُه دون معتاد يومه بهذا فأكثر — يُسأل عنه (خمسةُ أيّامٍ من مئةٍ وستّين في التاريخ). */

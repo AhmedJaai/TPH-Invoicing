@@ -142,6 +142,8 @@ export const ACTION_LABEL: Record<AuditAction | LegacyAction, string> = {
   FORECAST_EVENT_SAVED: "تسجيل حدثٍ في التنبّؤ",
   FORECAST_EVENT_VOIDED: "إلغاء حدثٍ في التنبّؤ",
   TASK_CLOSED: "إنجاز مهمّة أو إسقاطها أو إعادتها",
+  EXPERIMENT_SAVED: "تسجيل تجربة أو تعديلها",
+  EXPERIMENT_DECIDED: "إيقاف تجربة أو حسمها أو إلغاؤها",
   PAYMENT_CASH_FLOOR_SET: "ضبط حدّ الرصيد الأدنى",
   CASH_CUSTODY_SET: "أين نقد الصندوق",
   BANK_HELD_ROW_RESOLVED: "قرار في سطر كشف غير واضح",
@@ -275,6 +277,13 @@ export const ENTITY_LABEL: Record<string, string> = {
   payroll_link: "ربط حوالة براتب",
   attendance_checkin: "تسجيل حضور",
   payroll_violation: "مخالفة من لائحة تنظيم العمل",
+  alert: "تنبيه",
+  task: "مهمة",
+  experiment: "تجربة",
+  finance_snapshot: "قائمة دخل محفوظة",
+  finance_declaration: "مبلغ كتبته بيدك",
+  supplier_product: "بند مورّد",
+  products: "أصناف",
 };
 
 /** اسمُ فعلٍ مقروءٍ من القاعدة — وما لا اسم له يُعرَض كما هو ولا يُخفى. */

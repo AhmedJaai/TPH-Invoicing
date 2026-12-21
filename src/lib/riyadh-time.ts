@@ -115,9 +115,11 @@ export function formatMonth(month: string): string {
   return MONTH_NAME.format(new Date(`${month}-15T12:00:00Z`));
 }
 
-/** «من … إلى …» — لا سهمان متعاكسان في صفحتين. */
+/** «من 22 نوفمبر إلى 19 ديسمبر 2026» — السنةُ مرّةً واحدة ما لم تختلف؛ ولا سهمان متعاكسان في صفحتين. */
 export function formatRange(from: Date | string, to: Date | string): string {
-  return `من ${formatDay(from)} إلى ${formatDay(to)}`;
+  const [a, b] = [formatDay(from), formatDay(to)];
+  const year = / \d{4}$/.exec(b)?.[0];
+  return `من ${year && a.endsWith(year) ? a.slice(0, -year.length) : a} إلى ${b}`;
 }
 
 /**

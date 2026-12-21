@@ -63,6 +63,9 @@ export const ATTENTION_IDS = [
   "unit-cost-suspect",
   "inventory-count-late",
   "sales-day-low",
+  "sales-slide",
+  "experiment-ready",
+  "equipment-question",
   "budget-over",
   "statement-credit-unrecorded",
   "line-qty-misread",
@@ -143,6 +146,7 @@ export const IN_PLACE_IDS: ReadonlySet<AttentionId> = new Set<AttentionId>([
   "iban-mismatch",
   "first-transfers",
   "duplicate-hand-payments",
+  "equipment-question",
 ]);
 
 export function resolvesInPlace(item: Pick<AttentionItem, "id">): boolean {
@@ -153,7 +157,7 @@ export function resolvesInPlace(item: Pick<AttentionItem, "id">): boolean {
 
 export type Lens = "all" | "signals" | AttentionArea;
 
-const AREAS: AttentionArea[] = ["BANK", "PAYMENTS", "SUPPLIERS", "VAT", "INVOICES", "DATA"];
+const AREAS: AttentionArea[] = ["SALES", "BANK", "PAYMENTS", "SUPPLIERS", "VAT", "INVOICES", "DATA"];
 
 function isArea(raw: string): raw is AttentionArea {
   return Object.hasOwn(AREA_LABEL, raw);
@@ -251,8 +255,8 @@ export function neighbours(
 
 /* ─────────────────────────── المالُ المعلَّق ─────────────────────────── */
 
-/** ترتيبُ الأنواع في الخلاصة: ما يُستردّ ثمّ ما يضيع ثمّ ما عليك، ثمّ ما لم يُنسب والتقديرُ والمانع. */
-const STAKE_ORDER: ImpactKind[] = ["RECOVERABLE", "AT_RISK", "OWED", "UNATTRIBUTED", "ANNUAL", "BLOCKED"];
+/** ترتيبُ الأنواع في الخلاصة: ما يُستردّ ثمّ ما يضيع ثمّ ما عليك، ثمّ ما لم يُنسب والتقديرُ والمانع. ونقصُ المبيعات بعد ما يضيع. */
+const STAKE_ORDER: ImpactKind[] = ["RECOVERABLE", "AT_RISK", "SLIPPING", "OWED", "UNATTRIBUTED", "ANNUAL", "BLOCKED"];
 
 export interface Stake {
   kind: ImpactKind;

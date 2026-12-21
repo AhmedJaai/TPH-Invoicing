@@ -70,7 +70,16 @@ export default async function FinanceStockPage({ searchParams }: { searchParams:
   const short = active.filter((x) => x.notes.includes("SOLD_MORE_THAN_BOUGHT"));
 
   const columns: Column<BalanceItem>[] = [
-    { key: "name", header: "الصنف", primary: true, cell: (x) => x.name, sortBy: (x) => x.name },
+    {
+      key: "name", header: "الصنف", primary: true, sortBy: (x) => x.name,
+      /* الملاحظةُ تحت اسم صنفها: كان لها عمودٌ أكثرُه «—» يزاحم ثمانيةَ أعمدة */
+      cell: (x) => (
+        <span className="block min-w-0">
+          {x.name}
+          {x.notes.map((n) => <span key={n} className="mt-0.5 block max-w-64 whitespace-normal text-[11px] font-normal text-warn">{BALANCE_NOTE_LABEL[n]}</span>)}
+        </span>
+      ),
+    },
     {
       key: "purchased", header: month ? "المشترى في الشهر" : "المشترى", numeric: true,
       cell: (x) => (x.purchasedMilli === null ? <span className="text-[11px] font-bold text-ink-soft">غير معروف</span> : (
@@ -97,7 +106,7 @@ export default async function FinanceStockPage({ searchParams }: { searchParams:
       cell: (x) => (x.soldMilli === null ? <span className="text-[11px] font-bold text-ink-soft">غير معروف</span> : (
         <span className="block">
           <span className="nums">{qty(x, x.soldMilli)}</span>
-          {x.staffMilli > 0 && <span className="block text-[10px] text-muted"><T s="منها للموظفين: {0}" a={[<span key="0" className="nums">{qty(x, x.staffMilli)}</span>]} /></span>}
+          {x.staffMilli > 0 && <span className="block whitespace-nowrap text-[10px] text-muted"><T s="للموظفين {0}" a={[<span key="0" className="nums">{qty(x, x.staffMilli)}</span>]} /></span>}
         </span>
       )),
       sortBy: (x) => x.soldMinor,
@@ -140,12 +149,6 @@ export default async function FinanceStockPage({ searchParams }: { searchParams:
             </span>),
       sortBy: (x) => x.cover?.daysLeft ?? null,
       sortFirst: "asc",
-    },
-    {
-      key: "notes", header: "ملاحظة", wrap: true, secondary: true,
-      cell: (x) => (x.notes.length === 0 ? <span className="text-muted">—</span> : (
-        <span className="flex flex-col items-start gap-0.5 text-[11px] text-warn">{x.notes.map((n) => <span key={n}>{BALANCE_NOTE_LABEL[n]}</span>)}</span>
-      )),
     },
   ];
 
@@ -205,7 +208,7 @@ export default async function FinanceStockPage({ searchParams }: { searchParams:
           tone={(t.lostMinor ?? 0) > 0 ? "warn" : undefined}
           value={t.lostMinor === null ? <span className="text-xl text-muted">لا يوجد جرد يقيسه</span> : <Money minor={t.lostMinor} currency />}
           sub={b.countDay
-            ? <><T s="المتوقع يوم العدّ {0} مطروحاً منه ما عُدّ فعلاً، في {1}.{2}" a={[<bdi key="0">{formatDay(b.countDay)}</bdi>, countNoun(t.counted, PRODUCT), t.foundMinor !== null && t.foundMinor < 0 && <Fragment key="2"> <T s=" ووُجد في أصناف أخرى أكثر مما سُجّل شراؤه بقيمة {0}." a={[<Money key="0" minor={-t.foundMinor} />]} /></Fragment>]} /></>
+            ? <><T s="المتوقع يوم العدّ {0} مطروحاً منه ما عُدّ فعلاً، في {1}.{2}" a={[<bdi key="0">{formatDay(b.countDay)}</bdi>, countNounGen(t.counted, PRODUCT), t.foundMinor !== null && t.foundMinor < 0 && <Fragment key="2"> <T s=" ووُجد في أصناف أخرى أكثر مما سُجّل شراؤه بقيمة {0}." a={[<Money key="0" minor={-t.foundMinor} />]} /></Fragment>]} /></>
             : "لم يُعدّ الرف بعد، وقد يكون «المتوقع» كله موجوداً عليه."}
           href="/inventory"
         />
@@ -263,7 +266,7 @@ export default async function FinanceStockPage({ searchParams }: { searchParams:
               <li key={`${g.productId}${g.kind}`} className="flex flex-wrap items-center gap-3 rounded-xl border border-warn/30 bg-warn-bg px-4 py-3">
                 <div className="min-w-0 flex-1 basis-56">
                   <p className="text-sm font-bold">
-                    <T s="{0} — {1}: {2} في {3}" a={[<Link key="0" href={`/finance/stock/item?id=${g.productId}&month=all`} className="hover:underline">{g.name}</Link>, g.kind === "SHORTAGE" ? "يخرج من الرف أكثر مما تفسّره وصفته" : "بيع منه أكثر مما اشتريت", <Money key="2" minor={g.totalMinor} />, countNoun(g.months.length, MONTH)]} /></p>
+                    <T s="{0} — {1}: {2} في {3}" a={[<Link key="0" href={`/finance/stock/item?id=${g.productId}&month=all`} className="hover:underline">{g.name}</Link>, g.kind === "SHORTAGE" ? "يخرج من الرف أكثر مما تفسّره وصفته" : "بيع منه أكثر مما اشتريت", <Money key="2" minor={g.totalMinor} />, countNounGen(g.months.length, MONTH)]} /></p>
                   <p className="mt-0.5 text-xs leading-relaxed text-ink-soft">
                     {g.months.map((m) => formatMonth(m)).join(" · ")}.{" "}
                     {g.kind === "SHORTAGE" ? "راجع الوصفة وتأكد أنها تطابق ما يُصرف فعلاً، وسجّل الهدر حين يحدث." : "ربما توجد فاتورة ناقصة. افتح الصنف وراجع فواتيره."}

@@ -4,7 +4,7 @@ import { ArrowDown, ArrowUp, Check, ChevronDown, Inbox, Minus, TriangleAlert, ty
 import { Money, Prose } from "./money";
 import { LiveMoney } from "./live-money";
 import { ScrollStrip, ScrollX } from "./scroll-x";
-import { HintBody, HintButton, HintScope, LinkPending, RowLink, SelectAll, SelectBox, SortHeader, SortSelect, TableFilter } from "./ui-client";
+import { HintBody, HintButton, HintScope, LinkPending, MoreCards, RowLink, SelectAll, SelectBox, SortHeader, SortSelect, TableFilter } from "./ui-client";
 import { parseSort, sortRows, type SortValue } from "@/lib/table-sort";
 
 /**
@@ -104,14 +104,16 @@ export function Section({
   children: React.ReactNode;
   className?: string;
 }) {
+  /* في شبكةٍ تفصل `gap` بين الأقسام: كان عنوانُ الثاني ينزل أربعين بكسلاً عن جاره */
   return (
-    <section id={id} className={`mt-10 scroll-mt-24 first:mt-0 ${className}`}>
+    <section id={id} className={`mt-10 scroll-mt-24 first:mt-0 [.grid>&]:mt-0 ${className}`}>
       <HintScope>
         <div className="mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
           <h2 className="flex items-center gap-2 text-[15px] font-bold leading-tight sm:text-base">
             {Icon && <Icon className="h-[18px] w-[18px] text-muted" strokeWidth={1.75} aria-hidden />}
             {title}
-            {count !== undefined && (
+            {/* صفرٌ بجانب «لا شيء هنا» يقول الخبر مرّتين */}
+            {count !== undefined && count > 0 && (
               <span className="nums nums-count rounded-full bg-sunken px-2 py-0.5 text-[11px] font-bold text-ink-soft">{count}</span>
             )}
             {hint && <HintButton />}
@@ -314,7 +316,7 @@ export function KeyFigure({
       {sub && <span className="mt-3 block text-xs leading-relaxed text-muted">{sub}</span>}
     </>
   );
-  const frame = `group flex min-h-[9.5rem] flex-col rounded-2xl border border-line bg-raised p-4 shadow-raised transition-[border-color,box-shadow,transform] duration-150 sm:p-5 ${className}`;
+  const frame = `group flex flex-col sm:min-h-[9.5rem] rounded-2xl border border-line bg-raised p-4 shadow-raised transition-[border-color,box-shadow,transform] duration-150 sm:p-5 ${className}`;
   if (href && !children) {
     return (
       <Link href={href} className={`${frame} hover:-translate-y-px hover:border-accent-line hover:shadow-lifted`}>
@@ -363,14 +365,17 @@ export function Delta({ pct: ratio, favourable, abs }: {
 }) {
   const pct = abs !== undefined && abs !== null ? abs : ratio;
   if (pct === null) return <span className="text-[11px] text-muted">بدون مقارنة</span>;
-  const up = pct > 0;
-  const tone = favourable === true ? "text-ok bg-ok-bg" : favourable === false ? "text-warn bg-warn-bg" : "text-ink-soft bg-sunken";
+  /* ما يُكتب «0» ثباتٌ لا صعود: ‎0.3٪‎ كانت تُرسم سهماً أخضر إلى أعلى بجانب صفر */
+  const flat = Math.round(pct) === 0;
+  const up = !flat && pct > 0;
+  const down = !flat && pct < 0;
+  const tone = flat ? "text-ink-soft bg-sunken" : favourable === true ? "text-ok bg-ok-bg" : favourable === false ? "text-warn bg-warn-bg" : "text-ink-soft bg-sunken";
   return (
     <span className={`inline-flex items-center gap-0.5 rounded-full px-1.5 py-px text-[11px] font-bold ${tone}`}>
       {/* أيقوناتُ lucide لا حروفٌ بخطّ النظام: «▲▼» تختلف وزناً بين الأجهزة وقد تصير رمزاً ملوَّناً */}
       {/* الفرقُ عدداً يحمل إشارته («+55») — فلا سهمَ معه */}
-      {(abs === undefined || abs === null) && (up ? <ArrowUp className="h-3 w-3" strokeWidth={2.5} aria-hidden /> : pct < 0 ? <ArrowDown className="h-3 w-3" strokeWidth={2.5} aria-hidden /> : <Minus className="h-3 w-3" strokeWidth={2.5} aria-hidden />)}
-      <span className="sr-only">{up ? "ارتفاع" : pct < 0 ? "انخفاض" : "ثبات"}</span>
+      {(abs === undefined || abs === null) && (up ? <ArrowUp className="h-3 w-3" strokeWidth={2.5} aria-hidden /> : down ? <ArrowDown className="h-3 w-3" strokeWidth={2.5} aria-hidden /> : <Minus className="h-3 w-3" strokeWidth={2.5} aria-hidden />)}
+      <span className="sr-only">{up ? "ارتفاع" : down ? "انخفاض" : "ثبات"}</span>
       {/* «٪» حرفٌ عربيّ يقلب موضعَ الرقم بجوار نصٍّ لاتينيّ — يُعزَل الاثنان معاً */}
       {abs !== undefined && abs !== null
         ? <bdi dir="ltr" className="nums nums-count">{abs > 0 ? `+${abs}` : abs < 0 ? `−${-abs}` : "0"}</bdi>
@@ -455,12 +460,15 @@ export function Sparkline({
 export function BarList({
   items,
   tone = "accent",
+  max: scale,
 }: {
   /** `minor` طولُ الشريط؛ و`display` يُعرض بدل المبلغ لما ليس مالاً (زمنٌ، عدد). */
   items: readonly { key: string; label: React.ReactNode; minor: number; display?: React.ReactNode; href?: string; sub?: string }[];
   tone?: Tone;
+  /** أكبرُ القائمة كلِّها حين يُعرض بعضُها — فلا يطول شريطُ البقيّة عن الأوائل. */
+  max?: number;
 }) {
-  const max = Math.max(1, ...items.map((i) => i.minor));
+  const max = Math.max(1, scale ?? 0, ...items.map((i) => i.minor));
   return (
     <ul className="space-y-0.5">
       {items.map((i) => {
@@ -473,8 +481,9 @@ export function BarList({
           <>
             <span className="flex items-baseline justify-between gap-3">
               <span className="min-w-0 flex-1 text-[13px] leading-snug [overflow-wrap:anywhere]">
-                {i.label}
-                {i.sub && <span className="ms-2 text-[11px] text-muted">{i.sub}</span>}
+                {/* الوصفُ معزولٌ في صندوقه: ملتصقاً بالاسم كان آخرُ حرفٍ يُرسَم موصولاً به («اتصالاتـ بندان») */}
+                <bdi>{i.label}</bdi>
+                {i.sub && <> <span className="ms-1.5 inline-block text-[11px] text-muted">{i.sub}</span></>}
               </span>
               <span className="nums shrink-0 text-[13px] font-bold">{i.display ?? <Money minor={i.minor} />}</span>
             </span>
@@ -553,8 +562,24 @@ export function EmptyState({
   icon?: LucideIcon;
   compact?: boolean;
 }) {
+  /*
+    قسمٌ فارغٌ وسط صفحةٍ فيها غيرُه: سطرٌ واحد. كان صندوقاً بمئة وثمانين بكسلاً ليقول «لا شيء هنا»، فيدفع
+    ما فيه شيءٌ تحت الطيّة.
+  */
+  if (compact) {
+    return (
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-dashed border-line bg-raised/60 px-4 py-3">
+        <Icon className="h-[18px] w-[18px] shrink-0 text-muted" strokeWidth={1.75} aria-hidden />
+        <p className="min-w-0 flex-1 basis-56 text-[13px]">
+          <span className="font-bold">{title}</span>
+          {hint && <span className="block text-xs leading-relaxed text-muted"><Prose text={hint} /></span>}
+        </p>
+        {action && <div className="flex flex-wrap gap-2">{action}</div>}
+      </div>
+    );
+  }
   return (
-    <div className={`rounded-xl border border-dashed border-line bg-raised/60 px-5 text-center ${compact ? "py-7" : "py-12"}`}>
+    <div className="rounded-xl border border-dashed border-line bg-raised/60 px-5 py-12 text-center">
       <span className="mx-auto grid h-11 w-11 place-items-center rounded-full bg-accent-soft text-accent">
         <Icon className="h-5 w-5" strokeWidth={1.75} aria-hidden />
       </span>
@@ -826,6 +851,8 @@ export interface Column<T> {
    * يُصفّ على آخر خانةٍ منه، أي اليمين الفيزيائيّ.
    */
   numeric?: boolean;
+  /** رقمُ العنوان في بطاقة الجوّال — وبلا هذا أوّلُ عمودِ مال */
+  headline?: boolean;
   /** عمودٌ ثانويّ يُخفى على الشاشات الضيّقة داخل الجدول. */
   secondary?: boolean;
   /** عنوان البطاقة على الجوّال — يُعرَض بارزاً بلا تسمية. */
@@ -860,6 +887,11 @@ export interface Column<T> {
 
 /** فوق كم صفّاً يثبت رأسُ الجدول ويُبحَث فيه. */
 const LONG_TABLE = 15;
+/**
+ * كم بطاقةً تُعرض على الجوّال قبل «اعرض الباقي». الجدولُ على الحاسوب يمرّ داخل إطاره، وكانت بطاقاتُه على
+ * الجوّال تُسرد كلُّها: «المشترى والمباع» عشرون ألفَ بكسل (٢٤ شاشة)، وما بعد الجدول لا يُبلَغ. والبحثُ يرى الكلّ.
+ */
+const PHONE_CARDS = 10;
 
 /**
  * جدولٌ يصير بطاقاتٍ على الجوّال.
@@ -934,12 +966,21 @@ export function DataTable<T>({
   const primary = columns.find((c) => c.primary) ?? columns[0];
   const rest = columns.filter((c) => c !== primary);
   /* بطاقةُ الجوّال: أوّلُ عمودِ مالٍ (لا فعلٍ ولا لوح) يُرفع إلى سطر العنوان */
-  const amount = rest.find((c) => c.numeric && !c.reveal && !c.wrap && c.header);
+  const amount = rest.find((c) => c.headline) ?? rest.find((c) => c.numeric && !c.reveal && !c.wrap && c.header);
   const meta = rest.filter((c) => c !== amount && c.meta && !c.secondary);
-  const main = rest.filter((c) => c !== amount && !c.secondary && !c.meta);
-  const extra = rest.filter((c) => c !== amount && c.secondary);
+  const secondary = rest.filter((c) => c !== amount && c.secondary);
+  /* بطاقةٌ تفتح سجلَّها لا تطوي بقيّةَ أعمدتها فيها: السجلُّ يقولها كلَّها، والزرُّ كان ستّين بكسلاً في كلّ بطاقة.
+     وبطاقةٌ لا تُفتح: عمودٌ أو اثنان يُعرضان مع إخوتهما، ولا يُطوى إلّا ما زاد */
+  const kept = hrefOf ? secondary.filter((c) => c.reveal || !c.header) : secondary;
+  const extra = kept.length > 2 ? kept : [];
+  const main = rest.filter((c) => c !== amount && !c.meta && (!c.secondary || (extra.length === 0 && kept.includes(c))));
+  /* «17 كيلو» وحدها لا تقول أهي ما اشتُري أم ما بقي — تُسمّى حين في البطاقة رقمٌ غيرها */
+  const nameAmount = main.some((c) => c.numeric);
+  /* ثلاثةُ أرقامٍ في سطرٍ واحد — لا ثالثٌ يتيمٌ في سطرٍ وحده */
+  const cardGrid = main.length === 3 && main.filter((c) => c.numeric).length >= 2 ? "grid-cols-3" : "grid-cols-2";
   const long = rows.length > LONG_TABLE;
   const searchable = !!searchOf && rows.length > 8;
+  const foldCards = rows.length > PHONE_CARDS + 2;
 
   return (
     /* `relative` هنا وعلى الإطار: نصُّ `sr-only` داخل خليّةٍ مطلقُ الموضع، وبلا
@@ -1047,10 +1088,10 @@ export function DataTable<T>({
 
       {/* الجوّال: بطاقات، ورابطُ البطاقة طبقةٌ لا غلاف — لا `<a>` داخل `<a>` */}
       <ul className="space-y-2 @xl:hidden">
-        {rows.map((row) => {
+        {rows.map((row, r) => {
           const href = hrefOf?.(row);
           return (
-            <li key={keyOf(row)} data-filter={searchOf ? searchOf(row) : undefined}>
+            <li key={keyOf(row)} data-filter={searchOf ? searchOf(row) : undefined} data-more={foldCards && r >= PHONE_CARDS ? "" : undefined}>
               <div
                 data-href={href}
                 className={`data-card rounded-xl border border-line bg-raised px-4 py-3.5 shadow-raised transition-[background-color,transform] ${href ? "card-rows relative active:scale-[0.99] active:bg-hover" : ""}`}
@@ -1065,8 +1106,10 @@ export function DataTable<T>({
                     <p className="min-w-0 flex-1 text-sm font-bold leading-snug">{primary.cell(row)}</p>
                     {amount && (
                       <p className="shrink-0 text-end">
-                        {/* المبلغُ في موضعه يُعرف بلا تسمية — والتسميةُ لقارئ الشاشة */}
-                        <span className="sr-only">{amount.header}: </span>
+                        {/* المبلغُ الوحيد في موضعه يُعرف بلا تسمية — والتسميةُ لقارئ الشاشة */}
+                        {nameAmount
+                          ? <span className="block text-[11px] text-muted">{amount.header}</span>
+                          : <span className="sr-only">{amount.header}: </span>}
                         <span className="block text-[15px] font-bold leading-snug">{amount.cell(row)}</span>
                       </p>
                     )}
@@ -1081,8 +1124,15 @@ export function DataTable<T>({
                       ))}
                     </div>
                   )}
-                  {main.length > 0 && (
-                    <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2">
+                  {/* حقلٌ واحد سطرٌ واحد: «يكفي: 11 يوماً» — لا تسميةٌ في سطر وقيمةٌ في سطر */}
+                  {main.length === 1 && (
+                    <div className="mt-1 flex flex-wrap items-baseline gap-x-1.5 text-xs [overflow-wrap:anywhere]">
+                      {main[0].header && <span className="text-[11px] text-muted">{main[0].header}</span>}
+                      <div className="min-w-0">{main[0].cell(row)}</div>
+                    </div>
+                  )}
+                  {main.length > 1 && (
+                    <dl className={`mt-3 grid ${cardGrid} gap-x-3 gap-y-2`}>
                       {main.map((c) => (
                         <div key={c.key} className="min-w-0">
                           <dt className="text-[11px] text-muted">{c.header}</dt>
@@ -1113,6 +1163,7 @@ export function DataTable<T>({
           );
         })}
       </ul>
+      {foldCards && <div className="mt-2 @xl:hidden"><MoreCards rest={rows.length - PHONE_CARDS} /></div>}
       {bulk}
     </div>
   );

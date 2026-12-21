@@ -7,8 +7,9 @@
  *
  * المالُ هنا يحسبه الخادم (`lib/payroll/deductions.ts`) — والشاشةُ ترسل معرّفاً ودقائق لا مبلغاً.
  */
+import Link from "next/link";
 import { useState } from "react";
-import { Check, Pencil, X } from "lucide-react";
+import { Check, ChevronLeft, Pencil, X } from "lucide-react";
 import { Money } from "@/components/money";
 import { PostAction } from "@/components/post-action";
 import { postJson } from "@/lib/http-client";
@@ -32,6 +33,65 @@ export function DeductionList({ items, canEdit, salaryKnown = true }: { items: r
   return (
     <ul className="divide-y divide-line rounded-xl border border-line bg-raised shadow-raised">
       {items.map((i) => <Line key={i.id} item={i} canEdit={canEdit} salaryKnown={salaryKnown} />)}
+    </ul>
+  );
+}
+
+export interface PersonDeductions {
+  id: string;
+  name: string;
+  /** ما يُخصم فعلاً (أو عُفي عنه بيد المالك) — لا ما وسعه السماح. */
+  charged: DeductionRow[];
+  /** تأخيراتٌ في حدود السماح: تُعَدّ ولا تُسرَد. */
+  graced: number;
+  totalMinor: number | null;
+  salaryKnown: boolean;
+  summary: string;
+}
+
+/** سطرٌ لكلّ موظّف بمجموع ما عليه، وأيّامُه تُفتح تحته ليُعدَّل أو يُعفى أو يُلغى. */
+export function EmployeeDeductions({ people, month, canEdit }: { people: readonly PersonDeductions[]; month: string; canEdit: boolean }) {
+  return (
+    <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-raised shadow-raised">
+      {people.map((p) => {
+        const head = (
+          <>
+            <span className="min-w-0 flex-1 basis-40">
+              <span className="block text-sm font-bold">{p.name}</span>
+              <span className="block text-[11px] text-muted">
+                {[p.summary, p.graced > 0 ? `في حدود السماح: ${p.graced}` : ""].filter(Boolean).join(" · ") || "لا تأخير ولا غياب"}
+              </span>
+            </span>
+            <span className="shrink-0 text-sm">
+              {p.charged.length === 0 ? <span className="text-xs text-muted">لا خصم</span>
+                : p.totalMinor === 0 ? <span className="text-xs text-ok">{p.charged.every((c) => c.waivedAt) ? "أُعفي" : "بلا خصم"}</span>
+                : p.totalMinor === null ? <span className="text-xs text-muted">{p.salaryKnown ? "غير معروف" : "الراتب غير مكتوب"}</span>
+                : <span className="font-bold"><Money minor={-p.totalMinor} /></span>}
+            </span>
+          </>
+        );
+        if (p.charged.length === 0) {
+          return (
+            <li key={p.id}>
+              <Link href={`/payroll/employee/${p.id}?month=${month}`} className="flex min-h-12 flex-wrap items-center gap-3 px-4 py-2.5 hover:bg-hover">{head}<span className="w-4" aria-hidden /></Link>
+            </li>
+          );
+        }
+        return (
+          <li key={p.id}>
+            <details className="group">
+              <summary className="flex min-h-12 cursor-pointer list-none flex-wrap items-center gap-3 px-4 py-2.5 hover:bg-hover">
+                {head}
+                <ChevronLeft className="h-4 w-4 shrink-0 text-muted transition-transform duration-200 group-open:-rotate-90 motion-reduce:transition-none" aria-hidden />
+              </summary>
+              <ul className="divide-y divide-line-soft border-t border-line-soft bg-sunken/30 sm:ps-4">
+                {p.charged.map((i) => <Line key={i.id} item={i} canEdit={canEdit} salaryKnown={p.salaryKnown} />)}
+                <li className="px-4 py-2.5 text-[11px]"><Link href={`/payroll/employee/${p.id}?month=${month}`} className="font-bold text-accent hover:underline">ملف {p.name} كاملاً</Link></li>
+              </ul>
+            </details>
+          </li>
+        );
+      })}
     </ul>
   );
 }
@@ -79,7 +139,7 @@ function Line({ item: i, canEdit, salaryKnown }: { item: DeductionRow; canEdit: 
             : i.kind === "LEAVE" && i.leaveType !== "UNPAID" ? <span className="text-xs text-muted">لا يُخصم</span>
             : i.withinGrace ? <span className="text-xs text-muted">{i.kind === "EARLY" ? "في سماح العشر دقائق، لا يُخصم" : "في حدود السماح، لا يُخصم"}</span>
             : total === null ? <span className="text-xs text-muted">{salaryKnown ? "غير معروف" : "الراتب غير مكتوب"}</span>
-            : <span className="font-bold"><span className="text-muted">− </span><Money minor={total} /></span>}
+            : <span className="font-bold"><Money minor={-total} /></span>}
         </div>
       </div>
 

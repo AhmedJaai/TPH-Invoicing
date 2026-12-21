@@ -22,6 +22,9 @@ import { HIDDEN_SALARY_TX, loadFocusedTx, loadTxAllocations } from "@/services/b
 import { seesSalaries } from "@/lib/payroll/visibility";
 import { invoiceHref } from "@/lib/invoice-profile";
 import { txHref } from "@/lib/inspector";
+import { CATEGORY_LABEL, isTxCategory } from "@/lib/bank/rules";
+import { SMALL_FEE_CATEGORIES } from "@/lib/accountant-pack";
+import { ledgerNote } from "@/lib/bank/ledger-note";
 import { formatDay, formatMonth } from "@/lib/riyadh-time";
 import { T } from "@/components/i18n/t";
 
@@ -90,7 +93,13 @@ export async function TxView({ params, mode }: { params: Promise<{ id: string }>
   const payrollTotal = payrollParts.reduce((sum, p) => sum + p.amountMinor, 0);
   const allocated = allocations.reduce((s, a) => s + a.amountMinor, 0);
   const handLink = handLinks.find((l) => l.transferId === id) ?? null;
-  const title = tx.who || tx.description?.trim().slice(0, 60) || "حركة بلا وصف";
+  /*
+    الاسمُ أوّلاً، ثمّ الغرض، ثمّ التصنيف: كان عنوانُ رسمِ شبكةٍ «REFERENCE : 81140155 VV26 …» بخطّ
+    العناوين — وألفا حركةٍ في الكشف رسومٌ لا جهةَ لها. ونصُّ البنك في موضعه تحت.
+  */
+  const category = isTxCategory(tx.category) && tx.category !== "UNKNOWN" ? CATEGORY_LABEL[tx.category] : null;
+  const title = tx.who || ledgerNote(tx.description) || category || tx.description?.trim().slice(0, 60) || "حركة بلا وصف";
+  const isFee = SMALL_FEE_CATEGORIES.has(tx.category);
 
   return (
     <DetailFrame
@@ -119,9 +128,6 @@ export async function TxView({ params, mode }: { params: Promise<{ id: string }>
         <div className="space-y-5">
           <KeyValue
             items={[
-              { label: "التاريخ", value: <bdi>{formatDay(tx.valueDate)}</bdi> },
-              { label: "الاتجاه", value: tx.direction === "DEBIT" ? "خارج" : "داخل" },
-              { label: "التصنيف", value: <CategoryBadge category={tx.category} /> },
               { label: "نوع العملية", value: tx.transactionType ?? <span className="text-muted">غير معروف</span> },
             ]}
           />
@@ -148,8 +154,9 @@ export async function TxView({ params, mode }: { params: Promise<{ id: string }>
           </div>
         )}
         <div>
-          <p className="mb-2 text-[11px] font-bold text-muted">لماذا طوبقت، وكيف تتراجع عن المطابقة</p>
-          <MatchExplain match={tx.match} canUndo={canUndo} inline />
+          <p className="mb-2 text-[11px] font-bold text-muted">{tx.match.matched ? "لماذا طوبقت، وكيف تتراجع عن المطابقة" : "لماذا صُنّفت هكذا"}</p>
+          {/* رسمُ البنك ليس قراراً يُتراجع عنه — زرٌّ أحمر تحت ريالٍ ونصف لا يفعله أحد */}
+          <MatchExplain match={tx.match} canUndo={canUndo && !isFee} inline />
           {bounce && <BankBounce pair={bounce} currentId={id} />}
           {handLink && (
             <div className="mt-3 rounded-xl border border-accent-line bg-accent-soft/50 p-3 text-xs leading-relaxed">

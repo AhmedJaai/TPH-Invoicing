@@ -114,14 +114,28 @@ export interface StockOption {
  *
  * ويُقارَن باسم الصنف **وبأسماء ما رُبط به من قبل**: «Ethiopia Guji 1 KG» عند
  * مورّدٍ رُبط بـ«بن اثيوبي» فيُقترح «بن اثيوبي» لـ«إثيوبيا قوجي» عند مورّدٍ آخر.
+ *
+ * **وكلمةٌ عابرة لا تكفي**: «حافظة قهوة وشاي» اقتُرح لها «شراب بنكهة شاي الليمون»، و«شاي الكبوس» كذلك —
+ * ثلاثةُ أحرفٍ مشتركة من تسعةٍ وعشرين. فالمشتركُ إمّا نصفُ البند وإمّا ثلثُ اسم الصنف، وإلّا لا اقتراح:
+ * اقتراحٌ خاطئ يُربط بضغطةٍ فيدخل الجردَ ما ليس منه، وخانةٌ فارغة تُملأ.
  */
+const MIN_SHARE_OF_LINE = 0.5;
+const MIN_SHARE_OF_ITEM = 0.3;
+const letters = (ws: Iterable<string>) => [...ws].reduce((s, w) => s + w.length, 0);
+
 export function suggestStockItem<T extends StockOption>(description: string, options: readonly T[]): T | null {
   const words = new Set(tokensOf(description));
   if (words.size === 0) return null;
+  const lineLetters = letters(words);
   let best: { o: T; score: number } | null = null;
   for (const o of options) {
-    const score = [`${o.nameAr} ${o.nameEn ?? ""}`, ...(o.aliases ?? [])]
-      .map((name) => [...new Set(tokensOf(name))].filter((w) => words.has(w)).reduce((s, w) => s + w.length, 0))
+    /* العربيُّ والإنجليزيّ اسمان لا اسمٌ واحد طويل: يُقاس المشتركُ إلى ما كُتب بلغته */
+    const score = [o.nameAr, o.nameEn ?? "", ...(o.aliases ?? [])]
+      .map((name) => {
+        const own = new Set(tokensOf(name));
+        const shared = letters([...own].filter((w) => words.has(w)));
+        return shared >= lineLetters * MIN_SHARE_OF_LINE || shared >= letters(own) * MIN_SHARE_OF_ITEM ? shared : 0;
+      })
       .reduce((a, b) => Math.max(a, b), 0);
     if (score >= 3 && (!best || score > best.score)) best = { o, score };
   }

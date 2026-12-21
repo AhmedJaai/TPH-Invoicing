@@ -144,7 +144,7 @@ export function RecurringExpenses({
                   <span className="block truncate text-sm font-bold">{r.label}</span>
                   <span className="block text-[11px] text-muted">
                     {CATEGORY_LABEL[r.category]} · {CADENCE_LABEL[r.cadence]}
-                    {r.startsOn ? ` · من ${r.startsOn}` : " · بلا يوم محدد"}
+                    {r.startsOn ? ` · من ${formatDay(r.startsOn)}` : " · بلا يوم محدد"}
                     {r.cadence !== "MONTHLY" && <> <T s=" · {0} لكل دورة" a={[<Money key="0" minor={r.amountMinor} />]} /></>}
                   </span>
                 </span>
@@ -194,11 +194,12 @@ export function RecurringExpenses({
       )}
 
       {canEdit && (
+        <details open={rows.length === 0} className="rounded-xl border border-line bg-raised shadow-raised">
+        <summary className="cursor-pointer px-4 py-3 text-sm font-bold">أضف مصروفاً متكرراً</summary>
         <form
-          className="rounded-xl border border-line bg-raised p-4 shadow-raised"
+          className="border-t border-line p-4"
           onSubmit={(e) => { e.preventDefault(); void create(); }}
         >
-          <p className="mb-3 text-[13px] font-bold">أضف مصروفاً متكرراً</p>
           <div className="grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-2 lg:grid-cols-5">
             <label className="block text-xs lg:col-span-2">
               <span className="font-bold text-ink-soft">الاسم</span>
@@ -239,6 +240,7 @@ export function RecurringExpenses({
             {error && <p role="alert" className="text-xs font-bold text-danger">{error}</p>}
           </div>
         </form>
+        </details>
       )}
     </div>
   );

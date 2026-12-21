@@ -22,6 +22,7 @@ import { buildFlowItem, ratioBp, totalFlow, type CostBasis, type FlowItem, type 
 import { stockWindow, type StockWindow } from "@/lib/finance/stock-window";
 import { countedCanonical, ingredientCanonical } from "@/lib/foodics/stock";
 import { addDays, daysBetween } from "@/lib/riyadh-time";
+import { untilCommit } from "@/lib/until-commit";
 import type { StoredUnit } from "@/lib/unit-conversion";
 import { catalogCosts, fallbackCosts, loadPurchaseLines, loadReceiptDuplicates, loadSoldForReport, loadWaste } from "./inventory.service";
 import { loadRecipeVersions } from "./recipe.service";
@@ -102,6 +103,12 @@ export async function loadCountAt(day: string, stock: ReadonlyMap<string, { id: 
 }
 
 export async function loadStockFlow(window: StockWindow, conn: Conn = db): Promise<StockFlow> {
+  return conn === db ? flowUntilCommit(JSON.stringify(window)) : readStockFlow(window, conn);
+}
+
+const flowUntilCommit = untilCommit((window) => readStockFlow(JSON.parse(window) as StockWindow, db));
+
+async function readStockFlow(window: StockWindow, conn: Conn): Promise<StockFlow> {
   const stock = await conn
     .select({ id: products.id, name: products.nameAr, baseUnit: products.baseUnit, sku: products.foodicsItemSku, packMilli: products.catalogPackMilli })
     .from(products)
@@ -271,7 +278,7 @@ export interface ItemDetail {
   flow: StockFlow;
   item: FlowItem | null;
   /** بنودُ فواتيرنا المربوطة به في النافذة. */
-  purchases: { lineId: string; invoiceId: string; invoiceNumber: string; supplierName: string; day: string; description: string; canonicalMilli: number | null; lineTotalMinor: number }[];
+  purchases: { lineId: string; invoiceId: string; invoiceNumber: string; supplierName: string; day: string; description: string; canonicalMilli: number | null; lineTotalMinor: number; /** استلامٌ يدويٌّ بلا كلفةٍ مكتوبة: مبلغُه مجهولٌ لا صفر. */ costKnown: boolean }[];
   /** ما بِيع وصرف منه — صنفُ القائمة وكمّيّتُه وما استهلكه. */
   sales: { name: string; soldMilli: number; usedMilli: number; staffMilli: number }[];
 }
@@ -305,11 +312,12 @@ export async function loadItemDetail(productId: string, window: StockWindow, con
   const baseUnit = item?.baseUnit ?? null;
   return {
     flow, item,
-    purchases: bought.inPeriod.filter((l) => l.productId === productId).map((l) => {
+    /* الأحدثُ أوّلاً كالأشهر فوقه */
+    purchases: bought.inPeriod.filter((l) => l.productId === productId).sort((a, b) => b.invoiceDate.localeCompare(a.invoiceDate)).map((l) => {
       const one = baseUnit ? summarisePurchases([l], () => baseUnit).byProduct.get(productId) : undefined;
       return {
         lineId: l.lineId, invoiceId: l.invoiceId, invoiceNumber: l.invoiceNumber, supplierName: l.supplierName,
-        day: l.invoiceDate, description: l.description, canonicalMilli: one?.canonicalMilli ?? null, lineTotalMinor: l.lineTotalMinor,
+        day: l.invoiceDate, description: l.description, canonicalMilli: one?.canonicalMilli ?? null, lineTotalMinor: l.lineTotalMinor, costKnown: l.costKnown !== false,
       };
     }),
     sales: sales.sort((a, b) => b.usedMilli - a.usedMilli),

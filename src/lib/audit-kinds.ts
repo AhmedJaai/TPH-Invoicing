@@ -32,7 +32,7 @@ export const KIND_PATTERN: readonly (readonly [Exclude<AuditKind, "learned" | "o
   ["suppliers", "^(SUPPLIER_|AI_|PRODUCT_)"],
   ["inventory", "^(SALES_|CATALOG_|POS_|RECIPE_|STOCK_|INVENTORY_|WASTE_|FORECAST_)"],
   ["payroll", "^(EMPLOYEE_|PAYROLL_|ATTENDANCE_|TEAM_)"],
-  ["tasks", "^TASK_"],
+  ["tasks", "^(TASK_|EXPERIMENT_)"],
 ];
 
 export function auditKind(action: string): AuditKind {
@@ -44,4 +44,19 @@ export function auditKind(action: string): AuditKind {
 export function isAuditKind(v: string | undefined): v is AuditKind {
   /* `in` يقبل «__proto__» من العنوان — والخاصّيّةُ الذاتيّة وحدها باب */
   return v !== undefined && Object.hasOwn(AUDIT_KIND_LABEL, v);
+}
+
+/**
+ * الفعلُ الواحد يتكرّر دفعةً («أسكتَّ أربعة عشر تنبيهاً» في دقيقة) — فيُقرأ سطراً واحداً بعدده، وتفصيلُه
+ * خلفه. تُجمع المتتاليةُ وحدها: ما فصل بينها فعلٌ آخر يبقى في موضعه من التسلسل.
+ */
+export function auditRuns<T extends { action: string; actorId: string | null; entityType: string }>(rows: readonly T[], min = 3): T[][] {
+  const runs: T[][] = [];
+  for (const r of rows) {
+    const last = runs.at(-1);
+    const head = last?.[0];
+    if (last && head && head.action === r.action && head.actorId === r.actorId && head.entityType === r.entityType) last.push(r);
+    else runs.push([r]);
+  }
+  return runs.flatMap((run) => (run.length >= min ? [run] : run.map((r) => [r])));
 }

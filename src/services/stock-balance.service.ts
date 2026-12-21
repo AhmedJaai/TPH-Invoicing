@@ -22,6 +22,7 @@ import { loadRates } from "./profit.service";
 import { loadRecipeVersions } from "./recipe.service";
 import { loadCountAt, loadCountDays, type CountSource } from "./stock-flow.service";
 import type { Conn } from "./types";
+import { untilCommit } from "@/lib/until-commit";
 
 /** قبل أوّل فاتورةٍ وأوّل بيع — «منذ البداية». */
 const BEGINNING = "2020-01-01";
@@ -121,7 +122,18 @@ async function load(to: string, conn: Conn): Promise<Loaded> {
  * ميزانُ الأصناف لشهرٍ (`YYYY-MM`) أو لكلّ الوقت (`null`). و`trendFor` يطلب لصنفٍ واحد
  * أشهرَه واحداً واحداً من البيانات نفسِها المحمَّلة.
  */
-export async function loadStockBalance(month: string | null, opts: { trendFor?: string; months?: readonly string[] } = {}, conn: Conn = db): Promise<StockBalance> {
+export async function loadStockBalance(month: string | null, opts: BalanceOptions = {}, conn: Conn = db): Promise<StockBalance> {
+  return conn === db ? balanceUntilCommit(JSON.stringify([month, opts])) : readStockBalance(month, opts, conn);
+}
+
+interface BalanceOptions { trendFor?: string; months?: readonly string[] }
+
+const balanceUntilCommit = untilCommit((key) => {
+  const [month, opts] = JSON.parse(key) as [string | null, BalanceOptions];
+  return readStockBalance(month, opts, db);
+});
+
+async function readStockBalance(month: string | null, opts: BalanceOptions, conn: Conn): Promise<StockBalance> {
   const today = todayInRiyadh();
   const monthEnd = month ? monthEndDay(month) : today;
   const to = monthEnd < today ? monthEnd : today;

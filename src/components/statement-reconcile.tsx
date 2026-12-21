@@ -461,7 +461,7 @@ function ResultView({ result }: { result: Result }) {
               <li key={i} className="flex flex-wrap items-center justify-between gap-2 bg-warn-bg px-3 py-2 text-xs">
                 <bdi dir="ltr" className="font-mono">{m.invoiceNumber}</bdi>
                 <span className="text-ink-soft"><T s="عنده {0} · عندنا {1}" a={[<Money key="0" minor={m.theirsMinor} />, <Money key="1" minor={m.oursMinor} />]} /></span>
-                <span className="font-bold text-warn">{m.differenceMinor > 0 ? "+" : "−"}<Money minor={Math.abs(m.differenceMinor)} /></span>
+                <span dir="ltr" className="font-bold text-warn">{m.differenceMinor > 0 ? "+" : "−"}<Money minor={Math.abs(m.differenceMinor)} /></span>
               </li>
             ))}
           </ul>

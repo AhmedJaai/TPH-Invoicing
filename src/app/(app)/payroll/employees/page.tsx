@@ -6,7 +6,7 @@ import { PageShell } from "@/components/page-shell";
 import { Money } from "@/components/money";
 import { MaybeMoney } from "@/components/finance-bits";
 import { EmployeeForm, ShiftSchedule } from "@/components/payroll/forms";
-import { daysOffLabel, hasCustomWeek, nextPlan, planSummary, shiftEndOf, shiftRange } from "@/lib/payroll/attendance";
+import { nextPlan, planSummary, shiftEndOf } from "@/lib/payroll/attendance";
 import { BLANK_EMPLOYEE } from "@/lib/payroll/form-defaults";
 import { Badge, Callout, DataTable, EmptyState, NoAccess, Section, type Column } from "@/components/ui";
 import { formatRiyals } from "@/lib/money";
@@ -35,10 +35,9 @@ export default async function EmployeesPage() {
   const columns: Column<EmployeeView>[] = [
     {
       key: "name", header: "الموظف", primary: true,
-      cell: (e) => <span><span className="font-bold">{e.name}</span><span className="block text-[11px] text-muted">{e.jobTitle ?? (e.kind === "PART_TIME" ? "جزئي" : "دوام كامل")}</span></span>,
+      cell: (e) => <span><span className="font-bold">{e.name}</span><span className="block text-[11px] text-muted">{e.kind === "PART_TIME" ? `${e.jobTitle ? `${e.jobTitle} · ` : ""}جزئي، أسبوعي` : e.jobTitle ?? "دوام كامل"}</span></span>,
       sortBy: (e) => e.name,
     },
-    { key: "kind", header: "النوع", cell: (e) => (e.kind === "PART_TIME" ? <Badge tone="muted">جزئي، أسبوعي</Badge> : <Badge tone="accent">شهري</Badge>) },
     {
       key: "rate", header: "الراتب الآن", numeric: true,
       cell: (e) => {
@@ -47,12 +46,6 @@ export default async function EmployeesPage() {
       },
     },
     { key: "hired", header: "المباشرة", secondary: true, cell: (e) => formatDay(e.hiredOn) },
-    {
-      key: "shift", header: "الدوام", secondary: true,
-      cell: (e) => (e.shiftStart
-        ? <span><span className="nums">{shiftRange(e.shiftStart, e.shiftMinutes)}</span>{hasCustomWeek(e.shiftRules) && <span className="block text-[11px] text-muted">وأيام بوقت مخصّص</span>}{daysOffLabel(e.daysOff) && <span className="block text-[11px] text-muted">راحته {daysOffLabel(e.daysOff)}</span>}</span>
-        : <span className="text-muted">{e.kind === "PART_TIME" ? "بالساعة" : "لم يُحدَّد"}</span>),
-    },
     { key: "link", header: "TPH Team", cell: (e) => (e.hasCheckinLink ? <Badge tone="ok">مفعّل</Badge> : <Badge tone="muted">لا رابط</Badge>) },
   ];
 
@@ -71,7 +64,7 @@ export default async function EmployeesPage() {
           hint="لكل موظف: من الساعة كم إلى كم، ودقائق السماح، وأيام راحته. منه يُحسب التأخير والانصراف المبكر من تسجيل الحضور في TPH Team. اختر اليوم الذي يسري منه التغيير: ما قبله يبقى بدوامه القديم، وتغيير بتاريخ قادم يبدأ وحده في يومه.">
           {unset.length > 0 && (
             <Callout tone="warn" icon={CalendarClock} className="mb-3" title={`${unset.length === 1 ? unset[0] : countNoun(unset.length, EMPLOYEE)} بلا وقت دوام`}>
-              بلا وقت دوام لا يُعرف التأخير، ولا يُقال من لم يحضر. اكتبه هنا واحفظ كل سطر.
+              بلا وقت دوام لا يُعرف التأخير، ولا يُقال من لم يحضر. افتح اسمه واكتبه.
             </Callout>
           )}
           <ShiftSchedule rows={working.map((e) => ({
@@ -86,7 +79,7 @@ export default async function EmployeesPage() {
       )}
 
       {canEdit && payees.length > 0 && (
-        <Section title="في كشف البنك ولم يُسجَّلوا موظفين" icon={Landmark} count={payees.length} hint="أشخاص حُوّلت لهم «رواتب» أو تحويلات. أضف من كان موظفاً، والباقي اتركه. يُملأ الاسم ورقم المستفيد وأول تحويل، وراجع الراتب قبل الحفظ.">
+        <Section title="في كشف البنك ولم يُسجَّلوا موظفين" icon={Landmark} count={payees.length} hint="أشخاص حُوّلت لهم «رواتب» من البنك. أضف من كان موظفاً، والباقي اتركه. يُملأ الاسم ورقم المستفيد وأول تحويل، وراجع الراتب قبل الحفظ.">
           <ul className="space-y-2">
             {payees.map((p) => (
               <li key={p.beneficiaryId} className="rounded-xl border border-line bg-raised shadow-raised">
@@ -96,13 +89,12 @@ export default async function EmployeesPage() {
                       <span className="text-sm font-bold">{p.name}</span>
                       <span className="block text-[11px] text-muted">{countNoun(p.transfers, TRANSFER)} {p.transfers > 1 ? <>من {formatDay(p.firstDay)} إلى {formatDay(p.lastDay)}</> : formatDay(p.firstDay)} · آخرها <Money minor={p.lastMinor} /></span>
                     </span>
-                    {p.viaOwner ? <Badge tone="muted">تحويلات لحسابك</Badge> : <Badge tone="accent">رواتب</Badge>}
                     <span className="inline-flex items-center gap-1 text-xs font-bold text-accent"><UserPlus className="h-3.5 w-3.5" aria-hidden />أضفه</span>
                   </summary>
                   <div className="border-t border-line p-3">
                     <EmployeeForm initial={{
                       ...BLANK_EMPLOYEE, name: p.name, bankBeneficiaryId: p.beneficiaryId,
-                      hiredOn: `${p.firstDay.slice(0, 7)}-01`, salary: p.viaOwner ? "" : formatRiyals(p.lastMinor),
+                      hiredOn: `${p.firstDay.slice(0, 7)}-01`, salary: formatRiyals(p.lastMinor),
                     }} />
                   </div>
                 </details>
@@ -113,9 +105,14 @@ export default async function EmployeesPage() {
       )}
 
       {canEdit && (
-        <Section id="add" title="أضف موظفاً" icon={UserPlus}>
-          <EmployeeForm initial={{ ...BLANK_EMPLOYEE, hiredOn: todayInRiyadh() }} />
-        </Section>
+        <section id="add" aria-label="أضف موظفاً" className="mt-10 scroll-mt-24">
+          <details className="group rounded-xl border border-line bg-raised shadow-raised" open={working.length === 0 || undefined}>
+            <summary className="flex min-h-12 cursor-pointer list-none items-center gap-2 px-4 text-sm font-bold hover:bg-hover">
+              <UserPlus className="h-4 w-4 text-accent" strokeWidth={2} aria-hidden />أضف موظفاً
+            </summary>
+            <div className="border-t border-line p-4"><EmployeeForm initial={{ ...BLANK_EMPLOYEE, hiredOn: todayInRiyadh() }} /></div>
+          </details>
+        </section>
       )}
 
       {left.length > 0 && (

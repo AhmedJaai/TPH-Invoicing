@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { computeCoverage, daysBetween, describeCoverage, type CoverageInput } from "./coverage";
+import { computeCoverage, coverageLabel, daysBetween, describeCoverage, isThin, type CoverageFacts, type CoverageInput } from "./coverage";
 import type { ConsumptionResult, ExcludedLine, ExclusionReason } from "./consumption";
 import type { PurchaseGap, PurchaseSummary } from "./purchases";
 
@@ -216,5 +216,21 @@ describe("computeCoverage", () => {
     const g = c.gaps.find((x) => x.reason === "NO_RECIPE")!;
     expect(g.count).toBe(9);
     expect(g.examples).toHaveLength(5);
+  });
+});
+
+describe("نصيبُ المبيعات — متى يُقال «جزئي»", () => {
+  const facts = (over: Partial<CoverageFacts>): CoverageFacts => ({ readiness: "PARTIAL", missingDays: 0, unitsCoveredBp: 9_870, ...over });
+  it("٩٥٪ فأكثر تكفي، ويومٌ ناقصٌ أو نسبةٌ مجهولة لا تكفي", () => {
+    expect(isThin(facts({}))).toBe(false);
+    expect(isThin(facts({ unitsCoveredBp: 9_499 }))).toBe(true);
+    expect(isThin(facts({ missingDays: 1 }))).toBe(true);
+    expect(isThin(facts({ unitsCoveredBp: null }))).toBe(true);
+    expect(isThin(facts({ readiness: "READY" }))).toBe(false);
+  });
+  it("والنسبةُ لا تُقرَّب إلى ما لم تبلغه", () => {
+    expect(coverageLabel(facts({ unitsCoveredBp: 9_999 }))).toBe("99٪ من المبيعات");
+    expect(coverageLabel(facts({ readiness: "READY" }))).toBe("كل المبيعات");
+    expect(coverageLabel(facts({ readiness: null }))).toBeNull();
   });
 });

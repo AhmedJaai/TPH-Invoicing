@@ -102,10 +102,11 @@
 }
 .hero-glow {
   position: absolute;
-  top: -6rem;
-  inset-inline-end: -4rem;
+  /* كلُّه داخل حاويته: ما خرج منها يُقصّ حافّةً ظاهرةً في الداكن */
+  top: -2rem;
+  inset-inline-end: 0;
   width: 26rem;
-  height: 20rem;
+  height: 17rem;
   border-radius: 999px;
   background: radial-gradient(closest-side, color-mix(in oklab, var(--accent) 14%, transparent), transparent);
 }

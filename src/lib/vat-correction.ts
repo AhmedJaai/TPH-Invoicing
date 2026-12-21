@@ -20,6 +20,12 @@ import { nextQuarter, parseVatPeriod, periodKey, quarterLabel, type VatQuarter }
 export const CARRY_LIMIT_MINOR = 500_000;
 
 export type CorrectionSide = "OUTPUT" | "INPUT";
+/**
+ * فرقُ ما قُدّم عن حساب اليوم: من هنا فصاعداً يُنبَّه إليه ويُراجَع المحاسب، ودونه يُقال رقمُه ولا يُنذَر
+ * به — ستّةُ ريالاتٍ بصندوقٍ برتقاليّ تُعلّم قارئها أن يتجاوز البرتقاليّ. (١٠٠ ريال)
+ */
+export const VAT_DRIFT_ALERT_MINOR = 100_00;
+
 export type CorrectionOrigin = "DRIFT" | "MANUAL";
 
 export interface CorrectionLine {

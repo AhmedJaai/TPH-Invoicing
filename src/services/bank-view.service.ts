@@ -282,6 +282,8 @@ export interface LedgerRow {
   description: string | null;
   /** اسمُ الجهة من نصّ البنك — لا من عمودٍ يكتبه نظامُنا. */
   who: string | null;
+  /** المورّدُ الذي قُيّدت له دفعتُها — باسمه عندنا لا باسمه في البنك. */
+  supplier: string | null;
   amountMinor: number;
   direction: "DEBIT" | "CREDIT";
   category: TxCategory;
@@ -309,6 +311,9 @@ export interface Ledger {
   sums: { outMinor: number; inMinor: number } | null;
 }
 
+/** اسمُ المورّد من الدفعة المقيَّدة بالحركة — `null` لا دفعةَ لها. */
+const MATCHED_SUPPLIER = sql`(select s.name_ar from payments p join suppliers s on s.id = p.supplier_id where p.id = ${bankTransactions}.matched_payment_id)`;
+
 export async function loadLedger(
   view: TxView, month: string | null, search: LedgerSearch | null = null,
   /** لمن لا يرى الرواتب: حوالاتُ «راتب أو أجر» لا تُرسم ولا تُبحث ولا تُعدّ في الألسنة */
@@ -326,7 +331,7 @@ export async function loadLedger(
     قُرئ ما كُتب مبلغاً — في الحركات كلِّها (ضمن اللسان والشهر المختارَين).
   */
   const matches = search
-    ? sql`(${bankTransactions.description} ilike ${search.like} or ${bankTransactions.beneficiaryRaw} ilike ${search.like}${
+    ? sql`(${bankTransactions.description} ilike ${search.like} or ${bankTransactions.beneficiaryRaw} ilike ${search.like} or ${MATCHED_SUPPLIER} ilike ${search.like}${
         search.amount
           ? sql` or ${bankTransactions.amountMinor} between ${search.amount.fromMinor} and ${search.amount.toMinor}`
           : sql``})`
@@ -350,6 +355,7 @@ export async function loadLedger(
       matchEvidence: bankTransactions.matchEvidence,
       matchStatus: bankTransactions.matchStatus,
       lifecycle: bankTransactions.lifecycle,
+      supplier: sql<string | null>`${MATCHED_SUPPLIER}`,
       pending: sql<boolean>`(${pendingDecision()})`,
     })
       .from(bankTransactions)
@@ -404,6 +410,7 @@ export async function loadLedger(
       valueDate: t.valueDate,
       description: t.description,
       who: canonicalOf(t).beneficiary ?? null,
+      supplier: t.supplier,
       amountMinor: t.amountMinor,
       direction: t.direction,
       category: t.category,

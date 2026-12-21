@@ -1,4 +1,4 @@
-import { INVOICE, MONTH, STATEMENT, countNoun } from "./arabic";
+import { INVOICE, MONTH, STATEMENT, countNoun, countNounGen } from "./arabic";
 
 /**
  * صحّة العلاقة مع المورّد.
@@ -100,14 +100,14 @@ export function scoreStatements(f: SupplierFacts): DimensionScore {
   }
   if (f.statementCount === 0) {
     return { dimension: "STATEMENTS", grade: "POOR",
-      reason: `لم يصلنا منه أي كشف حساب خلال ${countNoun(f.activeMonths, MONTH)} من التعامل.` };
+      reason: `لم يصلنا منه أي كشف حساب خلال ${countNounGen(f.activeMonths, MONTH)} من التعامل.` };
   }
   if (f.statementCount >= f.activeMonths) {
     return { dimension: "STATEMENTS", grade: "GOOD",
-      reason: `${countNoun(f.statementCount, STATEMENT)} مقابل ${countNoun(f.activeMonths, MONTH)}.` };
+      reason: `${countNoun(f.statementCount, STATEMENT)} مقابل ${countNounGen(f.activeMonths, MONTH)}.` };
   }
   return { dimension: "STATEMENTS", grade: "FAIR",
-    reason: `${countNoun(f.statementCount, STATEMENT)} فقط خلال ${countNoun(f.activeMonths, MONTH)}.` };
+    reason: `${countNoun(f.statementCount, STATEMENT)} فقط خلال ${countNounGen(f.activeMonths, MONTH)}.` };
 }
 
 export function scorePricing(f: SupplierFacts): DimensionScore {

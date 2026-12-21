@@ -1,6 +1,7 @@
 import Link from "next/link";
 import {
-  PiggyBank,
+  Armchair,
+  PiggyBank, FlaskConical, TrendingDown,
   Activity, ArrowDown, ArrowLeft, Ban, Banknote, BatteryLow, Boxes, CalendarClock, CalendarX, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, CircleDot, CircleHelp, Clock, Copy, CopyX, FileClock, FileSearch, FileSignature, FileText, FileWarning, FileX, FolderInput, FolderX, HandCoins, Hourglass, Info, Landmark, Lightbulb, Link2, ListChecks, Percent, ReceiptText, RefreshCw, RotateCcw, Scale, ScanLine, ScanSearch, ShieldAlert, Sparkles, Stamp, TrendingUp, TriangleAlert, Undo2, Unlink, Users, Zap, type LucideIcon, FileQuestion, MessageSquareText, Inbox } from "lucide-react";
 import { Money, Prose } from "./money";
 import { SignalControls } from "./signal-controls";
@@ -102,6 +103,9 @@ const GLYPH: Record<AttentionId, LucideIcon> = {
   "unit-cost-suspect": FileQuestion,
   "inventory-count-late": FileQuestion,
   "sales-day-low": FileQuestion,
+  "sales-slide": TrendingDown,
+  "experiment-ready": FlaskConical,
+  "equipment-question": Armchair,
   "budget-over": PiggyBank,
   "statement-credit-unrecorded": ReceiptText,
   "line-qty-misread": ScanSearch,
@@ -151,6 +155,11 @@ const IMPACT: Record<ImpactKind, { icon: LucideIcon; text: string; hint: string;
     icon: TrendingUp, text: "text-plum",
     hint: "تقدير لسنة قادمة، ولم يخرج مال بعد.",
     unknownHint: "أثر سنوي لم يُقدَّر بعد.",
+  },
+  SLIPPING: {
+    icon: TrendingDown, text: "text-danger",
+    hint: "مبيعات أقل مما كانت في فترة مماثلة، وليست ربحاً ضاع كله.",
+    unknownHint: "المبيعات أقل مما كانت، ولم يُحسب الفرق بعد.",
   },
   BLOCKED: {
     icon: Ban, text: "text-muted",

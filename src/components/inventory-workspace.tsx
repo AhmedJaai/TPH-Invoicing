@@ -20,11 +20,11 @@ import { storedUnitLabel, type StoredUnit } from "@/lib/unit-conversion";
 import { canonicalToQuantity, formatSignedQuantity, milliToDecimal, unitChoices } from "@/lib/inventory/units";
 import { formatBp } from "@/lib/inventory/equation";
 import { share } from "./loss-trend";
-import { describeCoverage, READINESS_LABEL, type CoverageGap, type Readiness } from "@/lib/inventory/coverage";
+import { coverageLabel, describeCoverage, factsOf, isThin, READINESS_LABEL, type CoverageGap, type Readiness } from "@/lib/inventory/coverage";
 import {
   FLAG_LABEL, OPENING_SOURCE_LABEL, VALUATION_LABEL, allVariances, restOfScope, type EngineReport,
 } from "@/lib/inventory/engine";
-import { LINE, PRODUCT, countNoun } from "@/lib/arabic";
+import { LINE, PRODUCT, countNoun, countNounGen } from "@/lib/arabic";
 import { formatDay } from "@/lib/riyadh-time";
 import type { CountHeader } from "@/services/inventory.service";
 import type { PurchaseLinkRow, StockItemOption } from "@/services/inventory-purchase-link.service";
@@ -290,7 +290,7 @@ export function InventoryWorkspace({
       */}
       {(report.totals.complimentary?.lines ?? 0) > 0 && report.totals.complimentary && (
         <p className="rounded-xl border border-line bg-raised px-4 py-3 text-xs leading-relaxed text-ink-soft">
-          <T s="{0} {1} وحدة في {2} بيع{3}. وهي محسوبة في الاستهلاك المتوقع، فلا تدخل في الفرق." a={[<strong key="0" className="text-ink">خرج مجاناً هذا الأسبوع:</strong>, <span key="1" className="nums">{trim(report.totals.complimentary.unitsMilli / 1000)}</span>, countNoun(report.totals.complimentary.lines, LINE), showAmounts && (
+          <T s="{0} {1} وحدة في {2} بيع{3}. وهي محسوبة في الاستهلاك المتوقع، فلا تدخل في الفرق." a={[<strong key="0" className="text-ink">خرج مجاناً هذا الأسبوع:</strong>, <span key="1" className="nums">{trim(report.totals.complimentary.unitsMilli / 1000)}</span>, countNounGen(report.totals.complimentary.lines, LINE), showAmounts && (
             report.totals.complimentary.costMinor === null
               ? <Fragment key="3">، وتكلفة مكوناتها غير معروفة كلها</Fragment>
               : <Fragment key="3"><T s="، وتكلفة مكوناتها {0}" a={[<Money key="0" minor={report.totals.complimentary.costMinor} />]} /></Fragment>
@@ -334,11 +334,11 @@ export function InventoryWorkspace({
   const uncounted = inScopeCount - report.totals.linesCounted;
   const checks: { ok: boolean; warn?: boolean; text: string }[] = [
     {
-      ok: coverage.readiness === "READY",
+      ok: !isThin(factsOf(coverage)),
       warn: coverage.readiness === "PARTIAL",
       text: coverage.readiness === "READY"
         ? "كل ما بيع مربوط وله وصفة سارية."
-        : coverage.readiness === "PARTIAL" ? "التقرير جزئي، وما ينقصه مذكور فيه." : "لا مبيعات داخلة في الحساب، فلا يمكن إقفال الجرد.",
+        : coverage.readiness === "PARTIAL" ? describeCoverage(coverage) : "لا مبيعات داخلة في الحساب، فلا يمكن إقفال الجرد.",
     },
     {
       ok: uncounted === 0 && inScopeCount > 0,
@@ -389,7 +389,7 @@ export function InventoryWorkspace({
       ) : canCount ? (
         <FinaliseCount
           countId={header.id}
-          readiness={coverage.readiness}
+          thin={isThin(factsOf(coverage))}
           countedItems={report.totals.linesCounted}
           totalItems={inScopeCount}
         />
@@ -508,7 +508,9 @@ function CoverageBanner({
   locked: boolean;
 }) {
   const coverage = report.coverage;
-  const skin = READINESS_SKIN[coverage.readiness];
+  /* نقصٌ لا يمسّ قراءةَ الفرق (قالبُ كيكٍ بلا وصفة) يُقال ولا يُلوَّن تحذيراً */
+  const thin = isThin(factsOf(coverage));
+  const skin = READINESS_SKIN[coverage.readiness === "PARTIAL" && !thin ? "READY" : coverage.readiness];
   const noSales = coverage.sales.lines === 0;
 
   const meters: { label: string; value: number; max: number; empty?: string }[] = [
@@ -524,7 +526,7 @@ function CoverageBanner({
       <div className="p-4 sm:p-5">
         <div className="flex flex-wrap items-center gap-2">
           <h2 id="coverage-title" className="sr-only">جاهزية الحساب</h2>
-          <Badge tone={skin.tone} dot>{`الحساب ${READINESS_LABEL[coverage.readiness]}`}</Badge>
+          <Badge tone={skin.tone} dot>{thin ? `الحساب ${READINESS_LABEL[coverage.readiness]}` : `في الحساب ${coverageLabel(factsOf(coverage))}`}</Badge>
           {locked ? <Badge dot>مقفل</Badge> : <Badge tone="accent" dot>مسودة</Badge>}
           {header.reopenCount > 0 && <Badge tone="warn"><T s="أُعيد فتحه {0}" a={[header.reopenCount === 1 ? "مرة" : `${header.reopenCount} مرات`]} /></Badge>}
           <span className="text-xs text-muted"><T s="أسبوع {0}{1}" a={[formatWeek(header.periodStart, header.periodEnd), header.branchName ? ` · ${header.branchName}` : ""]} /></span>

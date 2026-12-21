@@ -6,7 +6,7 @@ import { PageShell } from "@/components/page-shell";
 import { EmptyState, LinkButton, LinkTabs, NoAccess } from "@/components/ui";
 import { OrderList } from "@/components/order-list";
 import { DAY, PRODUCT, SUPPLIER, countNoun, countNounGen } from "@/lib/arabic";
-import { ORDER_COVER_DAYS, ORDER_HORIZONS, ORDER_LEAD_DAYS } from "@/lib/inventory/order-list";
+import { ORDER_HORIZONS, ORDER_LEAD_DAYS } from "@/lib/inventory/order-list";
 import { formatDay } from "@/lib/riyadh-time";
 import { loadOrderList } from "@/services/order-list.service";
 
@@ -35,7 +35,7 @@ export default async function OrderListPage({ searchParams }: { searchParams: Pr
       user={user}
       title="قائمة الطلب"
       eyebrow={view.countDay ? <>من جرد <bdi>{formatDay(view.countDay)}</bdi></> : undefined}
-      intro={`ما قد ينفد قريباً، مجموعاً حسب المورد الذي اشتريته منه آخر مرة. الكمية المقترحة تكفي ${countNounGen(ORDER_LEAD_DAYS, DAY)} للتوصيل ثم ${countNounGen(ORDER_COVER_DAYS, DAY)}، مقرّبة إلى العبوة الكاملة. عدّلها ثم انسخ الرسالة.`}
+      intro={`ما قد ينفد قريباً، مجموعاً حسب المورد الذي اشتريته منه آخر مرة. الكمية المقترحة تكفي ${countNounGen(ORDER_LEAD_DAYS, DAY)} للتوصيل ثم حتى موعد شرائك التالي للصنف نفسه، مقرّبة إلى العبوة الكاملة. عدّلها ثم انسخ الرسالة؛ لا يُرسل شيء من هنا.`}
     >
       <LinkTabs
         label="المدة"
@@ -63,7 +63,7 @@ export default async function OrderListPage({ searchParams }: { searchParams: Pr
       ) : (
         <>
           <p className="mt-4 text-sm text-ink-soft">
-            {`${countNoun(lines, PRODUCT)} ${known > 0 ? `عند ${countNounGen(known, SUPPLIER)}` : ""}${view.groups.some((g) => g.supplierId === null) ? "، وبعضها بلا مورد معروف" : ""}. تقدير من آخر جرد؛ وفاتورة لم تُربط بصنفها تجعله يبدو أقل مما على الرف.`}
+            {`${countNoun(lines, PRODUCT)} ${known > 0 ? `عند ${countNounGen(known, SUPPLIER)}` : ""}${view.groups.some((g) => g.supplierId === null) ? "، وبعضها بلا مورد معروف" : ""}. تقدير من آخر جرد وبسعر آخر فاتورة؛ وفاتورة لم تُربط بصنفها تجعله يبدو أقل مما على الرف.`}
           </p>
           <OrderList groups={view.groups} showMoney={can(user.role, "amounts:view")} />
         </>

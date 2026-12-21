@@ -127,6 +127,11 @@ function SupplierCard({ group: g, showMoney }: { group: SupplierOrder; showMoney
                 <p className="mt-0.5 text-xs text-ink-soft">
                   على الرف نحو <span className="nums">{readableQuantity(l.onShelfMilli, l.baseUnit)}</span>، ويُصرف <span className="nums">{readableQuantity(l.dailyUseMilli, l.baseUnit)}</span> يومياً
                 </p>
+                <p className="mt-0.5 text-xs text-ink-soft">
+                  {l.rhythm
+                    ? <>تشتريه كل {countNounGen(l.coverDays, DAY)} تقريباً، فالمقترح يكفي حتى موعد شرائه التالي</>
+                    : <>لم تُعرف دورة شرائه بعد، فالمقترح يكفي {countNounGen(l.coverDays, DAY)}</>}
+                </p>
                 {l.description && (
                   <p className="mt-0.5 truncate text-[11px] text-muted" title={l.description}>
                     {l.lastDay && <>آخر شراء <bdi>{formatDay(l.lastDay)}</bdi>: </>}<bdi>{l.description}</bdi>
@@ -196,7 +201,6 @@ function SupplierCard({ group: g, showMoney }: { group: SupplierOrder; showMoney
           )}
           {why && <span className="text-xs text-ink-soft">{why}</span>}
         </div>
-        <p className="mt-2 text-[11px] text-muted">لا يُرسل شيء من هنا. {showMoney ? "التقدير بسعر العبوة في آخر فاتورة، وقد يتغير." : ""}</p>
       </footer>
     </Card>
   );

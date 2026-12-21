@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { toCanonical, type RawBankRow } from "./canonical";
 import { buildMemory, classify, merchantKey } from "./classification";
+import type { BankRule } from "./rules";
 
 const base: RawBankRow = {
   valueDate: new Date("2026-08-27T00:00:00Z"),
@@ -321,5 +322,40 @@ describe("«تحويل داخلي» لا يبتلع حوالةً إلى شخص",
 
   it("وبلا مستفيدٍ مسمّى يبقى تحويلاً بين حسابات", () => {
     expect(classify(row({ transactionType: "تحويل داخلي صادر", description: "تحويل بين حسابات" })).kind).toBe("INTERNAL_TRANSFER");
+  });
+});
+
+describe("الطبقة الأخيرة قبل المجهول — القاعدةُ التي كتبها صاحبُ العمل", () => {
+  const rule = (normalized: string, category: BankRule["category"]): BankRule => ({ id: `r-${normalized}`, normalized, category });
+
+  it("ما لا يُعرف وفيه نصُّ القاعدة يُصنَّف بها، ويحمل معرّفها", () => {
+    const c = classify(row({ description: "TEST LAUNDRY SERVICES" }), new Map(), [rule("test laundry", "OTHER")]);
+    expect([c.kind, c.layer, c.source, c.ruleId]).toEqual(["EXPENSE", "RULE", "RULE", "r-test laundry"]);
+    expect(c.reason).toContain("قاعدة كتبتها");
+  });
+
+  it("ولا تغلب «شراء بضاعة» ولا هويّةً أكّدها إنسان", () => {
+    const rules = [rule("شخص تجريبي", "SALARY")];
+    expect(classify(row({ description: "شخص تجريبي شراء بضاعة" }), new Map(), rules).kind).toBe("SUPPLIER_PAYMENT");
+    const tx = row({ description: "BEN ID:2100000001", beneficiaryRaw: "شخص تجريبي" });
+    const memory = buildMemory([{ key: "ID:2100000001", kind: "RENT", supplierId: null, at: new Date("2026-08-01T00:00:00Z") }]);
+    expect(classify(tx, memory, rules).kind).toBe("RENT");
+  });
+
+  it("المالُ الداخل ليس راتباً ولا سداداً، وثمنُ البيع لا يكون صادراً", () => {
+    const text = { description: "TEST LAUNDRY SERVICES" };
+    expect(classify(row({ ...text, direction: "CREDIT" }), new Map(), [rule("test laundry", "SALARY")]).kind).toBe("UNKNOWN");
+    expect(classify(row({ ...text, direction: "CREDIT" }), new Map(), [rule("test laundry", "OTHER_SALES")]).kind).toBe("OTHER_SALES");
+    expect(classify(row(text), new Map(), [rule("test laundry", "OTHER_SALES")]).kind).toBe("UNKNOWN");
+  });
+
+  it("والكلمةُ الواحدة كلمةٌ كاملة لا جزءٌ من كلمة", () => {
+    expect(classify(row({ description: "NONESUCH TRADING" }), new Map(), [rule("none", "OTHER")]).kind).toBe("UNKNOWN");
+    expect(classify(row({ description: "NONE TRADING" }), new Map(), [rule("none", "OTHER")]).kind).toBe("EXPENSE");
+  });
+
+  it("والأخصُّ يسبق الأعمّ", () => {
+    const rules = [rule("test laundry", "OTHER"), rule("test laundry rent", "RENT")];
+    expect(classify(row({ description: "TEST LAUNDRY RENT Q1" }), new Map(), rules).kind).toBe("RENT");
   });
 });

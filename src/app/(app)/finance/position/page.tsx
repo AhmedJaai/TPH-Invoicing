@@ -9,7 +9,7 @@ import { PageShell } from "@/components/page-shell";
 import { Money } from "@/components/money";
 import { MaybeMoney } from "@/components/finance-bits";
 import { BarList, Callout, DataTable, KeyFigure, LinkButton, NoAccess, Section, type Column } from "@/components/ui";
-import { DAY, SUPPLIER, countNoun } from "@/lib/arabic";
+import { DAY, SUPPLIER, countNoun, countNounGen } from "@/lib/arabic";
 import { daysSinceRiyadh, formatDay, formatMonth, isoDay } from "@/lib/riyadh-time";
 import { loadStartState } from "@/services/start.service";
 import { loadFinancePosition, TILL_SMALL_MINOR, type TillRow } from "@/services/finance-position.service";
@@ -94,7 +94,7 @@ export default async function FinancePositionPage() {
           label="المستحق للمورّدين"
           tone={overdueMinor > 0 ? "warn" : undefined}
           value={start.has.documents ? <Money minor={totals.owedMinor} currency /> : unknown}
-          sub={!start.has.documents ? "لم تُرفع فاتورة بعد، فلا يعرف النظام لمن تدين." : totals.owedSuppliers === 0 ? "كل فاتورة مسجّلة يغطيها ما دفعته." : <><T s="لـ{0}{1}{2}." a={[countNoun(totals.owedSuppliers, SUPPLIER), overdueMinor > 0 && <Fragment key="1"><T s="، منها {0} تجاوزت ستين يوماً" a={[<strong key="0" className="text-ink"><Money minor={overdueMinor} /></strong>]} /></Fragment>, totals.creditLeftMinor >= TOTAL_ROUNDING_TOLERANCE_MINOR && <Fragment key="2"><T s=". ولك رصيد عند بعض المورّدين {0}" a={[<Money key="0" minor={totals.creditLeftMinor} />]} /></Fragment>]} /></>}
+          sub={!start.has.documents ? "لم تُرفع فاتورة بعد، فلا يعرف النظام لمن تدين." : totals.owedSuppliers === 0 ? "كل فاتورة مسجّلة يغطيها ما دفعته." : <><T s="لـ{0}{1}{2}." a={[countNounGen(totals.owedSuppliers, SUPPLIER), overdueMinor > 0 && <Fragment key="1"><T s="، منها {0} تجاوزت ستين يوماً" a={[<strong key="0" className="text-ink"><Money minor={overdueMinor} /></strong>]} /></Fragment>, totals.creditLeftMinor >= TOTAL_ROUNDING_TOLERANCE_MINOR && <Fragment key="2"><T s=". ولك رصيد عند بعض المورّدين {0}" a={[<Money key="0" minor={totals.creditLeftMinor} />]} /></Fragment>]} /></>}
           href="/suppliers"
         />
         <KeyFigure
@@ -155,7 +155,7 @@ export default async function FinancePositionPage() {
               <li key={o.supplierId}>
                 <Link href={slugOf.get(o.supplierId) ? `/suppliers/${encodeURIComponent(slugOf.get(o.supplierId)!)}` : "/suppliers?view=owed"}
                   className="flex min-h-11 flex-wrap items-center justify-between gap-2 rounded-xl border border-warn/30 bg-warn-bg px-4 py-3 text-sm hover:border-warn/60">
-                  <span><T s="{0}: أقدم فاتورة منذ {1}" a={[<bdi key="0" dir="auto">{o.nameAr}</bdi>, countNoun(o.oldestDays, DAY)]} /></span>
+                  <span><T s="{0}: أقدم فاتورة منذ {1}" a={[<bdi key="0" dir="auto">{o.nameAr}</bdi>, countNounGen(o.oldestDays, DAY)]} /></span>
                   <span className="flex items-center gap-1 font-bold"><Money minor={o.owedMinor} /><ChevronLeft className="h-4 w-4 text-muted" aria-hidden /></span>
                 </Link>
               </li>
@@ -220,7 +220,7 @@ export default async function FinancePositionPage() {
         <details className="group mt-6">
           <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 text-sm font-bold">
             <ChevronLeft className="h-4 w-4 text-muted transition-transform duration-200 group-open:-rotate-90 motion-reduce:transition-none" aria-hidden />
-            <T s="آخر الصناديق ({0})" a={[pos.cash.recent.length]} />
+            <span><T s="آخر الصناديق ({0})" a={[pos.cash.recent.length]} /></span>
           </summary>
           <div className="mt-2"><DataTable columns={tillColumns} rows={pos.cash.recent} keyOf={(t) => t.id} /></div>
         </details>

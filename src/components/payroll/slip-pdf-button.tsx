@@ -111,7 +111,7 @@ export function SlipPdfButton({ employeeId, month, name, monthLabel, phone, comp
       ) : (
         <>
           {wa ? (
-            <button type="button" onClick={() => void sendDesktop()} disabled={busy} aria-busy={busy} className={buttonClass(sent ? "quiet" : "primary", size)}
+            <button type="button" onClick={() => void sendDesktop()} disabled={busy} aria-busy={busy} className={buttonClass(sent ? "quiet" : compact ? "secondary" : "primary", size)}
               title="ينزّل الملف ويفتح محادثته في واتساب — اسحب الملف إليها">
               <MessageCircle className="h-4 w-4" aria-hidden />{busy ? "يُجهَّز…" : sent ? "أُرسل؟ افتحها ثانية" : "أرسل واتساب"}
             </button>

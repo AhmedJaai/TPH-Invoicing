@@ -19,7 +19,7 @@ import { SectionBoundary } from "@/components/ui-client";
 import { WhyNumber } from "@/components/why-number";
 import { FiledQuartersSection } from "@/components/vat-compare";
 import { VatCorrectionsSection } from "@/components/vat-corrections";
-import { correctionTarget } from "@/lib/vat-correction";
+import { VAT_DRIFT_ALERT_MINOR, correctionTarget } from "@/lib/vat-correction";
 import { DAY, INVOICE, TRANSACTION, countNoun, countNounGen } from "@/lib/arabic";
 import { INPUT_VAT_LABEL } from "@/lib/accountant-pack";
 import { currentMonthRiyadh, daysSinceRiyadh, formatDay, formatMonth, todayInRiyadh } from "@/lib/riyadh-time";
@@ -101,6 +101,8 @@ export default async function VatPage({ searchParams }: { searchParams: Promise<
   const today = todayInRiyadh();
   const quarterEnded = today >= periodBounds(quarter).until;
   const locked = filing ? `قُدّم إقرار ${quarterLabel(quarter)}، واختياراته مقفلة` : undefined;
+  /* فرقُ ريالاتٍ بين ما قُدّم وما يُحسب اليوم يُقال ولا يُنذَر به — والكبيرُ وحده يحتاج المحاسب */
+  const bigDrift = filing !== null && Math.abs(r.netMinor - filing.netMinor) >= VAT_DRIFT_ALERT_MINOR;
   const open = view.coverage.some((c) => c.open);
   const gaps = view.coverage.filter((c) => c.gapDays === null || c.gapDays > 0);
   /* مبيعاتُ آخر الفترة تصل بعدها بأيّام — فكشفٌ ينتهي بنهايتها ناقصٌ ولو لم يفقد يوماً منها */
@@ -184,7 +186,7 @@ export default async function VatPage({ searchParams }: { searchParams: Promise<
       user={user}
       title="الإقرار الضريبي"
       eyebrow={label}
-      intro="المبلغ الذي تسدّده لهيئة الزكاة والضريبة والجمارك عن الفترة: ضريبة مبيعاتك التي دخلت البنك، مطروحاً منها ضريبة مشترياتك من الفواتير ومن الحركات التي تختارها من الكشف."
+      intro="المبلغ الذي تسدّده لهيئة الزكاة والضريبة والجمارك عن الفترة: ضريبة مبيعاتك التي دخلت البنك، مطروحاً منها ضريبة مشترياتك من الفواتير ومن الحركات التي تختارها من الكشف. يُقدَّم الإقرار نفسه في بوابة الهيئة."
     >
       <div className="space-y-3">
         <LinkTabs
@@ -276,14 +278,14 @@ export default async function VatPage({ searchParams }: { searchParams: Promise<
             )}
             {whole && filing && (
               <Callout
-                tone={r.netMinor === filing.netMinor ? "ok" : "warn"}
-                icon={r.netMinor === filing.netMinor ? CircleCheck : TriangleAlert}
+                tone={r.netMinor === filing.netMinor ? "ok" : bigDrift ? "warn" : "info"}
+                icon={r.netMinor === filing.netMinor ? CircleCheck : bigDrift ? TriangleAlert : CalendarClock}
                 title={`قُدّم في ${formatDay(filing.filedOn)}: ${filing.netMinor >= 0 ? "المستحق للهيئة" : "رصيد لصالحك"} ${riyalsText(Math.abs(filing.netMinor))}`}
                 action={<VatVoidFiling period={periodKey(quarter)} />}
               >
                 <T s="ضريبة المخرجات {0} وضريبة المدخلات {1}{2}{3}{4}.{5}" a={[riyalsText(filing.outputVatMinor), riyalsText(filing.inputVatMinor), filing.carriedInMinor > 0 && ` ورصيد مرحّل ${riyalsText(filing.carriedInMinor)}`, filing.creditDisposition === "CARRY" && "، ورُحّل الرصيد إلى الربع التالي", filing.creditDisposition === "REFUND" && "، وطُلب استرداد الرصيد", r.netMinor === filing.netMinor
                   ? " والحساب اليوم مطابق لما قُدّم."
-                  : ` والحساب اليوم ${riyalsText(Math.abs(r.netMinor))}${r.netMinor < 0 ? " رصيداً لصالحك" : ""}، والفرق ${riyalsText(Math.abs(r.netMinor - filing.netMinor))} سببه تغييرات بعد التقديم (فاتورة رُفعت أو صُحّحت، أو تغيّر تصنيف حركة). راجع المحاسب، فقد يلزم تصحيح في إقرار لاحق.`]} />{r.netMinor !== filing.netMinor && correctLink}</Callout>
+                  : ` والحساب اليوم ${riyalsText(Math.abs(r.netMinor))}${r.netMinor < 0 ? " رصيداً لصالحك" : ""}، والفرق ${riyalsText(Math.abs(r.netMinor - filing.netMinor))} سببه تغييرات بعد التقديم (فاتورة رُفعت أو صُحّحت، أو تغيّر تصنيف حركة).${bigDrift ? " راجع المحاسب، فقد يلزم تصحيح في إقرار لاحق." : ""}`]} />{r.netMinor !== filing.netMinor && correctLink}</Callout>
             )}
             {filing && cashGaps.length > 0 && (
               <Callout tone="warn" icon={TriangleAlert} title={`قُدّم الإقرار بلا نقد فودكس: ضريبة نحو ${riyalsText(cashGapVat)} خارجه`}>
@@ -310,7 +312,8 @@ export default async function VatPage({ searchParams }: { searchParams: Promise<
               <Callout tone="ok" icon={Landmark}>
                 <T s="رصيد دائن مرحّل من {0}: {1}، وقد خُصم من المبلغ المستحق." a={[quarterLabel(view.carriedFrom), riyalsText(r.carriedInMinor)]} /></Callout>
             )}
-            {overridden.length > 0 && (
+            {/* اختيارٌ لا يُغيَّر بعد التقديم ليس عملاً — يبقى في «ما قرّرته» */}
+            {!filing && overridden.length > 0 && (
               <Callout
                 tone="info"
                 icon={FileWarning}
@@ -329,7 +332,7 @@ export default async function VatPage({ searchParams }: { searchParams: Promise<
                           {formatDay(t.day)} — {t.label} · <Money minor={t.amountMinor} />
                           <span className="block text-[11px] text-ink-soft">{t.blocked ?? "لا تُحسب"}</span>
                         </span>
-                        {!filing && t.covering.length > 0 && (
+                        {t.covering.length > 0 && (
                           <VatBulk
                             kind="invoice"
                             ids={t.covering.map((c) => c.id)}
@@ -381,8 +384,6 @@ export default async function VatPage({ searchParams }: { searchParams: Promise<
                 )}
               </Callout>
             )}
-            <Callout tone="info" icon={Receipt}>
-              <T s="المبيعات هنا هي ما وصل إلى البنك: تسويات الشبكة وما أضفته من المبالغ الداخلة{0}. يُقدَّم الإقرار نفسه في بوابة الهيئة، وهذه الصفحة تعرض حسابه فقط." a={[r.output.cashGrossMinor > 0 ? "، ومعها النقد الذي أدخلته" : ". والنقد الذي لم يُودَع لا يظهر في الكشف، فأدخله في «نقد لم يُودَع» أدناه"]} /></Callout>
           </div>
 
           {/* ── تصحيحاتُ الفترات السابقة: ما يُقترح من إقرارٍ قُدّم قبله، وما سُجّل فيه ── */}
@@ -456,6 +457,20 @@ export default async function VatPage({ searchParams }: { searchParams: Promise<
             icon={Banknote}
             hint="المبيعات التي قبضتها نقداً ولم تودعها في الحساب لا تظهر في الكشف. اكتب مجموعها لكل شهر شاملاً الضريبة (من تقرير فودكس) لتدخل في ضريبة المخرجات. الحقل الفارغ يعني «لم يُدخَل» وليس صفراً. ولا تكتب ما أودعته في الحساب، فهو محسوب ضمن المبالغ الداخلة."
           >
+            {/* إقرارٌ قُدّم يُقرأ ولا يُكتب: كانت ثلاثَ خاناتٍ معطّلة تحت كلٍّ منها الجملةُ نفسُها وزرٌّ لا يعمل */}
+            {locked ? (
+              <Card>
+                <dl className="grid grid-cols-3 gap-3">
+                  {view.cash.map((c) => (
+                    <div key={c.month} className="min-w-0">
+                      <dt className="text-[11px] font-medium text-muted">{formatMonth(c.month)}</dt>
+                      <dd className="mt-1 text-sm font-bold">{c.grossMinor === null ? <span className="font-medium text-muted">لم يُدخَل</span> : <Money minor={c.grossMinor} />}</dd>
+                    </div>
+                  ))}
+                </dl>
+                <p className="mt-3 text-[11px] leading-relaxed text-muted">{locked}.</p>
+              </Card>
+            ) : (
             <Card>
               <div className="grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-3">
                 {view.cash.map((c) => (
@@ -464,16 +479,17 @@ export default async function VatPage({ searchParams }: { searchParams: Promise<
                     month={c.month}
                     label={formatMonth(c.month)}
                     initial={c.grossMinor === null ? "" : formatRiyals(c.grossMinor)}
-                    locked={locked}
                     foodicsCash={custody.value === "OWNER_HOLDS" && (foodicsCashBy.get(c.month) ?? 0) > 0 ? formatRiyals(foodicsCashBy.get(c.month)!) : undefined}
                   />
                 ))}
               </div>
             </Card>
+            )}
             {/* شاهدٌ لا يُنتظَر: يُقرأ من مبيعات فودكس بعد أن تُرسَم الصفحة، وعطبُه لا يُسقط الإقرار */}
             <SectionBoundary what="مقارنة مبيعات فودكس">
               <Suspense fallback={<SalesWitnessSkeleton />}>
                 <SalesWitnessPanel
+                  filed={Boolean(locked)}
                   months={view.cash.map((c) => ({
                     month: c.month,
                     cashTypedGrossMinor: c.grossMinor,
@@ -484,7 +500,7 @@ export default async function VatPage({ searchParams }: { searchParams: Promise<
             </SectionBoundary>
           </Section>
 
-          {toReview.length > 0 && (
+          {!filing && toReview.length > 0 && (
             <Section
               id="review"
               title="راجع قبل التقديم"
@@ -493,7 +509,7 @@ export default async function VatPage({ searchParams }: { searchParams: Promise<
               hint="فواتير محسوبة في الخصم فيها ما يستحق الانتباه: ضريبة أعلى من النسبة، أو فاتورة مسجّلة لأكثر من مورّد، أو رقم ضريبي للبائع يختلف عن رقم مورّدها، أو تاريخ بعيد. افتح الفاتورة، وإن كانت القراءة خاطئة فصحّحها أو أخرجها من الخصم."
             >
               <DataTable
-                columns={reviewColumns(Boolean(filing))}
+                columns={reviewColumns(false)}
                 rows={toReview}
                 keyOf={(i) => i.id}
                 hrefOf={(i) => `/purchases/invoices/${i.id}`}
@@ -780,10 +796,13 @@ function formBoxes(r: Awaited<ReturnType<typeof loadVatReturn>>["result"]): Form
   ];
 }
 
+/** `null` هنا خانةٌ لا يطلبها النموذج (لا ضريبةَ على مشتريات بلا ضريبة) — لا رقمٌ مجهول. */
+const NotInBox = () => <span className="text-muted" title="لا تُطلب في هذه الخانة">—</span>;
+
 const boxColumns: Column<FormBox>[] = [
   { key: "label", header: "الخانة", primary: true, cell: (b) => b.label },
-  { key: "amount", header: "المبلغ قبل الضريبة", numeric: true, cell: (b) => b.amountMinor === null ? <span className="text-muted">غير معروف</span> : <Money minor={b.amountMinor} /> },
-  { key: "vat", header: "الضريبة", numeric: true, cell: (b) => b.vatMinor === null ? <span className="text-muted">غير معروف</span> : <Money minor={b.vatMinor} /> },
+  { key: "amount", header: "المبلغ قبل الضريبة", numeric: true, cell: (b) => b.amountMinor === null ? <NotInBox /> : <Money minor={b.amountMinor} /> },
+  { key: "vat", header: "الضريبة", numeric: true, cell: (b) => b.vatMinor === null ? <NotInBox /> : <Money minor={b.vatMinor} /> },
 ];
 
 function riyalsText(minor: number): string {

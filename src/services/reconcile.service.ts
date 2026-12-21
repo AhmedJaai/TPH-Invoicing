@@ -23,7 +23,7 @@ import type { CanonicalTransaction } from "@/lib/bank/canonical";
 import { toCategory } from "@/lib/bank/apply";
 import { splitBankFee } from "@/lib/bank/fees";
 import type { SupplierProfile } from "@/lib/bank/supplier-profile";
-import type { TxCategory } from "@/lib/bank/rules";
+import type { BankRule, TxCategory } from "@/lib/bank/rules";
 import type { Outcome, TxKind } from "@/lib/bank/taxonomy";
 
 export interface ReconcileInput {
@@ -31,6 +31,8 @@ export interface ReconcileInput {
   invoices: readonly OpenInvoice[];
   suppliers: readonly SupplierIdentity[];
   memory?: ReadonlyMap<string, MerchantMemory>;
+  /** القواعدُ التي كتبها صاحبُ العمل — تجيب عمّا بقي مجهولاً وحده (`classify` §٥). */
+  rules?: readonly BankRule[];
   /**
    * كيف يُسدَّد كل مورّد عادةً — بمفتاح `supplierId`.
    *
@@ -194,12 +196,12 @@ export function applyAdjudication(
 export function runReconciliation(input: ReconcileInput): ReconcileResult {
   const {
     rows, invoices, suppliers,
-    memory = new Map(), profiles = new Map(), readSource = "PARSED",
+    memory = new Map(), rules = [], profiles = new Map(), readSource = "PARSED",
   } = input;
 
   const prepared = rows.map((row) => {
     const canonical = toCanonical(row);
-    const classification = classify(canonical, memory);
+    const classification = classify(canonical, memory, rules);
     return { key: row.key, canonical, classification };
   });
 

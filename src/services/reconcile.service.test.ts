@@ -29,6 +29,15 @@ const row = (over: Partial<Parameters<typeof runReconciliation>[0]["rows"][numbe
 });
 
 describe("runReconciliation", () => {
+  it("قواعدُ صاحب العمل تصل المصنِّف — كانت تُحفظ ولا تُقرأ", () => {
+    const { results } = runReconciliation({
+      rows: [row({ key: "t1", description: "TEST LAUNDRY SERVICES" })],
+      invoices: [], suppliers,
+      rules: [{ id: "r1", normalized: "test laundry", category: "OTHER" }],
+    });
+    expect([results[0].category, results[0].classificationRuleId]).toEqual(["OTHER", "r1"]);
+  });
+
   it("تسوية الشبكة لا تدخل مطابقة الفواتير أصلاً", () => {
     const { results, summary } = runReconciliation({
       rows: [row({ key: "t1", direction: "CREDIT", description: "81140155-260718-POS MC Se ttlem 125207" })],

@@ -5,8 +5,9 @@
  * (آخرُ عدٍّ + ما اشتُري بعده − ما صرفته الوصفات، على متوسّط صرف أربعة أسابيع). وهذا
  * الملفّ يضيف ثلاثة أشياء فقط:
  *
- *   ١. الكمّيّة: ما يكفي أيّامَ التوصيل ثمّ `coverDays` يوماً، ناقصاً ما على الرفّ —
- *      مرفوعةً إلى عبوة الشراء الكاملة إن عُرفت (لا يُطلب «٠٫٤ كرتون»).
+ *   ١. الكمّيّة: ما يكفي أيّامَ التوصيل ثمّ **دورةَ شراء الصنف نفسه** (وسيطُ الأيّام بين
+ *      شرائين)، ناقصاً ما على الرفّ — مرفوعةً إلى عبوة الشراء الكاملة إن عُرفت (لا يُطلب
+ *      «٠٫٤ كرتون»). كانت أسبوعين لكلّ صنف: ٣٥ عبوةَ حليبٍ طازج لمن يشتريه كلَّ ستّة أيّام.
  *   ٢. المورّد: مَن اشتُري منه آخرَ مرّة، وسعرُ عبوته في تلك الفاتورة.
  *   ٣. الرسالة: نصٌّ مهذّب يُنسَخ ويُلصق في واتساب — لا يُرسَل شيءٌ من هنا.
  *
@@ -15,12 +16,29 @@
  * والمال بالهللات والكمّيّة بالمِلّي — أعدادٌ صحيحة.
  */
 import type { StoredUnit } from "@/lib/unit-conversion";
+import { daysBetween } from "@/lib/riyadh-time";
 import { runningOut } from "@/lib/finance/stock-balance";
 import { decimalToMilli, MILLI } from "./units";
 import { purchaseQuantity } from "./purchases";
 
-/** يُطلب ما يكفي أسبوعين بعد وصول الطلب. */
+/** ما لا تُعرف دورتُه (اشتُري أقلَّ من ثلاث مرّات) يُطلب ما يكفيه أسبوعين. */
 export const ORDER_COVER_DAYS = 14;
+/** حدّا الدورة: دونها طلبٌ كلَّ يوم، وفوقها مالٌ نائمٌ على الرفّ. */
+const RHYTHM_MIN_DAYS = 3;
+const RHYTHM_MAX_DAYS = 30;
+
+/**
+ * كلَّ كم يوماً يُشترى الصنف — وسيطُ ما بين أيّام شرائه (لا متوسّطُه: عطلةٌ واحدة تجرّه).
+ * `null` دون ثلاث مرّات: فاصلٌ واحد مصادفةٌ لا دورة.
+ */
+export function purchaseRhythm(days: readonly string[]): number | null {
+  const distinct = [...new Set(days)].sort();
+  if (distinct.length < 3) return null;
+  const gaps = distinct.slice(1).map((d, i) => daysBetween(distinct[i], d)).sort((a, b) => a - b);
+  const mid = gaps.length >> 1;
+  const median = gaps.length % 2 === 1 ? gaps[mid] : Math.ceil((gaps[mid - 1] + gaps[mid]) / 2);
+  return Math.min(RHYTHM_MAX_DAYS, Math.max(RHYTHM_MIN_DAYS, median));
+}
 /** أيّامُ التوصيل: ما يُصرف بين الطلب ووصوله يُحسب في الكمّيّة. */
 export const ORDER_LEAD_DAYS = 2;
 /** خياراتُ «ما ينفد خلال» في الشاشة — أسبوعٌ هو تنبيهُ المشترى والمباع نفسُه. */
@@ -64,6 +82,8 @@ export interface LastPurchase {
   packMilli: number | null;
   /** سعرُ العبوة الواحدة بالهللات — `null` لا تُعرف الكمّيّة فلا يُقسَم المبلغ. */
   packPriceMinor: number | null;
+  /** كلَّ كم يوماً يُشترى (`purchaseRhythm`) — `null` لم يُعرف بعد. */
+  rhythmDays?: number | null;
 }
 
 /**
@@ -94,6 +114,9 @@ export interface OrderLine {
   daysLeft: number;
   onShelfMilli: number;
   dailyUseMilli: number;
+  /** يكفي كم يوماً بعد وصوله، و`rhythm` أهي دورتُه المقيسة أم الأسبوعان. */
+  coverDays: number;
+  rhythm: boolean;
   /** ما يلزم فعلاً قبل التقريب إلى العبوة. */
   needMilli: number;
   /** ما في العبوة — `null` يُطلب بالوحدة لا بالعبوة. */
@@ -170,12 +193,13 @@ export function buildOrderList(
 ): SupplierOrder[] {
   const horizon = opts.horizonDays ?? ORDER_HORIZONS[0];
   const lead = opts.leadDays ?? ORDER_LEAD_DAYS;
-  const coverDays = opts.coverDays ?? ORDER_COVER_DAYS;
 
   const groups = new Map<string, SupplierOrder>();
   for (const item of runningOut(items, horizon)) {
     const cover = item.cover!;
     const last = lastPurchase.get(item.productId) ?? null;
+    const rhythmDays = opts.coverDays === undefined ? last?.rhythmDays ?? null : null;
+    const coverDays = opts.coverDays ?? rhythmDays ?? ORDER_COVER_DAYS;
     const needMilli = Math.max(0, cover.dailyUseMilli * (lead + coverDays) - cover.onShelfMilli);
     const packMilli = last?.packMilli ?? null;
     const { packs, orderMilli } = proposeQuantity(needMilli, packMilli);
@@ -184,7 +208,7 @@ export function buildOrderList(
     const line: OrderLine = {
       productId: item.productId, name: item.name, baseUnit: item.baseUnit,
       daysLeft: cover.daysLeft!, onShelfMilli: cover.onShelfMilli, dailyUseMilli: cover.dailyUseMilli,
-      needMilli, packMilli, packs, orderMilli, packPriceMinor,
+      coverDays, rhythm: rhythmDays !== null, needMilli, packMilli, packs, orderMilli, packPriceMinor,
       costMinor: lineCost(packs, packPriceMinor),
       description: last?.description ?? null, lastDay: last?.day ?? null,
     };

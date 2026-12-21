@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { and, asc, desc, eq, ne } from "drizzle-orm";
@@ -7,7 +8,9 @@ import { branches, inventoryCounts } from "@/db/schema";
 import { currentUser } from "@/lib/session";
 import { can } from "@/lib/permissions";
 import { PageShell } from "@/components/page-shell";
-import { Callout, Card, LinkButton, NoAccess, Section } from "@/components/ui";
+import { Card, NoAccess, Section } from "@/components/ui";
+import { SectionBoundary } from "@/components/ui-client";
+import { ShelfNow } from "@/components/shelf-now";
 import { Money } from "@/components/money";
 import { NewCount, StartCount } from "@/components/inventory-actions";
 import { InventoryWorkspace } from "@/components/inventory-workspace";
@@ -17,7 +20,7 @@ import {
 import { listCounts, loadCountHeader, loadScope, recomputeCount } from "@/services/inventory.service";
 import { loadWorkspaceInputs } from "@/services/inventory-workspace.service";
 import { loadInventorySetup, setupProgress } from "@/services/inventory-overview.service";
-import { PRODUCT, countNoun } from "@/lib/arabic";
+import { PRODUCT, countNoun, countNounGen } from "@/lib/arabic";
 import { formatDay, todayInRiyadh } from "@/lib/riyadh-time";
 import { lastCompleteWeek, nextWeek } from "@/lib/inventory/week";
 import { T } from "@/components/i18n/t";
@@ -77,7 +80,7 @@ export default async function InventoryPage({
         <PageShell
           user={user}
           width="wide"
-          eyebrow={`جرد مفتوح${header.branchName ? ` · ${header.branchName}` : ""}`}
+          eyebrow={`جرد مفتوح${branchList.length > 1 && header.branchName ? ` · ${header.branchName}` : ""}`}
           title="الجرد الحالي"
           intro={`أسبوع ${formatWeek(header.periodStart, header.periodEnd)} — مقارنة بين ما كان يُفترض أن يبقى على الرف وما وُجد فعلاً.`}
           actions={
@@ -92,7 +95,6 @@ export default async function InventoryPage({
                   openBranchId={header.branchId}
                 />
               )}
-              {showAmounts && <LinkButton href="/inventory/history" size="sm" icon={History}>سجل الجرد</LinkButton>}
             </>
           }
         >
@@ -154,15 +156,27 @@ export default async function InventoryPage({
         ? `جرد أسبوع ${formatWeek(week.start, week.end)} أُقفل. وأسبوع ${formatWeek(upcoming.start, upcoming.end)} يكتمل بعد تقفيلة السبت، فيُجرد من الأحد.`
         : `جاهز لجرد أسبوع ${formatWeek(week.start, week.end)}، وهو آخر أسبوع مكتمل.`;
 
+  const start = (
+    <StartCount
+      defaultStart={week.start}
+      defaultEnd={week.end}
+      branches={branchRows.map((b) => ({ id: b.id, name: b.nameAr }))}
+      prerequisite={
+        !progress.done.catalog
+          ? "بدون الكتالوج لا توجد وصفات تُحسب بها المبيعات، فيظهر الجرد بلا فرق محسوب. ابدأ بالكتالوج."
+          : !progress.done.sales
+            ? "لا توجد مبيعات مستوردة بعد. يمكنك بدء العدّ الآن، وسيُحسب الفرق عند وصول ملف الأسبوع."
+            : null
+      }
+    />
+  );
+
   return (
     <PageShell
       user={user}
       width="wide"
       title="الجرد الحالي"
       intro={intro}
-      actions={showAmounts && setup.finalised > 0
-        ? <LinkButton href="/inventory/history" size="sm" icon={History}>سجل الجرد</LinkButton>
-        : undefined}
     >
       {/* ── طريقُ البداية: يُعرَض حتى يوجد الكتالوجُ والمبيعات ── */}
       {!progress.complete && (
@@ -193,25 +207,22 @@ export default async function InventoryPage({
       <div className="grid grid-cols-[minmax(0,1fr)] gap-x-8 gap-y-10 xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
         {/* ── ابدأ جرد الأسبوع ── */}
         <div id="start" className="min-w-0 scroll-mt-24">
-          {doneWeek && (
-            <Callout tone="ok" className="mb-4" title={`جرد أسبوع ${formatWeek(week.start, week.end)} مقفل`}>
-              <T s="لا جرد ينتظر الآن. افتح {0}، أو اختر أسبوعاً أقدم أدناه لتعيد جرده." a={[<Link key="0" href={`/inventory/counts/${doneWeek.id}`} className="font-bold text-accent hover:underline">الجرد المقفل</Link>]} />
-            </Callout>
-          )}
-          {canCount ? (
-            <StartCount
-              defaultStart={week.start}
-              defaultEnd={week.end}
-              branches={branchRows.map((b) => ({ id: b.id, name: b.nameAr }))}
-              prerequisite={
-                !progress.done.catalog
-                  ? "بدون الكتالوج لا توجد وصفات تُحسب بها المبيعات، فيظهر الجرد بلا فرق محسوب. ابدأ بالكتالوج."
-                  : !progress.done.sales
-                    ? "لا توجد مبيعات مستوردة بعد. يمكنك بدء العدّ الآن، وسيُحسب الفرق عند وصول ملف الأسبوع."
-                    : null
-              }
-            />
-          ) : (
+          {doneWeek ? (
+            /* أُقفل جردُ الأسبوع: الجوابُ أوّلاً (ماذا على الرف)، وإعادةُ أسبوعٍ أقدم خلف ضغطة */
+            <>
+              <SectionBoundary what="ما على الرف الآن">
+                <Suspense fallback={<div className="h-72 animate-pulse rounded-2xl bg-sunken motion-reduce:animate-none" aria-hidden />}>
+                  <ShelfNow showAmounts={showAmounts} />
+                </Suspense>
+              </SectionBoundary>
+              {canCount && (
+                <details className="mt-6">
+                  <summary className="inline-flex min-h-11 cursor-pointer items-center text-xs font-bold text-accent hover:underline sm:min-h-0">أعد جرد أسبوع سابق</summary>
+                  <div className="mt-3">{start}</div>
+                </details>
+              )}
+            </>
+          ) : canCount ? start : (
             <Card>
               <p className="text-sm font-bold">لا يوجد جرد مفتوح الآن.</p>
               <p className="mt-1 text-xs leading-relaxed text-muted">ليست لديك صلاحية بدء الجرد. يبدؤه المالك أو المدير، ثم تجده هنا لتبدأ العدّ.</p>
@@ -235,7 +246,7 @@ export default async function InventoryPage({
               label="الوصفات"
               value={setup.recipes === 0 ? "لا توجد وصفات بعد" : countNoun(setup.recipes, RECIPE)}
               tone={setup.recipes === 0 ? "warn" : undefined}
-              sub={setup.recipes === 0 ? "بدون وصفة لا يعرف النظام ما صُرف" : `لـ${countNoun(setup.menuItems, PRODUCT)} في القائمة`}
+              sub={setup.recipes === 0 ? "بدون وصفة لا يعرف النظام ما صُرف" : `لـ${countNounGen(setup.menuItems, PRODUCT)} في القائمة`}
               href={can(user.role, "recipe:edit") ? (setup.recipes === 0 ? "/inventory/import#catalog" : "/inventory/recipes") : undefined}
             />
             <FactTile
@@ -284,7 +295,7 @@ export default async function InventoryPage({
                   className="group block h-full rounded-xl border border-line bg-raised p-4 shadow-raised transition-[border-color,box-shadow,transform] duration-150 hover:-translate-y-px hover:border-accent-line hover:shadow-lifted"
                 >
                   <span className="block text-[13px] font-bold group-hover:text-accent"><T s="أسبوع {0}" a={[formatWeek(c.periodStart, c.periodEnd)]} /></span>
-                  {c.branchName && <span className="mt-0.5 block text-[11px] text-muted">{c.branchName}</span>}
+                  {branchRows.length > 1 && c.branchName && <span className="mt-0.5 block text-[11px] text-muted">{c.branchName}</span>}
                   {/* النقصُ والزيادةُ لا يتقاصّان — يُعرضان جنباً إلى جنب */}
                   <span className="mt-3 grid grid-cols-2 gap-2">
                     {(["short", "over"] as const).map((d) => {

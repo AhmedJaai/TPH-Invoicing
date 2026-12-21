@@ -29,17 +29,20 @@ export function TodayAnswers({
   pulse,
   cash,
   week,
+  weekNote = null,
 }: {
   /** `null` لا مبيعاتَ في مرآة فودكس — يُقال ذلك، لا صفر. */
   pulse: PulseView | null;
   /** `null` لا يرى الدورُ البنك — لا تُرسم البطاقة. */
   cash: CashAnswer | null;
   week: WeekDue | null;
+  /** ممّ يتكوّن ما يخرج هذا الأسبوع («دفعة نوفمبر · رواتب…»). */
+  weekNote?: string | null;
 }) {
   return (
     <section aria-label="جواب الصباح" className={`grid gap-3 ${cash ? "grid-cols-2" : "grid-cols-1"} sm:gap-4`}>
       <SalesTile pulse={pulse} />
-      {cash && <CashTile cash={cash} week={week} />}
+      {cash && <CashTile cash={cash} week={week} note={weekNote} />}
     </section>
   );
 }
@@ -113,7 +116,7 @@ function SignedDiff({ minor }: { minor: number }) {
   );
 }
 
-function CashTile({ cash, week }: { cash: CashAnswer; week: WeekDue | null }) {
+function CashTile({ cash, week, note }: { cash: CashAnswer; week: WeekDue | null; note: string | null }) {
   const out = week && week.lines.length > 0 ? week.totalMinor : 0;
   const known = cash.balanceMinor !== null;
   const short = known && week !== null && cash.balanceMinor! < out;
@@ -130,6 +133,7 @@ function CashTile({ cash, week }: { cash: CashAnswer; week: WeekDue | null }) {
             ? "لا مدفوعات مستحقة هذا الأسبوع"
             : <T s="يخرج هذا الأسبوع {0}" a={[<span key="0" className="font-bold text-ink"><Money minor={week.totalMinor} /></span>]} />}
       </span>
+      {note && <span className="mt-1 hidden text-xs leading-snug text-muted sm:block">{note}</span>}
       <span className="mt-auto border-t border-line-soft pt-2 text-[11px] leading-snug sm:mt-3 sm:text-xs">
         {!known ? (
           <span className="text-muted">استورد كشفاً فيه عمود الرصيد.</span>

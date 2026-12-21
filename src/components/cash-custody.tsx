@@ -13,13 +13,19 @@ import { toast } from "./ui-client";
 export function CashCustodyChoice({ value }: { value: "OWNER_HOLDS" | "SPENT" | null }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
+  /* أُجيب السؤال: لا يُعاد بزرّيه كلَّ مرّة — «غيّر الجواب» لمن تغيّر حالُه */
+  const [asking, setAsking] = useState(value === null);
   async function choose(next: "OWNER_HOLDS" | "SPENT" | null) {
     setBusy(true);
     const r = await postJson<{ message?: string }>("/api/app-setting", { setting: "cash-custody", value: next });
     setBusy(false);
     if (!r.ok) { toast({ tone: "danger", title: "تعذّر الحفظ", body: r.error }); return; }
     toast({ tone: "ok", title: r.data.message ?? "حُفظ" });
+    setAsking(next === null);
     router.refresh();
+  }
+  if (!asking) {
+    return <button type="button" className={`${buttonClass("quiet", "sm")} mt-2`} onClick={() => setAsking(true)}>تغيّر الحال؟ غيّر الجواب</button>;
   }
   return (
     <div className="mt-3 flex flex-wrap items-center gap-2" role="group" aria-label="أين نقد الصندوق">

@@ -5,7 +5,7 @@
  * وقته وجزاء بنده ومرّته، وكلُّ خصمٍ وسلفةٍ وحوالة. ثمّ سجلُّ الحضور يوماً بيوم ليرى الموظّفُ من أين جاء
  * كلُّ رقم. ومجموعُ السطور يُطابَق بالقسيمة هللةً بهللة قبل الرسم — وإن خالفها رُفض الملفّ ولم يُرسَل خطأ.
  */
-import { DAY, MINUTE, countNoun } from "@/lib/arabic";
+import { DAY, MINUTE, countNoun, countNounGen } from "@/lib/arabic";
 import { formatRiyalsDisplay } from "@/lib/money";
 import { ADJUSTMENT_LABEL, divRound, EARLY_GRACE_MINUTES } from "@/lib/payroll/calc";
 import { clock12, dayShiftRange, riyadhClock, shiftOn, WEEKDAY_LABEL } from "@/lib/payroll/attendance";
@@ -70,7 +70,7 @@ export async function buildSlipPdfInput(employeeId: string, month: string, today
     if (i.kind === "LEAVE" && i.leaveType !== "UNPAID") continue;
     if (i.withinGrace || i.waivedAt) continue;
     const what = i.kind === "LATE" ? `تأخر ${countNoun(i.minutes ?? 0, MINUTE)}`
-      : i.kind === "EARLY" ? `انصرف قبل الموعد بـ${countNoun(i.minutes ?? 0, MINUTE)}`
+      : i.kind === "EARLY" ? `انصرف قبل الموعد بـ${countNounGen(i.minutes ?? 0, MINUTE)}`
       : i.kind === "ABSENT" ? "غياب" : "إجازة بلا أجر";
     const wage = i.wageMinor ?? 0;
     const pen = i.penalty;
@@ -123,7 +123,7 @@ export async function buildSlipPdfInput(employeeId: string, month: string, today
   const waivedRows = row.attendance.filter((a) => a.waivedAt).sort((x, y) => x.day.localeCompare(y.day));
   const waived: SlipLine[] = waivedRows.map((a) => {
     const wage = a.waivedWageMinor ?? 0, pen = a.waivedPenaltyMinor ?? 0;
-    const what = a.kind === "LATE" ? `تأخر ${countNoun(a.minutes ?? 0, MINUTE)}` : a.kind === "EARLY" ? `انصرف قبل الموعد بـ${countNoun(a.minutes ?? 0, MINUTE)}` : "غياب";
+    const what = a.kind === "LATE" ? `تأخر ${countNoun(a.minutes ?? 0, MINUTE)}` : a.kind === "EARLY" ? `انصرف قبل الموعد بـ${countNounGen(a.minutes ?? 0, MINUTE)}` : "غياب";
     return {
       label: `${shortDay(a.day)} · ${what}`,
       detail: `${a.kind === "ABSENT" ? "أجر اليوم" : "أجر الوقت"} ${formatRiyalsDisplay(wage)}${pen > 0 ? ` + جزاء ${formatRiyalsDisplay(pen)}` : ""} — لم يُخصم`,

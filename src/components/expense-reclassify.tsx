@@ -10,7 +10,7 @@ import { toast } from "./ui-client";
 import { postJson } from "@/lib/http-client";
 import { txHref } from "@/lib/inspector";
 import { T } from "@/components/i18n/t";
-import { ITEM, countNoun } from "@/lib/arabic";
+import { ITEM, countNoun, countNounGen } from "@/lib/arabic";
 
 /**
  * تصحيحُ التصنيف في موضع التنبيه.
@@ -88,7 +88,7 @@ export function ExpenseReclassify({ suspects }: { suspects: Suspect[] }) {
         ok++;
       }
       if (ok > 0) {
-        toast({ tone: ok === group.length ? "ok" : "warn", title: `صُنّف ${countNoun(ok, ITEM)} من ${countNoun(group.length, ITEM)} سداداً لـ«${group[0]?.supplier ?? ""}»`, body: "وسيُطبَّق التصنيف على الحركات المشابهة في الكشوف القادمة." });
+        toast({ tone: ok === group.length ? "ok" : "warn", title: `صُنّف ${countNoun(ok, ITEM)} من ${countNounGen(group.length, ITEM)} سداداً لـ«${group[0]?.supplier ?? ""}»`, body: "وسيُطبَّق التصنيف على الحركات المشابهة في الكشوف القادمة." });
         router.refresh();
       }
     } finally {

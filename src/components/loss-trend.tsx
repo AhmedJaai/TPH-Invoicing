@@ -2,6 +2,7 @@ import { Sparkline, Badge, type Tone } from "./ui";
 import { ColumnChart } from "./column-chart";
 import { MAX_WEEK_BP, MIN_MEASURED_WEEKS, type TrendJudgement, type TrendPoint, type TrendVerdict } from "@/lib/inventory/waste-trend";
 import { T } from "@/components/i18n/t";
+import { STOCK_COUNT, countNounGen } from "@/lib/arabic";
 
 /**
  * رسمُ الفاقد عبر الجرود وحكمُه — نقصُ الصنف نسبةً من استهلاكه المتوقَّع، جرداً جرداً (`waste-trend.ts`).
@@ -45,12 +46,14 @@ export function LossBars({ points, label }: { points: readonly TrendPoint[]; lab
           title: `جرد أسبوع ينتهي ${shortDay(p.periodEnd)}`,
           values: [p.shortageBp === null ? null : Math.min(MAX_WEEK_BP, p.shortageBp)],
           faded: p.partial,
-          note: p.shortageBp === null ? "لم يُحسب فرقه في هذا الجرد" : p.partial ? "جزئي: لم يدخل كل ما بيع في حسابه" : p.shortageBp > MAX_WEEK_BP ? "فوق المئة بالمئة، والأرجح أن العدّ خاطئ" : undefined,
+          note: p.shortageBp === null ? "لم يُحسب فرقه في هذا الجرد" : p.partial ? "لم يدخل كل ما بيع في حسابه" : p.shortageBp > MAX_WEEK_BP ? "فوق المئة بالمئة، والأرجح أن العدّ خاطئ" : undefined,
           extra: p.shortageBp !== null && p.shortageBp > MAX_WEEK_BP ? [{ label: "النقص الفعلي", value: share(p.shortageBp) }] : undefined,
         }))}
       />
       <p className="mt-2 text-[11px] leading-relaxed text-muted">
-        نقص كل جرد مقفل من استهلاكه المتوقَّع، بتاريخ نهاية أسبوعه. الزيادة لا تُعدّ فاقداً. والعمود الباهت المخطَّط جزئي، والخانة المقطّعة جرد لم يُحسب فرقه.
+        نقص كل جرد مقفل من استهلاكه المتوقع، بتاريخ نهاية أسبوعه. الزيادة لا تُعدّ فاقداً.
+        {points.some((p) => p.partial) && " العمود الباهت المخطط ينقصه بعض مبيعاته."}
+        {points.some((p) => p.shortageBp === null) && " والخانة المقطّعة جرد لم يُحسب فرقه."}
       </p>
     </div>
   );
@@ -60,12 +63,12 @@ export function LossBars({ points, label }: { points: readonly TrendPoint[]; lab
 export function TrendSentence({ j, subject }: { j: TrendJudgement; subject: string }) {
   if (j.verdict === "TOO_FEW" || j.earlierBp === null || j.recentBp === null) {
     return (
-      <T s="لا يكفي للحكم على {0}: قيس فرقُه في {1} فقط، ويلزم {2} على الأقل. لا يُحكم من نقطةٍ أو نقطتين." a={[subject, <span key="1" className="nums">{j.measured}</span>, <span key="2" className="nums">{MIN_MEASURED_WEEKS}</span>]} />
+      <T s="لا يكفي للحكم على {0}: قيس فرقه في {1} فقط، ويلزم {2} على الأقل." a={[subject, <span key="1" className="nums">{j.measured}</span>, <span key="2" className="nums">{MIN_MEASURED_WEEKS}</span>]} />
     );
   }
-  const lead = j.verdict === "IMPROVING" ? "يتحسّن" : j.verdict === "WORSENING" ? "يسوء" : "ثابتٌ تقريباً";
+  const lead = j.verdict === "IMPROVING" ? "يتحسن" : j.verdict === "WORSENING" ? "يسوء" : "ثابت تقريباً";
   return (
-    <T s="{0} {1}: متوسّطُ نقصه {2} من الاستهلاك المتوقَّع في النصف الأوّل من الجرود، و{3} في النصف الأخير." a={[subject, lead, <strong key="2">{share(j.earlierBp)}</strong>, <strong key="3">{share(j.recentBp)}</strong>]} />
+    <T s="{0} {1}: متوسط نقصه {2} من الاستهلاك المتوقع في النصف الأول من الجرود، و{3} في النصف الأخير." a={[subject, lead, <strong key="2">{share(j.earlierBp)}</strong>, <strong key="3">{share(j.recentBp)}</strong>]} />
   );
 }
 
@@ -80,7 +83,7 @@ export function PartialNote({ points }: { points: readonly TrendPoint[] }) {
   if (partial === 0) return null;
   return (
     <p className="mt-2 text-[11px] leading-relaxed text-warn">
-      <T s="{0} من {1} جرداً تقريرها جزئي (لم يدخل كل ما بيع في الحساب)، فنقصها قد يكون مشوباً، والحكم أعلاه يشملها." a={[<span key="0" className="nums font-bold">{partial}</span>, <span key="1" className="nums">{points.length}</span>]} />
+      <T s="مبيعات {0} لم تدخل الحساب كاملة، فنقصها أقل من الحقيقي، والحكم أعلاه يشملها." a={[<span key="0" className="font-bold">{countNounGen(partial, STOCK_COUNT)}</span>]} />
     </p>
   );
 }

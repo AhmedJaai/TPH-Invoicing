@@ -31,7 +31,7 @@ const invoiceColumns: Column<PurchaseInvoiceRow>[] = [
   { key: "supplier", header: "المورّد", primary: true, cell: (r) => r.supplierName, sortBy: (r) => r.supplierName },
   { key: "number", header: "الفاتورة", cell: (r) => <bdi dir="ltr">{r.invoiceNumber}</bdi> },
   { key: "day", header: "تاريخ الاستلام", cell: (r) => <bdi>{formatDay(r.day)}</bdi>, sortBy: (r) => r.day },
-  { key: "net", header: "بدون ضريبة", numeric: true, cell: (r) => <><Money minor={r.netMinor} />{r.grossOnly && <span className="ms-1 text-[10px] text-warn">بإجماليها</span>}</>, sortBy: (r) => r.netMinor },
+  { key: "net", header: "بدون ضريبة", numeric: true, cell: (r) => <><Money minor={r.netMinor} />{r.grossOnly && <span className="block text-[10px] font-bold text-warn">بإجماليها</span>}</>, sortBy: (r) => r.netMinor },
 ];
 
 const opexColumns: Column<ExpenseRowView>[] = [

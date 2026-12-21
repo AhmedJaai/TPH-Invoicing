@@ -1,4 +1,4 @@
-import { mainClass, type ShellWidth } from "./page-shell";
+import { frameOf, type ShellWidth } from "./page-shell";
 import { SkeletonAreaTabs } from "./shell-context";
 import { STAT_GRID_CLASS } from "./ui";
 
@@ -65,8 +65,9 @@ export function PageSkeleton({
   const blocks: readonly SkeletonBlock[] =
     layout ?? [...(stats > 0 ? [{ kind: "stats", count: stats } as const] : []), { kind: "table", rows } as const];
 
+  const frame = frameOf(width);
   return (
-    <main id="main" className={mainClass(width)} aria-busy="true">
+    <main id="main" className={frame.main} aria-busy="true">
       <header>
         <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
           <div className="min-w-0 flex-1">
@@ -102,7 +103,7 @@ export function PageSkeleton({
         </div>
       </header>
 
-      <div className="@container mt-6 space-y-6 lg:mt-8">
+      <div className={`@container mt-6 space-y-6 lg:mt-8 ${frame.body}`}>
         {blocks.map((b, i) => (
           <Block key={i} block={b} />
         ))}

@@ -3,11 +3,11 @@
 import Link, { useLinkStatus } from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { catchError, type ErrorInfo } from "next/error";
-import { createContext, use, useCallback, useDeferredValue, useEffect, useId, useLayoutEffect, useRef, useState, Fragment } from "react";
-import { ArrowDown, ArrowUp, ChevronsUpDown, CircleAlert, CircleCheck, CircleHelp, Info, RotateCw, Search, TriangleAlert, Undo2, X } from "lucide-react";
+import { createContext, use, useCallback, useDeferredValue, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, Fragment } from "react";
+import { ArrowDown, ArrowUp, ChevronDown, ChevronsUpDown, CircleAlert, CircleCheck, CircleHelp, Info, RotateCw, Search, TriangleAlert, Undo2, X } from "lucide-react";
 import { buttonClass, fieldClass, type ButtonVariant } from "./ui-tokens";
 import { normalizeArabic, normalizeDigits } from "@/lib/search";
-import { SECOND, countNoun } from "@/lib/arabic";
+import { ROW, SECOND, countNoun, countNounGen } from "@/lib/arabic";
 import { shortcutKey } from "@/lib/shortcut-keys";
 import { formatSort, nextSort, parseSort, type SortDir } from "@/lib/table-sort";
 import { T } from "@/components/i18n/t";
@@ -354,7 +354,7 @@ export function BusyStatus({ busy, text, className = "" }: { busy: boolean; text
         <>
           <span className="font-bold text-ink-soft">{text}</span>
           {/* المدّةُ لا تُقرأ كلَّ ثانية — تُرى ولا تُعلَن */}
-          {seconds >= 3 && <span aria-hidden><T s="منذ {0}" a={[countNoun(seconds, SECOND)]} /></span>}
+          {seconds >= 3 && <span aria-hidden><T s="منذ {0}" a={[countNounGen(seconds, SECOND)]} /></span>}
           {seconds >= 15 && <span>لا تُغلق الصفحة حتى ينتهي.</span>}
         </>
       )}
@@ -524,6 +524,8 @@ export function TableFilter({ label, total }: { label: string; total: number }) 
     const root = ref.current?.closest("[data-filter-root]");
     if (!root) return;
     const words = fold(applied).split(/\s+/).filter(Boolean);
+    /* البحثُ يرى ما طُوي من بطاقات الجوّال كذلك */
+    root.toggleAttribute("data-searching", words.length > 0);
     function apply() {
       const rows = root!.querySelectorAll<HTMLElement>("[data-filter]");
       let visibleDesktop = 0;
@@ -581,10 +583,55 @@ export function TableFilter({ label, total }: { label: string; total: number }) 
               </button>]} /></>
           ) : <><T s="{0} من {1}" a={[<span key="0" className="nums nums-count">{shown}</span>, <span key="1" className="nums nums-count">{total}</span>]} /></>
         ) : (
-          <><T s="{0} صفاً" a={[<span key="0" className="nums nums-count">{total}</span>]} /></>
+          <span className="nums-count">{countNoun(total, ROW)}</span>
         )}
       </p>
     </div>
+  );
+}
+
+const onHash = (fn: () => void) => {
+  window.addEventListener("hashchange", fn);
+  return () => window.removeEventListener("hashchange", fn);
+};
+
+/**
+ * نموذجٌ لا يُستعمل كلَّ زيارة: على الحاسوب مفتوحٌ بجانب ما يصحّحه، وعلى الجوّال سطرٌ يُفتح بضغطة —
+ * نموذجان مفتوحان كانا ثمانمئة بكسلٍ بين حساب الموظّف وسجلّ تأخيره. ورابطٌ إليه (`#id`) يفتحه.
+ */
+export function PhoneFold({ id, title, children }: { id: string; title: string; children: React.ReactNode }) {
+  const linked = useSyncExternalStore(onHash, () => window.location.hash === `#${id}`, () => false);
+  const [chosen, setChosen] = useState<boolean | null>(null);
+  const open = chosen ?? linked;
+  return (
+    <div id={id} className="scroll-mt-28">
+      <h2 className="text-sm font-bold">
+        <span className="max-lg:hidden">{title}</span>
+        <button type="button" aria-expanded={open} aria-controls={`${id}-body`} onClick={() => setChosen(!open)}
+          className="-my-2 flex min-h-11 w-full items-center justify-between gap-3 text-start lg:hidden">
+          {title}
+          <ChevronDown className={`h-4 w-4 shrink-0 text-muted transition-transform duration-200 motion-reduce:transition-none ${open ? "rotate-180" : ""}`} strokeWidth={2} aria-hidden />
+        </button>
+      </h2>
+      <div id={`${id}-body`} className={`mt-3 ${open ? "" : "max-lg:hidden"}`}>{children}</div>
+    </div>
+  );
+}
+
+/**
+ * «اعرض الباقي» تحت بطاقات الجدول على الجوّال. الطيُّ صفةٌ على جذر الجدول لا حالٌ في كلّ بطاقة: البطاقاتُ
+ * تُبنى في الخادم، وتحديثُ الصفحة (`router.refresh`) لا يعيد طيَّ ما فُتح.
+ */
+export function MoreCards({ rest }: { rest: number }) {
+  return (
+    <button
+      type="button"
+      data-more-cards=""
+      onClick={(e) => e.currentTarget.closest("[data-filter-root]")?.setAttribute("data-expanded", "")}
+      className="flex min-h-12 w-full items-center justify-center rounded-xl border border-line bg-raised px-4 text-sm font-bold text-ink-soft shadow-raised active:bg-hover"
+    >
+      <span><T s="اعرض الباقي ({0})" a={[<span key="0" className="nums nums-count">{rest}</span>]} /></span>
+    </button>
   );
 }
 

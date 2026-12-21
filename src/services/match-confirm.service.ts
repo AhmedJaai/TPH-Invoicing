@@ -20,7 +20,7 @@ import { recordAudit } from "@/lib/audit";
 import { HandLinkRefused, linkHandPayment, loadHandPaymentLinks } from "./account-review.service";
 import { resyncBankExpenses } from "./expense.service";
 import { settleSupplierAccount } from "@/lib/allocation";
-import { INVOICE, countNoun, countNounGen } from "@/lib/arabic";
+import { INVOICE, countNounGen } from "@/lib/arabic";
 import { formatRiyalsDisplay } from "@/lib/money";
 import { Conflict, NotFound, Refused } from "@/lib/domain-error";
 import type { Conn } from "./types";

@@ -1,11 +1,12 @@
 import { RecordHistory } from "@/components/record-history";
 import { TEAM_APP_NAME } from "@/lib/team-app";
-import { DAY, MINUTE, MONTH, countNoun } from "@/lib/arabic";
+import { DAY, MINUTE, MONTH, TRANSFER, countNoun } from "@/lib/arabic";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { ArrowRight, CalendarClock, Timer, CalendarOff, Clock, FileBadge, HandCoins, History, Link2, Pencil, Printer, ReceiptText, Scale, TriangleAlert, Wallet } from "lucide-react";
 import { currentUser } from "@/lib/session";
 import { can } from "@/lib/permissions";
+import { PhoneFold } from "@/components/ui-client";
 import { PageShell } from "@/components/page-shell";
 import { Money } from "@/components/money";
 import { MaybeMoney, MonthTabs } from "@/components/finance-bits";
@@ -35,11 +36,23 @@ export const dynamic = "force-dynamic";
 const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
 const riyadhClockLabel = (at: Date) => clock12(riyadhClock(at));
 
-function Line({ label, minor, sign, strong, note }: { label: string; minor: number | null; sign?: "+" | "−"; strong?: boolean; note?: string }) {
+function Line({ label, minor, sign, strong, note, action }: { label: string; minor: number | null; sign?: "+" | "−"; strong?: boolean; note?: string; /** سحبُ البند من سطره — لا قائمةٌ ثانية تعيد الحساب نفسه. */ action?: React.ReactNode }) {
   return (
-    <div className={`flex items-baseline justify-between gap-3 py-2 ${strong ? "border-t border-line font-bold" : ""}`}>
-      <span className="min-w-0 text-sm">{label}{note && <span className="block text-[11px] font-normal text-muted">{note}</span>}</span>
-      <span className="shrink-0">{minor === null ? <MaybeMoney minor={null} /> : <>{sign && minor !== 0 && <span className="text-muted">{sign} </span>}<Money minor={minor} /></>}</span>
+    <div className={`flex ${action ? "items-center" : "items-baseline"} justify-between gap-3 py-2 ${strong ? "border-t border-line font-bold" : ""}`}>
+      <span className="min-w-0 flex-1 text-sm">{label}{note && <span className="block text-[11px] font-normal text-muted">{note}</span>}</span>
+      {action}
+      <span className="shrink-0">{minor === null ? <MaybeMoney minor={null} /> : <span dir="ltr">{sign && minor !== 0 && <span className="text-muted">{sign}</span>}<Money minor={minor} /></span>}</span>
+    </div>
+  );
+}
+
+/** تفصيلُ مبلغٍ فوقه لا يدخل الجمعَ ثانيةً — وسحبُه من سطره. */
+function SubLine({ label, minor, id, canEdit }: { label: string; minor: number; id: string; canEdit: boolean }) {
+  return (
+    <div className="flex items-center justify-between gap-3 py-1.5 ps-4 text-xs text-ink-soft">
+      <span className="min-w-0 flex-1">{label}</span>
+      {canEdit && <PostAction url="/api/payroll/entry" body={{ action: "adjust-void", id }} variant="quiet" done="سُحب">اسحب</PostAction>}
+      <Money minor={minor} />
     </div>
   );
 }
@@ -107,13 +120,12 @@ export default async function EmployeePage({ params, searchParams }: { params: P
   const annual = employee.kind === "MONTHLY" ? leaveBalance(serviceDays, allLeave.filter((l) => l.leaveType === "ANNUAL").reduce((s, l) => s + l.days, 0), latestRate) : null;
   const defaultDay = month === current ? today : `${month}-01`;
   /*
-    الرصيدُ منذ المباشرة: ما استحقّه كلَّ شهرٍ مقابل ما وصله — زيادةُ شهرٍ لا تُنسى في الذي بعده.
-    والشهرُ الجاري خارجه حتى ينتهي، وشهرٌ مستحقُّه مجهول يُقال ولا يُعدّ صفراً.
+    ما بقي له من كلِّ شهرٍ انتهى على حدة: مستحقُّه أكثرُ ممّا وصله. والشهرُ الجاري خارجه حتى ينتهي،
+    وشهرٌ مستحقُّه مجهول يُقال ولا يُعدّ صفراً.
   */
   const closedMonths = history.filter((h) => h.month < current);
   const unknownMonths = closedMonths.filter((h) => h.slip.dueMinor === null).length;
-  const balanceMinor = closedMonths.reduce((sum, h) => sum + (h.slip.dueMinor ?? 0) - h.slip.paidMinor, 0);
-  const gaps = closedMonths.filter((h) => h.slip.dueMinor !== null && h.slip.dueMinor !== h.slip.paidMinor)
+  const owedGaps = closedMonths.filter((h) => h.slip.dueMinor !== null && h.slip.dueMinor > h.slip.paidMinor)
     .map((h) => ({ month: h.month, diff: (h.slip.dueMinor ?? 0) - h.slip.paidMinor }));
   const otDays = (overtime?.days ?? []).filter((d) => d.status !== "BELOW_MIN" || d.approvedId !== null);
   const otPending = otDays.filter((d) => d.approvedId === null && d.status === "SUGGESTED" && !d.dismissed);
@@ -147,29 +159,33 @@ export default async function EmployeePage({ params, searchParams }: { params: P
           pendingMinor={mine.filter((o) => o.suggestion?.employeeId === id).reduce((sum, o) => sum + o.freeMinor, 0)}
           overtimePending={otPending.length} />
       )}
-      {closedMonths.length > 0 && (
-        <Callout tone={balanceMinor > 0 ? "warn" : balanceMinor < 0 ? "info" : "ok"} icon={Wallet} className="mt-3"
-          title={balanceMinor > 0 ? `باقٍ له ${formatRiyalsDisplay(balanceMinor)} ريال من الأشهر الماضية` : balanceMinor < 0 ? `حُوّل له ${formatRiyalsDisplay(-balanceMinor)} ريال فوق مستحقه في الأشهر الماضية` : "حسابه مع المقهى متساوٍ حتى آخر شهر انتهى"}>
-          منذ {formatMonth(closedMonths[closedMonths.length - 1].month)}، كل شهر بما استحقه وما وصله.
-          {gaps.length > 0 && (
-            <span className="mt-1 flex flex-wrap gap-1.5">
-              {gaps.map((g) => (
-                <a key={g.month} href={`/payroll/employee/${id}?month=${g.month}`} className="rounded-full border border-line bg-raised px-2 py-0.5 text-[11px] font-bold hover:bg-hover">
-                  {formatMonth(g.month)}: {g.diff > 0 ? `باقٍ ${formatRiyalsDisplay(g.diff)}` : `زيادة ${formatRiyalsDisplay(-g.diff)}`}
+      {/*
+        ما بقي له من أشهرٍ انتهت، شهراً شهراً. والزيادةُ لا تُقاصّ به ولا تُعرض تنبيهاً: ما زاد دُفع قصداً
+        (أحمد، ٢٩ نوفمبر ٢٠٢٦)، ومقاصّتُه بشهرٍ ناقص كانت تخفي أنّ له مالاً. وهو مكتوبٌ على شهره في «الأشهر وقسائمها».
+      */}
+      {(owedGaps.length > 0 || pendingMinor > 0 || unknownMonths > 0) && (
+        <Callout tone={owedGaps.length > 0 ? "warn" : "info"} icon={Wallet} className="mt-3"
+          title={owedGaps.length > 0 ? `باقٍ له ${formatRiyalsDisplay(owedGaps.reduce((sum, g) => sum + g.diff, 0))} ريال من الأشهر الماضية`
+            : pendingMinor > 0 ? `في الكشف حوالات له بـ${formatRiyalsDisplay(pendingMinor)} ريال لم توزَّع بعد`
+            : `${countNoun(unknownMonths, MONTH)} بلا راتب مكتوب`}>
+          {owedGaps.length > 0 && (
+            <span className="flex flex-wrap gap-1.5">
+              {owedGaps.map((g) => (
+                <a key={g.month} href={`/payroll/employee/${id}?month=${g.month}`} className="inline-flex min-h-11 items-center sm:min-h-8 rounded-full border border-line bg-raised px-2.5 text-[11px] font-bold hover:bg-hover">
+                  {formatMonth(g.month)}: باقٍ {formatRiyalsDisplay(g.diff)}
                 </a>
               ))}
             </span>
           )}
-          {pendingMinor > 0 && <span className="mt-1 block font-bold">وفي الكشف حوالات له بـ{formatRiyalsDisplay(pendingMinor)} ريال لم توزَّع بعد. <a className="underline" href="#transfers">وزّعها</a></span>}
-          {balanceMinor < 0 && " إن كانت سلفة فسجّلها قسطاً، وإن كان راتبه أعلى مما كتبت فعدّل الراتب."}
-          {unknownMonths > 0 && ` (${countNoun(unknownMonths, MONTH)} بلا راتب مكتوب لم تدخل الحساب)`}
+          {pendingMinor > 0 && <span className="mt-1 block font-bold">{owedGaps.length > 0 && <>وفي الكشف حوالات له بـ{formatRiyalsDisplay(pendingMinor)} ريال لم توزَّع بعد. </>}<a className="underline" href="#transfers">وزّعها</a></span>}
+          {unknownMonths > 0 && <span className="mt-1 block">{owedGaps.length > 0 || pendingMinor > 0 ? `و${countNoun(unknownMonths, MONTH)} بلا راتب مكتوب لم تدخل الحساب. ` : "فلا يُعرف ما يستحقه فيها. "}<a className="underline" href="#salary">اكتب الراتب</a></span>}
         </Callout>
       )}
 
       {!row ? (
         <div className="mt-6"><EmptyState icon={ReceiptText} title={`لم يكن يعمل في ${formatMonth(month)}.`} /></div>
       ) : (
-        <div id="month" className="mt-5 grid scroll-mt-28 grid-cols-[minmax(0,1fr)] gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]">
+        <div id="month" className="mt-5 grid scroll-mt-28 grid-cols-[minmax(0,1fr)] gap-5 lg:items-start lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]">
           <Card>
             <h2 className="flex items-center gap-2 text-sm font-bold"><ReceiptText className="h-4 w-4 text-muted" aria-hidden />حساب {formatMonth(month)} بنداً بنداً</h2>
             <div className="mt-2 divide-y divide-line/60">
@@ -180,11 +196,18 @@ export default async function EmployeePage({ params, searchParams }: { params: P
                   ? `${slip!.days.range ? `${slip!.days.first ? "أول راتب" : "آخر راتب"} من ${formatDay(slip!.days.range.from)} إلى ${formatDay(slip!.days.range.to)}: ` : ""}${countNoun(slip!.days.worked, DAY)} من ${slip!.days.of} من راتب ${rate !== null ? formatRiyalsDisplay(rate) : "غير معروف"}`
                   : employee.kind === "PART_TIME" && rate !== null ? `أجر الساعة ${formatRiyalsDisplay(rate)}` : undefined}
               />
+              {row.weeks.map((w) => (
+                <div key={w.id} className="flex items-center justify-between gap-3 py-1.5 ps-4 text-xs text-ink-soft">
+                  <span className="min-w-0 flex-1">أسبوع {formatDay(w.weekStart)}{w.minutes !== null && <span className="text-muted"> · ساعات العمل: <bdi className="nums">{formatMinutes(w.minutes)}</bdi></span>}</span>
+                  {canEdit && <PostAction url="/api/payroll/entry" body={{ action: "week-clear", id: w.id }} variant="quiet" done="مُسح">امسح</PostAction>}
+                  <Money minor={w.amountMinor} />
+                </div>
+              ))}
               {row.adjustments.filter((a) => a.kind === "BONUS" || a.kind === "OVERTIME" || a.kind === "ALLOWANCE").map((a) => (
-                <Line key={a.id} label={ADJUSTMENT_LABEL[a.kind]} note={a.note ?? undefined} minor={a.amountMinor} sign="+" />
+                <Line key={a.id} label={ADJUSTMENT_LABEL[a.kind]} note={a.note ?? undefined} minor={a.amountMinor} sign="+" action={canEdit && <PostAction url="/api/payroll/entry" body={{ action: "adjust-void", id: a.id }} variant="quiet" done="سُحب">اسحب</PostAction>} />
               ))}
               {row.adjustments.filter((a) => a.kind === "DEDUCTION" || a.kind === "FINE" || a.kind === "LOAN_REPAYMENT").map((a) => (
-                <Line key={a.id} label={ADJUSTMENT_LABEL[a.kind]} note={a.note ?? undefined} minor={a.amountMinor} sign="−" />
+                <Line key={a.id} label={ADJUSTMENT_LABEL[a.kind]} note={a.note ?? undefined} minor={a.amountMinor} sign="−" action={canEdit && <PostAction url="/api/payroll/entry" body={{ action: "adjust-void", id: a.id }} variant="quiet" done="سُحب">اسحب</PostAction>} />
               ))}
               {slip!.lateMinutes + slip!.earlyMinutes > 0 && (
                 <Line label="أجر دقائق التأخير والانصراف المبكر" note={`${countNoun(slip!.lateMinutes + slip!.earlyMinutes, MINUTE)} لم يعملها${employee.lateGraceMinutes > 0 ? ` · ما كان في حدود سماح ${countNoun(employee.lateGraceMinutes, MINUTE)} لم يُحسب` : ""}`} minor={slip!.lateMinor} sign="−" />
@@ -197,24 +220,30 @@ export default async function EmployeePage({ params, searchParams }: { params: P
               )}
               {slip!.overHalfMinor > 0 && <p className="py-2 text-[11px] font-bold text-warn">زادت الخصومات على نصف الراتب، فلم يُحسم {formatRiyalsDisplay(slip!.overHalfMinor)} ريال (نظام العمل، م 92)</p>}
               <Line label="المستحق عن الشهر" minor={slip!.earnedMinor} strong />
-              {slip!.advancesMinor > 0 && <Line label="سلف نقداً على الراتب" minor={slip!.advancesMinor} sign="−" />}
+              {row.adjustments.filter((a) => a.kind === "ADVANCE").map((a) => (
+                <Line key={a.id} label={ADJUSTMENT_LABEL[a.kind]} note={a.note ?? undefined} minor={a.amountMinor} sign="−" action={canEdit && <PostAction url="/api/payroll/entry" body={{ action: "adjust-void", id: a.id }} variant="quiet" done="سُحب">اسحب</PostAction>} />
+              ))}
               <Line label="حُوّل له" minor={slip!.paidMinor} sign="−" note={slip!.paidOutsideMinor > 0 ? `منها ${formatRiyalsDisplay(slip!.paidOutsideMinor)} خارج كشف البنك` : undefined} />
+              {row.adjustments.filter((a) => a.kind === "PAID_OUTSIDE").map((a) => (
+                <SubLine key={a.id} label={`${ADJUSTMENT_LABEL[a.kind]}${a.note ? ` · ${a.note}` : ""}`} minor={a.amountMinor} id={a.id} canEdit={canEdit} />
+              ))}
               <Line label={slip!.remainingMinor !== null && slip!.remainingMinor < 0 ? "حُوّل له زيادة" : "الباقي للتحويل"} minor={slip!.remainingMinor === null ? null : Math.abs(slip!.remainingMinor)} strong />
             </div>
             {slip!.leaveDays - slip!.unpaidLeaveDays > 0 && <p className="mt-2 text-[11px] text-muted">وأخذ {countNoun(slip!.leaveDays - slip!.unpaidLeaveDays, DAY)} إجازة بأجر لا يُخصم عنها.</p>}
             {row.loanMinor > 0 && <p className="mt-2 flex items-center gap-1.5 text-xs font-bold text-warn"><HandCoins className="h-3.5 w-3.5" aria-hidden />عليه سلف متبقية بـ{formatRiyalsDisplay(row.loanMinor)} ريال</p>}
+            {row.adjustments.filter((a) => a.kind === "LOAN_GIVEN").map((a) => (
+              <SubLine key={a.id} label={`${ADJUSTMENT_LABEL[a.kind]}${a.note ? ` · ${a.note}` : ""}`} minor={a.amountMinor} id={a.id} canEdit={canEdit} />
+            ))}
             {rate === null && employee.kind === "MONTHLY" && <Callout tone="warn" className="mt-3" title="لم يُكتب راتبه لهذا الشهر">اكتبه من «الراتب» أدناه ليُحسب مستحقه.</Callout>}
           </Card>
 
           {canEdit && (
             <div className="space-y-5">
-              <div id="adjust" className="scroll-mt-28"><Card>
-                <h2 className="mb-3 text-sm font-bold">سلفة، مكافأة، بدل، تعويض ضرر…</h2>
+              <Card><PhoneFold id="adjust" title="سلفة، مكافأة، بدل، تعويض ضرر…">
                 <AdjustmentForm employeeId={id} month={month} loanMinor={row.loanMinor} />
-              </Card></div>
+              </PhoneFold></Card>
               {employee.kind === "MONTHLY" ? (
-                <Card>
-                  <h2 className="mb-3 text-sm font-bold">تأخير، انصراف مبكر، غياب، إجازة</h2>
+                <Card><PhoneFold id="add-day" title="تأخير، انصراف مبكر، غياب، إجازة">
                   {/* بعد يوم الصرف: ما يُسجَّل اليوم لا يظهر في هذا الشهر — يُقال قبل أن يُبحث عنه */}
                   {deductionMonthOf(defaultDay) !== month && (
                     <p className="mb-3 rounded-lg bg-sunken/60 px-3 py-2 text-[11px] leading-relaxed text-ink-soft">
@@ -223,7 +252,7 @@ export default async function EmployeePage({ params, searchParams }: { params: P
                     </p>
                   )}
                   <DayForm employeeId={id} salaryMinor={rate} shiftMinutes={employee.shiftMinutes} graceMinutes={employee.lateGraceMinutes} defaultDay={defaultDay} />
-                </Card>
+                </PhoneFold></Card>
               ) : (
                 <Card>
                   <h2 className="mb-3 text-sm font-bold">أسبوع عمل</h2>
@@ -286,31 +315,10 @@ export default async function EmployeePage({ params, searchParams }: { params: P
             ))}
           </ul>
           <p className="mt-2 text-[11px] text-muted">
-            ما أُقرّ يظهر في «بنود الشهر» وفي القسيمة بيومه، ويُسحب من هناك.
+            ما أُقرّ يظهر بيومه في حساب الشهر أعلاه وفي القسيمة، ويُسحب من سطره.
             {otBelow.length > 0 && ` و${countNoun(otBelow.length, DAY)} بقي فيها أقل من ربع ساعة بعد الدوام لا تُقترح.`}
             {otDays.some((d) => d.status === "SUSPECT") && " «تسجيل ناقص؟»: أطول من ست ساعات بعد الدوام أو بلا حضور — غالباً نسي الضغط."}
           </p>
-        </Section>
-      )}
-
-      {row && (row.adjustments.length > 0 || row.weeks.length > 0) && (
-        <Section title="بنود الشهر" icon={CalendarClock} count={row.adjustments.length + row.weeks.length}>
-          <ul className="divide-y divide-line rounded-xl border border-line bg-raised shadow-raised">
-            {row.adjustments.map((a) => (
-              <li key={a.id} className="flex flex-wrap items-center gap-3 px-4 py-2.5">
-                <span className="min-w-0 flex-1 basis-48 text-sm">{ADJUSTMENT_LABEL[a.kind]}{a.note && <span className="block text-[11px] text-muted">{a.note}</span>}</span>
-                <Money minor={a.amountMinor} />
-                {canEdit && <PostAction url="/api/payroll/entry" body={{ action: "adjust-void", id: a.id }} variant="quiet" done="سُحب">اسحب</PostAction>}
-              </li>
-            ))}
-            {row.weeks.map((w) => (
-              <li key={w.id} className="flex flex-wrap items-center gap-3 px-4 py-2.5">
-                <span className="min-w-0 flex-1 basis-48 text-sm">أسبوع {formatDay(w.weekStart)}{w.minutes !== null && <span className="block text-[11px] text-muted">ساعات العمل: <bdi className="nums">{formatMinutes(w.minutes)}</bdi></span>}</span>
-                <Money minor={w.amountMinor} />
-                {canEdit && <PostAction url="/api/payroll/entry" body={{ action: "week-clear", id: w.id }} variant="quiet" done="مُسح">امسح</PostAction>}
-              </li>
-            ))}
-          </ul>
         </Section>
       )}
 
@@ -366,8 +374,9 @@ export default async function EmployeePage({ params, searchParams }: { params: P
           </ul>
         ) : <EmptyState compact icon={Link2} title="لم يُوزَّع له شيء عن هذا الشهر." />}
         {canEdit && mine.length > 0 && (
-          <div className="mt-3 space-y-2">
-            <p className="text-xs font-bold text-ink-soft">حوالات يمكن توزيعها له</p>
+          <details className="group mt-3" open={mine.some((o) => o.suggestion?.employeeId === id)}>
+            <summary className="mb-2 flex min-h-11 cursor-pointer items-center text-xs font-bold text-accent sm:min-h-8">{countNoun(mine.length, TRANSFER)} يمكن توزيعها له</summary>
+            <div className="space-y-2">
             {mine.map((o) => (
               <details key={o.id} className="rounded-xl border border-line bg-raised shadow-raised">
                 <summary className="flex cursor-pointer list-none flex-wrap items-center gap-3 px-4 py-2.5 text-sm">
@@ -380,7 +389,8 @@ export default async function EmployeePage({ params, searchParams }: { params: P
                 </div>
               </details>
             ))}
-          </div>
+            </div>
+          </details>
         )}
       </Section>
 
@@ -410,12 +420,39 @@ export default async function EmployeePage({ params, searchParams }: { params: P
             ))}
           </ul>
         )}
-        {canEdit && <RateForm employeeId={id} kind={employee.kind} month={month} />}
+        {canEdit && (employee.rates.length === 0
+          ? <RateForm employeeId={id} kind={employee.kind} month={month} />
+          : (
+            <details className="rounded-xl border border-line bg-raised">
+              <summary className="cursor-pointer px-4 py-3 text-sm font-bold">{employee.kind === "MONTHLY" ? "غيّر الراتب من شهر" : "غيّر أجر الساعة من شهر"}</summary>
+              <div className="border-t border-line p-4"><RateForm employeeId={id} kind={employee.kind} month={month} /></div>
+            </details>
+          ))}
       </Section>
 
-      {employee.kind === "MONTHLY" && (canEdit || leave.length > 0) && (
+      {employee.kind === "MONTHLY" && (canEdit || leave.length > 0 || annual) && (
         <Section id="leave" title="الإجازات" icon={CalendarOff} count={leave.length}
-          hint="من يوم إلى يوم. كل يوم عمل فيها «إجازة» لا يُخصم عنه، وأيام الراحة تُترك. تظهر هنا إجازات فترة الخصم الجارية وما بعدها.">
+          hint={`من يوم إلى يوم. كل يوم عمل فيها «إجازة» لا يُخصم عنه، وأيام الراحة تُترك. تظهر هنا إجازات فترة الخصم الجارية وما بعدها. ورصيد السنوية تقدير بنظام العمل: ${ANNUAL_LEAVE_DAYS} يوماً عن كل سنة خدمة، و${ANNUAL_LEAVE_DAYS_AFTER_FIVE} بعد خمس سنوات، تُستحق بقدر ما مضى. والمأخوذ كل يوم سُجّل إجازة سنوية، والمرضية وبلا أجر لا تُطرح منه. والقيمة بأجر اليوم (الراتب ÷ 30).`}>
+          {/* الرصيدُ حيث تُسجَّل الإجازة: كان قسماً وحدَه بعد السجلّ، يُسأل عنه عند التسجيل ولا يُرى */}
+          {annual && (
+            <dl className="mb-3 grid grid-cols-3 gap-3 rounded-xl border border-line bg-raised px-4 py-3 shadow-raised">
+              <div className="min-w-0">
+                <dt className="text-[11px] text-muted">رصيد السنوية المتبقي</dt>
+                <dd className={`mt-0.5 text-sm font-bold ${annual.balanceMilliDays < 0 ? "text-danger" : ""}`}><span className="nums">{formatLeaveDays(annual.balanceMilliDays)}</span> يوماً</dd>
+                <dd className="mt-0.5 text-[11px] text-muted">
+                  {annual.valueMinor === null ? "قيمته غير معروفة: لا راتب مكتوب" : annual.balanceMilliDays < 0 ? <>أخذ أكثر مما استحق بقيمة <Money minor={-annual.valueMinor} /></> : <>قيمته <Money minor={annual.valueMinor} /></>}
+                </dd>
+              </div>
+              <div className="min-w-0">
+                <dt className="text-[11px] text-muted">استحق منذ المباشرة</dt>
+                <dd className="mt-0.5 text-sm font-bold"><span className="nums">{formatLeaveDays(annual.accruedMilliDays)}</span> يوماً</dd>
+              </div>
+              <div className="min-w-0">
+                <dt className="text-[11px] text-muted">أخذ</dt>
+                <dd className="mt-0.5 text-sm font-bold">{annual.takenDays === 0 ? "لم يأخذ إجازة" : countNoun(annual.takenDays, DAY)}</dd>
+              </div>
+            </dl>
+          )}
           {leave.length > 0 && (
             <ul className="mb-3 divide-y divide-line rounded-xl border border-line bg-raised shadow-raised">
               {leave.map((l) => (
@@ -431,7 +468,7 @@ export default async function EmployeePage({ params, searchParams }: { params: P
             </ul>
           )}
           {canEdit && (
-            <details className="rounded-xl border border-line bg-raised" open={leave.length === 0}>
+            <details className="rounded-xl border border-line bg-raised">
               <summary className="cursor-pointer px-4 py-3 text-sm font-bold">سجّل إجازة</summary>
               <div className="border-t border-line p-4"><LeaveForm employeeId={id} defaultDay={today} /></div>
             </details>
@@ -534,22 +571,6 @@ export default async function EmployeePage({ params, searchParams }: { params: P
           <ul className="divide-y divide-line rounded-xl border border-line bg-raised shadow-raised">
             {history.map((h) => <MonthHistoryRow key={h.month} employeeId={id} month={h.month} slip={h.slip} active={h.month === month} />)}
           </ul>
-        </Section>
-      )}
-
-      {annual && (
-        <Section id="leave-balance" title="رصيد الإجازة السنوية (تقدير)" icon={CalendarOff} hint={`بنظام العمل: ${ANNUAL_LEAVE_DAYS} يوماً عن كل سنة خدمة، و${ANNUAL_LEAVE_DAYS_AFTER_FIVE} بعد خمس سنوات، تُستحق بقدر ما مضى. والمأخوذ كل يوم سُجّل إجازة سنوية، والمرضية وبلا أجر لا تُطرح منه. والقيمة بأجر اليوم (الراتب ÷ 30).`}>
-          <div className="grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-3">
-            <Card><p className="text-xs text-muted">استحقّ منذ المباشرة</p><p className="mt-1 text-lg font-bold"><span className="nums">{formatLeaveDays(annual.accruedMilliDays)}</span> يوماً</p></Card>
-            <Card><p className="text-xs text-muted">أخذ</p><p className="mt-1 text-lg font-bold">{annual.takenDays === 0 ? "لم يأخذ إجازة" : countNoun(annual.takenDays, DAY)}</p></Card>
-            <Card>
-              <p className="text-xs text-muted">المتبقي له</p>
-              <p className={`mt-1 text-lg font-bold ${annual.balanceMilliDays < 0 ? "text-danger" : ""}`}><span className="nums">{formatLeaveDays(annual.balanceMilliDays)}</span> يوماً</p>
-              <p className="mt-0.5 text-[11px] text-muted">
-                {annual.valueMinor === null ? "قيمته غير معروفة: لا راتب مكتوب" : annual.balanceMilliDays < 0 ? <>أخذ أكثر مما استحق بقيمة <Money minor={-annual.valueMinor} /></> : <>قيمته <Money minor={annual.valueMinor} /></>}
-              </p>
-            </Card>
-          </div>
         </Section>
       )}
 

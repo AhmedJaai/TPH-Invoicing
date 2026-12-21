@@ -64,7 +64,7 @@ export function ObligationForm({ existing, preset }: {
 
   return (
     <>
-      <button type="button" onClick={() => setOpen(true)} className={`${buttonClass(existing ? "quiet" : "primary", existing ? "sm" : "md")} relative`}>
+      <button type="button" onClick={() => setOpen(true)} className={`${buttonClass(existing ? "quiet" : preset ? "secondary" : "primary", existing || preset ? "sm" : "md")} relative`}>
         {existing ? <Pencil className="h-3.5 w-3.5" strokeWidth={2} aria-hidden /> : <Plus className="h-4 w-4" strokeWidth={2} aria-hidden />}
         {existing ? "تعديل أو تجديد" : preset ? "أضف وثيقة له" : "إضافة وثيقة"}
       </button>

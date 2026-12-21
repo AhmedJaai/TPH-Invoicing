@@ -50,6 +50,8 @@ export interface BankRule {
   id: string;
   /** النمط بعد التطبيع */
   normalized: string;
+  /** كما كتبه صاحبُ العمل — للسبب المعروض */
+  pattern?: string;
   category: TxCategory;
   supplierId?: string | null;
 }

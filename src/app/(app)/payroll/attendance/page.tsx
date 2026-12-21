@@ -1,20 +1,18 @@
 import { DAY, DISCIPLINARY, EMPLOYEE, MINUTE, countNoun } from "@/lib/arabic";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { CalendarClock, CalendarDays, Clock, Link2, MapPin, ShieldCheck, Users, Wifi } from "lucide-react";
+import { CalendarClock, CalendarDays, Clock, MapPin, ShieldCheck, Users } from "lucide-react";
 import { currentUser } from "@/lib/session";
 import { can } from "@/lib/permissions";
 import { PageShell } from "@/components/page-shell";
 import { Money } from "@/components/money";
 import { PostAction } from "@/components/post-action";
-import { AttendancePlaceForm, CheckinLinkPanel } from "@/components/payroll/forms";
-import { Badge, Callout, Card, DataTable, EmptyState, LinkButton, LinkTabs, NoAccess, Section, type Column } from "@/components/ui";
-import { activeIn } from "@/lib/payroll/calc";
+import { Badge, Callout, DataTable, EmptyState, LinkButton, LinkTabs, NoAccess, Section, type Column } from "@/components/ui";
 import { dayShiftRange, riyadhClock, trusted, VERDICT_LABEL, WEEKDAY_LABEL } from "@/lib/payroll/attendance";
 import { employedOn, presentLine, type DayBoard } from "@/lib/payroll/day-board";
 import { deductionItems } from "@/lib/payroll/deductions";
-import { DeductionList, type DeductionRow } from "@/components/payroll/deduction-list";
-import { formatRiyalsDisplay } from "@/lib/money";
+import { EmployeeDeductions, type DeductionRow, type PersonDeductions } from "@/components/payroll/deduction-list";
+import { T } from "@/components/i18n/t";
 import { addDays, formatDay, formatMonth, todayInRiyadh } from "@/lib/riyadh-time";
 import { deductionMonthOf, deductionPeriod } from "@/lib/payroll/period";
 import {
@@ -53,7 +51,7 @@ export default async function AttendancePage({ searchParams }: { searchParams: P
     loadPayrollMonth(month),
   ]);
   /* من في المقهى يومَها — لروابط TPH Team؛ واللوحُ نفسُه من يُفترض أن يداوم وحده (`day-board.ts`) */
-  const working = list.filter((e) => activeIn(e, day.slice(0, 7)) && employedOn(e, day));
+  const working = list.filter((e) => employedOn(e, day));
   const names = new Map(list.map((e) => [e.id, e.name]));
   const board = dayBoard.rows;
   const missing = board.filter((b) => b.state === "MISSING");
@@ -106,6 +104,28 @@ export default async function AttendancePage({ searchParams }: { searchParams: P
   }).map((d) => ({ ...d, employeeId: r.employee.id, employeeName: r.employee.name })))
     .filter((d) => d.kind !== "LEAVE")
     .sort((a, b) => b.day.localeCompare(a.day) || (a.employeeName ?? "").localeCompare(b.employeeName ?? ""));
+  /*
+    موظّفٌ بعد موظّف، لا ٥٣ سطراً أكثرُها «في حدود السماح، لا يُخصم»: ما يُخصم يُفتح تحت اسمه، وما
+    عُفي عنه بالسماح يُعَدّ عدّاً، وتفصيلُه في ملفّ الموظّف.
+  */
+  const people: PersonDeductions[] = monthRows.map((r) => {
+    const mine = deductions.filter((d) => d.employeeId === r.employee.id);
+    const charged = mine.filter((d) => !d.withinGrace);
+    return {
+      id: r.employee.id, name: r.employee.name,
+      charged: charged.map((d) => ({ ...d, employeeName: undefined })),
+      graced: mine.length - charged.length,
+      totalMinor: charged.reduce<number | null>((sum, d) => (sum === null || d.wageMinor === null ? null : sum + d.wageMinor + (d.penalty?.amountMinor ?? 0)), 0),
+      salaryKnown: r.rateMinor !== null,
+      summary: [
+        r.slip.lateMinutes + r.slip.earlyMinutes > 0 ? `تأخير ${countNoun(r.slip.lateMinutes + r.slip.earlyMinutes, MINUTE)}` : null,
+        r.slip.absentDays > 0 ? `غياب ${countNoun(r.slip.absentDays, DAY)}` : null,
+        r.slip.leaveDays > 0 ? `إجازة ${countNoun(r.slip.leaveDays, DAY)}` : null,
+        r.slip.warnings > 0 ? countNoun(r.slip.warnings, DISCIPLINARY) : null,
+      ].filter((x): x is string => x !== null).join(" · "),
+    };
+  }).sort((a, b) => (b.totalMinor ?? 0) - (a.totalMinor ?? 0) || b.charged.length - a.charged.length || a.name.localeCompare(b.name, "ar"));
+  const graced = people.reduce((n, p) => n + p.graced, 0);
   const deductedMinor = deductions.reduce<number | null>((sum, d) => (sum === null || d.wageMinor === null ? null : sum + d.wageMinor + (d.penalty?.amountMinor ?? 0)), 0);
   const noShift = working.filter((e) => e.kind === "MONTHLY" && e.tracksAttendance && !e.shiftStart).length;
 
@@ -113,7 +133,7 @@ export default async function AttendancePage({ searchParams }: { searchParams: P
     <PageShell user={user} title="الحضور" intro="يسجّل كل موظف حضوره وانصرافه من تطبيق TPH Team على جواله. يُتحقق من موقعه عند المقهى أو من شبكته، ويُحسب التأخير وخصمه وحده من وقت دوامه.">
       {!settings.place && !settings.networkIp && (
         <Callout tone="warn" icon={MapPin} title="لم يُضبط موقع المقهى ولا شبكته بعد">
-          بدونهما تُسجَّل كل الحضورات «بعيدة عن المقهى» وتنتظر مراجعتك. اضبطهما من الأسفل وأنت في المقهى.
+          بدونهما تُسجَّل كل الحضورات «بعيدة عن المقهى» وتنتظر مراجعتك. <Link href="/payroll/team#place" className="font-bold underline">اضبطهما وأنت في المقهى</Link>.
         </Callout>
       )}
 
@@ -144,9 +164,9 @@ export default async function AttendancePage({ searchParams }: { searchParams: P
         )}
       </Section>
 
+      {unreviewed.length > 0 && (
       <Section id="review" title="تسجيلات تحتاج حكمك" icon={ShieldCheck} count={unreviewed.length} hint="سُجّلت والجوال بعيد عن المقهى، أو بلا موقع، ولم يكن على شبكة المقهى. اقبلها إن كان في المقهى فعلاً، أو ردّها فلا تُحسب ويسقط ما حُسب منها. وإن سجّل وهو خارج المقهى عمداً فهي مخالفة «التلاعب في إثبات الحضور» (البند 2/7).">
-        {unreviewed.length === 0 ? <EmptyState compact icon={ShieldCheck} title="لا شيء ينتظر." /> : (
-          <ul className="divide-y divide-line rounded-xl border border-line bg-raised shadow-raised">
+                  <ul className="divide-y divide-line rounded-xl border border-line bg-raised shadow-raised">
             {unreviewed.map((c) => (
               <li key={c.id} className="flex flex-wrap items-center gap-3 px-4 py-2.5 text-sm">
                 <span className="min-w-0 flex-1 basis-56">
@@ -163,8 +183,8 @@ export default async function AttendancePage({ searchParams }: { searchParams: P
               </li>
             ))}
           </ul>
-        )}
       </Section>
+      )}
 
       {noShift > 0 && (
         <Callout tone="warn" icon={CalendarClock} className="mt-4" title={`${countNoun(noShift, EMPLOYEE)} بلا وقت دوام`}>
@@ -173,68 +193,14 @@ export default async function AttendancePage({ searchParams }: { searchParams: P
       )}
 
       {monthRows.length > 0 && (
-        <Section id="deductions" title={`خصومات راتب ${formatMonth(month)}`} icon={Clock} count={deductions.length}
-          hint={`كل تأخير وانصراف مبكر وغياب من ${formatDay(period.from)} إلى ${formatDay(period.to)} بما يُحسم عنه${deductedMinor !== null && deductedMinor > 0 ? ` (المجموع ${formatRiyalsDisplay(deductedMinor)} ريال قبل حد الجزاءات)` : ""}. عدّل الدقائق، أو اعفُ عن الجزاء، أو ألغِ خصم اليوم.`}>
-          {deductions.length === 0 ? <EmptyState compact icon={Clock} title="لا تأخير ولا غياب في هذه الفترة." />
-            : <DeductionList items={deductions} canEdit={canEdit} />}
+        <Section id="deductions" title={`خصومات راتب ${formatMonth(month)}`} icon={Clock}
+          hint={`ما وقع من ${formatDay(period.from)} إلى ${formatDay(period.to)} ويُحسم من راتب ${formatMonth(month)}. افتح اسم الموظف لتعدّل دقائقه، أو تعفو عن الجزاء، أو تلغي خصم اليوم.`}
+          action={deductedMinor !== null && deductedMinor > 0 ? <span className="text-sm"><T s="المجموع {0}" a={[<strong key="0"><Money minor={deductedMinor} currency /></strong>]} /></span> : undefined}>
+          {people.every((p) => p.charged.length === 0)
+            ? <EmptyState compact icon={Clock} title="لا خصم على أحد في هذه الفترة." hint={graced > 0 ? `كل التأخيرات (${graced}) في حدود السماح.` : undefined} />
+            : <EmployeeDeductions people={people} month={month} canEdit={canEdit} />}
         </Section>
       )}
-
-      {monthRows.length > 0 && (
-        <Section title={`فترة خصم راتب ${formatMonth(month)} حتى الآن`} icon={CalendarDays} hint={`ما وقع من ${formatDay(period.from)} إلى ${formatDay(period.to)} ويُحسم من راتب ${formatMonth(month)} يوم ${formatDay(addDays(period.to, 1))}.`}>
-          <ul className="divide-y divide-line rounded-xl border border-line bg-raised shadow-raised">
-            {monthRows.map((r) => (
-              <li key={r.employee.id}>
-                <Link href={`/payroll/employee/${r.employee.id}?month=${month}`} className="flex flex-wrap items-center gap-3 px-4 py-2.5 text-sm hover:bg-hover">
-                  <span className="min-w-0 flex-1 font-bold">{r.employee.name}</span>
-                  <span className="text-xs text-ink-soft">تأخير {countNoun(r.slip.lateMinutes + r.slip.earlyMinutes, MINUTE)} · غياب {countNoun(r.slip.absentDays, DAY)} · إجازة {countNoun(r.slip.leaveDays, DAY)}{r.slip.warnings > 0 && <> · {countNoun(r.slip.warnings, DISCIPLINARY)}</>}{r.slip.penaltiesMinor > 0 && <> · جزاءات <Money minor={r.slip.penaltiesMinor} /></>}</span>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </Section>
-      )}
-
-      <Section title="روابط TPH Team" icon={Link2} hint="لكل موظف رابط خاص: يسجّل منه حضوره، ويصوّر الفواتير، ويرسل لك رسائله. أرسله له مرة واحدة فيضيفه إلى شاشة جواله باسم TPH Team. إن ضاع جواله فأنشئ رابطاً جديداً فيبطل القديم.">
-        {working.length === 0 ? <EmptyState compact icon={Users} title="أضف الموظفين أولاً." /> : (
-          <div className="grid grid-cols-[minmax(0,1fr)] gap-3 md:grid-cols-2">
-            {working.map((e) => (
-              <Card key={e.id}>
-                <p className="mb-2 flex items-center justify-between gap-2 text-sm font-bold">{e.name}{e.hasCheckinLink ? <Badge tone="ok">مفعّل</Badge> : <Badge tone="muted">لا رابط</Badge>}</p>
-                {canEdit ? <CheckinLinkPanel employeeId={e.id} name={e.name} phone={e.phone} hasLink={e.hasCheckinLink} /> : null}
-              </Card>
-            ))}
-          </div>
-        )}
-      </Section>
-
-      <Section title="كيف يُعرف أنه في المقهى" icon={MapPin} hint="شاهدان، ويكفي أحدهما: موقع الجوال داخل دائرة حول المقهى، أو اتصاله بشبكة واي فاي المقهى. ما لا شاهد له يُسجَّل ويُعرض عليك.">
-        <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-2">
-          <Card>
-            <h3 className="mb-1 flex items-center gap-2 text-sm font-bold"><MapPin className="h-4 w-4 text-muted" aria-hidden />موقع المقهى</h3>
-            <p className="mb-3 text-xs text-muted">{settings.place ? `محفوظ، بنصف قطر ${settings.place.radiusM} متر.` : "غير محفوظ."}</p>
-            {canEdit && (
-              <>
-                <AttendancePlaceForm current={settings.place ? { lat: (settings.place.latMicro / 1_000_000).toFixed(6), lng: (settings.place.lngMicro / 1_000_000).toFixed(6), radiusM: settings.place.radiusM } : null} />
-                {settings.place && <div className="mt-2"><PostAction url="/api/payroll/attendance" body={{ action: "place-clear" }} variant="quiet" done="أُزيل">أزل الموقع</PostAction></div>}
-              </>
-            )}
-          </Card>
-          <Card>
-            <h3 className="mb-1 flex items-center gap-2 text-sm font-bold"><Wifi className="h-4 w-4 text-muted" aria-hidden />شبكة المقهى</h3>
-            <p className="mb-3 text-xs leading-relaxed text-muted">
-              {settings.networkIp ? <>محفوظة (<span className="nums" dir="ltr">{settings.networkIp}</span>). من يسجّل وهو على واي فاي المقهى يُعدّ في المقهى ولو ضعف موقعه.</> : "غير محفوظة. افتح هذه الصفحة من جوالك وهو متصل بواي فاي المقهى، واضغط الزر."}
-            </p>
-            {canEdit && (
-              <span className="flex flex-wrap gap-2">
-                <PostAction url="/api/payroll/attendance" body={{ action: "network" }} variant="secondary" done="حُفظت الشبكة">احفظ الشبكة التي أنا عليها الآن</PostAction>
-                {settings.networkIp && <PostAction url="/api/payroll/attendance" body={{ action: "network-clear" }} variant="quiet" done="أُزيلت">أزلها</PostAction>}
-              </span>
-            )}
-            <p className="mt-3 text-[11px] leading-relaxed text-muted">إن تغيّر عنوان الإنترنت عند شركة الاتصالات (يحدث أحياناً بعد إعادة تشغيل الراوتر) فاحفظها من جديد. الموقع يبقى الشاهد الأساسي.</p>
-          </Card>
-        </div>
-      </Section>
     </PageShell>
   );
 }

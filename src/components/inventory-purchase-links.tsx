@@ -9,6 +9,7 @@ import { STORED_UNITS, isStoredUnit, storedUnitLabel, type StoredUnit } from "@/
 import { ITEM, PRODUCT, countNoun } from "@/lib/arabic";
 import { ReadySubmit } from "./ui-client";
 import { buttonClass } from "./ui";
+import { Money } from "./money";
 import type { PurchaseLinkRow, StockItemOption } from "@/services/inventory-purchase-link.service";
 import { T } from "@/components/i18n/t";
 
@@ -91,12 +92,18 @@ export function PurchaseLinkPanel({
   );
 }
 
-export function LinkRow({ row, options, canEdit, onSaved, foldOnPhone = false }: {
+export function LinkRow({ row, options, canEdit, onSaved, foldOnPhone = false, fold = false, actions, valueMinor }: {
   row: PurchaseLinkRow;
   options: StockItemOption[];
   canEdit: boolean;
   onSaved: (message: string) => void;
   foldOnPhone?: boolean;
+  /** مطويٌّ على كلّ شاشة: اقتراحُه وزرُّه، والنموذجُ بضغطة — لقائمةٍ من عشراتِ البنود. */
+  fold?: boolean;
+  /** كم اشتُري منه حتى الآن — ترتيبُ القائمة به، فيُقرأ معها. */
+  valueMinor?: number;
+  /** أفعالٌ بجانب «اربط» في السطر المطويّ («ليس مخزوناً»). */
+  actions?: React.ReactNode;
 }) {
   const router = useRouter();
   const [editing, setEditing] = useState(false);
@@ -142,7 +149,9 @@ export function LinkRow({ row, options, canEdit, onSaved, foldOnPhone = false }:
   const isLinked = row.status === "LINKED";
   const showForm = canEdit && (editing || !isLinked);
   /* مطويٌّ على الجوّال حتى يُضغط «اربط» — وعلى الحاسوب مفتوحٌ كما كان */
-  const phoneFolded = foldOnPhone && showForm && !editing && !isLinked;
+  const folded = fold && showForm && !editing && !isLinked;
+  const phoneFolded = folded || (foldOnPhone && showForm && !editing && !isLinked);
+  const hiddenWhenFolded = folded ? "hidden" : phoneFolded ? "hidden sm:flex" : "flex";
 
   return (
     <div>
@@ -152,6 +161,7 @@ export function LinkRow({ row, options, canEdit, onSaved, foldOnPhone = false }:
           <span className="text-muted"> · {row.supplierName}</span>
         </p>
         <p className="text-[11px] text-muted">
+          {valueMinor !== undefined && <><strong className="text-ink"><Money minor={valueMinor} /></strong> · </>}
           <T s="الكمية {0} · {1}{2}" a={[<span key="0" className="nums">{row.qtyText}</span>, countNoun(row.lines, ITEM), row.invoiceNumbers.length > 0 && <Fragment key="2"> · <span dir="ltr" className="nums">{row.invoiceNumbers.join("، ")}</span></Fragment>]} /></p>
       </div>
 
@@ -166,6 +176,21 @@ export function LinkRow({ row, options, canEdit, onSaved, foldOnPhone = false }:
             </button>
           )}
         </p>
+      ) : folded ? (
+        <div className="mt-2 flex flex-wrap items-center gap-x-1 gap-y-2">
+          <button type="button" onClick={() => setEditing(true)} className={buttonClass("secondary", "sm")}>
+            <Link2 className="h-4 w-4" strokeWidth={2} aria-hidden />
+            <span>{suggested && !row.productId ? <T s="اربط بـ«{0}»؟" a={[suggested.nameAr]} /> : row.productId ? "أكمل ربطه" : "اربط بصنف"}</span>
+          </button>
+          {actions}
+          {/* «غير مربوط» يقوله وجودُه في القائمة — فلا يُكتب إلّا ما سواه */}
+          {row.status !== "UNLINKED_PRODUCT" && (
+            <p className="ms-auto text-xs text-warn">
+              {row.productName && <><T s="مربوط بـ«{0}»، " a={[row.productName]} /></>}
+              {row.statusLabel}
+            </p>
+          )}
+        </div>
       ) : (
         <div className="mt-1 flex items-center gap-3">
           <p className="min-w-0 flex-1 text-xs text-warn">
@@ -182,7 +207,7 @@ export function LinkRow({ row, options, canEdit, onSaved, foldOnPhone = false }:
 
       {showForm && (
         /* نموذجٌ حقيقيّ: Enter في حقل العبوة يربط */
-        <form onSubmit={(e) => { e.preventDefault(); void save(); }} className={`${phoneFolded ? "hidden sm:flex" : "flex"} mt-2 flex-wrap items-end gap-2`}>
+        <form onSubmit={(e) => { e.preventDefault(); void save(); }} className={`${hiddenWhenFolded} mt-2 flex-wrap items-end gap-2`}>
           <label className="min-w-0 flex-1 basis-56 text-[11px] text-muted">
             <T s="صنف الجرد{0}" a={[<select key="0"
               value={productId}
@@ -229,7 +254,7 @@ export function LinkRow({ row, options, canEdit, onSaved, foldOnPhone = false }:
           >
             <span>اربط</span>
           </ReadySubmit>
-          {(isLinked || (foldOnPhone && editing)) && (
+          {(isLinked || ((fold || foldOnPhone) && editing)) && (
             <button type="button" onClick={() => setEditing(false)} disabled={busy} className={buttonClass("quiet", "sm")}>
               إلغاء
             </button>
@@ -238,7 +263,7 @@ export function LinkRow({ row, options, canEdit, onSaved, foldOnPhone = false }:
       )}
 
       {showForm && (row.guessedPack || (suggested && !row.productId)) && (
-        <p className={`${phoneFolded ? "hidden sm:inline-flex" : "inline-flex"} mt-1 items-center gap-1 text-[11px] text-muted`}>
+        <p className={`${folded ? "hidden" : phoneFolded ? "hidden sm:inline-flex" : "inline-flex"} mt-1 items-center gap-1 text-[11px] text-muted`}>
           <T s="{0}هذا اقتراح من اسم البند، فتأكد منه قبل الربط." a={[<Sparkles key="0" className="h-3 w-3" aria-hidden />]} /></p>
       )}
       {product && contentUnit !== "" && !unitOk && (
