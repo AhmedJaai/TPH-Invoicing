@@ -131,7 +131,7 @@ export async function replaceWithCorrectedInvoice(tx: Tx, documentId: string, ac
     inputVatStatus: review.inputVatStatus,
     /* «أصلٌ ثابت» حكمُ إنسان (`setInvoiceFixedAsset`) — لا يمحوه إحلالُ ورقتها */
   }).where(eq(invoices.id, old.id));
-  await replaceLines(tx, { invoiceId: old.id, supplierId: doc.supplierId, invoiceDate, subtotalMinor, lines: r?.lines ?? [] });
+  await replaceLines(tx, { invoiceId: old.id, supplierId: doc.supplierId, invoiceDate, subtotalMinor, discountReadMinor: parseRiyals(r?.discountAmount ?? ""), lines: r?.lines ?? [] });
 
   await tx.update(documents).set({ status: "REJECTED" }).where(eq(documents.id, old.documentId));
   await tx.update(documents).set({ status: "ARCHIVED", kind, periodMonth: month }).where(eq(documents.id, doc.id));

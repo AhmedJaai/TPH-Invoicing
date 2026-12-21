@@ -140,6 +140,7 @@ export async function analyzeForReview(buffer: Buffer, mimeType: string, fileNam
       const [history, aliases] = await Promise.all([loadPriceLines({ supplierId: match.supplier.id }), itemAliases(db, match.supplier.id)]);
       priceMoves = priceMovesAtReview(
         extraction.value.lines, parseRiyals(extraction.value.subtotalAmount ?? ""), history, aliases, todayInRiyadh(),
+        parseRiyals(extraction.value.discountAmount ?? ""),
       ).slice(0, 20);
     } catch (e) {
       console.error("[analyze] تعذّرت مقارنة الأسعار", e);

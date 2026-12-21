@@ -40,8 +40,10 @@ export function priceMovesAtReview(
   history: readonly PriceLine[],
   aliases: ReadonlyMap<string, string>,
   todayDay: string,
+  /** خصمُ الفاتورة كما طُبع — كما في القيد (`replaceLines`)، فلا تقارن البطاقةُ غيرَ ما سيُقيَّد */
+  printedDiscountMinor: number | null = null,
 ): PriceMove[] {
-  const resolved = resolveReadLines(lines, subtotalMinor, usualUnitLookup(lines, history, aliases, todayDay)).map((l) => {
+  const resolved = resolveReadLines(lines, subtotalMinor, usualUnitLookup(lines, history, aliases, todayDay), printedDiscountMinor).map((l) => {
     const read = normalizeItem(l.description);
     return {
       description: l.description,

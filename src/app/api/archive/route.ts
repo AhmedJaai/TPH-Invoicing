@@ -452,6 +452,7 @@ async function archive(request: Request, staged: (url: string) => void): Promise
             supplierId: body.supplierId,
             invoiceDate,
             subtotalMinor,
+            discountReadMinor,
             lines: body.lines ?? [],
           });
 

@@ -28,7 +28,7 @@ export interface SupplierItem {
   unitPricesMinor: readonly number[];
 }
 
-export type MisreadReason = "CODE" | "SPACING" | "NAME_AND_PRICE";
+export type MisreadReason = "CODE" | "SPACING" | "LETTERS" | "NAME_AND_PRICE";
 
 export interface NameMisread<T extends SupplierItem = SupplierItem> {
   item: T;
@@ -46,6 +46,8 @@ function codesOf(name: string): Set<string> {
 }
 
 const compact = (key: string) => key.replace(/\s+/g, "");
+/** حروفُ الاسم وحدها — بلا فراغٍ ولا رقمٍ ولا رمز: «نا بكن ( 30*30 ) 40*50» و«(نابكن 30*30 )50*40» كلاهما «نابكن» */
+const lettersOf = (key: string) => key.replace(/[^\p{L}]/gu, "");
 const digitsOf = (key: string) => (key.match(/\d+(\.\d+)?/g) ?? []).sort();
 /** الكلماتُ التي تميّز صنفاً: حروفٌ ثلاثةٌ فأكثر، لا أرقام */
 const wordsOf = (key: string) => key.split(" ").filter((w) => w.length >= 3 && !/\d/.test(w));
@@ -122,12 +124,15 @@ export function samePrice(a: readonly number[], b: readonly number[]): boolean {
   return Math.abs(ma - mb) <= Math.max(100, Math.round(Math.max(ma, mb) * SAME_PRICE_RATIO));
 }
 
-const RANK: Record<MisreadReason, number> = { CODE: 3, SPACING: 2, NAME_AND_PRICE: 1 };
+const RANK: Record<MisreadReason, number> = { CODE: 3, SPACING: 2, LETTERS: 2, NAME_AND_PRICE: 1 };
 
 /**
  * صيغٌ لم تُقرَّر بعد، ولها أصلٌ مقرَّرٌ (مربوطٌ أو «ليس مخزوناً») عند **المورّد نفسه**:
  *   - **رمزُ الصنف** نفسه: «كلوب [ZFG0253] ساندوتش» و«[ZFG0253] Club Sandwiches.Z2».
  *   - **الحروفُ نفسها** بلا فراغ: «بنسوم طرة» و«بن سومطرة».
+ *   - **الحروفُ نفسها** بلا أرقام العبوة، وأرقامُ الصيغة كلُّها في الأصل: «اتو كات» و«اتوكات 6*1»،
+ *     و«كاسات عصير 12» و«كاسات عصير 12 1000» — النموذجُ ينقل عددَ الكرتون من الاسم إلى الكمّيّة
+ *     (زاكوباك، ديسمبر ٢٠٢٦). ولا «مقاس 30» في «مقاس 55»: الرقمُ يفرّق الصنفين.
  *   - **الاسمُ القريب والسعرُ نفسه**: «حامل اكواب ثاني» (٤٠) و«حامل اكواب ثنائي» (٣٩).
  * ولا يُقترح لصيغةٍ أصلان مختلفا القرار بالدرجة نفسها — يُترك لصاحبه.
  */
@@ -144,6 +149,9 @@ export function findNameMisreads<T extends SupplierItem>(items: readonly T[]): N
     for (const k of known) {
       if (codes.size > 0 && [...codesOf(k.name)].some((c) => codes.has(c))) found.push({ known: k, reason: "CODE" });
       else if (compact(k.key) === compact(it.key)) found.push({ known: k, reason: "SPACING" });
+      else if (lettersOf(it.key).length >= 3 && lettersOf(k.key) === lettersOf(it.key) && digitsWithin(digitsOf(it.key), digitsOf(k.key))) {
+        found.push({ known: k, reason: "LETTERS" });
+      }
       else if (namesNear(it.key, k.key) && samePrice(it.unitPricesMinor, k.unitPricesMinor)) found.push({ known: k, reason: "NAME_AND_PRICE" });
     }
     if (found.length === 0) continue;

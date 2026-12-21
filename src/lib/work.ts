@@ -79,6 +79,7 @@ const builtAttention = cache(async (): Promise<AttentionItem[]> => {
     loadPulseOnce().catch(() => null),
   ]);
   const { first } = await watchPromise;
+  const misreadIds = new Set((facts.itemMisreads ?? []).map((m) => m.supplierProductId));
   return buildAttention({
     ...facts,
     missingSettlements,
@@ -95,7 +96,11 @@ const builtAttention = cache(async (): Promise<AttentionItem[]> => {
     financeLastMonthMissing: finance.lastMonthMissing,
     payroll,
     stockLinksReady: finance.readyLinks,
-    stockLinksNew: finance.newUnlinked.map((n) => ({ supplierName: n.supplierName, displayName: n.displayName, firstDay: n.firstDay, invoiceNumber: n.invoiceNumber, valueMinor: n.valueMinor })),
+    /*
+      صيغةٌ اقتُرح أصلُها في «قُرئت أسماؤها بصيغة أخرى» تُحسم هناك بضغطة «هو نفسه» فترث قرارَه — لا تُعدّ
+      مرّةً ثانية هنا «لم يدخل الجرد» فيُطلب ربطُها من جديد (زاكوباك ٣٩٣٩: «اتو كات» قيل إنّه ليس مخزوناً).
+    */
+    stockLinksNew: finance.newUnlinked.filter((n) => !misreadIds.has(n.supplierProductId)).map((n) => ({ supplierName: n.supplierName, displayName: n.displayName, firstDay: n.firstDay, invoiceNumber: n.invoiceNumber, valueMinor: n.valueMinor })),
     foodicsTillGaps: finance.tillGaps,
     foodicsStaleHours: finance.foodicsStaleHours,
     stockRecurringGaps: finance.recurring.map((g) => ({ productId: g.productId, name: g.name, kind: g.kind, months: g.months.length, totalMinor: g.totalMinor, byWitness: g.byWitness })),

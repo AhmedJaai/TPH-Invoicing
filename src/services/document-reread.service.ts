@@ -267,6 +267,7 @@ export async function rereadDocument(opts: {
           supplierId: doc.supplierId!,
           invoiceDate: doc.invoiceDate,
           subtotalMinor: amountsOk ? read.subtotalMinor : null,
+          discountReadMinor: parseRiyals(x.discountAmount),
           lines: x.lines,
         });
       }

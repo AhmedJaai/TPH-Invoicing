@@ -352,6 +352,7 @@ export async function recordFromStoredReadings(
           supplierId: supplier.id,
           invoiceDate,
           subtotalMinor,
+          discountReadMinor,
           lines: x.lines ?? [],
         });
         await tx.update(documents)

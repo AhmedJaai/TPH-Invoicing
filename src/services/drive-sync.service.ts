@@ -899,6 +899,7 @@ async function sync(user: DriveSyncActor, body: Body) {
           supplierId: supplier.id,
           invoiceDate,
           subtotalMinor: parseRiyals(x.subtotalAmount),
+          discountReadMinor: parseRiyals(x.discountAmount),
           lines: x.lines,
         });
 

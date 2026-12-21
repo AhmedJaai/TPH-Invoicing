@@ -70,6 +70,7 @@ export function LineReviewList({ review, can }: {
 const REASON: Record<NameMisreadRow["reason"], string> = {
   CODE: "رمز الصنف نفسه",
   SPACING: "الحروف نفسها بفراغ في غير موضعه",
+  LETTERS: "الحروف نفسها، وأرقام العبوة سقطت من الاسم",
   NAME_AND_PRICE: "اسم قريب وسعر الوحدة نفسه",
 };
 

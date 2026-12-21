@@ -207,6 +207,7 @@ export async function recordDocumentByHand(
       supplierId: supplier.id,
       invoiceDate,
       subtotalMinor,
+      discountReadMinor,
       lines: reading?.lines ?? [],
     });
     await tx.update(documents)

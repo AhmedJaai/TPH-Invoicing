@@ -680,7 +680,7 @@ export async function gatherAttentionFacts(): Promise<AttentionFacts> {
     ),
     /* صيغةُ اسمٍ لم تُربَط لصنفٍ معروف عند المورّد نفسه (`lib/inventory/line-review.ts`) */
     itemMisreads: lineReview.nameMisreads.map((m) => ({
-      supplierName: m.supplierName, fromName: m.fromName, intoName: m.intoName, intoProductName: m.intoProductName,
+      supplierProductId: m.supplierProductId, supplierName: m.supplierName, fromName: m.fromName, intoName: m.intoName, intoProductName: m.intoProductName,
       valueMinor: m.valueMinor, key: m.key,
     })),
     /*

@@ -190,7 +190,7 @@ export interface AttentionFacts {
   foodicsUnconsumed?: { productId: string; name: string; boughtMinor: number; invoices: number; key?: string }[];
   qtyMisreads?: { lineId: string; invoiceId: string; invoiceNumber: string; supplierName: string; description: string; unitMinor: number; usualMinor: number; key?: string; hint?: string; href?: string }[];
   /** صيغةُ اسمٍ لم تُربَط لصنفٍ معروف عند المورّد نفسه — «بنسوم طرة» وهي «بن سومطرة». `intoProductName` الغائبُ: «ليس مخزوناً». */
-  itemMisreads?: { supplierName: string; fromName: string; intoName: string; intoProductName: string | null; valueMinor: number; key?: string }[];
+  itemMisreads?: { supplierProductId?: string; supplierName: string; fromName: string; intoName: string; intoProductName: string | null; valueMinor: number; key?: string }[];
   /** سطرٌ دائنٌ في كشف المورّد لا نعرفه — إشعارٌ دائن أو سدادٌ لم نسجّله. */
   statementCreditUnrecorded?: { supplierName: string; slug: string; day: string; ref: string | null; amountMinor: number; creditNote: boolean; key?: string }[];
 

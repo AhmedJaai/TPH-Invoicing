@@ -14,6 +14,20 @@ describe("findNameMisreads — صيغةٌ لم تُربَط لصنفٍ معرو�
     expect(out.map((m) => [m.item.id, m.known.id, m.reason])).toEqual([["a", "b", "SPACING"]]);
   });
 
+  it("زاكوباك ٣٩٣٩: عددُ الكرتون سقط من الاسم، والقرارُ القديم يُقترح لكلّ صيغة", () => {
+    const out = findNameMisreads([
+      item("a", "zk", "اتو كات", "OPEN", []),
+      item("b", "zk", "اتوكات 6*1", "NOT_STOCK", [6500, 6200]),
+      item("c", "zk", "نا بكن ( 30*30 ) 40*50", "OPEN", [5800]),
+      item("d", "zk", "(نابكن 30*30 )50*40", "NOT_STOCK", [6500]),
+      item("e", "zk", "كاسات عصير 12", "OPEN", []),
+      item("f", "zk", "كاسات عصير 12 1000", "LINKED", [18000]),
+      item("g", "zk", "أكياس نفايات مقاس 30", "OPEN", []),
+      item("h", "zk", "أكياس نفايات مقاس 55 10كيلو", "NOT_STOCK", [4800]),
+    ]);
+    expect(out.map((m) => [m.item.id, m.known.id, m.reason])).toEqual([["a", "b", "LETTERS"], ["c", "d", "LETTERS"], ["e", "f", "LETTERS"]]);
+  });
+
   it("رمزُ صنف ZED يكفي وحده — «كلوب [ZFG0253] ساندوتش»", () => {
     const out = findNameMisreads([
       item("a", "zed", "كلوب [ZFG0253] ساندوتش [ZFG0253] Club Sandwiches.Z2", "OPEN", [800]),

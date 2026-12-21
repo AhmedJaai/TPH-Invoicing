@@ -7,7 +7,7 @@
  */
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
-import { findNameMisreads, findPriceContradictions, findQtySuspects, type QtyProposal, type ReviewLine, type SupplierItem } from "@/lib/inventory/line-review";
+import { findNameMisreads, findPriceContradictions, findQtySuspects, type MisreadReason, type QtyProposal, type ReviewLine, type SupplierItem } from "@/lib/inventory/line-review";
 import { decimalToMilli, milliToDecimal } from "@/lib/inventory/units";
 import { formatRiyalsDisplay } from "@/lib/money";
 import { qtyOutlierKey, silencedKeys } from "@/lib/signal-decisions";
@@ -30,7 +30,7 @@ export interface NameMisreadRow {
   intoName: string;
   /** صنفُ الجرد الذي يرثه، أو `null` إن كان الأصلُ «ليس مخزوناً» */
   intoProductName: string | null;
-  reason: "CODE" | "SPACING" | "NAME_AND_PRICE";
+  reason: MisreadReason;
   unitMinor: number | null;
   knownUnitMinor: number | null;
   lines: number;

@@ -287,6 +287,8 @@ export function packQuantity(
   candidates: readonly number[],
   totalMinor: number | null,
   usualMinor: number | null,
+  /** الفاتورةُ طبعت خصمَها صفراً — فنقصُ البند عن حاصل الضرب ليس خصماً */
+  noDiscount = false,
 ): { quantity: number; unitMinor: number } | null {
   if (totalMinor === null || totalMinor <= 0) return null;
   const tryPrice = (p: number, sameQtyOk = false, grossOnly = false) => {
@@ -325,7 +327,21 @@ export function packQuantity(
       سعرُ الحبّة المعتاد نفسُه والمجموعُ حبّاتٌ بضريبتها بالضبط: «6 × 9.10 = 10.47» حبّةٌ واحدة.
       بالشامل وحده: «4 × 100 = 200» عند غاناش خصمُ نصفٍ حقيقيّ لا «حبّتان»، والخصمُ لا يقع على ×١٫١٥.
     */
-    if (isUsual(u) && farAbove(u)) return tryPrice(u, false, true);
+    if (isUsual(u) && farAbove(u)) {
+      const r = tryPrice(u, false, true);
+      if (r) return r;
+    }
+    /*
+      الفاتورةُ تطبع «الخصم 0.00» والمجموعُ عددٌ صحيح من سعر الوحدة: لا خصمَ في البند يفسّر نقصَه،
+      فالكمّيّةُ المقروءة رقمٌ من اسم الصنف. زاكوباك ٣٩٣٩: «كاسات عصير 12 1000» قُرئت «1000 × 170 = 170»
+      و«أكياس نفايات مقاس 30 10كيلو» «10 × 47 = 141» — فقيّدنا خصماً ٩٩٫٩٪ وسعرَ كأسٍ ١٧ هللة.
+    */
+    /*
+      والسعرُ المعتاد إن عُرف يحكم أيَّ القراءتين يصدّق: «6 × 78.26 = 78.26» عند مختبرات القهوة ستُّ عبواتٍ
+      والسعرُ للكرتون، ومعتادُها ١٣٫٠٤ للعبوة — فلا يصير كرتوناً واحداً.
+    */
+    const nearerUsual = usualMinor === null || Math.abs(u - usualMinor) < Math.abs(totalMinor / quantity - usualMinor);
+    if (noDiscount && totalMinor < u * quantity && nearerUsual) return tryPrice(u);
     return null;
   }
   /* لا سعرَ مقروءاً: المعتادُ يُعطي الكمّيّة — أو يحسم أنّ المجموعَ شاملٌ الضريبة بالكمّيّة نفسها */
@@ -351,6 +367,8 @@ export function resolveReadLines(
   subtotalMinor: number | null | undefined,
   /** السعرُ المعتاد للصنف عند مورّده بوصفه كما قُرئ — لتصحيح كمّيّة الكرتون (`packQuantity`) */
   usualOf: (description: string) => number | null = () => null,
+  /** خصمُ الفاتورة كما طُبع — `0` يعني أنّ لا خصمَ في بنودها؛ `null` لم يُقرأ فلا يُستدلّ به */
+  printedDiscountMinor: number | null = null,
 ) {
   const resolved: (LinePricing & { description: string; quantity: number; qtyText: string | null })[] = [];
   for (const l of lines) {
@@ -367,7 +385,7 @@ export function resolveReadLines(
         return b === "CONSISTENT" || b === "TOTAL_INCLUDES_VAT";
       }) ?? null;
     /* الكرتونُ مكانَ الحبّة: الكمّيّةُ من المجموع ÷ سعر الحبّة، والسببُ يُحفظ */
-    const pack = qtyText === null ? null : packQuantity(quantity, candidates, lineTotalMinor, usualOf(description));
+    const pack = qtyText === null ? null : packQuantity(quantity, candidates, lineTotalMinor, usualOf(description), printedDiscountMinor === 0);
     if (pack) {
       quantity = pack.quantity;
       qtyText = String(pack.quantity);

@@ -216,6 +216,8 @@ export interface ReplaceLinesInput {
   invoiceDate: Date | null;
   /** صافي الفاتورة — مرساةُ تسوية البنود */
   subtotalMinor: number | null;
+  /** خصمُ الفاتورة كما طُبع — صفرٌ مطبوع يعني أنّ نقصَ البند عن حاصل ضربه كمّيّةٌ خاطئة لا خصم */
+  discountReadMinor?: number | null;
   lines: readonly Partial<RawLine>[];
 }
 
@@ -262,7 +264,7 @@ export async function replaceLines(tx: Tx, input: ReplaceLinesInput): Promise<nu
   */
   const history = (await loadPriceLines({ supplierId: input.supplierId }, tx)).filter((l) => l.invoiceId !== input.invoiceId);
   const read = input.lines.map((l) => ({ description: l.description, quantity: l.quantity, unitPrice: l.unitPrice, lineTotal: l.lineTotal }));
-  const lines = resolveReadLines(read, input.subtotalMinor, usualUnitLookup(read, history, canonical, todayInRiyadh()));
+  const lines = resolveReadLines(read, input.subtotalMinor, usualUnitLookup(read, history, canonical, todayInRiyadh()), input.discountReadMinor ?? null);
   /* قراءةٌ لا بندَ مسعَّراً فيها لا تمحو بنوداً صالحة — «لم يُقرأ» ليس «لا بنود» */
   if (lines.length === 0 && previous.length > 0) return 0;
 
