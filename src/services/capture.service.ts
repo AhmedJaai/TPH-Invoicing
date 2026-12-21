@@ -27,8 +27,8 @@ import { loadSupplierRecords } from "./upload-review.service";
 import { pgErrorCode } from "@/lib/pg-error";
 import type { Tx } from "./types";
 
-/** حدُّ المنصّة لجسم الطلب ٤٫٥ ميجابايت — والماسحُ يُخرج دون ١٫٥ عادةً */
-export const CAPTURE_MAX_BYTES = 4 * 1024 * 1024;
+export { CAPTURE_MAX_BYTES } from "@/lib/capture-limits";
+import { CAPTURE_MAX_BYTES } from "@/lib/capture-limits";
 
 /** قراءةُ الفحص تبقى صالحةً حتّى يفتحها صاحبُ العمل — لا تُدفع ثانيةً بعد يوم */
 export const CAPTURE_READING_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;

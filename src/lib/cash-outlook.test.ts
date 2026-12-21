@@ -162,6 +162,30 @@ describe("dueThisWeek — ما يخرج في الأيّام السبعة الق�
     expect(w.undated).toBe(1);
   });
 
+  it("ما دُفع هذا الشهر قبل يومه لا يُعدّ مستحقّاً", () => {
+    const r = { ...rent, startsOn: "2026-01-28" };
+    const w = dueThisWeek({ ...week, recurring: [r], paidThisMonth: new Set([r.id]) });
+    expect(w.lines).toEqual([]);
+    expect(w.totalMinor).toBe(0);
+    /* ودفعُ سبتمبر لا يُسقط موعدَ أكتوبر الذي يقع في النافذة */
+    const oct = dueThisWeek({ ...week, recurring: [{ ...rent, startsOn: "2026-01-01" }], paidThisMonth: new Set([rent.id]) });
+    expect(oct.lines.map((l) => l.date)).toEqual(["2026-10-01"]);
+  });
+
+  it("الضريبة المتأخّرة مستحقّة الآن، وما يقع موعدُه في النافذة يومَه، وما بعدها لا", () => {
+    const vat = (periodKey: string, deadline: string, amountMinor: number | null) => ({ periodKey, label: periodKey, deadline, amountMinor, accruing: false });
+    const w = dueThisWeek({ ...week, vat: [vat("2026-Q2", "2026-07-31", 2_000_00), vat("x", "2026-09-30", 500_00), vat("2026-Q3", "2026-10-31", 9_000_00)] });
+    expect(w.lines.map((l) => [l.kind, l.date, l.amountMinor])).toEqual([["VAT", null, 2_000_00], ["VAT", "2026-09-30", 500_00]]);
+    expect(w.totalMinor).toBe(2_500_00);
+    expect(w.vatUnknown).toBe(0);
+  });
+
+  it("الضريبة المستحقّة بمبلغٍ مجهول تُعدّ ولا تُحسب صفراً", () => {
+    const w = dueThisWeek({ ...week, vat: [{ periodKey: "2026-Q2", label: "الربع الثاني", deadline: "2026-07-31", amountMinor: null, accruing: false }] });
+    expect(w.lines).toEqual([]);
+    expect(w.vatUnknown).toBe(1);
+  });
+
   it("الدفعة الصفريّة لا تعرض سطراً", () => {
     const w = dueThisWeek({ ...week, overdueRun: [{ supplierId: "s1", supplierName: "س", amountMinor: 0 }] });
     expect(w.lines).toEqual([]);

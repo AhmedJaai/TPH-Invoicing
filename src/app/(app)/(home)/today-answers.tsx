@@ -138,6 +138,12 @@ function CashTile({ cash, week }: { cash: CashAnswer; week: WeekDue | null }) {
             <CircleAlert className="mt-px h-3.5 w-3.5 shrink-0" strokeWidth={2.25} aria-hidden />
             <T s="لا يكفي، ينقصه {0}" a={[<Money key="0" minor={out - cash.balanceMinor!} />]} />
           </span>
+        ) : week !== null && week.vatUnknown > 0 ? (
+          /* ضريبةٌ مستحقّة بمبلغٍ لا يُعرف: لا يُقال «يكفي» عن رقمٍ ناقص */
+          <span className="inline-flex items-start gap-1 font-bold text-warn">
+            <CircleAlert className="mt-px h-3.5 w-3.5 shrink-0" strokeWidth={2.25} aria-hidden />
+            ومعها ضريبة مستحقة لا يُعرف مبلغها بعد
+          </span>
         ) : week !== null && out > 0 ? (
           <span className="inline-flex items-start gap-1 text-ok">
             <CircleCheck className="mt-px h-3.5 w-3.5 shrink-0" strokeWidth={2.25} aria-hidden />

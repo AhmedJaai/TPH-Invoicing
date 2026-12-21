@@ -394,6 +394,8 @@ export interface WeekDue {
   totalMinor: number;
   /** متكرّرٌ يقع هذا الشهر بلا يومٍ محدَّد — لا يُحسب في الأسبوع ولا يُنسى. */
   undated: number;
+  /** إقرارُ ضريبةٍ موعدُه فات أو يقع في النافذة ومبلغُه **غير معروف** — يُقال ولا يُحسب صفراً. */
+  vatUnknown: number;
 }
 
 /**
@@ -404,7 +406,7 @@ export interface WeekDue {
  * في آخره. وما لا يومَ له يُعَدّ ولا يُوضَع في يومٍ مخترَع.
  */
 export function dueThisWeek(
-  input: Pick<OutlookInput, "today" | "overdueRun" | "recurring" | "payroll">,
+  input: Pick<OutlookInput, "today" | "overdueRun" | "recurring" | "payroll" | "paidThisMonth" | "vat">,
   days = 7,
 ): WeekDue {
   const to = addDays(input.today, days - 1);
@@ -427,6 +429,8 @@ export function dueThisWeek(
     for (const month of months) {
       const o = occursIn(r, month);
       if (!o.occurs) continue;
+      /* ما سُجّل دفعُه هذا الشهر — ولو قبل يومه — خرج فعلاً، فلا يُعدّ مستحقّاً ثانيةً (كما في `buildCashOutlook`) */
+      if (month === input.today.slice(0, 7) && input.paidThisMonth?.has(r.id)) continue;
       if (o.day === null) {
         if (month === input.today.slice(0, 7)) undated++;
         continue;
@@ -460,8 +464,27 @@ export function dueThisWeek(
     });
   }
 
+  /*
+    الضريبة: إقرارٌ فات موعدُه مستحقٌّ الآن، وما يقع موعدُه في الأيّام السبعة يومَه. كانت
+    تُترك فيقول الأسبوعُ «يكفي» والضريبةُ المتأخّرة أكبرُ خروجٍ فيه. والمجهولُ يُعدّ ولا يُحسب.
+  */
+  let vatUnknown = 0;
+  for (const v of input.vat ?? []) {
+    if (v.deadline > to) continue;
+    if (v.amountMinor === null) { vatUnknown++; continue; }
+    if (v.amountMinor <= 0) continue;
+    lines.push({
+      id: `vat:${v.periodKey}`,
+      label: `ضريبة القيمة المضافة: ${v.label}`,
+      amountMinor: v.amountMinor,
+      kind: "VAT",
+      href: `/close/vat?period=${v.periodKey}`,
+      date: v.deadline < input.today ? null : v.deadline,
+    });
+  }
+
   lines.sort((a, b) => (a.date ?? "").localeCompare(b.date ?? "") || b.amountMinor - a.amountMinor);
-  return { from: input.today, to, lines, totalMinor: lines.reduce((s, l) => s + l.amountMinor, 0), undated };
+  return { from: input.today, to, lines, totalMinor: lines.reduce((s, l) => s + l.amountMinor, 0), undated, vatUnknown };
 }
 
 /* ─────────────────────────── حدُّ الرصيد الأدنى ─────────────────────────── */

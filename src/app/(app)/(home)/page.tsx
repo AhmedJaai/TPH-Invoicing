@@ -30,7 +30,7 @@ import { SinceYesterdayLine } from "@/components/since-yesterday";
 import { loadStartState } from "@/services/start.service";
 import { loadBalanceTotals, loadOverdueBalances } from "@/services/supplier-balance.service";
 import { loadPaymentRun } from "@/services/payment-run.service";
-import { loadPayrollDues, loadRecurringInputs, weekDue } from "@/services/cash-outlook.service";
+import { loadPaidRecurringThisMonth, loadPayrollDues, loadRecurringInputs, loadVatDues, weekDue } from "@/services/cash-outlook.service";
 import type { WeekDue } from "@/lib/cash-outlook";
 import { greeting, loadCashPosition, loadCloseProgress, longDate } from "@/services/briefing.service";
 import { T } from "@/components/i18n/t";
@@ -85,7 +85,7 @@ export default async function HomePage() {
   const yesterday = addDays(todayInRiyadh(), -1);
   /* لا ينتظره ما فوق الصفحة — ورفضُه يُلتقَط هنا كي لا يسقط بلا قارئ إن لم يُرسم قسمُه */
   factsP.catch(() => undefined);
-  const [attention, balances, overdue, start, run, cash, recurring, snap, payroll] = await Promise.all([
+  const [attention, balances, overdue, start, run, cash, recurring, snap, payroll, paidRecurring, vatDues] = await Promise.all([
     attentionP,
     loadBalanceTotals(),
     loadOverdueBalances(),
@@ -96,12 +96,15 @@ export default async function HomePage() {
     loadDayFigures(yesterday),
     /* الرواتبُ من المسيّر — كانت «مدفوعات هذا الأسبوع ٢٤٠» ورواتبُ الشهر تُستحقّ يوم الصرف (٢٧) */
     canPay || canBank ? loadPayrollDues([runMonth, currentMonthRiyadh()]) : Promise.resolve([]),
+    /* ما دُفع من المتكرّر مبكّراً، والضريبةُ المستحقّة — كما في «النقد القادم»؛ وتعذّرُ الضريبة لا يُسقط الصفحة */
+    canPay || canBank ? loadPaidRecurringThisMonth() : Promise.resolve(new Set<string>()),
+    canPay || canBank ? loadVatDues().catch(() => undefined) : Promise.resolve(undefined),
   ]);
   /* مبيعاتُ أمس في جملة الحال والإحاطة — النبضُ نفسُه الذي يُرسم تحت، مرّةً للطلب كلّه */
   const pulseForBrief = can(user.role, "amounts:view") && !start.knowsNothing ? await loadPulseOnce().catch(() => null) : null;
   const yesterdaySales = pulseForBrief?.lastDay && pulseForBrief.lastDay.paidMinor > 0 ? pulseForBrief.lastDay : undefined;
   /* «ماذا أدفع هذا الأسبوع؟» — من الدفعة نفسها والمتكرّر والرواتب، كما في «النقد القادم» */
-  const week = run ? weekDue(run, recurring, payroll) : null;
+  const week = run ? weekDue(run, recurring, payroll, { paidThisMonth: paidRecurring, vat: vatDues }) : null;
 
   const { totals } = balances;
   const owedSince = sinceYesterday(totals.owedMinor, snap ? snap.owedMinor : undefined, yesterday);
@@ -509,6 +512,8 @@ function weekSummary(week: WeekDue, runMonth: string): string {
     parts.push(`${recurring[0].label} ${formatWeekday(recurring[0].date)}${recurring.length > 1 ? ` و${countNoun(recurring.length - 1, ITEM)} آخر` : ""}`);
   }
   for (const p of week.lines.filter((l) => l.kind === "PAYROLL")) parts.push(`${p.label} ${!p.date ? "مستحقة الآن" : p.date === todayInRiyadh() ? "اليوم" : formatWeekday(p.date)}`);
+  for (const v of week.lines.filter((l) => l.kind === "VAT")) parts.push(`${v.label} ${!v.date ? "متأخرة" : v.date === todayInRiyadh() ? "اليوم" : formatWeekday(v.date)}`);
+  if (week.vatUnknown > 0) parts.push(`وضريبة ${week.vatUnknown === 1 ? "إقرار" : countNoun(week.vatUnknown, ITEM)} مستحقة لا يُعرف مبلغها بعد`);
   if (week.undated > 0) parts.push(`و${countNoun(week.undated, ITEM)} مصروف متكرر بلا يوم محدد`);
-  return parts.length > 0 ? parts.join(" · ") : "لا دفعات متأخرة ولا رواتب ولا مصروفات متكررة مستحقة خلال الأيام السبعة القادمة.";
+  return parts.length > 0 ? parts.join(" · ") : "لا دفعات متأخرة ولا رواتب ولا ضريبة ولا مصروفات متكررة مستحقة خلال الأيام السبعة القادمة.";
 }

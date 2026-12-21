@@ -86,8 +86,25 @@ export async function loadRecurringSuggestions(): Promise<RecurringSuggestion[]>
  * الفاعل، وكلاهما يطلبه المتّصلُ مع غيره معاً (الإحاطةُ تحمل الدفعةَ سلفاً)،
  * فلا يُنتظَر استعلامٌ بعد استعلام.
  */
-export function weekDue(run: PaymentRun, recurring: readonly RecurringInput[], payroll: readonly PayrollDue[] = []): WeekDue {
-  return dueThisWeek({ today: todayInRiyadh(), overdueRun: dues(run), recurring: withoutPayrollDuplicates(recurring, payroll), payroll });
+export function weekDue(
+  run: PaymentRun,
+  recurring: readonly RecurringInput[],
+  payroll: readonly PayrollDue[] = [],
+  /* ما دُفع من المتكرّر هذا الشهر، والضريبةُ المستحقّة — من المصدرين اللذين يقرؤهما «النقد القادم» */
+  extra: { paidThisMonth?: ReadonlySet<string>; vat?: readonly VatDue[] } = {},
+): WeekDue {
+  return dueThisWeek({
+    today: todayInRiyadh(), overdueRun: dues(run), recurring: withoutPayrollDuplicates(recurring, payroll), payroll,
+    paidThisMonth: extra.paidThisMonth, vat: extra.vat,
+  });
+}
+
+/** المتكرّرُ الذي قُيِّد له مصروفٌ هذا الشهر — دُفع (ولو قبل يومه). */
+export async function loadPaidRecurringThisMonth(): Promise<Set<string>> {
+  const rows = await db.select({ id: expenses.recurringExpenseId })
+    .from(expenses)
+    .where(and(eq(expenses.periodMonth, currentMonthRiyadh()), isNotNull(expenses.recurringExpenseId)));
+  return new Set(rows.flatMap((p) => (p.id ? [p.id] : [])));
 }
 
 /**

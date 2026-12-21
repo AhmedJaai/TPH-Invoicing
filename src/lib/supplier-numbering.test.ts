@@ -35,6 +35,25 @@ describe("رقمُ طلبٍ ليس رقمَ فاتورة (ZED: S16742 قُيّد
   });
 });
 
+describe("كلمةٌ قبل الرقم في مراجع الكشف عنوانٌ لا صيغة", () => {
+  it("«Invoice 1001» لا تجعل الصيغةَ INVOICE فتُمنع فاتورةُ «1005»", () => {
+    expect(notSupplierInvoiceNumber("1005", ["Invoice 1001", "Invoice 1002", "Invoice 1003", "Invoice 1004"])).toBeNull();
+  });
+  it("ولا «Inv No. 1» ولا «فاتورة رقم 1»", () => {
+    expect(notSupplierInvoiceNumber("1005", ["Inv No. 1", "Inv No. 2", "Inv No. 3"])).toBeNull();
+    expect(notSupplierInvoiceNumber("1005", ["فاتورة رقم 1", "فاتورة رقم 2", "فاتورة رقم 3"])).toBeNull();
+  });
+  it("والعنوانُ قبل رقمٍ ببادئة يُسقَط وتبقى البادئة: «Invoice INV-7» صيغتُه INV", () => {
+    const refs = ["Invoice INV-1", "Invoice INV-2", "Invoice INV-3"];
+    expect(statementNumbering(refs)?.prefix).toBe("INV");
+    expect(notSupplierInvoiceNumber("INV-9", refs)).toBeNull();
+    expect(notSupplierInvoiceNumber("S16742", refs)).toMatch(/سند تسليم/);
+  });
+  it("ورقمُ الفاتورة المقروء بعنوانه يُقارَن برقمه: «Invoice 1003» ورد في الكشف", () => {
+    expect(notSupplierInvoiceNumber("Invoice INV-2", ["INV-1", "INV-2", "INV-3"])).toBeNull();
+  });
+});
+
 describe("حكمُ الأرشفة", () => {
   const fields = {
     documentKind: "SIMPLIFIED_INVOICE", supplierId: "zed", invoiceNumber: "S17167", invoiceDate: "2026-12-05",

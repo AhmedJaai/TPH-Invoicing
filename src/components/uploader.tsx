@@ -20,6 +20,7 @@ import { documentHref } from "@/lib/document-labels";
 import { buttonClass, fieldClass } from "./ui-tokens";
 import { createLimiter } from "@/lib/async-pool";
 import { MAX_STAGED_BYTES, stagingPathname } from "@/lib/blob-staging-policy";
+import { CAPTURE_MAX_BYTES } from "@/lib/capture-limits";
 import { deleteDraft, loadDrafts, saveDraft } from "@/lib/review-drafts";
 import { Sheet, toast } from "./ui-client";
 import { imagesToPdf, type JpegPage } from "@/lib/images-to-pdf";
@@ -1159,14 +1160,14 @@ export function Uploader({
 
   /**
    * يهيّئ صورةَ فريقٍ للمراجعة: بمعرّفها، فلا تُنزَّل ولا تُرفع — الخادمُ يأخذ بايتاتِها
-   * وقراءتَها المحفوظة من القاعدة (`/api/capture/analyze`). والكبيرةُ فوق حدّ الأرشفة
-   * وحدها تمرّ بالطريق القديم: تُنزَّل فتُصغَّر في المتصفّح ثمّ تُقرأ.
+   * وقراءتَها المحفوظة من القاعدة (`/api/capture/analyze`) — حتى حدّ الالتقاط نفسه، فالأرشفةُ
+   * بمعرّفها لا يحدّها حدُّ الملفّ المرفوع. وما فوقه (لا يقبله الالتقاطُ اليوم) يمرّ بالطريق القديم.
    */
   const openCapture = useCallback(async (cap: TeamCaptureItem) => {
     if (itemsRef.current.some((x) => x.captureId === cap.id) || openingRef.current.has(cap.id)) return;
     const name = `من-${cap.sender}.${cap.mimeType === "application/pdf" ? "pdf" : "jpg"}`;
 
-    if (cap.sizeBytes > MAX_BYTES) {
+    if (cap.sizeBytes > CAPTURE_MAX_BYTES) {
       openingRef.current.add(cap.id);
       setOpening(new Set(openingRef.current));
       try {
@@ -1284,7 +1285,7 @@ export function Uploader({
       } else {
         let item = existing?.state === "done" ? existing : null;
         if (!item) {
-          if (cap.sizeBytes > MAX_BYTES) {
+          if (cap.sizeBytes > CAPTURE_MAX_BYTES) {
             reason = "الصورة كبيرة، فراجعها وحدها";
           } else {
             const r = await postJson<AnalysisResponse>("/api/capture/analyze", { id: cap.id });

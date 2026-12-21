@@ -14,7 +14,17 @@
 /** كم مرجعَ فاتورةٍ في كشوفه قبل أن تُعدّ صيغتُه معروفة. */
 const KNOWN_AFTER = 3;
 
-const key = (n: string) => n.normalize("NFKC").replace(/[^\p{L}\p{N}]/gu, "").toUpperCase();
+/*
+  الكلمةُ المفصولة بمسافةٍ قبل الرقم عنوانٌ لا جزءٌ منه: «Invoice 1001» و«Inv No. 1001» و«فاتورة رقم ١٠٠١»
+  رقمُها «1001». كانت تُلصق به فتصير الصيغةُ «INVOICE» ويُمنع كلُّ رقمٍ حقيقيّ للمورّد (١٠٠٥ ليست منها).
+  أمّا «INV/2026/03398» و«SI-0204» فالحروفُ موصولةٌ بالرقم — جزءٌ منه.
+*/
+const core = (n: string) => {
+  const tokens = n.normalize("NFKC").trim().split(/\s+/);
+  while (tokens.length > 1 && !/\p{N}/u.test(tokens[0])) tokens.shift();
+  return tokens.join(" ");
+};
+const key = (n: string) => core(n).replace(/[^\p{L}\p{N}]/gu, "").toUpperCase();
 /** بادئةُ الحروف («INV» · «SI») — فارغةٌ إن بدأ الرقمُ برقم. */
 const prefix = (n: string) => key(n).match(/^\p{L}+/u)?.[0] ?? "";
 

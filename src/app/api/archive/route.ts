@@ -43,6 +43,7 @@ import { SETTLEMENT_FORWARD_DAYS } from "@/lib/allocation";
 import { loadCaptureFile, settleCapture, settleCaptureBySha } from "@/services/capture.service";
 import { discardStaged, readStaged, StagedFileError } from "@/lib/blob-staging";
 import { MAX_STAGED_BYTES } from "@/lib/blob-staging-policy";
+import { MAX_INLINE_ARCHIVE_BYTES, archiveMaxBytes } from "@/lib/capture-limits";
 
 export const runtime = "nodejs";
 
@@ -57,7 +58,7 @@ export const runtime = "nodejs";
   الملفّ يُرسَل base64 داخل JSON (زيادة الثلث)، وحدّ المنصّة للجسم ٤٫٥
   ميجابايت. فالحدّ ٣ ميجابايت للملفّ، ويُفحَص طولُ الجسم قبل تحليله.
 */
-const MAX_ARCHIVE_BYTES = 3 * 1024 * 1024;
+const MAX_ARCHIVE_BYTES = MAX_INLINE_ARCHIVE_BYTES;
 const MAX_BODY_BYTES = Math.ceil(MAX_ARCHIVE_BYTES * 1.4) + 256 * 1024;
 
 /** اسمٌ لا يصعد مجلّداً ولا يُنشئ مسارات. */
@@ -210,11 +211,11 @@ async function archive(request: Request, staged: (url: string) => void): Promise
       يُؤرشف هو ما صوّره الباريستا بعينه، لا نسخةٌ مرّت بالمتصفّح.
     */
     let data: Buffer;
-    let maxBytes = MAX_ARCHIVE_BYTES;
+    let maxBytes = archiveMaxBytes("inline", MAX_STAGED_BYTES);
     if (body.blobUrl) {
       staged(body.blobUrl);
       data = await readStaged(body.blobUrl);
-      maxBytes = MAX_STAGED_BYTES;
+      maxBytes = archiveMaxBytes("staged", MAX_STAGED_BYTES);
     } else if (body.fileBase64) {
       /* `Buffer.from(…, "base64")` لا يرمي أبداً — فالتحقّق بالبايتات لا بـ`try` */
       data = Buffer.from(body.fileBase64, "base64");
@@ -223,6 +224,8 @@ async function archive(request: Request, staged: (url: string) => void): Promise
       if (!capture) throw new InvalidInputError("هذه الصورة لم تعد تنتظر: اعتُمدت أو رُفضت. حدّث الصفحة.");
       data = capture.data;
       body.mimeType = capture.mimeType;
+      /* بايتاتُها من القاعدة لا من جسم الطلب — فحدُّها حدُّ الالتقاط الذي قبلها (٤) لا حدُّ الملفّ المرفوع (٣) */
+      maxBytes = archiveMaxBytes("capture", MAX_STAGED_BYTES);
     } else {
       throw new InvalidInputError("لم يصل الملف");
     }
