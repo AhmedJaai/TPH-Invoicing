@@ -8,9 +8,10 @@
  * يُكتب فوقه ما صحّحه الإنسان: المورّدُ المختار، والرقم، والتاريخ، والضريبة، والإجمالي.
  * بلا نموذجٍ ثانٍ — والأرشفةُ تعيد الحكم كعادتها.
  */
-import { eq, inArray } from "drizzle-orm";
+import { and, asc, eq, gt, inArray } from "drizzle-orm";
 import { db } from "@/db";
-import { documents, extractionCache, invoices, supplierAliases, suppliers } from "@/db/schema";
+import { todayInRiyadh } from "@/lib/riyadh-time";
+import { documents, extractionCache, invoices, statementLines, statements, supplierAliases, suppliers } from "@/db/schema";
 import { STATEMENT_LINE_ORIGIN } from "./invoice.service";
 import { companyConfig } from "@/config/drive";
 import { runPipeline, type PipelineResult } from "@/lib/extraction/pipeline";
@@ -64,10 +65,42 @@ export async function invoiceNumbersOf(supplierId: string | undefined): Promise<
   };
 }
 
+/**
+ * مراجعُ فواتير المورّد كما كتبها هو في كشوفه (الأسطرُ المدينة)، الأقدمُ أوّلاً — بها تُعرف
+ * صيغةُ أرقامه (`supplier-numbering.ts`)، فلا تُقيَّد ورقةُ طلبٍ فاتورةً.
+ */
+export async function statementInvoiceRefsOf(supplierId: string | null | undefined): Promise<string[]> {
+  if (!supplierId) return [];
+  const rows = await db
+    .select({ ref: statementLines.ref })
+    .from(statementLines)
+    .innerJoin(statements, eq(statements.id, statementLines.statementId))
+    .where(and(eq(statements.supplierId, supplierId), gt(statementLines.debitMinor, 0)))
+    .orderBy(asc(statementLines.date));
+  return rows.map((r) => r.ref).filter((r): r is string => Boolean(r));
+}
+
+/** مراجعُ كشوف كلّ مورّد دفعةً واحدة — لمساري القيد الآليّ (المزامنة والطابور). */
+export async function statementInvoiceRefsBySupplier(): Promise<Map<string, string[]>> {
+  const rows = await db
+    .select({ supplierId: statements.supplierId, ref: statementLines.ref })
+    .from(statementLines)
+    .innerJoin(statements, eq(statements.id, statementLines.statementId))
+    .where(gt(statementLines.debitMinor, 0))
+    .orderBy(asc(statementLines.date));
+  const out = new Map<string, string[]>();
+  for (const r of rows) {
+    if (!r.ref) continue;
+    const list = out.get(r.supplierId) ?? [];
+    list.push(r.ref);
+    out.set(r.supplierId, list);
+  }
+  return out;
+}
 
 export async function numbersForPipeline(supplierId: string | undefined) {
-  const n = await invoiceNumbersOf(supplierId);
-  return { existingInvoiceNumbers: n.existing, awaitingFileNumbers: n.awaitingFile };
+  const [n, statementInvoiceRefs] = await Promise.all([invoiceNumbersOf(supplierId), statementInvoiceRefsOf(supplierId)]);
+  return { existingInvoiceNumbers: n.existing, awaitingFileNumbers: n.awaitingFile, statementInvoiceRefs };
 }
 
 export class UploadReviewMissing extends Error {}
@@ -92,5 +125,6 @@ export async function reviewUpload(sha256: string, originalFileName: string, edi
     originalFileName,
     ...(await numbersForPipeline(match.supplier?.id)),
     fileAlreadyUploaded: false,
+    arrivedOn: todayInRiyadh(),
   });
 }

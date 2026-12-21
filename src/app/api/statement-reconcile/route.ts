@@ -31,7 +31,7 @@ import { creditsForLines, loadStatementCredits } from "@/services/statement-cred
 import type { CreditNoteReconciliation } from "@/lib/credit-notes";
 import { withDeadline } from "@/lib/ai/deadline";
 import { signatureMatches, sniffMimeType } from "@/lib/file-signature";
-import { isoDay } from "@/lib/riyadh-time";
+import { isoDay, todayInRiyadh } from "@/lib/riyadh-time";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -196,7 +196,7 @@ async function handle(request: Request) {
     (`parseStatementExtras`): ما لم يُقرأ مبلغُه أو تاريخُه يُعلَن، والرصيدُ الجاري المقروء
     مديناً يُعاد إلى موضعه. كانت نسخةً ثانيةً هنا فلم يصلها الإصلاح.
   */
-  const extras = parseStatementExtras(x);
+  const extras = parseStatementExtras(x, { notAfter: todayInRiyadh() });
   const parsedLines: StatementLineInput[] = extras.lines;
   const unreadLines = extras.unreadLines;
 

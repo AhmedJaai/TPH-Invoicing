@@ -1,0 +1,53 @@
+import { describe, expect, it } from "vitest";
+import { notSupplierInvoiceNumber, statementNumbering } from "./supplier-numbering";
+import { reviewConfirmed } from "./confirm";
+
+/* مراجعُ كشف ZED الحقيقيّ (٢١ ديسمبر ٢٠٢٦) */
+const ZED = ["INV/2026/02955", "INV/2026/02956", "INV/2026/02957", "INV/2026/02996", "INV/2026/03398"];
+
+describe("صيغةُ فواتير المورّد من كشفه", () => {
+  it("تُعرف من بادئةٍ يحملها كلُّ مرجع", () => {
+    expect(statementNumbering(ZED)).toEqual({ prefix: "INV", example: "INV/2026/03398" });
+  });
+  it("لا تُعرف من مرجعين", () => {
+    expect(statementNumbering(ZED.slice(0, 2))).toBeNull();
+  });
+  it("ولا من مراجع مختلطة", () => {
+    expect(statementNumbering(["INV-1", "INV-2", "SI-3", "SI-4"])).toBeNull();
+  });
+  it("ولا من أرقامٍ بلا حروف", () => {
+    expect(statementNumbering(["1001", "1002", "1003"])).toBeNull();
+  });
+});
+
+describe("رقمُ طلبٍ ليس رقمَ فاتورة (ZED: S16742 قُيّدت وقُيّدت فاتورتها)", () => {
+  it("S16742 عند مورّدٍ فواتيرُه INV يُسأل عنه", () => {
+    expect(notSupplierInvoiceNumber("S16742", ZED)).toMatch(/سند تسليم/);
+  });
+  it("رقمُ فاتورته بأيّ فاصلٍ لا يُسأل عنه", () => {
+    expect(notSupplierInvoiceNumber("INV-2026-03397", ZED)).toBeNull();
+  });
+  it("ورقمٌ ورد في كشفه نفسِه لا يُسأل عنه وإن خالفت صيغتُه", () => {
+    expect(notSupplierInvoiceNumber("S1", [...ZED, "S1"].concat(Array(30).fill("INV/2026/1")))).toBeNull();
+  });
+  it("ومورّدٌ بلا كشفٍ لا يُسأل عنه", () => {
+    expect(notSupplierInvoiceNumber("S16742", [])).toBeNull();
+  });
+});
+
+describe("حكمُ الأرشفة", () => {
+  const fields = {
+    documentKind: "SIMPLIFIED_INVOICE", supplierId: "zed", invoiceNumber: "S17167", invoiceDate: "2026-12-05",
+    subtotalMinor: 6400, vatMinor: 960, totalMinor: 7360, sellerVat: "302007276300003", buyerVat: "310007971600003",
+  };
+  const ctx = { companyVat: "310007971600003", statementInvoiceRefs: ZED };
+  it("يمنع ورقةَ الطلب فاتورةً — مانعٌ يُقرّ به الإنسان", () => {
+    const r = reviewConfirmed(fields, ctx);
+    expect(r.blockers.map((b) => b.code)).toContain("NOT_SUPPLIER_INVOICE_NUMBER");
+  });
+  it("وسندُ التسليم بالرقم نفسه يمرّ ولا يُقيَّد", () => {
+    const r = reviewConfirmed({ ...fields, documentKind: "DELIVERY_NOTE" }, ctx);
+    expect(r.blockers.map((b) => b.code)).not.toContain("NOT_SUPPLIER_INVOICE_NUMBER");
+    expect(r.canCreateInvoice).toBe(false);
+  });
+});

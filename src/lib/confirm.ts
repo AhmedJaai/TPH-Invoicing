@@ -12,6 +12,7 @@
  */
 import { normalizeDocumentDate } from "@/lib/document-date";
 import { ISSUE, ISSUE_TEXT } from "./issue-codes";
+import { notSupplierInvoiceNumber } from "./supplier-numbering";
 import {
   validateInvoice,
   type Finding, type InputVatStatus, type TaxStatus,
@@ -29,7 +30,11 @@ const INVOICE_KINDS = new Set(["TAX_INVOICE", "SIMPLIFIED_INVOICE"]);
  * أمّا المكرَّرة وعرضُ السعر فلا: الأولى مالٌ مرّتين، والثاني ليس ديناً. والأرشفةُ الآليّة
  * من الدرايف لا تُقرّ عن أحد، فتبقى عندها مانعاً.
  */
-export const OVERRIDABLE_BLOCKERS: ReadonlySet<string> = new Set(["BUYER_VAT_MISMATCH"]);
+/*
+ * ورقةُ الطلب برقمٍ لا يشبه أرقام فواتير المورّد في كشفه (`supplier-numbering.ts`) تُمنع، ويُقرّ بها
+ * من يراها فاتورةً حقّاً — مورّدٌ غيّر ترقيمه لا يُحبَس.
+ */
+export const OVERRIDABLE_BLOCKERS: ReadonlySet<string> = new Set(["BUYER_VAT_MISMATCH", "NOT_SUPPLIER_INVOICE_NUMBER"]);
 const PAYMENT_KINDS = new Set(["RECEIPT", "CASH_RECEIPT"]);
 
 export interface ConfirmedFields {
@@ -58,6 +63,8 @@ export interface ConfirmContext {
   duplicateFile?: boolean;
   /** رقم الفاتورة مسجَّل مسبقاً لهذا المورد */
   duplicateInvoiceNumber?: boolean;
+  /** مراجعُ فواتير المورّد في أسطر كشوفه المدينة — بها تُعرف صيغةُ أرقامه */
+  statementInvoiceRefs?: readonly string[];
 }
 
 export interface ConfirmReview {
@@ -119,6 +126,11 @@ export function reviewConfirmed(
       ...ISSUE_TEXT.DUPLICATE_INVOICE,
       message: `الفاتورة رقم ${invoiceNumber} مسجّلة من قبل لهذا المورّد`,
     });
+  }
+
+  const notTheirs = INVOICE_KINDS.has(kind) ? notSupplierInvoiceNumber(invoiceNumber, context.statementInvoiceRefs ?? []) : null;
+  if (notTheirs) {
+    findings.push({ code: ISSUE.NOT_SUPPLIER_INVOICE_NUMBER, severity: "BLOCKER", message: notTheirs });
   }
 
   if (!fields.supplierId) {

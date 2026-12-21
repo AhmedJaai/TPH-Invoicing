@@ -13,6 +13,7 @@
  */
 
 import { and, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
+import { statementInvoiceRefsBySupplier } from "./upload-review.service";
 import { db } from "@/db";
 import { documents, invoices, statements, supplierAliases, suppliers } from "@/db/schema";
 import { reviewConfirmed } from "@/lib/confirm";
@@ -30,7 +31,7 @@ import { MonthClosedError } from "@/services/validation.service";
 import type { Conn } from "./types";
 import { autoRecordRefusal, type RecordedInvoice } from "@/lib/invoice-twin";
 import { suspicionFactsOfRead } from "@/lib/extraction/suspicion";
-import { monthEndDay, isoDay } from "@/lib/riyadh-time";
+import { monthEndDay, isoDay, todayInRiyadh } from "@/lib/riyadh-time";
 
 export interface StoredReading {
   documentKind?: string;
@@ -181,6 +182,8 @@ export async function recordFromStoredReadings(
   const byId = new Map(supplierList.map((s) => [s.id, s]));
   /* المقيَّدُ كلُّه — ويُضاف إليه ما يُقيَّد في هذه الدورة، فلا تُقيَّد نسختان معاً */
   const recordedInvoices = await loadRecordedInvoices();
+  /* صيغةُ أرقام كلّ مورّد من كشوفه — ورقةُ الطلب لا تُقيَّد فاتورةً (`supplier-numbering.ts`) */
+  const statementRefs = await statementInvoiceRefsBySupplier();
 
   for (const doc of pending) {
     const x = (doc.reading ?? {}) as StoredReading;
@@ -233,7 +236,7 @@ export async function recordFromStoredReadings(
       }
       try {
         await db.transaction(async (tx) => {
-          const parsed = parseStatementExtras(doc.reading);
+          const parsed = parseStatementExtras(doc.reading, { notAfter: todayInRiyadh(doc.uploadedAt) });
           await createStatement(tx, {
             documentId: doc.id,
             supplierId: supplier.id,
@@ -284,6 +287,7 @@ export async function recordFromStoredReadings(
         companyVat: companyConfig.vatNumber,
         supplierIssuesInvoices: supplier?.issuesInvoices,
         supplierContractOnFile: supplier?.contractOnFile,
+        statementInvoiceRefs: supplier ? statementRefs.get(supplier.id) ?? [] : [],
       },
     );
 

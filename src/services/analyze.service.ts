@@ -126,6 +126,7 @@ export async function analyzeForReview(buffer: Buffer, mimeType: string, fileNam
     originalFileName: fileName,
     ...(await numbersForPipeline(match.supplier?.id)),
     fileAlreadyUploaded: false,
+    arrivedOn: todayInRiyadh(),
   });
 
   /*

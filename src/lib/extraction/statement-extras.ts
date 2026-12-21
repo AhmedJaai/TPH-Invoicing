@@ -49,7 +49,22 @@ function parseDay(v: unknown): Date | null {
   return Number.isNaN(d.getTime()) ? null : d;
 }
 
-export function parseStatementExtras(raw: unknown): StatementExtras {
+export interface StatementExtrasOptions {
+  /**
+   * يومُ وصول الكشف (YYYY-MM-DD): سطرٌ بعده لم يقع بعد — قُرئ تاريخُه خطأً. كشفُ ZED
+   * (٢١ ديسمبر ٢٠٢٦) طبع «10/12/2026» بصيغة شهرٍ/يوم، فقُرئت فواتيرُ أكتوبر الثمانية
+   * في ديسمبر (١٠ و١٧ و٢٨ و٣١…)، فقيل «ليست عندك» وهي عندنا، وسُمّي الكشفُ ٣١ ديسمبر.
+   * فيُعلَن ولا يُصحَّح بقلب اليوم والشهر — «10/17» لا ينقلب، والتخمينُ أسوأ من الإعلان.
+   */
+  notAfter?: string | null;
+}
+
+/** أسطرٌ بتاريخٍ بعد يوم الوصول — لا يُبنى عليها آخرُ الفترة ولا اسمُ الكشف. */
+export function isFutureLine(date: string, notAfter: string | null | undefined): boolean {
+  return Boolean(notAfter) && ISO_DAY.test(date) && date > notAfter!;
+}
+
+export function parseStatementExtras(raw: unknown, opts: StatementExtrasOptions = {}): StatementExtras {
   const rec = asRecord(raw);
   if (!rec) return { openingBalanceMinor: null, closingBalanceMinor: null, lines: [], unreadLines: [], columnsRepaired: false };
 
@@ -79,6 +94,8 @@ export function parseStatementExtras(raw: unknown): StatementExtras {
     const date = parseDay(l.date);
     // سطرٌ بلا تاريخ لا يُقيَّد — التاريخ هو ما يُطابَق به — ويُعلَن
     if (!date) { unread(); continue; }
+    // ولا سطرٌ بتاريخٍ لم يأتِ بعد — قراءةٌ خاطئة تُعلَن (`notAfter`)
+    if (isFutureLine(asText(l.date), opts.notAfter)) { unread(); continue; }
 
     lines.push({
       date,

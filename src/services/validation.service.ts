@@ -17,6 +17,7 @@ import { OVERRIDABLE_BLOCKERS, reviewConfirmed, type ConfirmedFields, type Confi
 import { ISSUE_TEXT } from "@/lib/issue-codes";
 import { companyConfig } from "@/config/drive";
 import { supplierContext, type SupplierContext } from "./supplier.service";
+import { statementInvoiceRefsOf } from "./upload-review.service";
 
 /** خطأ يُترجم إلى ٤٠٩: مانعٌ يمنع الأرشفة. */
 export class BlockedError extends Error {
@@ -123,6 +124,7 @@ export async function reviewForArchive(fields: ConfirmedFields, acknowledged: re
     supplierContractOnFile: supplier?.contractOnFile,
     duplicateFile: false, // تُفحص بالبصمة في DocumentService
     duplicateInvoiceNumber,
+    statementInvoiceRefs: trimmedNumber ? await statementInvoiceRefsOf(fields.supplierId) : [],
   });
 
   const waived = (code: string) => OVERRIDABLE_BLOCKERS.has(code) && acknowledged.includes(code);

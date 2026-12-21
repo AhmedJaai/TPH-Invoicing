@@ -6,6 +6,8 @@
  */
 import { sameInvoiceNumber, unreverseInvoiceNumber } from "@/lib/invoice-number";
 import { OVERRIDABLE_BLOCKERS } from "@/lib/confirm";
+import { notSupplierInvoiceNumber } from "@/lib/supplier-numbering";
+import { isFutureLine } from "./statement-extras";
 import { parseRiyals } from "@/lib/money";
 import { drivePathFor, monthOf, resolveReceiptFiling } from "@/lib/filing";
 import {
@@ -37,6 +39,10 @@ export interface PipelineInput {
    * يتبنّى قيدَها عند الأرشفة (`createInvoice`). فلا تُمنع، ويُقال إنّها ستُربط.
    */
   awaitingFileNumbers?: string[];
+  /** يومُ وصول الورقة (YYYY-MM-DD) — ما بعده من أسطر الكشف قُرئ خطأً */
+  arrivedOn?: string;
+  /** مراجعُ فواتيره في أسطر كشوفه المدينة — صيغةُ أرقامه (`supplier-numbering.ts`) */
+  statementInvoiceRefs?: string[];
   /** بصمات الملفات المرفوعة سابقاً */
   fileAlreadyUploaded?: boolean;
   confidenceThreshold?: number;
@@ -122,7 +128,8 @@ export function runPipeline(input: PipelineInput): PipelineResult {
   */
   const isStatement = x.documentKind === "STATEMENT";
   const statementEnd = isStatement
-    ? (x.statementLines ?? []).map((l) => l.date).filter(isCalendarDate).sort().at(-1)
+    /* سطرٌ بتاريخٍ لم يأتِ بعد قُرئ خطأً — لا يصير آخرَ الفترة ولا اسمَ الكشف (`isFutureLine`) */
+    ? (x.statementLines ?? []).map((l) => l.date).filter(isCalendarDate).filter((d) => !isFutureLine(d, input.arrivedOn)).sort().at(-1)
     : undefined;
   const totalMinor = parseRiyals(x.totalAmount) ?? (isStatement ? parseRiyals(x.closingBalance ?? "") : null) ?? undefined;
   const invoiceDate = isCalendarDate(x.invoiceDate) ? x.invoiceDate : statementEnd;
@@ -197,6 +204,15 @@ export function runPipeline(input: PipelineInput): PipelineResult {
       ...ISSUE_TEXT.DUPLICATE_INVOICE,
       message: `الفاتورة رقم ${invoiceNumber} مسجّلة مسبقاً لهذا المورد`,
     });
+  }
+
+  /*
+    ورقةُ طلبٍ قُرئت فاتورة ورقمُها رقمُ طلب (ZED: «S16742» وفواتيرُه «INV/…») — تُمنع قبل أن
+    تُقيَّد فتُعدّ التوريدةُ مرّتين حين تصل فاتورتُها. ويُقرّ بها من يراها فاتورةً.
+  */
+  if (x.documentKind === "TAX_INVOICE" || x.documentKind === "SIMPLIFIED_INVOICE") {
+    const notTheirs = notSupplierInvoiceNumber(invoiceNumber, input.statementInvoiceRefs ?? []);
+    if (notTheirs) findings.push({ code: ISSUE.NOT_SUPPLIER_INVOICE_NUMBER, severity: "BLOCKER", message: notTheirs });
   }
 
   /*

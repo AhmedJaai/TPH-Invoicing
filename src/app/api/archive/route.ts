@@ -32,6 +32,7 @@ import { attachFileToStatementInvoice, createInvoice, createStatement, invoiceAw
 import { firstClosedMonth } from "@/services/month-guard";
 import { adoptionInClosedMonth } from "@/lib/statement-adoption";
 import { parseStatementExtras } from "@/lib/extraction/statement-extras";
+import { todayInRiyadh } from "@/lib/riyadh-time";
 import { createPayment, findPaymentTwin } from "@/services/payment.service";
 import { extractionCache, payments } from "@/db/schema";
 import { parseEvidence } from "@/lib/extraction/evidence";
@@ -494,7 +495,7 @@ async function archive(request: Request, staged: (url: string) => void): Promise
           وكانا يُهمَلان تماماً، فيُحفَظ الكشف برصيدٍ ختاميّ وحده وبلا
           سطر — فلا يُطابَق أبداً.
         */
-        const parsed = parseStatementExtras(serverRaw);
+        const parsed = parseStatementExtras(serverRaw, { notAfter: todayInRiyadh() });
         await createStatement(tx, {
           documentId: docId,
           supplierId: body.supplierId,

@@ -12,6 +12,8 @@ export const ISSUE = {
   /* لم يتعرّف النموذجُ على نوع الورقة — فلا تُؤرشف حتى يقول إنسانٌ ما هي (شباك، ٦ ديسمبر ٢٠٢٦) */
   UNKNOWN_DOCUMENT_KIND: "UNKNOWN_DOCUMENT_KIND",
   DELIVERY_NOTE: "DELIVERY_NOTE",
+  /* رقمٌ لا يشبه أرقام فواتير المورّد في كشفه — ورقةُ طلبٍ قُيِّدت فاتورة غالباً (ZED، ديسمبر ٢٠٢٦) */
+  NOT_SUPPLIER_INVOICE_NUMBER: "NOT_SUPPLIER_INVOICE_NUMBER",
   VAT_MATH_MISMATCH: "VAT_MATH_MISMATCH",
   POSSIBLE_FIXED_ASSET: "POSSIBLE_FIXED_ASSET",
   SUPPLIER_WITHOUT_CONTRACT: "SUPPLIER_WITHOUT_CONTRACT",
@@ -51,6 +53,7 @@ export const ISSUE_TEXT: Record<IssueCode, { severity: Severity; message: string
     message: "لم يُعرف نوع المستند. اختر نوعه من أعلى البطاقة: فاتورة ضريبية أو مبسطة فتُسجَّل في المستحقات، أو سند تسليم أو عرض سعر فيُحفظ ولا يُسجَّل",
   },
   DELIVERY_NOTE: { severity: "INFO", message: "سند تسليم أو أمر توريد: يُحفظ في الأرشيف ولا يُسجَّل فاتورةً، وتُسجَّل فاتورته الضريبية حين تصل" },
+  NOT_SUPPLIER_INVOICE_NUMBER: { severity: "BLOCKER", message: "رقمٌ لا يشبه أرقام فواتير المورّد في كشفه — أغلب الظنّ أنّه سند تسليم" },
   VAT_MATH_MISMATCH: { severity: "WARN", message: "الأرقام غير متطابقة: الإجمالي لا يساوي الصافي مع الضريبة" },
   POSSIBLE_FIXED_ASSET: { severity: "WARN", message: "قد تكون أصلاً ثابتاً (فوق 3,000 ريال)، فتُرسمَل ولا تُسجَّل مصروفاً" },
   SUPPLIER_WITHOUT_CONTRACT: { severity: "WARN", message: "مورّد لا يصدر فواتير وليس له عقد توريد" },

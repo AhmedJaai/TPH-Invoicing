@@ -222,3 +222,22 @@ describe("الرصيدُ الجاريّ في «مدين» مع سدادٍ جزئ
     expect(r.lines.map((l) => l.debitMinor / 100)).toEqual([420, 165, 280]);
   });
 });
+
+describe("سطرٌ بتاريخٍ لم يأتِ بعد (كشف ZED، ٢١ ديسمبر ٢٠٢٦: 10/12/2026 قُرئ 2026-12-10)", () => {
+  const raw = {
+    closingBalance: "184.00",
+    statementLines: [
+      { date: "2026-12-28", ref: "INV/2026/03052", debit: "73.60", credit: "0.00" },
+      { date: "2026-12-06", ref: "INV/2026/03398", debit: "73.60", credit: "0.00" },
+    ],
+  };
+  it("يُعلَن ولا يُقيَّد", () => {
+    const x = parseStatementExtras(raw, { notAfter: "2026-12-21" });
+    expect(x.lines.map((l) => l.ref)).toEqual(["INV/2026/03398"]);
+    expect(x.unreadLines).toHaveLength(1);
+    expect(x.unreadLines[0].date).toBe("2026-12-28");
+  });
+  it("وبلا يوم وصول يبقى كما كان", () => {
+    expect(parseStatementExtras(raw).lines).toHaveLength(2);
+  });
+});

@@ -11,6 +11,7 @@
  * وذلك أبطأ، فيُعالَج عدد محدود في كل طلب والباقي في الطلب التالي.
  */
 import { z } from "zod";
+import { statementInvoiceRefsBySupplier } from "./upload-review.service";
 import { respondTo } from "./guard";
 import { autoRecordRefusal, findInvoiceTwin, twinReason } from "@/lib/invoice-twin";
 import { suspicionFactsOfRead } from "@/lib/extraction/suspicion";
@@ -64,7 +65,7 @@ import { driveWritesAllowed } from "@/lib/drive-readonly";
 import { FILE, MONTH, countNoun } from "@/lib/arabic";
 import { consume } from "@/services/rate-limit.service";
 import { acquireLease, releaseLease } from "@/services/job-state.service";
-import { monthEndDay, isoDayOrNull } from "@/lib/riyadh-time";
+import { monthEndDay, isoDayOrNull, todayInRiyadh } from "@/lib/riyadh-time";
 
 /** حدّ لكل طلب: الاستدعاء السحابي له سقف زمني، والباقي يكمله الطلب التالي. */
 const MAX_NAMED_PER_CALL = 60;
@@ -359,6 +360,8 @@ async function sync(user: DriveSyncActor, body: Body) {
   const supplierList = await loadSuppliers();
   /* المقيَّدُ للمقارنة بالتوأم — ويُضاف إليه ما يُقيَّد في هذا النداء */
   const recordedInvoices = await loadRecordedInvoices();
+  /* صيغةُ أرقام كلّ مورّد من كشوفه — ورقةُ الطلب لا تُقيَّد فاتورةً (`supplier-numbering.ts`) */
+  const statementRefs = await statementInvoiceRefsBySupplier();
   const bySlug = new Map(supplierList.map((s) => [s.slug, s]));
   const byFolder = new Map(supplierList.map((s) => [s.driveFolderName.trim(), s]));
 
@@ -743,6 +746,7 @@ async function sync(user: DriveSyncActor, body: Body) {
           companyVat: companyConfig.vatNumber,
           supplierIssuesInvoices: supplier?.issuesInvoices,
           supplierContractOnFile: supplier?.contractOnFile,
+          statementInvoiceRefs: supplier ? statementRefs.get(supplier.id) ?? [] : [],
         },
       );
 
@@ -844,7 +848,7 @@ async function sync(user: DriveSyncActor, body: Body) {
         if (x.documentKind === "STATEMENT" && supplier) {
           /* بلا تاريخٍ مقروء: آخرُ يومٍ من شهر المجلّد — كتبه إنسان */
           const end = x.invoiceDate || monthEndDay(entry.month);
-          const parsed = parseStatementExtras(x);
+          const parsed = parseStatementExtras(x, { notAfter: todayInRiyadh(entry.file.createdTime ? new Date(entry.file.createdTime) : new Date()) });
           await createStatement(tx, {
             documentId: doc.id,
             supplierId: supplier.id,
