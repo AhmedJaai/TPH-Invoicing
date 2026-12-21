@@ -643,6 +643,19 @@ describe("ملاحظات الشبكة والمتكرّر", () => {
     expect(rose?.href).toBe("/money/recurring");
   });
 
+  it("زيادةُ الراتب بندٌ منفصل للمالك وحده، وغيرُها يبقى لكلّ من يرى البنك", () => {
+    const items = buildAttention({ ...base(), recurringAnomalies: [
+      { label: "فيصل", kind: "ROSE", category: "SALARY", amountMinor: 500_00, day: "2026-08-27" },
+      { label: "إنترنت", kind: "ROSE", category: "TELECOM", amountMinor: 60_00, day: "2026-08-07" },
+    ] });
+    const salary = items.find((i) => i.id === "recurring-anomalies-salary");
+    const other = items.find((i) => i.id === "recurring-anomalies");
+    expect(salary?.needs).toBe("payroll:view");
+    expect(salary?.evidence?.map((e) => e.label)).toEqual(["فيصل"]);
+    expect(other?.needs).toBeUndefined();
+    expect(other?.evidence?.map((e) => e.label)).toEqual(["إنترنت"]);
+  });
+
   it("بلا وقائع لا بند", () => {
     const ids = buildAttention(base()).map((i) => i.id);
     expect(ids).not.toContain("pos-missing-settlement");
