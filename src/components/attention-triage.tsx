@@ -83,6 +83,7 @@ const GLYPH: Record<AttentionId, LucideIcon> = {
   "team-requests": Inbox,
   "payroll-open": Users,
   "stock-links-ready": Link2,
+  "stock-links-new": Link2,
   "stock-gap-shortage": Boxes,
   "stock-gap-over": Boxes,
   "proforma-without-invoice": FileWarning,

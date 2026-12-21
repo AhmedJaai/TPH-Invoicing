@@ -794,3 +794,26 @@ describe("جرد الأسبوع المتأخّر في «يحتاج قرارك»"
     expect(item?.severity).toBe("HIGH");
   });
 });
+
+describe("صنفٌ جديد من مورّد المخزون لم يدخل الجرد", () => {
+  const cups = { supplierName: "مصنع الكوب الذهبي", displayName: "اوز - ذا بوبليك هاوس 12 دبل DW 12oz", firstDay: "2026-12-10", invoiceNumber: "INV269017", valueMinor: 8_606_25 };
+
+  it("لا بند بلا جديد", () => {
+    expect(ids({ stockLinksNew: [] })).not.toContain("stock-links-new");
+  });
+
+  it("بندٌ واحد يُسمّى باسمه ومورّده، ويفتح «جديد» في الربط بمبلغه", () => {
+    const item = buildAttention({ ...quiet, stockLinksNew: [cups] }).find((i) => i.id === "stock-links-new")!;
+    expect(item.title).toContain("مصنع الكوب الذهبي");
+    expect(item.href).toBe("/finance/stock/links?view=new");
+    expect(item.impact).toEqual({ kind: "UNATTRIBUTED", amountMinor: 8_606_25 });
+    expect(item.evidence[0].sub).toContain("INV269017");
+    expect(item.needs).toBe("amounts:view");
+  });
+
+  it("وأكثرُ من بند يُعدّ ويُجمع", () => {
+    const item = buildAttention({ ...quiet, stockLinksNew: [cups, { ...cups, displayName: "غطا 12 اونز", valueMinor: 500_00 }] }).find((i) => i.id === "stock-links-new")!;
+    expect(item.count).toBe(2);
+    expect(item.amountMinor).toBe(8_606_25 + 500_00);
+  });
+});

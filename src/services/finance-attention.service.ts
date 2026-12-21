@@ -3,7 +3,7 @@
  * صفحة، فلا تُحسَب هنا قائمةُ دخلٍ ولا تقريرُ مخزون.
  *
  *   - إيجارٌ في الكشف لم يُقَل كم شهراً يغطّي، وشهرٌ انتهى بلا إيجارٍ أو رواتب.
- *   - بنودُ فواتير جاهزةٌ للربط بدليل فودكس.
+ *   - بنودُ فواتير جاهزةٌ للربط بدليل فودكس، وصنفٌ جديد من مورّدِ أصنافِ جردٍ لم يُربَط.
  *   - صندوقٌ أُقفل بلا عدّ أو بفرقٍ ظاهر (آخر أسبوعين).
  *   - فودكس لم يُقرأ منذ يومٍ وأكثر — مزامنةٌ تقف بلا أن يعلم أحد.
  *   - صنفٌ تكرّر فرقُه شهرين: يُحسَب عند المزامنة ويُحفَظ (`refreshRecurringGaps`) ويُقرأ هنا.
@@ -18,7 +18,7 @@ import { recurringGaps, type MonthGap, type RecurringGap } from "@/lib/finance/s
 import { silencedKeys } from "@/lib/signal-decisions";
 import { addDays, currentMonthRiyadh, todayInRiyadh } from "@/lib/riyadh-time";
 import { foodicsConfigured } from "@/lib/foodics/client";
-import { loadReadyLinks } from "./stock-link.service";
+import { loadNewUnlinked, loadReadyLinks, type NewUnlinked } from "./stock-link.service";
 import { loadFlowMonths, loadMonthStockFlow } from "./stock-flow.service";
 
 /** فرقُ صندوقٍ فوق هذا يُسأل عنه. أكثرُ فروق المقهى دون عشرين ريالاً (فكّة). */
@@ -38,6 +38,8 @@ export interface FinanceAttentionFacts {
   /** آخرُ شهرٍ انتهى وما ينقص ربحَه من الأساسيّات. */
   lastMonthMissing: { month: string; rent: boolean; salary: boolean } | null;
   readyLinks: { count: number; valueMinor: number };
+  /** صنفٌ جديد من مورّدِ أصنافِ جرد لم يُربَط — فاتورتُه في الدفتر لا في الجرد. */
+  newUnlinked: NewUnlinked[];
   tillGaps: { id: string; day: string; userName: string | null; varianceMinor: number; uncounted: boolean }[];
   /** ساعاتٌ منذ آخر مزامنةٍ ناجحة — `null` لا يُنبَّه (غير موصول، أو حديث). */
   foodicsStaleHours: number | null;
@@ -87,7 +89,7 @@ async function loadStoredGaps(): Promise<RecurringGap[]> {
 export async function loadFinanceAttentionFacts(): Promise<FinanceAttentionFacts> {
   const today = todayInRiyadh();
   const lastMonth = previousMonth(currentMonthRiyadh());
-  const [lumps, covered, links, tills, sync, decisions, stored] = await Promise.all([
+  const [lumps, covered, links, tills, sync, decisions, stored, fresh] = await Promise.all([
     db.execute<{ day: string; amount_minor: number }>(sql`
       select to_char(bt.value_date at time zone 'Asia/Riyadh', 'YYYY-MM-DD') as day, bt.amount_minor
         from bank_transactions bt
@@ -122,6 +124,7 @@ export async function loadFinanceAttentionFacts(): Promise<FinanceAttentionFacts
     `),
     db.execute<{ key: string; decision: string }>(sql`select key, decision from alert_resolutions where key like 'foodics-till:%' or key like 'stock-gap:%'`),
     loadStoredGaps(),
+    loadNewUnlinked(),
   ]);
   const silenced = silencedKeys(decisions.rows, today);
   const c = covered.rows[0];
@@ -132,6 +135,7 @@ export async function loadFinanceAttentionFacts(): Promise<FinanceAttentionFacts
     rentLumps: lumps.rows.map((r) => ({ day: r.day, amountMinor: r.amount_minor })),
     lastMonthMissing: c?.has_sales && (!c.rent || !c.salary) ? { month: lastMonth, rent: !c.rent, salary: !c.salary } : null,
     readyLinks: links,
+    newUnlinked: fresh,
     tillGaps: tills.rows
       .filter((t) => !silenced.has(tillSignalKey(t.id)))
       .map((t) => ({ id: t.id, day: t.day, userName: t.user_name, varianceMinor: Number(t.variance_minor ?? 0), uncounted: Number(t.closing_minor ?? 0) === 0 && Number(t.estimated_cash_minor ?? 0) > 0 })),

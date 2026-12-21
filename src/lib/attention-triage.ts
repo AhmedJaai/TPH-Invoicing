@@ -44,6 +44,7 @@ export const ATTENTION_IDS = [
   "team-requests",
   "payroll-open",
   "stock-links-ready",
+  "stock-links-new",
   "stock-gap-shortage",
   "stock-gap-over",
   "proforma-without-invoice",

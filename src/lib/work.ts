@@ -95,6 +95,7 @@ const builtAttention = cache(async (): Promise<AttentionItem[]> => {
     financeLastMonthMissing: finance.lastMonthMissing,
     payroll,
     stockLinksReady: finance.readyLinks,
+    stockLinksNew: finance.newUnlinked.map((n) => ({ supplierName: n.supplierName, displayName: n.displayName, firstDay: n.firstDay, invoiceNumber: n.invoiceNumber, valueMinor: n.valueMinor })),
     foodicsTillGaps: finance.tillGaps,
     foodicsStaleHours: finance.foodicsStaleHours,
     stockRecurringGaps: finance.recurring.map((g) => ({ productId: g.productId, name: g.name, kind: g.kind, months: g.months.length, totalMinor: g.totalMinor, byWitness: g.byWitness })),

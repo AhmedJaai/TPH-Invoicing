@@ -11,12 +11,12 @@ import { Callout, KeyFigure, LinkButton, LinkTabs, NoAccess, Section } from "@/c
 import { ITEM, PRODUCT, countNoun } from "@/lib/arabic";
 import { formatShare } from "@/lib/finance/format";
 import { storedUnitLabel } from "@/lib/unit-conversion";
-import { coverageAfterReady, isReady, loadStockLinks, notStockKey, READY_MIN_MATCHES } from "@/services/stock-link.service";
+import { coverageAfterReady, isReady, loadNewUnlinked, loadStockLinks, NEW_UNLINKED_DAYS, notStockKey, READY_MIN_MATCHES } from "@/services/stock-link.service";
 import { T } from "@/components/i18n/t";
 
 export const dynamic = "force-dynamic";
 
-const VIEWS = ["open", "ready", "review", "linked", "out"] as const;
+const VIEWS = ["new", "open", "ready", "review", "linked", "out"] as const;
 type View = (typeof VIEWS)[number];
 /** كم بنداً يُعرَض في المرّة — الأثقلُ قيمةً أوّلاً. */
 const SHOWN = 60;
@@ -33,15 +33,18 @@ export default async function StockLinksPage({ searchParams }: { searchParams: P
     return <PageShell user={user} title="ربط بنود الفواتير"><NoAccess what="ربط بنود الفواتير" /></PageShell>;
   }
   const q = await searchParams;
-  const [links, review] = await Promise.all([loadStockLinks(), loadLineReview()]);
+  const [links, review, fresh] = await Promise.all([loadStockLinks(), loadLineReview(), loadNewUnlinked()]);
   const reviewCount = review.nameMisreads.length + review.qtySuspects.length + review.priceContradictions.length;
   const canEdit = can(user.role, "inventory:count") && can(user.role, "bank:edit");
   const ready = links.rows.filter(isReady);
   const open = links.rows.filter((r) => r.status !== "LINKED" && !r.notStock);
   const linked = links.rows.filter((r) => r.status === "LINKED" && !r.notStock);
   const out = links.rows.filter((r) => r.notStock);
-  const view: View = VIEWS.find((v) => v === q.view) ?? (ready.length > 0 ? "ready" : "open");
-  const list = view === "ready" ? ready : view === "linked" ? linked : view === "out" ? out : open;
+  /* الجديدُ من مورّدي المخزون — القاعدةُ في `loadNewUnlinked` وحدها، وهنا صفوفُها بترتيبها */
+  const freshIds = new Set(fresh.map((n) => n.supplierProductId));
+  const recent = links.rows.filter((r) => freshIds.has(r.supplierProductId));
+  const view: View = VIEWS.find((v) => v === q.view) ?? (recent.length > 0 ? "new" : ready.length > 0 ? "ready" : "open");
+  const list = view === "new" ? recent : view === "ready" ? ready : view === "linked" ? linked : view === "out" ? out : open;
   const coverage = coverageAfterReady(links);
   const keys = Object.fromEntries(links.rows.map((r) => [r.supplierProductId, notStockKey(r.supplierProductId)]));
 
@@ -86,6 +89,7 @@ export default async function StockLinksPage({ searchParams }: { searchParams: P
         <LinkTabs
           label="القائمة"
           items={[
+            { href: "/finance/stock/links?view=new", label: "جديد", count: recent.length, active: view === "new" },
             { href: "/finance/stock/links?view=ready", label: "جاهز بدليل", count: ready.length, active: view === "ready" },
             { href: "/finance/stock/links?view=open", label: "بلا ربط", count: open.length, active: view === "open" },
             { href: "/finance/stock/links?view=review", label: "مراجعة القراءة", count: reviewCount, active: view === "review" },
@@ -104,8 +108,10 @@ export default async function StockLinksPage({ searchParams }: { searchParams: P
           }} />
         </div>
       ) : (
-      <Section title={view === "ready" ? "جاهز للاعتماد" : view === "linked" ? "المربوط" : view === "out" ? "ليس مخزوناً" : "بلا ربط"} count={list.length}
-        hint={list.length > SHOWN ? `أعلى ${countNoun(SHOWN, ITEM)} قيمةً. اربطها لتظهر البقية.` : "مرتبة حسب قيمة المشتريات."}>
+      <Section title={view === "new" ? "جديد لم يدخل الجرد" : view === "ready" ? "جاهز للاعتماد" : view === "linked" ? "المربوط" : view === "out" ? "ليس مخزوناً" : "بلا ربط"} count={list.length}
+        hint={view === "new"
+          ? `أصناف ظهرت أول مرة في آخر ${NEW_UNLINKED_DAYS} يوماً عند مورّد تشتري منه أصناف الجرد. اربطها، أو اختر «ليس مخزوناً».`
+          : list.length > SHOWN ? `أعلى ${countNoun(SHOWN, ITEM)} قيمةً. اربطها لتظهر البقية.` : "مرتبة حسب قيمة المشتريات."}>
         {list.length === 0 ? (
           <p className="rounded-xl border border-line bg-raised px-4 py-3 text-xs text-muted shadow-raised">لا توجد بنود في هذه القائمة.</p>
         ) : (

@@ -17,7 +17,7 @@ import { summariseEvidence, type EvidenceMatch, type LinkEvidence } from "@/lib/
 import { guessPackSpec, suggestStockItem, type PackGuess } from "@/lib/inventory/purchase-link";
 import { decimalToMilli, sameUnitFamily } from "@/lib/inventory/units";
 import { silencedKeys } from "@/lib/signal-decisions";
-import { todayInRiyadh } from "@/lib/riyadh-time";
+import { addDays, todayInRiyadh } from "@/lib/riyadh-time";
 import { isStoredUnit } from "@/lib/unit-conversion";
 import { loadStockItemOptions, PurchaseLinkRefused, savePurchaseLink, type PurchaseLinkRow, type StockItemOption } from "./inventory-purchase-link.service";
 import type { Conn } from "./types";
@@ -172,6 +172,64 @@ async function loadLinkRows(conn: Conn, onlyWithEvidence: boolean): Promise<{ ro
   });
 
   return { rows: out, options };
+}
+
+/** كم يوماً يبقى البندُ «جديداً» من أوّل فاتورةٍ ظهر فيها — نحو ستّة جرودٍ أسبوعيّة. */
+export const NEW_UNLINKED_DAYS = 45;
+
+export interface NewUnlinked {
+  supplierProductId: string;
+  supplierName: string;
+  displayName: string;
+  firstDay: string;
+  invoiceNumber: string;
+  valueMinor: number;
+}
+
+/**
+ * صنفٌ جديد من مورّدٍ نشتري منه أصنافَ جرد، ولم يُربَط ولم يُقَل «ليس مخزوناً».
+ *
+ * الصنفُ المعروف يُقرأ أحياناً بصيغةٍ أخرى («Coffee Lid… Natural» ثمّ «غطا… Black») فيصير
+ * صنفَ مورّدٍ جديداً بلا ربط، وتدخل الفاتورةُ الدفترَ ولا تدخل الجرد — ولا يدري أحد حتى
+ * يسأل لماذا لم تظهر الكاسات (كوب الذهب INV269017، ٢١ ديسمبر ٢٠٢٦: ٢٥٬٥٠٠ كأس و٥٬٠٠٠ غطاء).
+ * استعلامٌ رخيص: يُحمَّل مع «يحتاج قرارك».
+ */
+export async function loadNewUnlinked(conn: Conn = db): Promise<NewUnlinked[]> {
+  const since = addDays(todayInRiyadh(), -NEW_UNLINKED_DAYS);
+  const [rows, decisions] = await Promise.all([
+    conn.execute<{ sp_id: string; supplier_name: string; display_name: string; first_day: string; invoice_number: string; value: string }>(sql`
+      with seen as (
+        select il.supplier_product_id as sp,
+               min(to_char(i.invoice_date at time zone 'Asia/Riyadh', 'YYYY-MM-DD')) as first_day,
+               (array_agg(i.invoice_number order by i.invoice_date desc))[1] as invoice_number,
+               coalesce(sum(il.line_total_minor), 0)::bigint as value
+          from invoice_lines il
+          join invoices i on i.id = il.invoice_id and i.is_fixed_asset = false
+         where il.supplier_product_id is not null
+         group by il.supplier_product_id
+      )
+      select sp.id as sp_id, su.name_ar as supplier_name, sp.display_name, s.first_day, s.invoice_number, s.value::text as value
+        from seen s
+        join supplier_products sp on sp.id = s.sp
+        join suppliers su on su.id = sp.supplier_id
+       where sp.product_id is null
+         and s.first_day >= ${since}
+         and exists (
+           select 1 from supplier_products other
+             join products p on p.id = other.product_id and p.is_stock_item
+            where other.supplier_id = sp.supplier_id
+         )
+       order by s.value desc
+    `),
+    conn.execute<{ key: string; decision: string }>(sql`select key, decision from alert_resolutions where key like 'stock-link:%'`),
+  ]);
+  const silenced = silencedKeys(decisions.rows, todayInRiyadh());
+  return rows.rows
+    .filter((r) => !silenced.has(notStockKey(r.sp_id)))
+    .map((r) => ({
+      supplierProductId: r.sp_id, supplierName: r.supplier_name, displayName: r.display_name,
+      firstDay: r.first_day, invoiceNumber: r.invoice_number, valueMinor: Number(r.value),
+    }));
 }
 
 /** يُقرّ بضغطة: لم يُربَط، ودليلُ فودكس اتّفق على صنفه وعبوته بشاهدَين فأكثر. */

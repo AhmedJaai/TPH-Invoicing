@@ -278,6 +278,8 @@ export interface AttentionFacts {
     pendingRequests?: number;
   };
   stockLinksReady?: { count: number; valueMinor: number };
+  /** صنفٌ جديد (آخر ٤٥ يوماً) من مورّدٍ نشتري منه أصنافَ جرد، ولم يُربَط ولم يُقَل «ليس مخزوناً». */
+  stockLinksNew?: { supplierName: string; displayName: string; firstDay: string; invoiceNumber: string; valueMinor: number }[];
   foodicsTillGaps?: { day: string; userName: string | null; varianceMinor: number; uncounted: boolean }[];
   foodicsStaleHours?: number | null;
   /**
@@ -1352,6 +1354,36 @@ export function buildAttention(f: AttentionFacts): AttentionItem[] {
       count: ready.count,
       impact: { kind: "UNATTRIBUTED", amountMinor: ready.valueMinor },
       evidence: [],
+    });
+  }
+
+  /*
+    صنفٌ معروف يُقرأ بصيغةٍ جديدة يصير صنفَ مورّدٍ بلا ربط: الفاتورةُ في الدفتر ولا تدخل الجرد،
+    ولا يُعرف حتى يُسأل لماذا لم تظهر (كاساتُ الكوب الذهبي، ديسمبر ٢٠٢٦).
+  */
+  if ((f.stockLinksNew?.length ?? 0) > 0) {
+    const fresh = f.stockLinksNew!;
+    const total = fresh.reduce((s, x) => s + x.valueMinor, 0);
+    out.push({
+      id: "stock-links-new",
+      area: "DATA",
+      severity: "MEDIUM",
+      title: fresh.length === 1
+        ? `«${fresh[0].displayName.slice(0, 40)}» من ${fresh[0].supplierName} لم يدخل الجرد`
+        : `${countNoun(fresh.length, PRODUCT)} اشتريتها حديثاً من موردي المخزون لم تدخل الجرد`,
+      detail: "ظهرت في فاتورة حديثة ولم تُربط بصنف من أصناف الجرد، فبقيت مشترياتها خارج «المتوقّع». وكثيراً ما يكون صنفاً تعرفه قُرئ اسمه هذه المرة بصيغة أخرى.",
+      action: "اربط كل بند بصنفه وعبوته، أو اختر «ليس مخزوناً» إن كان معدات أو مستهلكات لا تُعدّ.",
+      actionLabel: "اربط البنود",
+      href: "/finance/stock/links?view=new",
+      count: fresh.length,
+      amountMinor: total,
+      impact: { kind: "UNATTRIBUTED", amountMinor: total },
+      evidence: fresh.slice(0, 8).map((x) => ({
+        label: x.displayName.slice(0, 60),
+        sub: `${x.supplierName} · فاتورة ${x.invoiceNumber} · ${formatDay(x.firstDay)}`,
+        amountMinor: x.valueMinor,
+      })),
+      needs: "amounts:view",
     });
   }
 
