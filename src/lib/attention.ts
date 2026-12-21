@@ -377,7 +377,7 @@ export interface AttentionFacts {
    * `daysLeft` سالبٌ بعد فوات الموعد. وغيابُه: قُدِّم، أو لا بيانات للربع.
    */
   /** كلُّ ربعٍ انقضى ولم يُسجَّل تقديمُه — الأقدمُ أوّلاً (F4). */
-  vatReturnsDue?: { periodKey: string; label: string; deadline: string; daysLeft: number }[];
+  vatReturnsDue?: { periodKey: string; label: string; deadline: string; daysLeft: number; paid?: { day: string; amountMinor: number } | null }[];
 
   /**
    * ردودٌ لعملاء في ربعٍ لم يُقدَّم لم يختَرها صاحبُها في الإقرار — فمبالغُها الذي دفعه الزبائنُ بالبطاقة
@@ -466,7 +466,24 @@ export function buildAttention(f: AttentionFacts): AttentionItem[] {
     /* الأقدمُ يقود البند، ومن بعده يُسمّى فيه — فلا يختفي ربعٌ حين يبدأ الذي بعده */
     const [v, ...others] = f.vatReturnsDue;
     const late = v.daysLeft < 0;
-    out.push({
+    if (v.paid) {
+      /* سُدِّد للهيئة في موعده ولم يُسجَّل «قدّمته»: لا غرامة تُخشى، والناقصُ تسجيلُه وأرقامُه */
+      out.push({
+        id: "vat-return-unrecorded",
+        area: "VAT",
+        severity: "MEDIUM",
+        title: `إقرار ضريبة ${v.label} سُدِّد ${formatRiyalsDisplay(v.paid.amountMinor)} ريالاً يوم ${formatDay(v.paid.day)} ولم يُسجَّل تقديمه`,
+        detail: "في كشف البنك سداد لهيئة الزكاة والضريبة والجمارك بعد نهاية الربع وقبل موعده، فالإقرار قُدّم على الأرجح. ولم يُسجَّل في النظام، فلا يُقفل الربع ولا يُعرف أيطابق ما سُدّد حسابَ الإقرار عندنا."
+          + (others.length > 0 ? ` ولم يُسجَّل بعده تقديمُ ${others.map((o) => o.label).join(" و")}.` : ""),
+        action: "افتح الإقرار وقارن صافيه بما سُدّد. إن اختلفا فراجع الفرق مع المحاسب، ثم سجّل «قدّمته» بيوم السداد.",
+        actionLabel: "افتح الإقرار",
+        href: `/close/vat?period=${v.periodKey}`,
+        count: 1 + others.length,
+        amountMinor: v.paid.amountMinor,
+        impact: { kind: "OWED", amountMinor: null },
+        evidence: [],
+      });
+    } else out.push({
       id: "vat-return-due",
       area: "VAT",
       severity: late || v.daysLeft <= 10 ? "HIGH" : "MEDIUM",

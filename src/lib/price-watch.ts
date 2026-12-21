@@ -448,6 +448,8 @@ export interface UsualPrice {
   day: string;
   invoiceId: string;
   invoiceNumber: string | null;
+  /** كلُّ سعر وحدةٍ قُيِّد به الصنفُ في صيغه كلّها — الصنفُ قد يُباع بالحبّة مرّةً وبالكرتون أخرى */
+  seenMinor: number[];
 }
 
 /**
@@ -472,6 +474,7 @@ export function usualPrices(names: readonly string[], history: readonly PriceLin
       day: proof?.day ?? item.lastDay ?? todayDay,
       invoiceId: proof?.invoiceId ?? item.lastInvoiceId ?? "",
       invoiceNumber: proof?.invoiceNumber ?? null,
+      seenMinor: [...new Set(item.readings.flatMap((r) => r.prices))],
     });
   }
   return out;

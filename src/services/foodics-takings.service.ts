@@ -10,7 +10,7 @@ import {
   type CardComparison, type CashMonth, type CashMonthInput,
 } from "@/lib/foodics/takings";
 import { silencedKeys } from "@/lib/signal-decisions";
-import { todayInRiyadh } from "@/lib/riyadh-time";
+import { addDays, todayInRiyadh } from "@/lib/riyadh-time";
 import { loadSettlementDays } from "./pos-watch.service";
 
 /** مفتاحُ قرار الإنسان في دفعةٍ فرقُها ظاهر — يُشتقّ من تاريخها ولا يُولَّد. */
@@ -47,7 +47,16 @@ const SETTLED = sql`o.status in (${ORDER_STATUS.CLOSED}, ${ORDER_STATUS.RETURNED
  * بطاقاتُ فودكس أمام دفعات البنك. `sinceDay` يقصر القراءةَ على ما بعده — لعدّاد
  * القشرة الذي يُحسَب مع كلّ صفحة؛ وأوّلُ دفعةٍ بعده لا تُحمَّل ما سبقها.
  */
-export async function loadCardComparison(sinceDay: string | null = null): Promise<{ card: CardComparison; lastBankDay: string | null; untimed: number }> {
+/*
+  المقابلةُ متسلسلة: كلُّ دفعةٍ تبدأ من حيث انتهت التي قبلها، فمن بدأ من منتصف الخطّ
+  ركّب أوّل دفعاته على حدودٍ خاطئة وحمل الخطأ أسابيع. نافذةُ ٤٥ يوماً رفعت «البنك أقلّ
+  من فودكس» في ٨ و١١ نوفمبر و١٦ ديسمبر (١٬١٦٩٫٧٤ · ١٢٣ · ١٥٥٫٠٥) والخطُّ كاملاً يطابقها
+  بالهللات. فتبدأ المقابلةُ قبل النافذة بشهر، ويُعرض ما في النافذة وحده.
+*/
+const CARD_WARMUP_DAYS = 30;
+
+export async function loadCardComparison(shownSince: string | null = null): Promise<{ card: CardComparison; lastBankDay: string | null; untimed: number }> {
+  const sinceDay = shownSince ? addDays(shownSince, -CARD_WARMUP_DAYS) : null;
   const since = sinceDay ? sql`and p.added_at >= ${sinceDay}::date - interval '2 days'` : sql.empty();
   const [pos, rows, cashRows, refundRows, until] = await Promise.all([
     loadSettlementDays(sinceDay),
@@ -84,7 +93,8 @@ export async function loadCardComparison(sinceDay: string | null = null): Promis
       refunds: refundRows.rows.map((r) => ({ day: r.day, amountMinor: Number(r.amount_minor) })),
     },
   );
-  return { card, lastBankDay: pos.lastBankDay, untimed: rows.rows.length - timed.length };
+  const shown = shownSince ? { ...card, batches: card.batches.filter((b) => b.day >= shownSince) } : card;
+  return { card: shown, lastBankDay: pos.lastBankDay, untimed: rows.rows.length - timed.length };
 }
 
 export async function loadFoodicsTakings(): Promise<FoodicsTakings> {

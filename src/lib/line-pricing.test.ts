@@ -265,6 +265,18 @@ describe("خصمٌ مطبوعٌ صفراً: نقصُ البند كمّيّةٌ �
     expect(line).toMatchObject({ qtyText: "6", effectiveUnitMinor: 1_304 });
   });
 
+  it("صنفٌ يُباع بالعبوة وبالكرتون: المقسومُ سعرٌ قُيِّد به من قبل فلا يُمسّ (V405912)", () => {
+    const usual = Object.assign(() => 7_826, { seen: () => [1_391, 7_826] });
+    const line = resolveReadLines([{ description: "Oatly Oat Milk 1L", quantity: "6", unitPrice: "78.26", lineTotal: "78.26" }], 7_826, usual, 0)[0];
+    expect(line).toMatchObject({ qtyText: "6", effectiveUnitMinor: 1_304 });
+  });
+
+  it("أوسكا IN030131-00615: «19 × 23 = 345» خمسةَ عشرَ كرتوناً", () => {
+    const usual = Object.assign(() => 2_300, { seen: () => [2_300] });
+    const line = resolveReadLines([{ description: "USR-624X3SOMI GLS SHRT 24*330ML", quantity: "19", unitPrice: "23.00", lineTotal: "345.00" }], 34_500, usual, 0)[0];
+    expect(line).toMatchObject({ qtyText: "15", effectiveUnitMinor: 2_300, discountMinor: 0, basis: "PACK_QTY" });
+  });
+
   it("مجموعٌ ليس عدداً صحيحاً من السعر لا يُخمَّن له كمّيّة", () => {
     const line = resolveReadLines([{ description: "علبة", quantity: "7", unitPrice: "140.00", lineTotal: "885.50" }], 88_550, () => null, 0)[0];
     expect(line).toMatchObject({ qtyText: "7", basis: "DISCOUNTED" });

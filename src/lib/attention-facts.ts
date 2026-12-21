@@ -38,7 +38,7 @@ const PRICE_RISE_RECENT_DAYS = 120;
 import { loadPriceLines } from "@/services/price-watch.service";
 import { loadLineReview, type QtySuspectRow } from "@/services/line-review.service";
 import { todayInRiyadh } from "./riyadh-time";
-import { SETTLEMENT_TAIL_DAYS, filingDeadline, periodKey, quarterLabel, quarterOfMonth } from "./vat-return";
+import { SETTLEMENT_TAIL_DAYS, filingDeadline, periodBounds, periodKey, quarterLabel, quarterOfMonth } from "./vat-return";
 
 interface Row {
   [key: string]: unknown;
@@ -798,8 +798,24 @@ async function unchosenCustomerRefunds(): Promise<NonNullable<AttentionFacts["cu
 
 /** إقرارُ الربع المنقضي إن لم يُسجَّل تقديمُه وفي الربع حركةُ بنك — وإلّا `null`. */
 async function vatReturnsDue(): Promise<NonNullable<AttentionFacts["vatReturnsDue"]>> {
-  return (await loadUnfiledPastQuarters()).map((due) => {
-    const deadline = filingDeadline(due);
-    return { periodKey: periodKey(due), label: quarterLabel(due), deadline, daysLeft: -daysSinceRiyadh(deadline) };
-  });
+  const due = await loadUnfiledPastQuarters();
+  return Promise.all(due.map(async (q) => {
+    const deadline = filingDeadline(q);
+    /*
+      سدادٌ للهيئة بين نهاية الربع وموعده (وأسبوعين بعده) دليلُ تقديمٍ لم يُسجَّل — لا «فات الموعد».
+      الربعُ الثاني ٢٠٢٦ سُدِّد ١٤٬٢٠٩٫٣٢ يوم موعده (٣١ يوليو) وبقي البندُ يقول «فات منذ ١٤٣ يوماً».
+    */
+    const { rows: [paid] } = await db.execute<{ day: string; amount_minor: number }>(sql`
+      select to_char(bt.value_date at time zone 'Asia/Riyadh', 'YYYY-MM-DD') as day, bt.amount_minor
+        from bank_transactions bt
+       where bt.direction = 'DEBIT'
+         and (bt.description ilike '%Zakat, Tax and Customs%' or bt.description ilike '%ZATCA%' or bt.description like '%هيئ_ الزكا_%')
+         and (bt.value_date at time zone 'Asia/Riyadh')::date >= ${periodBounds(q).until}::date
+         and (bt.value_date at time zone 'Asia/Riyadh')::date <= ${addDays(deadline, 14)}::date
+       order by bt.value_date limit 1`);
+    return {
+      periodKey: periodKey(q), label: quarterLabel(q), deadline, daysLeft: -daysSinceRiyadh(deadline),
+      paid: paid ? { day: paid.day, amountMinor: Number(paid.amount_minor) } : null,
+    };
+  }));
 }

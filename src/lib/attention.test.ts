@@ -590,6 +590,14 @@ describe("موعد إقرار الضريبة", () => {
   it("وما قدّم لا يظهر", () => {
     expect(buildAttention({ ...quiet, vatReturnsDue: [] }).some((i) => i.id === "vat-return-due")).toBe(false);
   });
+  it("سُدِّد للهيئة في موعده ولم يُسجَّل: لا «فات الموعد» بل «سجّل تقديمه» بمبلغه (الربع الثاني ٢٠٢٦)", () => {
+    const q2 = { periodKey: "2026-Q2", label: "الربع الثاني 2026", deadline: "2026-07-31", daysLeft: -143, paid: { day: "2026-07-31", amountMinor: 1_420_932 } };
+    const items = buildAttention({ ...quiet, vatReturnsDue: [q2] });
+    expect(items.some((i) => i.id === "vat-return-due")).toBe(false);
+    const item = items.find((i) => i.id === "vat-return-unrecorded")!;
+    expect(item).toMatchObject({ severity: "MEDIUM", href: "/close/vat?period=2026-Q2", amountMinor: 1_420_932 });
+    expect(item.title).not.toContain("فات");
+  });
 });
 
 describe("ردٌّ لعميل لم يُخصم من مبيعات الإقرار", () => {

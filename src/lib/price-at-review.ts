@@ -9,7 +9,7 @@
  * وما يفسّره غيرُ السعر (الضريبة، أو الكمّيّة والوحدة) يُقال سببُه ولا يُعترض به.
  */
 import { normalizeItem } from "./items";
-import { resolveReadLines, type ReadLine } from "./line-pricing";
+import { resolveReadLines, type ReadLine, type UsualOf } from "./line-pricing";
 import { movesAtReview, usualPrices, type PriceLine, type PriceMove } from "./price-watch";
 
 export type { PriceMove } from "./price-watch";
@@ -27,11 +27,13 @@ export function usualUnitLookup(
   history: readonly PriceLine[],
   aliases: ReadonlyMap<string, string>,
   todayDay: string,
-): (description: string) => number | null {
+): UsualOf {
   const nameOf = (d: string) => { const read = normalizeItem(d); return aliases.get(read) ?? read; };
   const names = lines.map((l) => (l.description?.trim() ? nameOf(l.description.trim()) : "")).filter(Boolean);
   const usual = usualPrices(names, history, todayDay);
-  return (d) => usual.get(nameOf(d))?.minor ?? null;
+  return Object.assign((d: string) => usual.get(nameOf(d))?.minor ?? null, {
+    seen: (d: string) => usual.get(nameOf(d))?.seenMinor ?? [],
+  });
 }
 
 export function priceMovesAtReview(

@@ -289,6 +289,8 @@ export function packQuantity(
   usualMinor: number | null,
   /** الفاتورةُ طبعت خصمَها صفراً — فنقصُ البند عن حاصل الضرب ليس خصماً */
   noDiscount = false,
+  /** كلُّ سعر وحدةٍ قُيِّد به الصنف — المقسومُ الذي قُيِّد به من قبل قراءةٌ صحيحة لا خصم */
+  seenMinor: readonly number[] = [],
 ): { quantity: number; unitMinor: number } | null {
   if (totalMinor === null || totalMinor <= 0) return null;
   const tryPrice = (p: number, sameQtyOk = false, grossOnly = false) => {
@@ -341,7 +343,12 @@ export function packQuantity(
       والسعرُ للكرتون، ومعتادُها ١٣٫٠٤ للعبوة — فلا يصير كرتوناً واحداً.
     */
     const nearerUsual = usualMinor === null || Math.abs(u - usualMinor) < Math.abs(totalMinor / quantity - usualMinor);
-    if (noDiscount && totalMinor < u * quantity && nearerUsual) return tryPrice(u);
+    /*
+      ولا إن كان المقسومُ نفسُه سعراً قُيِّد به الصنف: «6 × 78.26 = 78.26» عند مختبرات القهوة ستُّ عبواتٍ
+      بـ١٣٫٠٤ — وقد اشتُريت «3 × 13.91» — والصنفُ يُباع بالعبوة وبالكرتون، فتحسم الأخرى المعتادَ كرتوناً.
+    */
+    const pieceSeen = seenMinor.some((p) => Math.abs(p * quantity - totalMinor) * 10 <= totalMinor);
+    if (noDiscount && totalMinor < u * quantity && nearerUsual && !pieceSeen) return tryPrice(u);
     return null;
   }
   /* لا سعرَ مقروءاً: المعتادُ يُعطي الكمّيّة — أو يحسم أنّ المجموعَ شاملٌ الضريبة بالكمّيّة نفسها */
@@ -349,6 +356,12 @@ export function packQuantity(
 }
 
 /* ─────────────────── من القراءة إلى البنود ─────────────────── */
+
+/**
+ * السعرُ المعتاد للصنف عند مورّده بوصفه كما قُرئ، و`seen` كلُّ سعرٍ قُيِّد به (`usualUnitLookup`).
+ * دالّةٌ مجرّدة تكفي حيث لا تاريخ.
+ */
+export type UsualOf = ((description: string) => number | null) & { seen?: (description: string) => readonly number[] };
 
 export interface ReadLine {
   description?: string;
@@ -366,7 +379,7 @@ export function resolveReadLines(
   lines: readonly ReadLine[],
   subtotalMinor: number | null | undefined,
   /** السعرُ المعتاد للصنف عند مورّده بوصفه كما قُرئ — لتصحيح كمّيّة الكرتون (`packQuantity`) */
-  usualOf: (description: string) => number | null = () => null,
+  usualOf: UsualOf = () => null,
   /** خصمُ الفاتورة كما طُبع — `0` يعني أنّ لا خصمَ في بنودها؛ `null` لم يُقرأ فلا يُستدلّ به */
   printedDiscountMinor: number | null = null,
 ) {
@@ -385,7 +398,7 @@ export function resolveReadLines(
         return b === "CONSISTENT" || b === "TOTAL_INCLUDES_VAT";
       }) ?? null;
     /* الكرتونُ مكانَ الحبّة: الكمّيّةُ من المجموع ÷ سعر الحبّة، والسببُ يُحفظ */
-    const pack = qtyText === null ? null : packQuantity(quantity, candidates, lineTotalMinor, usualOf(description), printedDiscountMinor === 0);
+    const pack = qtyText === null ? null : packQuantity(quantity, candidates, lineTotalMinor, usualOf(description), printedDiscountMinor === 0, usualOf.seen?.(description) ?? []);
     if (pack) {
       quantity = pack.quantity;
       qtyText = String(pack.quantity);
