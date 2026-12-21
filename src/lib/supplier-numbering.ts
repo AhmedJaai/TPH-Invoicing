@@ -18,10 +18,14 @@ const KNOWN_AFTER = 3;
   الكلمةُ المفصولة بمسافةٍ قبل الرقم عنوانٌ لا جزءٌ منه: «Invoice 1001» و«Inv No. 1001» و«فاتورة رقم ١٠٠١»
   رقمُها «1001». كانت تُلصق به فتصير الصيغةُ «INVOICE» ويُمنع كلُّ رقمٍ حقيقيّ للمورّد (١٠٠٥ ليست منها).
   أمّا «INV/2026/03398» و«SI-0204» فالحروفُ موصولةٌ بالرقم — جزءٌ منه.
+  والكلمةُ العربيّة الملصقة بلا مسافة («رقم1001» · «فاتورةINV-7») عنوانٌ كذلك: لا يرقّم مورّدٌ فواتيرَه بها،
+  وكانت تصير صيغةً فتُمنع «1004».
 */
+const ARABIC_LEAD = /^(?:(?=\p{L})\p{Script=Arabic})+(?=\p{N}|\P{Script=Arabic})/u;
 const core = (n: string) => {
   const tokens = n.normalize("NFKC").trim().split(/\s+/);
   while (tokens.length > 1 && !/\p{N}/u.test(tokens[0])) tokens.shift();
+  tokens[0] = tokens[0].replace(ARABIC_LEAD, "");
   return tokens.join(" ");
 };
 const key = (n: string) => core(n).replace(/[^\p{L}\p{N}]/gu, "").toUpperCase();

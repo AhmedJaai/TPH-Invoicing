@@ -54,6 +54,24 @@ describe("كلمةٌ قبل الرقم في مراجع الكشف عنوانٌ �
   });
 });
 
+describe("كلمةٌ عربيّةٌ ملصقةٌ بالرقم عنوانٌ كذلك", () => {
+  it("«رقم1001» لا تجعل الصيغةَ «رقم» فتُمنع فاتورةُ «1004»", () => {
+    expect(notSupplierInvoiceNumber("1004", ["رقم1001", "رقم1002", "رقم1003"])).toBeNull();
+    expect(notSupplierInvoiceNumber("1004", ["فاتورة رقم1001", "فاتورة رقم1002", "فاتورة رقم1003"])).toBeNull();
+  });
+  it("وما بعدها يبقى: «فاتورةINV-7» صيغتُه INV، وورقةُ الطلب S… تُمنع", () => {
+    expect(statementNumbering(["فاتورةINV-1", "فاتورةINV-2", "فاتورةINV-3"])?.prefix).toBe("INV");
+    expect(notSupplierInvoiceNumber("S17167", ["رقمINV-1", "رقمINV-2", "رقمINV-3"])).not.toBeNull();
+  });
+  it("والأرقامُ الهنديّة بعدها رقمٌ كذلك، والكلمةُ وحدها لا تُقصّ", () => {
+    expect(notSupplierInvoiceNumber("1004", ["رقم١٠٠١", "رقم١٠٠٢", "رقم١٠٠٣"])).toBeNull();
+    expect(statementNumbering(["سداد", "سداد", "سداد"])?.prefix).toBe("سداد");
+  });
+  it("ورقمُ الفاتورة المقروء ملصقاً يُقارَن برقمه: «رقم1003» ورد في الكشف", () => {
+    expect(notSupplierInvoiceNumber("رقم1003", ["1001", "1002", "1003"])).toBeNull();
+  });
+});
+
 describe("حكمُ الأرشفة", () => {
   const fields = {
     documentKind: "SIMPLIFIED_INVOICE", supplierId: "zed", invoiceNumber: "S17167", invoiceDate: "2026-12-05",
