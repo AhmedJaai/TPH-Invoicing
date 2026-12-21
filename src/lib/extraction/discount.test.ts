@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { settlePreVatDiscount } from "./discount";
+import { settleMisreadNet, settlePreVatDiscount } from "./discount";
 import type { ExtractionResult } from "./schema";
 
 const base: ExtractionResult = {
@@ -76,5 +76,31 @@ describe("الخصمُ يُكتب أو يُصحَّح في بطاقة الرفع
     const r = pipe(base);
     expect(r.subtotalMinor).toBe(177_65);
     expect(r.preVatDiscount).toEqual({ grossMinor: 209_00, discountMinor: 31_35 });
+  });
+});
+
+describe("صافٍ قُرئ من سطرٍ آخر", () => {
+  const line = (lineTotal: string) => ({ description: "صنف", quantity: "1", unitPrice: lineTotal, lineTotal });
+  const misread: ExtractionResult = {
+    ...base, subtotalAmount: "388.17", vatAmount: "50.63", discountAmount: "105.90", totalAmount: "388.17",
+    lines: [line("410.40"), line("33.04")],
+  };
+
+  it("إيصالُ 89052: الضريبةُ والبنودُ والإجماليُّ تشهد أنّه ٣٣٧٫٥٤", () => {
+    expect(settleMisreadNet(misread).subtotalAmount).toBe("337.54");
+  });
+
+  it("ولا يُمَسّ إن غاب شاهد: بندٌ لا يُقرأ، أو بنودٌ لا تبلغه، أو ضريبةٌ لا توافقه", () => {
+    for (const x of [
+      { ...misread, lines: [line("410.40"), line("")] },
+      { ...misread, lines: [line("410.40")] },
+      { ...misread, lines: [] },
+      { ...misread, vatAmount: "20.00" },
+    ]) expect(settleMisreadNet(x).subtotalAmount).toBe("388.17");
+  });
+
+  it("وما يستقيم جمعُه لا يُمَسّ", () => {
+    const fine = { ...misread, subtotalAmount: "337.54" };
+    expect(settleMisreadNet(fine)).toBe(fine);
   });
 });

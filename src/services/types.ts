@@ -29,4 +29,8 @@ export interface RawLine {
   quantity: string;
   unitPrice: string;
   lineTotal: string;
+  /** خصمُ السطر كما حُسم من خاناته — غائبٌ في القراءات الأقدم */
+  lineDiscount?: string;
+  /** صحّحه إنسانٌ في شاشة المراجعة */
+  byHand?: boolean;
 }

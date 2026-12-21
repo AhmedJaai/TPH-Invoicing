@@ -4,12 +4,15 @@ import { deepseekExtractionProvider } from "./provider-deepseek";
 import { geminiProvider } from "./provider-gemini";
 import { ollamaProvider } from "./provider-ollama";
 import { selectedProviderName, type ExtractionOutcome, type ExtractionRequest } from "./provider";
-import { settlePreVatDiscount } from "./discount";
-import { deriveAmounts, isCalendarDate, looksHijri } from "./validate-extraction";
+import { settleMisreadNet, settlePreVatDiscount } from "./discount";
+import { deriveAmounts, findConflicts, isCalendarDate, looksHijri } from "./validate-extraction";
+import { solveReading } from "./solve-reading";
+import type { ExtractionResult } from "./schema";
 import { emptyEvidence, reconcileWithQr } from "./evidence";
 import { readZatcaQr, type QrReading } from "./zatca-qr";
 import { PROMPT_VERSION, SCHEMA_VERSION } from "./versions";
 import { normalizeDocumentDate } from "@/lib/document-date";
+import { todayInRiyadh } from "@/lib/riyadh-time";
 
 export { isSupportedUpload, uploadMimeType } from "./extract";
 export type { ExtractionOutcome, ExtractionRequest } from "./provider";
@@ -62,6 +65,16 @@ async function readQrWithin(data: Buffer, mimeType: string): Promise<QrReading> 
   } finally {
     if (timer) clearTimeout(timer);
   }
+}
+
+/** ما زال متعارضاً بعد شهادة الرمز والاشتقاق — تعارضٌ حلّاه لا يبقى عذراً في وجه من يراجع. */
+function stillUnresolved(
+  reported: readonly string[], before: ExtractionResult, after: ExtractionResult, companyVat: string,
+): string[] {
+  const context = { today: todayInRiyadh(), companyVat };
+  const had = new Set(findConflicts(before, context).map((c) => c.message));
+  const has = findConflicts(after, context).map((c) => c.message);
+  return [...reported.filter((m) => !had.has(m) || has.includes(m)), ...has.filter((m) => !had.has(m))];
 }
 
 export async function extractDocument(request: ExtractionRequest): Promise<ExtractionOutcome> {
@@ -122,8 +135,12 @@ export async function extractDocument(request: ExtractionRequest): Promise<Extra
   const derived = deriveAmounts(value);
   if (derived.subtotalAmount !== value.subtotalAmount) evidence.provenance.subtotalAmount = "DERIVED";
   /* والخصمُ قبل الضريبة يُنقص الوعاء — تشهد له الضريبةُ نفسُها (`discount.ts`) */
-  const settled = settlePreVatDiscount(derived).value;
+  const settled = settleMisreadNet(settlePreVatDiscount(derived).value);
   if (settled.subtotalAmount !== derived.subtotalAmount) evidence.provenance.subtotalAmount = "DERIVED";
 
-  return { ...outcome, value: settled, evidence };
+  /* والبنودُ تُحسَم ثانيةً على الصافي بعد أن استقرّ: ما صحّحه الرمزُ أو الاشتقاقُ مرساتُها */
+  const solved = solveReading(settled);
+  evidence.unresolvedConflicts = stillUnresolved(evidence.unresolvedConflicts, outcome.value, solved, request.companyVat);
+
+  return { ...outcome, value: solved, evidence };
 }

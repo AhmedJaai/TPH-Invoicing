@@ -31,6 +31,8 @@ export interface SuspicionFacts {
   chargesMinor?: number | null;
   /** مجموعُ أسطر البنود كما قُرئت — `null` إن غاب أحدُها */
   linesTotalMinor?: number | null;
+  /** بنودٌ لم يستقم حسابُها من خاناتها المطبوعة (`line-solver.ts` ← `PRINTED`) — كمّيّتُها تدخل الجرد خطأً */
+  unsolvedLines?: readonly string[];
 }
 
 const key = (n: string) => n.replace(/[^\p{L}\p{N}]/gu, "").toUpperCase();
@@ -53,6 +55,17 @@ function numberDoubt(n: string, history: readonly string[], ownIds: readonly str
   return null;
 }
 
+/** أيوافق مجموعُ البنود رأسَ الفاتورة؟ — صافيةً أو شاملة، قبل الخصم أو بعده، وبلا الرسوم أو بها. */
+export function linesFitInvoice(
+  linesMinor: number, head: Pick<SuspicionFacts, "subtotalMinor" | "totalMinor" | "discountMinor" | "chargesMinor">,
+): boolean {
+  const disc = head.discountMinor ?? 0;
+  const charges = head.chargesMinor ?? 0;
+  return [head.subtotalMinor, head.totalMinor].filter((v): v is number => v != null)
+    .flatMap((v) => [v, v + disc, v - charges])
+    .some((h) => Math.abs(h - linesMinor) <= TOTAL_ROUNDING_TOLERANCE_MINOR);
+}
+
 export function readingSuspicions(f: SuspicionFacts): string[] {
   const out: string[] = [];
 
@@ -68,14 +81,16 @@ export function readingSuspicions(f: SuspicionFacts): string[] {
     else if (days > STALE_DAYS) out.push(`تاريخ الفاتورة ${f.invoiceDate} أقدمُ من وصولها بأشهر — راجع السنة واليوم والشهر`);
   }
 
+  /* المجموعُ قد يصحّ والكمّيّةُ خطأ: سطرٌ واحد لم يُحسَم يُسأل عنه باسمه */
+  const unsolved = f.unsolvedLines ?? [];
+  if (unsolved.length > 0) {
+    const names = unsolved.slice(0, 2).map((n) => `«${n.trim().slice(0, 30) || "بلا اسم"}»`).join(" و");
+    out.push(`لا يستقيم حساب ${names}${unsolved.length > 2 ? " وغيرهما" : ""} — راجع الكمّيّة والسعر`);
+  }
+
   const lines = f.linesTotalMinor;
   if (lines != null && f.totalMinor != null) {
-    const disc = f.discountMinor ?? 0;
-    const charges = f.chargesMinor ?? 0;
-    /* البنودُ صافيةٌ أو شاملة، قبل الخصم أو بعده، وبلا الرسوم أو بها */
-    const heads = [f.subtotalMinor, f.totalMinor].filter((v): v is number => v != null)
-      .flatMap((v) => [v, v + disc, v - charges]);
-    if (!heads.some((h) => Math.abs(h - lines) <= TOTAL_ROUNDING_TOLERANCE_MINOR)) {
+    if (!linesFitInvoice(lines, f)) {
       out.push(`مجموع البنود ${formatRiyalsDisplay(lines)} لا يوافق الفاتورة — راجع البنود`);
     }
   }
@@ -87,12 +102,13 @@ export function suspicionFactsOfRead(x: {
   subtotalAmount?: string | null;
   discountAmount?: string | null;
   chargesAmount?: string | null;
-  lines?: readonly { lineTotal?: string | null }[] | null;
-}): Pick<SuspicionFacts, "subtotalMinor" | "discountMinor" | "chargesMinor" | "linesTotalMinor"> {
+  lines?: readonly { lineTotal?: string | null; description?: string | null; check?: string | null }[] | null;
+}): Pick<SuspicionFacts, "subtotalMinor" | "discountMinor" | "chargesMinor" | "linesTotalMinor" | "unsolvedLines"> {
   return {
     subtotalMinor: parseRiyals(x.subtotalAmount ?? ""),
     discountMinor: parseRiyals(x.discountAmount ?? ""),
     chargesMinor: parseRiyals(x.chargesAmount ?? ""),
     linesTotalMinor: sumLineTotals(Array.isArray(x.lines) ? x.lines : null, parseRiyals),
+    unsolvedLines: (Array.isArray(x.lines) ? x.lines : []).filter((l) => l.check === "PRINTED").map((l) => l.description ?? ""),
   };
 }

@@ -48,7 +48,7 @@ export interface StoredReading {
   discountAmount?: string;
   /** الرسومُ بعد الضريبة كما قُرئت — غائبةٌ في القراءات الأقدم */
   chargesAmount?: string;
-  lines?: { description?: string; quantity?: string; unitPrice?: string; lineTotal?: string }[];
+  lines?: { description?: string; quantity?: string; unitPrice?: string; lineTotal?: string; lineDiscount?: string }[];
 }
 
 const INVOICE_KINDS = new Set(["TAX_INVOICE", "SIMPLIFIED_INVOICE"]);

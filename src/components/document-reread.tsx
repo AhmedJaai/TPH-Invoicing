@@ -138,7 +138,7 @@ export function DocumentReread({
                 <li key={i} className="flex justify-between gap-3 text-[11px]">
                   <span className="min-w-0 truncate" dir="auto">{l.description}</span>
                   <span className="nums shrink-0 text-muted">
-                    {l.quantity} × {l.unitPrice || "—"}
+                    {l.quantity || "—"} × {l.unitPrice || "—"}
                   </span>
                 </li>
               ))}

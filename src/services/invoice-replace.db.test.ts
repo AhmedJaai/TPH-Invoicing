@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 import { caught, day, makeDocument, makeSupplier, withRollback } from "@/test/db";
-import { documents, invoices, paymentAllocations, payments, users } from "@/db/schema";
-import { createInvoice } from "./invoice.service";
+import { documents, invoiceLines, invoices, paymentAllocations, payments, users } from "@/db/schema";
+import { createInvoice, replaceLines } from "./invoice.service";
 import { ReplaceRefused, replaceWithCorrectedInvoice } from "./invoice-replace.service";
 import type { Tx } from "./types";
 
@@ -57,5 +57,24 @@ describe("فاتورة مصحّحة تحلّ محلّ المقيّدة", () => {
     withRollback(async (tx) => {
       const { newDoc } = await setup(tx, "140.00");
       expect(await caught(replaceWithCorrectedInvoice(tx, newDoc, await someone(tx)))).toBeInstanceOf(ReplaceRefused);
+    }));
+});
+
+describe("بندٌ صحّحه إنسانٌ في المراجعة", () => {
+  it("يُقيَّد بكمّيّته كما كتبها، والمقروءُ وحده يُصحَّح بالسعر المعتاد", () =>
+    withRollback(async (tx) => {
+      const supplierId = await makeSupplier(tx);
+      const bill = async (number: string, line: { quantity: string; unitPrice: string; byHand?: boolean }) => {
+        const invoiceId = (await createInvoice(tx, {
+          documentId: await makeDocument(tx, supplierId, "2026-12-01"), supplierId, invoiceNumber: number, invoiceDate: day("2026-12-01"), periodMonth: "2026-12",
+          subtotalMinor: 240_00, vatMinor: 36_00, totalMinor: 276_00, taxStatus: "INVALID", inputVatStatus: "NOT_ELIGIBLE", isFixedAsset: false,
+        }))!;
+        await replaceLines(tx, { invoiceId, supplierId, invoiceDate: day("2026-12-01"), subtotalMinor: 240_00, lines: [{ description: "حليب كامل الدسم", lineTotal: "240.00", ...line }] });
+        const [l] = await tx.select({ qty: invoiceLines.qty, unit: invoiceLines.unitPriceMinor, total: invoiceLines.lineTotalMinor }).from(invoiceLines).where(eq(invoiceLines.invoiceId, invoiceId));
+        return { ...l, qty: Number(l.qty) };
+      };
+      for (const n of ["M-1", "M-2", "M-3"]) await bill(n, { quantity: "15", unitPrice: "16.00" });
+      expect(await bill("M-4", { quantity: "6", unitPrice: "" })).toEqual({ qty: 15, unit: 16_00, total: 240_00 });
+      expect(await bill("M-5", { quantity: "10", unitPrice: "", byHand: true })).toEqual({ qty: 10, unit: 24_00, total: 240_00 });
     }));
 });

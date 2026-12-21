@@ -25,8 +25,13 @@
  * القياس.
  */
 import { z } from "zod";
-import { extractionSchema } from "./schema";
-import { classifierSchema, schemaFor, widen, type DocumentKind } from "./schemas-by-kind";
+import {
+  classifierSchema, hasInvoiceLines, readingFrom, schemaFor, unclassifiedExtractionSchema, type DocumentKind,
+} from "./schemas-by-kind";
+import {
+  closeUpParts, documentParts, memoryParts, ocrParts, pagePictureParts, vocabularyParts,
+} from "./document-parts";
+import { memoryPrompt, vatNumbersIn, type SupplierHint, type SupplierMemory } from "./supplier-memory";
 import {
   buildInstructions,
   type ExtractionFailureKind,
@@ -34,11 +39,13 @@ import {
   type ExtractionProvider,
   type ExtractionRequest,
 } from "./provider";
-import { callDeepseek, parseJsonLoose, type DeepseekFailureKind, type DeepseekMessage, type ContentPart } from "@/lib/ai/deepseek";
+import { callDeepseek, parseJsonLoose, type DeepseekFailureKind, type ContentPart, type DeepseekMessage } from "@/lib/ai/deepseek";
 import { isDeepseekConfigured } from "@/lib/ai/models";
-import { resolveDocumentInput, type DocumentInput } from "@/lib/ai/document-input";
-import { detailFor } from "@/lib/ai/pdf-images";
-import { describeConflicts, findConflicts } from "./validate-extraction";
+import { PDF_TYPE, normalizeImage, renderPdfPages, resolveDocumentInput, type DocumentInput } from "@/lib/ai/document-input";
+import { closeUps } from "@/lib/ai/closeups";
+import { ocrDocument } from "@/lib/ai/ocr";
+import { describeConflicts, findConflicts, type ExtractionConflict } from "./validate-extraction";
+import { knownName } from "./known-names";
 import { emptyEvidence } from "./evidence";
 import { PROMPT_VERSION, SCHEMA_VERSION } from "./versions";
 import { todayInRiyadh } from "@/lib/riyadh-time";
@@ -62,43 +69,6 @@ const JSON_RULE =
   "والثقة رقمٌ بين 0 و1 دائماً. ولا تخترع قيمة.";
 
 /**
- * يُسقط علامتَي السياج من نصّ المستند قبل لفّه بهما.
- *
- * كان النصّ يُحاط بـ`<<<DOCUMENT>>>` كما هو: ملفٌّ يحمل في نصّه
- * «<<<END DOCUMENT>>>» (ولو أبيضَ على أبيض) يخرج من السياج فيُقرأ ما بعده
- * تعليماتٍ لا بيانات. فما شابه العلامة في النصّ يُفكّ قبل اللفّ.
- */
-export function sanitizeDocumentText(text: string): string {
-  return text.replace(/<{2,}\s*(END\s+)?DOCUMENT\s*>{2,}/gi, "‹$1DOCUMENT›");
-}
-
-/** يبني أجزاء الرسالة من المستند — نصّاً أو صوراً. */
-function documentParts(input: DocumentInput): ContentPart[] {
-  if (input.mode === "TEXT") {
-    return [
-      {
-        type: "text",
-        text:
-          "نصّ المستند مستخرَجٌ من الملفّ بمواضعه، والصفوف محفوظة:\n\n" +
-          "<<<DOCUMENT>>>\n" +
-          sanitizeDocumentText(input.text) +
-          "\n<<<END DOCUMENT>>>",
-      },
-    ];
-  }
-  if (input.mode === "IMAGE") {
-    return input.images.map((img) => ({
-      type: "image_url" as const,
-      image_url: {
-        url: `data:${img.mimeType};base64,${img.data.toString("base64")}`,
-        detail: detailFor(img),
-      },
-    }));
-  }
-  return [];
-}
-
-/**
  * سقفُ المخرَج يتبع ما يُقرأ.
  *
  * كان ١٦٠٠٠ لكلّ شيء. والفاتورة من ثلاثة بنود مخرَجُها أربعُ مئة رمز،
@@ -108,16 +78,16 @@ function documentParts(input: DocumentInput): ContentPart[] {
  * والسقف لا يُدفَع ثمنُه إن لم يُستهلَك — لكنّه يُخفي الانقطاع: مخرَجٌ
  * ينقطع عند ١٦٠٠٠ لا يُعرَف أطال المستندُ أم ضلّ النموذج.
  *
- * والأرقام من القياس على الأرشيف لا من التخمين: أطولُ مخرَجِ فاتورةٍ
- * في ١٢٦ فاتورة كان دون الألفين.
+ * والأرقام من القياس على الأرشيف لا من التخمين: خاناتُ السطر الثماني تضاعف
+ * المخرَج، وأطولُ فاتورةٍ في ٤٩٨ بقيت دون الثمانية آلاف.
  */
 function ceilingFor(kind: DocumentKind | null): number {
-  return kind === "STATEMENT" ? 16000 : 6000;
+  return kind === "STATEMENT" ? 16000 : 8000;
 }
 
-/** أيّ نموذج يقرأ هذا المستند: نصّيٌّ رخيص أم رؤية. */
-function taskFor(input: DocumentInput): "TEXT" | "VISION" {
-  return input.mode === "TEXT" ? "TEXT" : "VISION";
+/** أيّ نموذج يقرأ هذا المستند: نصّيٌّ رخيص أم رؤية. والنصّيُّ ببنودٍ تصحبه صورةُ صفحته. */
+function taskFor(input: DocumentInput, withPicture = false): "TEXT" | "VISION" {
+  return input.mode === "TEXT" && !withPicture ? "TEXT" : "VISION";
 }
 
 /** نوعُ عطب النداء إلى نوع فشل القراءة — به يُعرف أالعطبُ في القارئ أم في الملفّ. */
@@ -150,6 +120,101 @@ export function changedMoneyFields(first: ExtractionResult, second: ExtractionRe
   return out;
 }
 
+/** أيّهما يُقدَّم: ما بقي فيه تعارضٌ أقلّ. والتساوي للثاني — قرأ وهو يعرف ما اختلّ. */
+interface Reading { value: ExtractionResult; conflicts: ExtractionConflict[]; model: string }
+const better = (first: Reading, second: Reading): Reading =>
+  (second.conflicts.length <= first.conflicts.length ? second : first);
+
+/** يقرأ الملفَّ قارئُ الحروف: الـPDF كما هو، والصورةُ بدقّتها الأصليّة مستقيمةً. لا يرمي. */
+async function readLetters(input: Extract<DocumentInput, { mode: "IMAGE" }>, request: ExtractionRequest): Promise<string | null> {
+  try {
+    const source = request.mimeType === PDF_TYPE
+      ? { data: request.data, mimeType: PDF_TYPE }
+      : await normalizeImage(input.originals[0], "image/jpeg", OCR_IMAGE_SIDE);
+    const read = await ocrDocument(source.data, source.mimeType);
+    if (!read.ok) console.warn("[extraction] بلا قارئ حروف:", read.reason);
+    return read.ok ? read.text : null;
+  } catch (e) {
+    console.warn("[extraction] بلا قارئ حروف:", e instanceof Error ? e.message : String(e));
+    return null;
+  }
+}
+
+/** أطولُ ضلعٍ يُرسَل إلى قارئ الحروف — يقبل ما لا يقبله نموذجُ الرؤية من دقّة */
+const OCR_IMAGE_SIDE = 3500;
+
+/** ما نعرفه عن البائع — عونٌ لا شرط: تعذُّرُه لا يُسقط القراءة. */
+async function recallSupplier(request: ExtractionRequest, hint: SupplierHint): Promise<SupplierMemory | null> {
+  try {
+    return (await request.recall?.(hint)) ?? null;
+  } catch (e) {
+    console.warn("[extraction] تعذّر استحضارُ المورّد:", e instanceof Error ? e.message : String(e));
+    return null;
+  }
+}
+
+/** ما يوضع أمام النموذج ليستخرج — وما لا بنودَ فيه لا تُحمَّل عليه مقاطعُ ولا مفردات. */
+async function evidenceParts(
+  input: DocumentInput,
+  request: ExtractionRequest,
+  withLines: boolean,
+  memory: SupplierMemory | null,
+  letters: string | null,
+): Promise<{ document: ContentPart[]; closeUps: ContentPart[]; context: ContentPart[] }> {
+  const known = memory ? memoryParts(memoryPrompt(memory)) : [];
+  if (input.mode === "IMAGE") {
+    const enlarged = withLines ? (await Promise.all(input.originals.map(closeUps))).flat().slice(0, MAX_CLOSEUPS) : [];
+    return {
+      document: documentParts(input),
+      closeUps: closeUpParts(enlarged),
+      context: [...ocrParts(letters), ...(withLines ? vocabularyParts() : []), ...known],
+    };
+  }
+  const pages = withLines ? await renderPdfPages(request.data).catch(() => null) : null;
+  return { document: documentParts(input), closeUps: [], context: [...pagePictureParts(pages?.images ?? []), ...known] };
+}
+
+/** البنودُ لم تكتمل — والرأسُ سليم. تُدخَل البنودُ بيد من يراجع، ولا يُخمَّن عددُها. */
+const LINES_CUT: ExtractionConflict = {
+  code: "LINES_CUT", fields: ["lines"],
+  message: "لم تكتمل قراءة البنود: في الورقة سطورٌ كثيرة متشابهة. أدخلها من الورقة",
+};
+
+const BREAK_LOOP =
+  "تنبيه: لا تُعِد حرفاً ولا سطراً بلا نهاية. ما لا يُقرأ من اسم الصنف فاكتب منه ما يُقرأ وقف. "
+  + "وإن طُبع السطرُ نفسُه مرّاتٍ كثيرة فاكتبه مرّةً واحدة: كمّيّتُه عددُ مرّاته، ومجموعُه مجموعُها.";
+
+/** انتهى الجوابُ بمقطعٍ يتكرّر: «د.د.د.د…» من اسمٍ باهت، أو السطرُ نفسُه بعد السطر. */
+export function endsInLoop(text: string): boolean {
+  const tail = text.slice(-1500);
+  for (let period = 1; period <= tail.length / 4; period++) {
+    const span = Math.max(period * 3, 60);
+    let i = tail.length - 1;
+    while (i - period >= 0 && tail[i] === tail[i - period] && tail.length - i <= span) i--;
+    if (tail.length - 1 - i >= span) return true;
+  }
+  return false;
+}
+
+/** ما قبل `"lines"` من جوابٍ انقطع: حقولُ الرأس مكتملةٌ بأقواسها. */
+function headBeforeLines(partial: string | undefined): Record<string, unknown> | null {
+  const at = partial?.search(/,\s*"(?:tableColumns|lines)"\s*:/) ?? -1;
+  if (!partial || at < 0) return null;
+  const parsed = parseJsonLoose(`${partial.slice(0, at)}}`);
+  return parsed.ok && typeof parsed.value === "object" ? (parsed.value as Record<string, unknown>) : null;
+}
+
+/**
+ * مهلةُ كلّ نداء — نداءٌ علق لا يأكل عمرَ الطلب كلَّه فلا تبقى لإعادته ثوانٍ.
+ * والمقيس: التصنيفُ ثانيتان، والقراءةُ دون العشرين، وكشفٌ من ٨٦ سطراً إحدى عشرة.
+ */
+const CLASSIFY_TIMEOUT_MS = 12_000;
+const READ_TIMEOUT_MS = 32_000;
+const LONG_TIMEOUT_MS = 45_000;
+
+/** صورُ الطلب الواحد: فاتورةٌ من ثلاث صفحات لا تُرسَل بخمس عشرة صورة */
+const MAX_CLOSEUPS = 6;
+
 async function extractWithDeepseek(request: ExtractionRequest): Promise<ExtractionOutcome> {
   if (!isDeepseekConfigured()) {
     /*
@@ -170,8 +235,6 @@ async function extractWithDeepseek(request: ExtractionRequest): Promise<Extracti
     return { ok: false, provider: "deepseek", kind: "UNREADABLE", reason: input.reason };
   }
 
-  const task = taskFor(input);
-  const parts = documentParts(input);
   const instructions = buildInstructions(
     request.companyVat,
     request.companyName,
@@ -182,21 +245,25 @@ async function extractWithDeepseek(request: ExtractionRequest): Promise<Extracti
   let outputTokens = 0;
   let cachedTokens = 0;
 
-  /* ── المرحلة الأولى: ما هذا المستند؟ ── */
+  /* قارئُ الحروف يعمل والنموذجُ يصنّف — فلا يزيد على القراءة إلّا ما جاوز به التصنيفَ */
+  const lettersPending = input.mode === "IMAGE" ? readLetters(input, request) : Promise.resolve(null);
+
+  /* ── المرحلة الأولى: ما هذا المستند، وممّن؟ ── */
   const classified = await callDeepseek({
-    task,
-    maxTokens: 400,
+    task: taskFor(input),
+    maxTokens: 600,
+    timeoutMs: CLASSIFY_TIMEOUT_MS,
     json: true,
     messages: [
       { role: "system", content: instructions },
       {
         role: "user",
         content: [
-          ...parts,
+          ...documentParts(input),
           {
             type: "text",
             text:
-              "ما نوع هذا المستند؟ صنّفه ولا تستخرج حقوله.\n" +
+              "ما نوع هذا المستند، ومن بائعه؟ صنّفه ولا تستخرج سائر حقوله.\n" +
               JSON_RULE +
               "\nالمخطّط: " +
               schemaPrompt(classifierSchema),
@@ -208,6 +275,7 @@ async function extractWithDeepseek(request: ExtractionRequest): Promise<Extracti
 
   let kind: DocumentKind | null = null;
   let kindConfidence = 0;
+  let seller: Omit<SupplierHint, "printedVatNumbers"> | null = null;
 
   if (classified.ok) {
     inputTokens += classified.usage.inputTokens;
@@ -219,6 +287,7 @@ async function extractWithDeepseek(request: ExtractionRequest): Promise<Extracti
       if (c.success) {
         kind = c.data.documentKind;
         kindConfidence = c.data.confidence;
+        seller = c.data;
       }
     }
   } else if (classified.kind !== "INVALID_RESPONSE") {
@@ -235,9 +304,16 @@ async function extractWithDeepseek(request: ExtractionRequest): Promise<Extracti
     وإن تعذّر التصنيف مضى المسار بالمخطّط الكامل — ولا يُفترَض نوع.
     وافتراضُ «فاتورة» هنا يعني ألّا يُسأل عن أرصدة كشفٍ في كشف حساب.
   */
-  const targetSchema = kind ? schemaFor(kind) : extractionSchema;
+  const targetSchema = kind ? schemaFor(kind) : unclassifiedExtractionSchema;
+  const withLines = hasInvoiceLines(kind);
+  const letters = await lettersPending;
+  const documentText = input.mode === "TEXT" ? input.text : letters;
+  const memory = withLines && seller
+    ? await recallSupplier(request, { ...seller, printedVatNumbers: vatNumbersIn(documentText, request.companyVat) })
+    : null;
+  const evidenceShown = await evidenceParts(input, request, withLines, memory, letters);
 
-  const askMessages: DeepseekMessage[] = [
+  const question = (parts: ContentPart[]): DeepseekMessage[] => [
     { role: "system", content: instructions },
     {
       role: "user",
@@ -257,14 +333,49 @@ async function extractWithDeepseek(request: ExtractionRequest): Promise<Extracti
       ],
     },
   ];
+  let askMessages = question([...evidenceShown.document, ...evidenceShown.closeUps, ...evidenceShown.context]);
 
   /* ── المرحلة الثانية، ومعها إعادةٌ موجَّهة عند الاختلال ── */
   let lastReason = classified.ok ? "" : classified.reason;
   let lastKind: ExtractionFailureKind = "INVALID";
   let ceiling = ceilingFor(kind);
   /** أوّلُ جوابٍ استقام شكلُه — يُقابَل به ما بعد إعادة السؤال */
-  let firstValue: ExtractionResult | null = null;
-  const conflictContext = { today: todayInRiyadh(), companyVat: request.companyVat };
+  let first: Reading | null = null;
+  let headOnly: Reading | null = null;
+  let loopBroken = false;
+  const conflictContext = {
+    today: todayInRiyadh(), companyVat: request.companyVat,
+    memory, documentText,
+  };
+
+  const finish = (chosen: Reading): ExtractionOutcome => {
+    const evidence = emptyEvidence();
+    evidence.promptVersion = PROMPT_VERSION;
+    evidence.schemaVersion = SCHEMA_VERSION;
+    evidence.provider = "deepseek";
+    /* ما بقي متعارضاً يُحفظ بنصّه ويُعرض لمن يراجع — كان يُرمى فتعود القراءة «ناجحة» بلا أثر */
+    evidence.unresolvedConflicts = chosen.conflicts.map((c) => c.message);
+    evidence.reaskChanged = first && first !== chosen ? changedMoneyFields(first.value, chosen.value) : [];
+    evidence.pages =
+      input.mode === "TEXT"
+        ? { read: input.pagesRead, total: input.pageCount }
+        : input.pagesTotal !== null
+          ? { read: input.pagesRead, total: input.pagesTotal }
+          : null;
+    /* الصنفُ المعروف يُكتب باسمه المقيَّد: عليه يقوم تتبّعُ السعر والجرد */
+    const value = memory
+      ? { ...chosen.value, lines: chosen.value.lines.map((l) => ({ ...l, description: knownName(l.description, memory) })) }
+      : chosen.value;
+    return {
+      ok: true,
+      textSource: input.mode === "TEXT" ? "TEXT" : input.source,
+      provider: "deepseek",
+      value,
+      model: chosen.model,
+      usage: { inputTokens, outputTokens, cachedTokens },
+      evidence,
+    };
+  };
 
   for (let pass = 1; pass <= 3; pass++) {
     /*
@@ -275,12 +386,13 @@ async function extractWithDeepseek(request: ExtractionRequest): Promise<Extracti
       قبله: انقطع مخرَجُ فاتورةٍ من ثلاثة بنود عند الحدّ فرُدَّت القراءة
       كلّها. والانقطاع لا يُرى في الجواب — يُرى في `finish_reason`.
     */
-    const response = await callDeepseek({ task, maxTokens: ceiling, json: true, messages: askMessages });
+    const response = await callDeepseek({
+      task: taskFor(input, withLines), maxTokens: ceiling, json: true, messages: askMessages,
+      timeoutMs: ceiling > 8000 ? LONG_TIMEOUT_MS : READ_TIMEOUT_MS,
+      ...(loopBroken ? { temperature: 0.4 } : {}),
+    });
 
     if (!response.ok) {
-      if (response.kind === "NOT_CONFIGURED" || response.kind === "NO_BALANCE") {
-        return { ok: false, provider: "deepseek", kind: failureKindOf(response.kind), reason: response.reason };
-      }
       /*
         الانقطاع وحده يُعاد عليه بسقفٍ أعلى — مرّةً واحدة.
 
@@ -288,11 +400,34 @@ async function extractWithDeepseek(request: ExtractionRequest): Promise<Extracti
         تحتاج ستّةَ عشر ألفاً. ومرّةً واحدة لأنّ الرفع بلا حدّ يُنفق
         على مخرَجٍ لا يكتمل مهما رُفع.
       */
-      if (response.truncated && ceiling < 16000) {
-        ceiling = 16000;
+      if (response.truncated && kind && !first) {
+        const head = headBeforeLines(response.partialText);
+        if (head) {
+          const value = readingFrom(kind, head, kindConfidence);
+          headOnly = { value, conflicts: [...findConflicts(value, conflictContext), LINES_CUT], model: response.model };
+        }
+      }
+      if (response.truncated && ceiling < 16000 && !first) {
         lastReason = response.reason;
+        /* والدائرُ لا ينفعه سقفٌ أعلى — يُكسَر دورانُه بسؤالٍ يسمّيه وبحرارةٍ فوق الصفر */
+        if (endsInLoop(response.partialText ?? "")) {
+          if (loopBroken) {
+            lastKind = failureKindOf(response.kind);
+            break;
+          }
+          loopBroken = true;
+          askMessages = question([...evidenceShown.document, ...evidenceShown.context, { type: "text", text: BREAK_LOOP }]);
+          continue;
+        }
+        ceiling = 16000;
+        /* إيصالٌ طويل تتداخل مقاطعُه فيدور النموذجُ على بنودٍ يكرّرها حتّى السقف: يُعاد بالصفحة وحدها */
+        if (evidenceShown.closeUps.length > 0) askMessages = question([...evidenceShown.document, ...evidenceShown.context]);
         continue;
       }
+      /* وفي اليد قراءةٌ سابقة تعارض فيها شيء: تُسلَّم بتعارضها، ولا تُرمى لأنّ إعادةَ السؤال لم تكتمل */
+      if (first) return finish(first);
+      /* والبنودُ دارت حتّى السقف، ثمّ دارت ثانيةً أو نفد الوقت: الرأسُ اكتمل قبلها فلا يُرمى معها */
+      if (headOnly) return finish(headOnly);
       lastReason = response.reason;
       lastKind = failureKindOf(response.kind);
       break;
@@ -328,10 +463,6 @@ async function extractWithDeepseek(request: ExtractionRequest): Promise<Extracti
       continue;
     }
 
-    const value = extractionSchema.parse(
-      kind ? widen(kind, shaped.data as Record<string, unknown>, kindConfidence) : shaped.data,
-    );
-
     /*
       ── التحقّق الحسابيّ، وإعادةُ سؤالٍ موجَّهة ──
 
@@ -339,44 +470,24 @@ async function extractWithDeepseek(request: ExtractionRequest): Promise<Extracti
       بعينه** ويُطلَب منه إعادةُ قراءة تلك الحقول وحدها. وأكثر الاختلال
       خطأُ قراءةٍ في رقم واحد، لا عجزٌ عن الفهم.
     */
-    const conflicts = findConflicts(value, conflictContext);
+    const value = readingFrom(kind, shaped.data as Record<string, unknown>, kindConfidence);
+    const reading: Reading = { value, conflicts: findConflicts(value, conflictContext), model: response.model };
     /*
       يُعاد السؤال مرّةً واحدة عن التعارض. وكان الشرط `pass === 2` — فجوابٌ أوّل
       انقطع (فرُفع سقفُه) يجعل أوّلَ جوابٍ سليمٍ «المحاولة الثانية» ويُحرَم الإعادة.
     */
-    if (conflicts.length === 0 || firstValue !== null || pass === 3) {
-      const evidence = emptyEvidence();
-      evidence.promptVersion = PROMPT_VERSION;
-      evidence.schemaVersion = SCHEMA_VERSION;
-      evidence.provider = "deepseek";
-      /* ما بقي متعارضاً يُحفظ بنصّه ويُعرض لمن يراجع — كان يُرمى فتعود القراءة «ناجحة» بلا أثر */
-      evidence.unresolvedConflicts = conflicts.map((c) => c.message);
-      evidence.reaskChanged = firstValue ? changedMoneyFields(firstValue, value) : [];
-      evidence.pages =
-        input.mode === "TEXT"
-          ? { read: input.pagesRead, total: input.pageCount }
-          : input.pagesTotal !== null
-            ? { read: input.pagesRead, total: input.pagesTotal }
-            : null;
-      return {
-        ok: true,
-        textSource: input.mode === "TEXT" ? "TEXT" : input.source,
-        provider: "deepseek",
-        value,
-        model: response.model,
-        usage: { inputTokens, outputTokens, cachedTokens },
-        evidence,
-      };
-    }
+    if (first) return finish(better(first, reading));
+    if (reading.conflicts.length === 0 || pass === 3) return finish(reading);
 
-    firstValue = value;
+    first = reading;
     askMessages.push(
       { role: "assistant", content: response.text.slice(0, 600) },
-      { role: "user", content: describeConflicts(conflicts) },
+      { role: "user", content: describeConflicts(reading.conflicts) },
     );
-    lastReason = conflicts.map((c) => c.message).join(" · ");
   }
 
+  /* إعادةُ السؤال عادت بما لا يُقرأ — والقراءةُ الأولى سليمةُ الشكل */
+  if (first ?? headOnly) return finish((first ?? headOnly)!);
   return {
     ok: false,
     provider: "deepseek",

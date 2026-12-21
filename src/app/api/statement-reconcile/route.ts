@@ -11,21 +11,21 @@
  */
 import { refreshTokenFor } from "@/services/drive.service";
 import { NextResponse } from "next/server";
-import { eq, inArray } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import {
-  documents, statementLines, statements,
-  supplierAliases, suppliers,
+  documents, statementLines, statements, suppliers,
 } from "@/db/schema";
 import { guard, respondTo } from "@/services/guard";
 import { DriveAuthExpiredError, DriveFileTooLargeError, driveForUser, downloadFile, isDriveAuthError } from "@/lib/drive";
-import { extractDocument, isSupportedUpload } from "@/lib/extraction";
-import { matchSupplier, type SupplierRecord } from "@/lib/supplier-match";
+import { isSupportedUpload } from "@/lib/extraction";
+import { readDocument } from "@/services/read-document.service";
+import { loadSupplierRecords } from "@/services/upload-review.service";
+import { matchSupplier } from "@/lib/supplier-match";
 import {
   buildDiscrepancyMemo, type StatementLineInput,
 } from "@/lib/statement-match";
 import { parseStatementExtras, readingBalances } from "@/lib/extraction/statement-extras";
-import { companyConfig } from "@/config/drive";
 import { reconcileAndPersist } from "@/services/statement-reconcile.service";
 import { creditsForLines, loadStatementCredits } from "@/services/statement-credit.service";
 import type { CreditNoteReconciliation } from "@/lib/credit-notes";
@@ -37,25 +37,6 @@ export const runtime = "nodejs";
 export const maxDuration = 60;
 
 const MAX_BYTES = 4 * 1024 * 1024;
-
-async function loadSuppliers(): Promise<SupplierRecord[]> {
-  const rows = await db.select({
-    id: suppliers.id, slug: suppliers.slug, nameAr: suppliers.nameAr, nameEn: suppliers.nameEn,
-    driveFolderName: suppliers.driveFolderName, vatNumber: suppliers.vatNumber,
-    issuesInvoices: suppliers.issuesInvoices, contractOnFile: suppliers.contractOnFile,
-  }).from(suppliers).where(eq(suppliers.isActive, true));
-
-  const ids = rows.map((r) => r.id);
-  const aliasRows = ids.length
-    ? await db.select({ supplierId: supplierAliases.supplierId, normalized: supplierAliases.normalized })
-        .from(supplierAliases).where(inArray(supplierAliases.supplierId, ids))
-    : [];
-
-  return rows.map((r) => ({
-    ...r,
-    aliases: aliasRows.filter((a) => a.supplierId === r.id).map((a) => ({ normalized: a.normalized })),
-  }));
-}
 
 async function supplierPhone(supplierId: string): Promise<string | null> {
   const [row] = await db.select({ phone: suppliers.phoneE164 }).from(suppliers).where(eq(suppliers.id, supplierId));
@@ -157,14 +138,8 @@ async function handle(request: Request) {
     supplierId = given || null;
   }
 
-  const supplierList = await loadSuppliers();
-
-  const extraction = await extractDocument({
-    data, mimeType,
-    companyVat: companyConfig.vatNumber,
-    companyName: companyConfig.nameAr,
-    supplierNames: supplierList.map((s) => `${s.nameAr} (${s.slug})`),
-  });
+  const supplierList = await loadSupplierRecords();
+  const extraction = await readDocument({ data, mimeType, suppliers: supplierList });
 
   if (!extraction.ok) return NextResponse.json({ error: extraction.reason }, { status: 502 });
   const x = extraction.value;

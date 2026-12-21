@@ -10,7 +10,7 @@ import { createHash } from "node:crypto";
 import { and, eq, ne, or } from "drizzle-orm";
 import { db } from "@/db";
 import { documents } from "@/db/schema";
-import { extractDocument } from "@/lib/extraction";
+import { readDocument } from "./read-document.service";
 import { runPipeline } from "@/lib/extraction/pipeline";
 import { fillFromFileName } from "@/lib/extraction/filename-facts";
 import { isReaderOutage, type ExtractionOutcome } from "@/lib/extraction/provider";
@@ -74,13 +74,7 @@ export async function analyzeForReview(buffer: Buffer, mimeType: string, fileNam
   const recent = await loadCachedReading(sha256, (await isWaitingCapture(sha256)) ? CAPTURE_READING_MAX_AGE_MS : 60 * 60 * 1000);
 
   const extraction: ExtractionOutcome = recent
-    ?? await extractDocument({
-        data: buffer,
-        mimeType,
-        companyVat: companyConfig.vatNumber,
-        companyName: companyConfig.nameAr,
-        supplierNames: supplierList.map((s) => `${s.nameAr} (${s.slug})`),
-      });
+    ?? await readDocument({ data: buffer, mimeType, suppliers: supplierList });
 
   if (!extraction.ok) {
     /*

@@ -11,6 +11,8 @@ import {
   RotateCw, TriangleAlert, Upload, X,
 } from "lucide-react";
 import { Paper } from "./paper";
+import { ReviewLines, reviewLinesTitle } from "./review-lines";
+import { lineDoubt, reviewLinesOf, type ReviewLine } from "@/lib/extraction/review-lines";
 import { formatRiyals, formatRiyalsDisplay } from "@/lib/money";
 import { NETWORK_ERROR, postJson, readResponse, request } from "@/lib/http-client";
 import { SimilarSuppliers, readSimilar, type SimilarSupplier } from "./similar-suppliers";
@@ -21,6 +23,7 @@ import { buttonClass, fieldClass } from "./ui-tokens";
 import { createLimiter } from "@/lib/async-pool";
 import { MAX_STAGED_BYTES, stagingPathname } from "@/lib/blob-staging-policy";
 import { CAPTURE_MAX_BYTES } from "@/lib/capture-limits";
+import { fitScale } from "@/lib/scan/geometry";
 import { deleteDraft, loadDrafts, saveDraft } from "@/lib/review-drafts";
 import { Sheet, toast } from "./ui-client";
 import { imagesToPdf, type JpegPage } from "@/lib/images-to-pdf";
@@ -45,6 +48,8 @@ interface AnalysisResponse {
   model?: string;
   provider?: string;
   extraction?: Record<string, unknown>;
+  /** بنودٌ صحّحها صاحبُ العمل في البطاقة — تحلّ محلّ المقروء (`review-lines.tsx`) */
+  handLines?: ReviewLine[];
   /** أدلّةُ القراءة للعرض (رمزُ الفاتورة ومصادرُ الحقول) — والخادمُ يقرؤها من حفظه لا من هنا */
   evidence?: unknown;
   /** ما تحرّك سعرُه عن آخر توريدٍ من المورّد المطابَق — يحسبه الخادم، ويُقرأ بفحص. */
@@ -207,6 +212,9 @@ function editedFrom(data: AnalysisResponse): Record<string, string> {
   };
 }
 
+/** بنودُ البطاقة الآن: ما صُحّح بيدٍ، وإلّا ما قُرئ */
+const linesOf = (data: AnalysisResponse): ReviewLine[] => data.handLines ?? reviewLinesOf(data.extraction);
+
 /** سندُ سداد (إيصال) لا فاتورة — لا يُسأل «من أين سُدّدت» */
 const PAYMENT_DOC_KINDS = new Set(["RECEIPT", "CASH_RECEIPT"]);
 const PAID_BY_OWNER_CHOICES = [
@@ -262,7 +270,7 @@ async function prepareForUpload(file: File): Promise<File> {
   if (!heif && file.size <= IMAGE_SHRINK_BYTES) return file;
   try {
     const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
-    const scale = Math.min(1, IMAGE_MAX_SIDE / Math.max(bitmap.width, bitmap.height));
+    const scale = fitScale(bitmap.width, bitmap.height, IMAGE_MAX_SIDE);
     const canvas = document.createElement("canvas");
     canvas.width = Math.round(bitmap.width * scale);
     canvas.height = Math.round(bitmap.height * scale);
@@ -868,7 +876,7 @@ export function Uploader({
         if (it.blobUrl) continue;
         live.add(it.id);
         const pick = chosen[it.id];
-        const sig = JSON.stringify([it.edited, it.data.result, pick?.id ?? null]);
+        const sig = JSON.stringify([it.edited, it.data.result, it.data.handLines ?? null, pick?.id ?? null]);
         if (savedSig.current.get(it.id) === sig) continue;
         savedSig.current.set(it.id, sig);
         const payload: DraftPayload = { fileName: it.fileName, mimeType: it.mimeType, fileBase64: it.fileBase64, data: it.data, edited: it.edited, chosen: pick, captureId: it.captureId };
@@ -904,6 +912,10 @@ export function Uploader({
     /* اسمُ الملفّ ومصدرُ السداد والإقرارُ لا تغيّر الحكم */
     if (key !== "fileName" && key !== "paidByOwner" && key !== "ackBlockers") rejudge(id);
   }, [rejudge]);
+
+  const editLines = useCallback((id: string, lines: ReviewLine[]) => {
+    setItems((prev) => prev.map((it) => (it.id === id && it.state === "done" ? { ...it, data: { ...it.data, handLines: lines } } : it)));
+  }, []);
 
   const remove = useCallback((id: string) => {
     const it = itemsRef.current.find((x) => x.id === id);
@@ -963,7 +975,7 @@ export function Uploader({
           inputVatEligible: r.inputVatEligible,
           isFixedAsset: r.isFixedAsset,
           findings: r.findings,
-          lines: (it.data.extraction as { lines?: unknown[] } | undefined)?.lines ?? [],
+          lines: linesOf(it.data),
           captureId: it.captureId,
           paidByOwner: it.edited.paidByOwner || undefined,
           /* المانعُ الذي أقرّ به صاحبُ العمل — والخادمُ لا يتجاوز به إلّا ما يُتجاوز */
@@ -1311,7 +1323,7 @@ export function Uploader({
             firstBlocker: res.findings.find((f) => f.severity === "BLOCKER")?.message ?? null,
             supplierKnown: Boolean(chosenRef.current[item.id] ?? res.supplier),
             lowConfidenceFields: res.lowConfidenceFields,
-            editedByHand: JSON.stringify(pickEdited(item.edited)) !== JSON.stringify(pickEdited(editedFrom(item.data))),
+            editedByHand: Boolean(item.data.handLines) || JSON.stringify(pickEdited(item.edited)) !== JSON.stringify(pickEdited(editedFrom(item.data))),
             evidence,
             reviewing: Boolean(item.reviewing),
           });
@@ -1442,6 +1454,7 @@ export function Uploader({
           rejudge(item.id);
         }}
         onEdit={(k, v) => editField(item.id, k, v)}
+        onLines={(lines) => editLines(item.id, lines)}
         onArchive={() => archive(item.id)}
         onRemove={() => {
           remove(item.id);
@@ -1723,6 +1736,7 @@ function ReviewCard({
   onChoose,
   onCreated,
   onEdit,
+  onLines,
   onArchive,
   onRemove,
 }: {
@@ -1734,6 +1748,7 @@ function ReviewCard({
   onChoose: (s: SupplierOption) => void;
   onCreated: (s: SupplierOption) => void;
   onEdit: (key: string, value: string) => void;
+  onLines: (lines: ReviewLine[]) => void;
   onArchive: () => void;
   onRemove: () => void;
 }) {
@@ -1741,7 +1756,11 @@ function ReviewCard({
   const low = new Set(r.lowConfidenceFields);
   const blocking = r.findings.filter((f) => f.severity === "BLOCKER");
   const needsSupplier = !chosen && !r.supplier;
-  const decisions = low.size + blocking.length + (needsSupplier ? 1 : 0);
+  const isInvoice = r.documentKind === "TAX_INVOICE" || r.documentKind === "SIMPLIFIED_INVOICE";
+  const lines = linesOf(item.data);
+  /* إجماليٌّ صحيح وتحته صنفٌ خطأ ليس «قُرئ كل شيء بثقة» */
+  const weakLines = isInvoice && lines.some((l) => lineDoubt(l) !== null);
+  const decisions = low.size + blocking.length + (needsSupplier ? 1 : 0) + (weakLines ? 1 : 0);
   const otherWeak = [...low].filter((k) => LOW_OTHER[k]).map((k) => LOW_OTHER[k]);
   /*
     ضعفُ الحقول يُرى في الحقول نفسها — فلا يُكرَّر بنصّه في القائمة. أمّا ما **يمنع**
@@ -1755,7 +1774,9 @@ function ReviewCard({
   /* على الجوّال الورقةُ فوق الحقول ومفتوحةٌ للصورة: المقارنةُ تبدأ من الورقة، لا من زرٍّ في آخر البطاقة */
   const [showPaper, setShowPaper] = useState(item.mimeType.startsWith("image/"));
   const fid = (k: string) => `${item.id}-${k}`;
-  const archivable = (r.canArchive || acked) && !item.archiving && !item.reviewing;
+  /* بندٌ كُتب تصحيحُه ولم يُحفظ يضيع لو أُرشفت البطاقةُ الآن */
+  const [lineOpen, setLineOpen] = useState(false);
+  const archivable = (r.canArchive || acked) && !item.archiving && !item.reviewing && !lineOpen;
   /* ما يمنع بعينه في الذيل الملتصق — كان يقول «مذكور في ملاحظات الفحص» وهي تحت شاشتين */
   const firstBlocker = blocking[0]?.message ?? null;
   /* الحقولُ الضعيفة أزرارٌ تنقل التركيزَ إليها: «راجع» بلا طريقٍ إلى ما يُراجَع تمريرٌ وبحث */
@@ -1764,6 +1785,7 @@ function ReviewCard({
     ...(low.has(LOW.number) && !isStatement ? [{ label: "رقم الفاتورة", id: fid("number") }] : []),
     ...(low.has(LOW.date) ? [{ label: "التاريخ", id: fid("date") }] : []),
     ...(low.has(LOW.amounts) && canSeeAmounts ? [{ label: "المبالغ", id: fid("total") }] : []),
+    ...(weakLines ? [{ label: "الأصناف", id: fid("lines") }] : []),
   ];
   const focusField = (id: string) => {
     const el = document.getElementById(id) ?? document.querySelector<HTMLElement>(`[id^="${id}"]`);
@@ -1949,6 +1971,21 @@ function ReviewCard({
             </Group>
           )}
 
+          {/* ── الأصناف: ما يدخل الجردَ ومقارنةَ الأسعار، يُقارَن بالورقة قبل أن يدخل ── */}
+          {isInvoice && (
+            <Group title={reviewLinesTitle(lines)}>
+              <ReviewLines
+                id={fid("lines")}
+                lines={lines}
+                head={{ subtotalMinor: r.subtotalMinor, totalMinor: r.totalMinor, discountMinor: r.preVatDiscount?.discountMinor }}
+                showAmounts={canSeeAmounts}
+                disabled={Boolean(item.archiving)}
+                onChange={onLines}
+                onEditing={setLineOpen}
+              />
+            </Group>
+          )}
+
           {/*
             ── هل سُدّدت من مالك؟ ──
             التحويلاتُ لحسابك مصروف، فما سدّدتَه منها نقداً لهذه الفاتورة يُخصم منها كي لا يُحسب
@@ -2081,12 +2118,14 @@ function ReviewCard({
               <span>الفاتورة لنا رغم اختلاف رقم المشتري، فاعتمدها. <span className="text-ink-soft">تُسجَّل ولا تُخصم ضريبتها في الإقرار، ويُحفظ إقرارك في سجل التدقيق.</span></span>
             </label>
           )}
-          <p className={`text-xs text-muted ${!item.reviewing && !item.reviewError && (r.canArchive || acked) ? "hidden sm:block" : ""}`}>
+          <p className={`text-xs text-muted ${!item.reviewing && !item.reviewError && !lineOpen && (r.canArchive || acked) ? "hidden sm:block" : ""}`}>
             {item.reviewing
               ? "يعيد الفحص بتصحيحاتك…"
               : item.reviewError
                 ? `تعذّرت إعادة الفحص: ${item.reviewError}`
-                : r.canArchive || acked
+                : (r.canArchive || acked) && lineOpen
+                  ? "احفظ البند المفتوح في «الأصناف» أو ألغِ تعديله، ثم أكّد."
+                  : r.canArchive || acked
                   ? "لا يُحفظ شيء قبل تأكيدك، ثم يُرفع الملف الأصلي إلى مجلده ويُسجَّل."
                   : r.canArchiveWithAck
                     ? "يمنعها اختلاف رقم المشتري. صحّحه إن كانت القراءة خاطئة، أو أقرّ بأن الفاتورة لك."

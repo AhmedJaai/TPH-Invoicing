@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { extractionSchema } from "./schema";
 import { GEMINI_SCHEMA } from "./provider-gemini";
-import { NARROW_ALIASES, schemaFor } from "./schemas-by-kind";
+import { NARROW_ALIASES, SCAFFOLD_FIELDS, schemaFor } from "./schemas-by-kind";
 import { DOCUMENT_KINDS } from "./schema";
 
 /**
@@ -45,7 +45,7 @@ describe("تكافؤ المزوّدين في العقد", () => {
       يترجمه `widen` إليه. وما ليس هذا ولا ذاك يُسأل عنه النموذج ثمّ
       يُرمى — وهو يُشتّت انتباهه ويُوهم قارئ الشيفرة أنّه مستعمَل.
     */
-    const allowed = new Set<string>([...zodKeys, ...NARROW_ALIASES]);
+    const allowed = new Set<string>([...zodKeys, ...NARROW_ALIASES, ...SCAFFOLD_FIELDS]);
     for (const kind of DOCUMENT_KINDS) {
       const stray = Object.keys(schemaFor(kind).shape).filter((k) => !allowed.has(k));
       expect(stray, `${kind}: يُسأل عنها ثمّ تُطرَح — ${stray.join("، ")}`).toEqual([]);

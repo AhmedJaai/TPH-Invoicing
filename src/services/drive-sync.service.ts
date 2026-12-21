@@ -37,7 +37,7 @@ import { parseFileName } from "@/lib/naming";
 import { KNOWN_SLUGS } from "@/lib/suppliers-seed";
 import { planImport } from "@/lib/archive-import";
 import { matchSupplier, type SupplierRecord } from "@/lib/supplier-match";
-import { extractDocument } from "@/lib/extraction";
+import { readDocument } from "./read-document.service";
 import { isReaderOutage, type ExtractionOutcome } from "@/lib/extraction/provider";
 import { loadCachedReading, saveCachedReading } from "@/services/reading-cache.service";
 import { reviewConfirmed } from "@/lib/confirm";
@@ -668,12 +668,7 @@ async function sync(user: DriveSyncActor, body: Body) {
         الطلبُ إن قُتل بعد الاستخراج وقبل الكتابة دُفع ثمنُ القراءة وأُعيدت في المزامنة التالية.
       */
       const saved = await loadCachedReading(sha256, READING_FRESH_MS);
-      const extraction: ExtractionOutcome = saved ?? await extractDocument({
-        data, mimeType,
-        companyVat: companyConfig.vatNumber,
-        companyName: companyConfig.nameAr,
-        supplierNames: supplierList.map((s) => `${s.nameAr} (${s.slug})`),
-      });
+      const extraction: ExtractionOutcome = saved ?? await readDocument({ data, mimeType, suppliers: supplierList });
 
       if (!extraction.ok && isReaderOutage(extraction)) {
         /*

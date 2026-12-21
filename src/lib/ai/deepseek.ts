@@ -70,6 +70,8 @@ export interface DeepseekFailure {
    * الاثنان يخرجان بالوصف نفسه، فلا يستطيع المستدعي أن يفرّق.
    */
   truncated?: boolean;
+  /** ما وصل قبل الانقطاع — مبتورٌ لا يُقرأ كما هو؛ يؤخَذ منه ما اكتمل وحده */
+  partialText?: string;
   reason: string;
   model: string;
   task: AiTask;
@@ -393,7 +395,7 @@ export async function callDeepseek(call: DeepseekCall): Promise<DeepseekResult> 
       return {
         ok: false, kind: "INVALID_RESPONSE",
         reason: "انقطع المخرَج عند سقف الرموز قبل أن يكتمل",
-        truncated: true,
+        truncated: true, partialText: text,
         model, task: call.task, durationMs: Date.now() - started, attempts: attempt,
       };
     }

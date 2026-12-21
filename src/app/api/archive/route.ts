@@ -107,7 +107,7 @@ const ArchiveBody = z.object({
   /** تُقرأ للاطّلاع ولا يُعمل بها — الخادم يعيد حساب المانع بنفسه */
   findings: z.array(z.object({ code: Text(80), severity: Text(20), message: Text(500) })).max(100).nullish()
     .transform((v) => v ?? undefined),
-  lines: z.array(z.object({ description: Cell, quantity: Cell, unitPrice: Cell, lineTotal: Cell })).max(500).nullish()
+  lines: z.array(z.object({ description: Cell, quantity: Cell, unitPrice: Cell, lineTotal: Cell, lineDiscount: Cell, byHand: z.boolean().optional() })).max(500).nullish()
     .transform((v) => v ?? undefined),
   /** صورةٌ من الفريق تُعتمد بهذه الأرشفة — تصير مستنداً في المعاملة نفسها */
   captureId: Opt(64),

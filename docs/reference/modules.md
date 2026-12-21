@@ -48,6 +48,12 @@
 | `src/lib/ai/document-input.ts` | كيف يبلغ المستندُ النموذج: نصّاً يُقرأ حسابياً، أو صورةً تُنتزَع، أو **لا يُقرأ فيُعلَن** |
 | `src/lib/ai/pdf-images.ts` | ينتزع JPEG المضمَّن — الماسح وضعه في الملفّ كما هو، فلا يُرسَم ولا تُضاف حزمة |
 | `src/lib/extraction/provider-deepseek.ts` | قراءة المستند على مرحلتين، والمخطّط في الموجِّه لأنّ المزوّد لا يفرضه |
+| `src/services/read-document.service.ts` | `readDocument()` — **بابُ القراءة الواحد** لكلّ مسار، ومعه ذاكرةُ المورّد من الدفتر |
+| `src/lib/extraction/line-solver.ts` · `solve-reading.ts` | حسمُ البنود من خاناتها كما طُبعت: ما يستقيم به السطرُ والمجموع — والمتعذّرُ يُعلَن |
+| `src/lib/extraction/supplier-memory.ts` · `known-names.ts` | أصنافُ المورّد وهيئةُ أرقام فواتيره، والاسمُ المعروف حين تكون كلماتُه هي هي |
+| `src/lib/extraction/review-lines.ts` · `components/review-lines.tsx` | أصنافُ الفاتورة في بطاقة المراجعة: ما يُسأل عنه منها، وتصحيحُها بيد |
+| `src/lib/extraction/document-parts.ts` | ما يوضع أمام النموذج: الصفحة · المقاطع · نصُّ قارئ الحروف · الذاكرة |
+| `src/lib/ai/pdf-layout.ts` · `closeups.ts` · `ocr.ts` | نصُّ الـPDF بأعمدته · مقاطعُ الصورة مكبَّرة · قارئُ الحروف عند DeepSeek |
 | `src/lib/extraction/validate-extraction.ts` | أقرأ النموذجُ صحيحاً؟ — سؤالٌ غير «أهذه الفاتورة سليمة؟»، وجوابُه يُعيد السؤال موجَّهاً |
 | `src/lib/extraction/schemas-by-kind.ts` | مخطّط لكل نوع مستند — لا ثلاثون حقلاً لفاتورةٍ فيها ستّة |
 | `src/lib/extraction/statement-extras.ts` | أسطر الكشف ورصيداه من مخرَج النموذج الخام — والرصيد المجهول `null` لا صفر |

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { applyHomography, homography, insetQuad, isConvexQuad, orderQuad, outputSize, warpQuad, type Point, type Quad, type Raster } from "./geometry";
+import { applyHomography, fitScale, homography, insetQuad, isConvexQuad, orderQuad, outputSize, warpQuad, type Point, type Quad, type Raster } from "./geometry";
 import { detectDocument, otsuThreshold } from "./detect";
 import { enhanceScan } from "./enhance";
 import { assessQuality } from "./quality";
@@ -81,6 +81,17 @@ describe("الهندسة", () => {
     const s = outputSize(PAPER, 200);
     expect(Math.max(s.width, s.height)).toBe(200);
     expect(s.height).toBeGreaterThan(s.width);
+  });
+
+  it("والإيصالُ الطويل يُحفَظ له عرضٌ يُقرأ — كان يُؤرشَف بعرض ٤٥٩ نقطة", () => {
+    /* صورةُ جوالٍ وصفحةُ A4 كما كانتا: الحدُّ للطول */
+    expect(Math.round(4032 * fitScale(3024, 4032, 2400))).toBe(2400);
+    expect(Math.round(3394 * fitScale(2400, 3394, 2000))).toBe(2000);
+    /* إيصالٌ ٩١٨×٤٠٠٠ كان يصير ٤٥٩×٢٠٠٠ */
+    expect(fitScale(918, 4000, 2000)).toBe(1);
+    /* وما طال جدّاً يقف عند ضعف الحدّ، ولا يُكبَّر صغير */
+    expect(Math.round(9000 * fitScale(900, 9000, 2000))).toBe(4000);
+    expect(fitScale(300, 500, 2000)).toBe(1);
   });
 
   it("يرفض الرباعيّ المتقاطع", () => {

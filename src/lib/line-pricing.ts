@@ -368,6 +368,10 @@ export interface ReadLine {
   quantity?: string;
   unitPrice?: string;
   lineTotal?: string;
+  /** خصمُ السطر المطبوع بالمبلغ (`line-solver.ts`) — به يستقيم الضربُ فلا تُظنّ الكمّيّةُ خطأ */
+  lineDiscount?: string;
+  /** صحّحه إنسانٌ في المراجعة: كمّيّتُه ومجموعُه كما كتبهما، ولا يُبدَّلان بالسعر المعتاد */
+  byHand?: boolean;
 }
 
 /**
@@ -398,7 +402,10 @@ export function resolveReadLines(
         return b === "CONSISTENT" || b === "TOTAL_INCLUDES_VAT";
       }) ?? null;
     /* الكرتونُ مكانَ الحبّة: الكمّيّةُ من المجموع ÷ سعر الحبّة، والسببُ يُحفظ */
-    const pack = qtyText === null ? null : packQuantity(quantity, candidates, lineTotalMinor, usualOf(description), printedDiscountMinor === 0, usualOf.seen?.(description) ?? []);
+    const printedOff = parseRiyals(l.lineDiscount ?? "") ?? 0;
+    const settledByDiscount = printedOff > 0 && unitPriceMinor !== null && lineTotalMinor !== null
+      && Math.abs(unitPriceMinor * quantity - printedOff - lineTotalMinor) <= Math.max(2, quantity / 2 + 1);
+    const pack = qtyText === null || settledByDiscount || l.byHand ? null : packQuantity(quantity, candidates, lineTotalMinor, usualOf(description), printedDiscountMinor === 0, usualOf.seen?.(description) ?? []);
     if (pack) {
       quantity = pack.quantity;
       qtyText = String(pack.quantity);

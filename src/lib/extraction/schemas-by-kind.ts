@@ -13,15 +13,22 @@
  */
 import { normalizeDocumentDate } from "@/lib/document-date";
 import { z } from "zod";
-import { DOCUMENT_KINDS, confidenceScore, invoiceLineSchema, statementLineSchema, moneyString } from "./schema";
+import {
+  DOCUMENT_KINDS, askedLineSchema, confidenceScore, extractionSchema, moneyString, statementLineSchema,
+  type ExtractionResult,
+} from "./schema";
+import { linesFromCells, solveReading, tidyMoney, tidyStatement } from "./solve-reading";
 
 export type DocumentKind = (typeof DOCUMENT_KINDS)[number];
 
-/** المرحلة الأولى: ما هذا المستند؟ */
+/** المرحلة الأولى: ما هذا المستند، وممّن؟ — والبائعُ يُسأل عنه ليُستحضَر ما نعرفه عنه (`supplier-memory.ts`) */
 export const classifierSchema = z.object({
   documentKind: z.enum(DOCUMENT_KINDS).describe("نوع المستند"),
   confidence: confidenceScore.describe("ثقتك في التصنيف بين 0 و 1"),
   reason: z.string().describe("لماذا صنّفته هكذا، بجملة قصيرة"),
+  supplierNameAr: z.string().describe("اسم البائع بالعربية كما ورد، أو فارغ").default(""),
+  supplierNameEn: z.string().describe("اسم البائع بالإنجليزية كما ورد، أو فارغ").default(""),
+  sellerVatNumber: z.string().describe("الرقم الضريبي للبائع، ١٥ رقماً، أو فارغ").default(""),
 });
 
 const partiesShape = {
@@ -44,6 +51,10 @@ const confidenceShape = {
   notes: z.string().describe("ملاحظة قصيرة عن أي غموض أو تلف، أو فارغ"),
 };
 
+const askedLines = z.array(askedLineSchema).describe(
+  "بنود الفاتورة، صفّاً صفّاً، كلُّ خانةٍ من عمودها. لا تُدخل صفوف المجاميع ولا الخصم العام، ولا بنداً ملغىً أو مشطوباً. فارغة إن لم تُقرأ",
+);
+
 /** الفاتورة الضريبية والمبسّطة — ولا يُسأل عن أرصدة كشفٍ ولا سطوره. */
 export const invoiceExtractionSchema = z.object({
   ...partiesShape,
@@ -56,7 +67,8 @@ export const invoiceExtractionSchema = z.object({
   discountAmount: moneyString.describe("الخصم على مستوى الفاتورة كما هو مطبوع، أو فارغ إذا لا يوجد"),
   chargesAmount: moneyString.describe("رسوم بعد الضريبة غير داخلة في الصافي (توصيل أو شحن أو خدمة) كما هي مطبوعة، أو فارغ إذا لا يوجد. ولا تُنقل إلى البنود"),
   totalAmount: moneyString.describe("المبلغ النهائي المستحق أو المدفوع بعد الخصم، كما هو مطبوع"),
-  lines: z.array(invoiceLineSchema).describe("بنود الفاتورة، أو فارغة إن لم تُقرأ"),
+  tableColumns: z.string().describe("عناوين أعمدة جدول البنود كما طُبعت بترتيبها، مفصولةً بـ« | »، أو فارغ إن لا جدول"),
+  lines: askedLines,
   ...confidenceShape,
 });
 
@@ -121,6 +133,14 @@ export function schemaFor(kind: DocumentKind) {
   }
 }
 
+/** حين يتعذّر التصنيف: المخطّطُ الجامع، وبنودُه بخاناتها كما في الفاتورة. */
+export const unclassifiedExtractionSchema = extractionSchema.extend({ lines: askedLines });
+
+/** أيُقرأ هذا النوع ببنودٍ؟ — له تُكبَّر الصورة ويُستحضَر المورّد. وما لم يُصنَّف قد يكون فاتورة. */
+export function hasInvoiceLines(kind: DocumentKind | null): boolean {
+  return kind === null || schemaFor(kind) === invoiceExtractionSchema;
+}
+
 /** عدد الحقول المطلوبة لكل نوع — يُبيّن كم اختصر التخصيص. */
 export function fieldCount(kind: DocumentKind): number {
   return Object.keys(schemaFor(kind).shape).length;
@@ -167,6 +187,12 @@ export function absentFieldsFor(kind: DocumentKind): string[] {
  */
 export const NARROW_ALIASES = ["statementDate", "transferDate", "referenceNumber"] as const;
 
+/**
+ * يُسأل عنه لأثره في القراءة لا لجوابه: عناوينُ الأعمدة تُكتب **قبل** البنود، فيعرف
+ * النموذجُ أين كلُّ خانةٍ قبل أن ينقلها. ولا مكان لها في النتيجة.
+ */
+export const SCAFFOLD_FIELDS = ["tableColumns"] as const;
+
 export function widen(
   kind: DocumentKind,
   narrow: Record<string, unknown>,
@@ -198,16 +224,14 @@ export function widen(
       يُرمى ولا تُقيَّد الفاتورة. وما لا يُفهَم يبقى فارغاً: مجهولٌ لا مخمَّن.
     */
     invoiceDate: normalizeDocumentDate(str("invoiceDate") || str("transferDate") || str("statementDate")) ?? "",
-    subtotalAmount: str("subtotalAmount"),
-    vatAmount: str("vatAmount"),
-    discountAmount: str("discountAmount"),
-    chargesAmount: str("chargesAmount"),
-    totalAmount: str("totalAmount"),
+    subtotalAmount: tidyMoney(str("subtotalAmount")),
+    vatAmount: tidyMoney(str("vatAmount")),
+    discountAmount: tidyMoney(str("discountAmount")),
+    chargesAmount: tidyMoney(str("chargesAmount")),
+    totalAmount: tidyMoney(str("totalAmount")),
     beneficiaryName: str("beneficiaryName"),
-    lines: arr("lines"),
-    openingBalance: str("openingBalance"),
-    closingBalance: str("closingBalance"),
-    statementLines: arr("statementLines"),
+    lines: linesFromCells(arr("lines")),
+    ...tidyStatement(str("openingBalance"), str("closingBalance"), arr("statementLines")),
     confidence: {
       /* ثقة التصنيف من المرحلة الأولى — لا يخمّنها مخطّطُ النوع */
       documentKind: classifierConfidence,
@@ -224,4 +248,15 @@ export function widen(
             .filter(Boolean)
             .join(" · "),
   };
+}
+
+/**
+ * جوابُ النموذج إلى نتيجةٍ كاملة محسومة البنود — بابٌ واحد لكلّ مزوّدٍ يسأل بمخطّط النوع.
+ * يرمي إن خالف الشكلَ الجامع (كما كان `extractionSchema.parse`).
+ */
+export function readingFrom(kind: DocumentKind | null, narrow: Record<string, unknown>, classifierConfidence: number): ExtractionResult {
+  const wide = kind
+    ? widen(kind, narrow, classifierConfidence)
+    : { ...narrow, lines: linesFromCells(Array.isArray(narrow.lines) ? narrow.lines : []) };
+  return solveReading(extractionSchema.parse(wide));
 }

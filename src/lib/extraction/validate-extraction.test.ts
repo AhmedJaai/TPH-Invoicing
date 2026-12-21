@@ -54,6 +54,12 @@ describe("التحقّق من القراءة", () => {
     expect(findConflicts(invoice({ totalAmount: "1149.00" }))).toEqual([]);
   });
 
+  it("سطورٌ زائدة بلغ مجموعُها الإجماليَّ مصادفةً تُكشف — وما لم يُحسَم من خاناته يحتمل الشمول", () => {
+    const line = (check?: "BALANCED") => ({ description: "لاتيه", quantity: "1", unitPrice: "575.00", lineTotal: "575.00", ...(check ? { check } : {}) });
+    expect(findConflicts(invoice({ lines: [line("BALANCED"), line("BALANCED")] })).map((x) => x.code)).toContain("LINES_NOT_SUBTOTAL");
+    expect(findConflicts(invoice({ lines: [line(), line()] }))).toEqual([]);
+  });
+
   it("يكشف نسبة ضريبةٍ تخالف ١٥٪", () => {
     const c = findConflicts(
       invoice({ subtotalAmount: "1000.00", vatAmount: "50.00", totalAmount: "1050.00" }),
@@ -228,5 +234,51 @@ describe("اشتقاق الصافي", () => {
   it("ولا يُشتقّ صافٍ سالب — ضريبةٌ تفوق الإجمالي قراءةٌ خاطئة لا حساب", () => {
     const r = deriveAmounts(invoice({ subtotalAmount: "", vatAmount: "2000.00", totalAmount: "1150.00" }));
     expect(r.subtotalAmount).toBe("");
+  });
+});
+
+describe("هيئةُ رقم الفاتورة عند المورّد", () => {
+  const memory = { invoiceNumbers: ["85803", "85411", "84990", "84120"], items: [], known: [] };
+  const codes = (number: string, documentText: string | null = null, m: typeof memory | null = memory) =>
+    findConflicts(invoice({ invoiceNumber: number }), { memory: m, documentText }).filter((c) => c.fields.includes("invoiceNumber"));
+
+  it("مود القهوة: «N40933» رقمُ الماكينة لا رقمُ الطلب — ويُعرَض ما في النصّ على الهيئة", () => {
+    const [c] = codes("N40933", "الرقم التسلسلي N40933 طلب :86012 المجموع 1540.00");
+    expect(c.code).toBe("NUMBER_SHAPE");
+    expect(c.message).toContain("86012");
+    expect(c.message).not.toContain("1540");
+  });
+
+  it("خانةٌ سقطت: «8909» عند من أرقامُه خمس", () => expect(codes("8909")).toHaveLength(1));
+  it("والموافقُ لا يُسأل عنه", () => expect(codes("86012")).toEqual([]));
+  it("والعدّادُ إذا جاوز آخرَ خانته ليس خطأ", () =>
+    expect(codes("10012", null, { invoiceNumbers: ["9987", "9971", "9950"], items: [], known: [] })).toEqual([]));
+  it("ومن لا نعرف له ثلاثة أرقامٍ لا يُحكم على هيئته", () =>
+    expect(codes("N40933", null, { invoiceNumbers: ["85803"], items: [], known: [] })).toEqual([]));
+
+  it("رقمٌ من ذاكرتنا لا أثرَ له في الورقة: قد يكون نُسخ منها", () => {
+    expect(codes("85803", "طلب :86012").map((c) => c.code)).toEqual(["NUMBER_COPIED"]);
+    expect(codes("85803", "طلب :85803")).toEqual([]);
+    /* بلا نصٍّ لا يُتّهم */
+    expect(codes("85803")).toEqual([]);
+  });
+});
+
+describe("بندٌ محسومٌ من خاناته", () => {
+  const cells = { quantity: "4", packSize: "", unitPrice: "70.00", unitPriceWithVat: "", lineDiscount: "", lineNet: "200.00", lineVat: "", lineGross: "" };
+  const l = { description: "بنّ", quantity: "4", unitPrice: "70.00", lineTotal: "200.00", cells };
+
+  it("ما لم يستقم يُعاد عنه السؤالُ بخاناته كما نُسخت", () => {
+    const [c] = findConflicts(invoice({ subtotalAmount: "200.00", vatAmount: "30.00", totalAmount: "230.00", lines: [{ ...l, check: "PRINTED" }] }));
+    expect(c.code).toBe("LINE_MATH");
+    expect(c.message).toContain("السعر «70.00»");
+    expect(c.message).toContain("الصافي «200.00»");
+  });
+
+  it("وما استقام بخصم سطره لا يُتّهم ضربُه", () => {
+    expect(findConflicts(invoice({
+      subtotalAmount: "200.00", vatAmount: "30.00", totalAmount: "230.00",
+      lines: [{ ...l, lineDiscount: "80.00", check: "PROVEN" }],
+    }))).toEqual([]);
   });
 });

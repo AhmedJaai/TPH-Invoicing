@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { readingSuspicions, type SuspicionFacts } from "./suspicion";
+import { readingSuspicions, suspicionFactsOfRead, type SuspicionFacts } from "./suspicion";
 
 const long = ["CIV-008456572", "CIV-008486532", "CIV-008758649", "CIV-008352558", "CIV-008232080"];
 const base: SuspicionFacts = {
@@ -33,5 +33,13 @@ describe("readingSuspicions", () => {
   it("بنودٌ لا توافق الفاتورة؛ وما يفسّره الخصمُ يوافقها", () => {
     expect(doubts({ linesTotalMinor: 4957 })).toHaveLength(1);
     expect(doubts({ linesTotalMinor: 29400, discountMinor: 3000 })).toEqual([]);
+  });
+
+  it("سطرٌ لم يستقم حسابُه يُسأل عنه باسمه وإن صحّ المجموع", () => {
+    const line = (check: string, description = "غطا 12 اوز") => ({ lineTotal: "264.00", description, check });
+    const facts = (l: ReturnType<typeof line>) => suspicionFactsOfRead({ subtotalAmount: "264.00", lines: [l] });
+    expect(readingSuspicions({ ...base, ...facts(line("PRINTED")) })[0]).toContain("غطا 12 اوز");
+    expect(readingSuspicions({ ...base, ...facts(line("PROVEN")) })).toEqual([]);
+    expect(readingSuspicions({ ...base, ...facts(line("BALANCED")) })).toEqual([]);
   });
 });

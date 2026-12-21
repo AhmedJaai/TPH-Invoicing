@@ -12,8 +12,9 @@
  *
  * خالصة.
  */
-import { formatRiyals, parseRiyals, TOTAL_ROUNDING_TOLERANCE_MINOR } from "@/lib/money";
+import { checkInvoiceTotals, formatRiyals, parseRiyals, TOTAL_ROUNDING_TOLERANCE_MINOR } from "@/lib/money";
 import type { ExtractionResult } from "./schema";
+import { solveReading } from "./solve-reading";
 
 /** نسبةُ ضريبة القيمة المضافة — ١٥٪ */
 const VAT_PERCENT = 15;
@@ -52,4 +53,31 @@ export function settlePreVatDiscount(x: ExtractionResult): { value: ExtractionRe
     return { value: x, discount: { grossMinor: sub + d, discountMinor: d } };
   }
   return { value: x, discount: null };
+}
+
+/**
+ * «الصافي» قُرئ من سطرٍ آخر — والبنودُ والضريبةُ والإجماليُّ تُجمع على غيره.
+ *
+ * «مود القهوة» 89052: الصافي المقروء ٣٨٨٫١٧ هو الإجماليُّ نفسُه، والضريبةُ ٥٠٫٦٣، وبندان
+ * مجموعُهما ٤٤٣٫٤٤ بخصم ١٠٥٫٩٠. فالإجماليُّ − الضريبة = ٣٣٧٫٥٤، وله ثلاثةُ شهود: الضريبةُ
+ * ١٥٪ منه، والبنودُ بعد الخصم تبلغه، والجمعُ يستقيم به. فيُشتقّ ويُعلَّم «محسوباً» — ولا يُمَسّ
+ * إن غاب شاهد.
+ */
+export function settleMisreadNet(x: ExtractionResult): ExtractionResult {
+  const sub = parseRiyals(x.subtotalAmount ?? "");
+  const vat = parseRiyals(x.vatAmount ?? "");
+  const total = parseRiyals(x.totalAmount ?? "");
+  if (sub === null || vat === null || vat <= 0 || total === null || x.lines.length === 0) return x;
+  const discount = parseRiyals(x.discountAmount ?? "");
+  const charges = parseRiyals(x.chargesAmount ?? "");
+  if (checkInvoiceTotals(sub, vat, total, { discountMinor: discount, chargesMinor: charges }).verdict !== "MISMATCH") return x;
+
+  const net = total - vat;
+  if (net <= 0 || !near(vat, vatOf(net))) return x;
+  /* البنودُ حُسمت على الصافي الخاطئ — فتُحسم على المرشَّح قبل أن تُستشهَد */
+  const candidate = solveReading({ ...x, subtotalAmount: formatRiyals(net) });
+  const lines = candidate.lines.map((l) => parseRiyals(l.lineTotal));
+  if (lines.some((l) => l === null)) return x;
+  const sum = lines.reduce<number>((a, l) => a + l!, 0);
+  return near(sum, net) || (discount && near(sum, net + Math.abs(discount))) ? candidate : x;
 }

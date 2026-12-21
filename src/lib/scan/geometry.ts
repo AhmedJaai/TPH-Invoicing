@@ -65,11 +65,27 @@ export function orderQuad(points: readonly Point[]): Quad {
   ];
 }
 
-/** مقاسُ الورقة بعد التقويم: أطولُ الضلعين المتقابلين، ثمّ يُصغَّر حتّى `maxSide`. */
+/** عرضُ الإيصال المحفوظ نسبةً إلى الحدّ: ١٢٠٠ نقطةٍ من ٢٠٠٠ — تُقرأ بها أسماءُ الأصناف */
+const STRIP_WIDTH = 0.6;
+
+/**
+ * كم تُصغَّر صورةٌ لتُرسَل: أطولُ ضلعيها `maxSide` — **إلّا الإيصالَ الطويل**.
+ *
+ * التصغيرُ بالطول وحده كان يُبقي من إيصالٍ عرضُه خُمسُ طوله ٤٥٩ نقطة، فيُؤرشَف ما لا
+ * يُقرأ منه اسمُ صنف. فيُحفَظ له عرضُه، ولا يجاوز طولُه ضعفَ الحدّ.
+ */
+export function fitScale(width: number, height: number, maxSide: number): number {
+  const long = Math.max(width, height);
+  const byLength = maxSide / long;
+  const byWidth = Math.min((STRIP_WIDTH * maxSide) / Math.min(width, height), (2 * maxSide) / long);
+  return Math.min(1, Math.max(byLength, byWidth));
+}
+
+/** مقاسُ الورقة بعد التقويم: أطولُ الضلعين المتقابلين، ثمّ يُصغَّر (`fitScale`). */
 export function outputSize(q: Quad, maxSide: number): { width: number; height: number } {
   const w = Math.max(dist(q[0], q[1]), dist(q[3], q[2]));
   const h = Math.max(dist(q[0], q[3]), dist(q[1], q[2]));
-  const scale = Math.min(1, maxSide / Math.max(w, h));
+  const scale = fitScale(w, h, maxSide);
   return { width: Math.max(1, Math.round(w * scale)), height: Math.max(1, Math.round(h * scale)) };
 }
 

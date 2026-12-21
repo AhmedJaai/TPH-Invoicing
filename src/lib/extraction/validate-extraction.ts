@@ -24,7 +24,9 @@ import { parseRiyals, checkInvoiceTotals, TOTAL_ROUNDING_TOLERANCE_MINOR, format
 import { parseLineQuantity } from "@/lib/line-pricing";
 import { decimalToMilli } from "@/lib/inventory/units";
 import { normalizeDocumentDate } from "@/lib/document-date";
+import { latinDigits } from "@/lib/digits";
 import type { ExtractionResult } from "./schema";
+import { matchesKnownShape, shapedCandidates, type SupplierMemory } from "./supplier-memory";
 import { VAT_PERCENT, vatMatchesStandardRate, vatOnNet } from "@/lib/vat";
 import { isoDay } from "@/lib/riyadh-time";
 
@@ -37,7 +39,10 @@ export type ConflictCode =
   | "DATE_IMPLAUSIBLE"
   | "VAT_FORMAT"
   | "PARTIES_SWAPPED"
-  | "AMOUNT_UNREADABLE";
+  | "AMOUNT_UNREADABLE"
+  | "NUMBER_SHAPE"
+  | "NUMBER_COPIED"
+  | "LINES_CUT";
 
 export interface ExtractionConflict {
   code: ConflictCode;
@@ -107,6 +112,47 @@ export interface ConflictContext {
   today?: string;
   /** رقمُنا الضريبيّ — به يُكشف تبديلُ البائع والمشتري. */
   companyVat?: string;
+  /** ما نعرفه عن المورّد — به تُفحص هيئةُ رقم الفاتورة */
+  memory?: SupplierMemory | null;
+  /** نصُّ المستند (من الملفّ أو من قارئ الحروف) — `null` إن لم يكن */
+  documentText?: string | null;
+}
+
+/**
+ * رقمُ الفاتورة على هيئة أرقام مورّده، ومن ورقته لا من ذاكرتنا.
+ *
+ * «مود القهوة» تطبع رقمين فيُقرأ الآخر، وخانةٌ باهتةٌ تسقط («8909» من «58909»)، وما قُرئ
+ * فراغاً قد يكون في النصّ على هيئته. يُعاد السؤالُ ومعه ما في النصّ — ولا يُصحَّح.
+ */
+function numberConflict(number: string, ctx: ConflictContext): ExtractionConflict | null {
+  const { memory } = ctx;
+  if (!memory || memory.invoiceNumbers.length === 0) return null;
+  const printed = ctx.documentText ? latinDigits(ctx.documentText) : null;
+  const seen = (n: string) => printed !== null && printed.includes(latinDigits(n).trim());
+  const examples = memory.invoiceNumbers.slice(0, 3).join(" · ");
+  const inText = ctx.documentText ? shapedCandidates(ctx.documentText, memory) : [];
+  const nearby = inText.length > 0 ? ` وفي نصّ المستند على هيئتها: ${inText.join(" · ")}.` : "";
+
+  if (number.trim() === "") {
+    return inText.length === 0 ? null : {
+      code: "NUMBER_SHAPE", fields: ["invoiceNumber"],
+      message: `رقم الفاتورة فارغ، وأرقامُ هذا المورّد على هيئة ${examples}.${nearby} أهو أحدُها مطبوعاً رقماً للفاتورة أو للطلب؟`,
+    };
+  }
+  if (!matchesKnownShape(number, memory)) {
+    return {
+      code: "NUMBER_SHAPE", fields: ["invoiceNumber"],
+      message: `رقم الفاتورة «${number}» يخالف هيئةَ أرقام هذا المورّد (${examples}).${nearby} أعد قراءته خانةً خانة`,
+    };
+  }
+  /* رقمٌ من ذاكرتنا لا أثرَ له في نصّ المستند: قد يكون نُسخ منها */
+  if (memory.invoiceNumbers.includes(number.trim()) && printed !== null && !seen(number)) {
+    return {
+      code: "NUMBER_COPIED", fields: ["invoiceNumber"],
+      message: `رقم الفاتورة «${number}» رقمُ فاتورةٍ سابقة ولم يظهر في نصّ المستند. اقرأ الرقم المطبوع في هذه الورقة`,
+    };
+  }
+  return null;
 }
 
 /**
@@ -118,6 +164,16 @@ export function isCalendarDate(value: string): boolean {
   const [y, m, d] = value.split("-").map(Number);
   const date = new Date(Date.UTC(y, m - 1, d));
   return date.getUTCFullYear() === y && date.getUTCMonth() === m - 1 && date.getUTCDate() === d;
+}
+
+/** سطرٌ لا يستقيم بأيّ خاناته — يُقال للنموذج ما نسخه خانةً خانة. */
+function unsolvedLine(index: number, line: ExtractionResult["lines"][number]): string {
+  const c = line.cells;
+  const printed = c
+    ? [["الكمية", c.quantity], ["السعر", c.unitPrice || c.unitPriceWithVat], ["الخصم", c.lineDiscount], ["الصافي", c.lineNet], ["الشامل", c.lineGross]]
+        .filter(([, v]) => v.trim() !== "").map(([k, v]) => `${k} «${v}»`).join(" · ")
+    : `${line.quantity} × ${line.unitPrice} = ${line.lineTotal}`;
+  return `البند ${index + 1} «${line.description.slice(0, 30)}» لا يستقيم حسابُه: ${printed || "لا أرقام"}. أعد قراءة خاناته من صفّه`;
 }
 
 export function findConflicts(x: ExtractionResult, ctx: ConflictContext = {}): ExtractionConflict[] {
@@ -175,7 +231,7 @@ export function findConflicts(x: ExtractionResult, ctx: ConflictContext = {}): E
         conflicts.push({
           code: "DATE_IMPLAUSIBLE",
           fields: ["invoiceDate"],
-          message: `التاريخ «${x.invoiceDate}» أقدم من سنةٍ ونصف — تحقّق من السنة`,
+          message: `التاريخ «${x.invoiceDate}» أقدم من سنةٍ ونصف — تحقّق من السنة (الاثنان والثلاثة والستة بالأرقام الهندية تتشابه في الطباعة الباهتة)`,
         });
       } else {
         /*
@@ -198,6 +254,9 @@ export function findConflicts(x: ExtractionResult, ctx: ConflictContext = {}): E
 
   /* ── الرقم الضريبيّ للبائع: شكلُه، وألّا يكون رقمَنا ── */
   if (!isStatement && !isPayment) {
+    const byNumber = numberConflict(x.invoiceNumber, ctx);
+    if (byNumber) conflicts.push(byNumber);
+
     const sellerVat = x.sellerVatNumber.replace(/\s+/g, "");
     if (sellerVat !== "" && ctx.companyVat && sellerVat === ctx.companyVat) {
       conflicts.push({
@@ -262,6 +321,13 @@ export function findConflicts(x: ExtractionResult, ctx: ConflictContext = {}): E
   /* ── البنود ── */
   if (x.lines.length > 0) {
     for (const [i, line] of x.lines.entries()) {
+      /* محسومٌ من خاناته (`line-solver.ts`): ما استقام استقام، وما لم يستقم يُعاد بخاناته كما نُسخت */
+      if (line.check) {
+        if (line.check === "PRINTED") {
+          conflicts.push({ code: "LINE_MATH", fields: [`lines[${i}]`], message: unsolvedLine(i, line) });
+        }
+        continue;
+      }
       const qMilli = quantityMilli(line.quantity);
       const unit = money(line.unitPrice);
       const lineTotal = money(line.lineTotal);
@@ -295,10 +361,17 @@ export function findConflicts(x: ExtractionResult, ctx: ConflictContext = {}): E
     }, 0);
 
     if (lineSum !== null && subtotal !== null && subtotal > 0) {
-      /* والبنودُ الشاملةُ الضريبة تجمع إلى الصافي × ١٫١٥ — بأعدادٍ صحيحة */
+      /*
+        والبنودُ الشاملةُ الضريبةَ تجمع إلى الصافي × ١٫١٥ — بأعدادٍ صحيحة. إلّا ما حُسم من خاناته:
+        مجموعُه صافٍ دائماً، فبلوغُه الإجماليَّ مصادفة (ثلاثون سطراً مكان ستّةٍ وعشرين: ٦٣٠ والإجماليُّ ٦٢٨).
+      */
+      const solvedNet = x.lines.every((l) => l.check !== undefined);
       const sumsToNet = Math.abs(lineSum - subtotal) <= LINES_TOLERANCE_MINOR;
-      const sumsToGross = Math.abs(lineSum * 100 - subtotal * (100 + VAT_PERCENT)) <= LINES_TOLERANCE_MINOR * 100;
-      if (!sumsToNet && !sumsToGross) {
+      const sumsToGross = !solvedNet && Math.abs(lineSum * 100 - subtotal * (100 + VAT_PERCENT)) <= LINES_TOLERANCE_MINOR * 100;
+      /* والبنودُ تُطبع قبل خصم الفاتورة: مجموعُها الصافي + الخصم */
+      const off = money(x.discountAmount ?? "");
+      const sumsBeforeDiscount = off !== null && Math.abs(lineSum - subtotal - Math.abs(off)) <= LINES_TOLERANCE_MINOR;
+      if (!sumsToNet && !sumsToGross && !sumsBeforeDiscount) {
         conflicts.push({
           code: "LINES_NOT_SUBTOTAL",
           fields: ["lines", "subtotalAmount"],

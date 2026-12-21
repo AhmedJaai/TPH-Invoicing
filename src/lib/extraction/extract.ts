@@ -16,8 +16,7 @@
  * وبعد التخصيص صار الجواب معلوماً بالبناء، ويُحفَظ في `notes`.
  */
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
-import { extractionSchema } from "./schema";
-import { classifierSchema, schemaFor, widen } from "./schemas-by-kind";
+import { classifierSchema, readingFrom, schemaFor, unclassifiedExtractionSchema } from "./schemas-by-kind";
 import { PINNED_MODELS } from "./versions";
 import {
   buildInstructions,
@@ -147,7 +146,7 @@ async function extractWithClaude(input: ExtractionRequest): Promise<ExtractionOu
       output_config: {
         // القراءة نقلٌ لا استدلال (انظر `thinkingFor` في ai/deepseek.ts) — فالجهد أدناه
         effort: "low",
-        format: zodOutputFormat(kind ? schemaFor(kind) : extractionSchema),
+        format: zodOutputFormat(kind ? schemaFor(kind) : unclassifiedExtractionSchema),
       },
     });
 
@@ -166,7 +165,7 @@ async function extractWithClaude(input: ExtractionRequest): Promise<ExtractionOu
       وما يليه — بلا تغيير. والتخصيص شأنُ الاستخراج وحده.
     */
     const raw = response.parsed_output as Record<string, unknown>;
-    const value = extractionSchema.parse(kind ? widen(kind, raw, kindConfidence) : raw);
+    const value = readingFrom(kind, raw, kindConfidence);
 
     return {
       ok: true,

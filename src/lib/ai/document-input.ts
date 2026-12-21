@@ -19,7 +19,7 @@
  * كشوف البنك: «لا يُرمى الملفّ كاملاً إلى نموذج لغويّ ويُقال له افهمه».
  * وهي هنا نفسها، مطبَّقةً على الفواتير.
  */
-import { extractPdfWords, MAX_TEXT_PAGES, ROW_TOLERANCE, type PdfWord } from "@/lib/bank/parsers/pdf-text";
+import { extractPdfGlyphs, layoutColumns, type PdfGlyphs } from "./pdf-layout";
 import { extractEmbeddedJpegs, type EmbeddedImage } from "./pdf-images";
 import { isDeepseekImageType } from "./models";
 import { assertHeifOpenable, MAX_IMAGE_PIXELS } from "@/lib/file-signature";
@@ -46,6 +46,8 @@ export type DocumentInput =
   | {
       mode: "IMAGE";
       images: EmbeddedImage[];
+      /** الصورُ بدقّتها الأصليّة قبل التصغير، صفحةً بصفحة — منها تُقصّ المقاطعُ المكبَّرة ويقرأ قارئُ الحروف */
+      originals: Buffer[];
       source: "PDF_EMBEDDED" | "PDF_RENDERED" | "DIRECT";
       pagesRead: number;
       pagesTotal: number | null;
@@ -53,126 +55,6 @@ export type DocumentInput =
       ocrLayer?: boolean;
     }
   | { mode: "UNREADABLE"; reason: string };
-
-const ARABIC_RE = /[؀-ۿݐ-ݿﭐ-﷿ﹰ-﻿]/;
-
-/**
- * ترتيب الكلمات في الصفّ — والمستند ثنائيّ اللغة.
- *
- * ── لماذا لا يُستعمَل `groupIntoRows` ──
- *
- * ذاك مكتوبٌ لكشوف البنك السعودية، ويرتّب الصفّ **من اليمين إلى
- * اليسار** دائماً (`b.x - a.x`) — وهو صوابٌ في كشفٍ عربيّ كلّه.
- * وجُرِّب هنا على فاتورةٍ ثنائية فخرج اسم المورّد مقلوباً:
- * «Est. Trading Leaves Olive» بدل «Olive Leaves Trading Est.»،
- * و«1kg Beans Coffee Arabica» بدل «Arabica Coffee Beans 1kg».
- *
- * والمبالغ سلمت — لأنّ الرقم لا يُقلَب. فالعطب كان **صامتاً في
- * الأسماء وحدها**، وهي بالضبط ما تقوم عليه مطابقة المورّدين وأسماؤهم
- * البديلة. وفواتير المقهى فيها الإنجليزية كثيراً.
- *
- * ── والحلّ ليس قلب الاتجاه ──
- *
- * لو رُتّب من اليسار دائماً لانقلب العربيّ بدل الإنجليزيّ. والصفّ
- * الواحد هنا يحمل الاثنين معاً:
- *   «Seller: Olive Leaves Trading Est.    المورد: مؤسسة أوراق الزيتون»
- *
- * فالترتيب بالموضع أوّلاً (يسارٌ إلى يمين، وهو الترتيب البصريّ)، ثمّ
- * **تُعكَس كلّ سلسلةٍ عربية متّصلة** فتعود إلى ترتيبها المنطقيّ. وبه
- * يصحّ الطرفان في الصفّ الواحد.
- *
- * ولا يُمَسّ `groupIntoRows` نفسه: كشوف البنك مبنيّة عليه، وتغييرُ
- * دالّةٍ يعتمد عليها مسارٌ قائم يُبطل بأثرٍ رجعيّ ما بُني بها.
- */
-export function layoutText(words: readonly PdfWord[]): string {
-  const byPage = new Map<number, PdfWord[]>();
-  for (const w of words) {
-    const list = byPage.get(w.page) ?? [];
-    list.push(w);
-    byPage.set(w.page, list);
-  }
-
-  const out: string[] = [];
-
-  for (const page of [...byPage.keys()].sort((a, b) => a - b)) {
-    const lines = new Map<number, PdfWord[]>();
-
-    for (const w of byPage.get(page)!) {
-      let key: number | undefined;
-      for (const existing of lines.keys()) {
-        if (Math.abs(existing - w.y) <= ROW_TOLERANCE) {
-          key = existing;
-          break;
-        }
-      }
-      const at = key ?? w.y;
-      const list = lines.get(at) ?? [];
-      list.push(w);
-      lines.set(at, list);
-    }
-
-    // الأعلى أوّلاً: محور الصفحة يصعد والقراءة تنزل
-    for (const y of [...lines.keys()].sort((a, b) => b - a)) {
-      const visual = lines.get(y)!.sort((a, b) => a.x - b.x);
-
-      const cells: string[] = [];
-      let run: string[] = [];
-      /*
-        العلامات المعلَّقة.
-
-        العلامة وحدها لا لغةَ لها، فلا يُعرَف موضعُها إلّا بما بعدها:
-        نقطتان قبل سلسلةٍ عربية جزءٌ منها فتُعكَس معها، وقبل كلمةٍ
-        لاتينية تبقى مكانها. فتُؤجَّل حتى تُعرَف صاحبتُها.
-      */
-      let pending: string[] = [];
-      const flush = () => {
-        if (run.length > 0) {
-          cells.push(...run.reverse());
-          run = [];
-        }
-      };
-
-      for (const w of visual) {
-        /*
-          التوحيد إلى NFKC.
-
-          ملفّات PDF كثيرة تخزّن العربية بـ«أشكال العرض» (ﻣﺆﺳﺴﺔ) لا
-          بحروفها (مؤسسة) — وهما نصّان مختلفان بايتاً وإن تطابقا في
-          العين. فلو مرّ شكلُ العرض كما هو لما التقى اسمُ المورّد باسمه
-          المسجَّل عندنا أبداً، والمطابقة كلّها على الأسماء.
-
-          وهذا توحيدُ **مدخَلٍ يُقرأ**، لا كتابةٌ فوق دليل: النصّ الخام
-          يبقى في الملفّ، وهذا ما يُرسَل إلى النموذج وحده.
-        */
-        const text = w.text.normalize("NFKC");
-
-        // العلامات وحدها محايدة: تُؤجَّل حتى يتبيّن ما بعدها
-        if (!/\p{L}|\p{N}/u.test(text)) {
-          pending.push(text);
-          continue;
-        }
-
-        if (ARABIC_RE.test(text)) {
-          // المعلَّق يلتحق بالسلسلة العربية فيُعكَس معها
-          run.push(...pending, text);
-        } else {
-          flush();
-          cells.push(...pending, text);
-        }
-        pending = [];
-      }
-
-      // ما بقي معلَّقاً في آخر الصفّ يلتحق بسلسلته إن كانت مفتوحة
-      if (run.length > 0) run.push(...pending);
-      else cells.push(...pending);
-      flush();
-
-      out.push(cells.join("  "));
-    }
-  }
-
-  return out.join("\n");
-}
 
 /**
  * يقرّر المسار.
@@ -185,6 +67,16 @@ const HEIF_TYPES = new Set(["image/heic", "image/heif"]);
 /** أطولُ ضلعٍ يُرسَل إلى النموذج — يكفي لقراءة فاتورة، ويُبقي الطلب صغيراً */
 const MAX_IMAGE_SIDE = 2000;
 
+/** ما تفتحه `sharp`: الصورةُ نفسُها، وHEIC مفكوكةً إلى JPEG بدقّتها. */
+async function decodable(data: Buffer, mimeType: string): Promise<Buffer> {
+  if (!HEIF_TYPES.has(mimeType)) return data;
+  /* sharp المبنيّ سلفاً لا يفكّ HEVC — فيُفكّ بـlibheif المترجَم إلى WebAssembly */
+  const { default: convert } = await import("heic-convert");
+  /* المحوِّل يفكّ الصورةَ كلَّها في الذاكرة — فأبعادُها تُسأل قبله */
+  assertHeifOpenable(data);
+  return Buffer.from(await convert({ buffer: data, format: "JPEG", quality: 0.92 }));
+}
+
 /**
  * صورةُ المستند كما يقرؤها النموذج: JPEG، معتدلة الحجم، مستقيمة.
  *
@@ -192,19 +84,12 @@ const MAX_IMAGE_SIDE = 2000;
  * وصورةُ الجوّال بأربعة ميجابايت تُرسَل كاملة، وHEIC (كاميرا الآيفون) لا تُفتح أصلاً.
  * و`rotate()` يطبّق اتّجاه الكاميرا (EXIF): فاتورةٌ مصوَّرة بالطول لا تصل مستلقية.
  */
-export async function normalizeImage(data: Buffer, mimeType: string): Promise<EmbeddedImage> {
+export async function normalizeImage(data: Buffer, mimeType: string, maxSide = MAX_IMAGE_SIDE): Promise<EmbeddedImage> {
   const { default: sharp } = await import("sharp");
-  let source = data;
-  if (HEIF_TYPES.has(mimeType)) {
-    /* sharp المبنيّ سلفاً لا يفكّ HEVC — فيُفكّ بـlibheif المترجَم إلى WebAssembly */
-    const { default: convert } = await import("heic-convert");
-    /* المحوِّل يفكّ الصورةَ كلَّها في الذاكرة — فأبعادُها تُسأل قبله */
-    assertHeifOpenable(data);
-    source = Buffer.from(await convert({ buffer: data, format: "JPEG", quality: 0.92 }));
-  }
+  const source = await decodable(data, mimeType);
   const { data: jpeg, info } = await sharp(source, { limitInputPixels: MAX_IMAGE_PIXELS })
     .rotate()
-    .resize({ width: MAX_IMAGE_SIDE, height: MAX_IMAGE_SIDE, fit: "inside", withoutEnlargement: true })
+    .resize({ width: maxSide, height: maxSide, fit: "inside", withoutEnlargement: true })
     .jpeg({ quality: 85 })
     .toBuffer({ resolveWithObject: true });
   return { data: jpeg, mimeType: "image/jpeg", width: info.width, height: info.height };
@@ -339,14 +224,14 @@ async function scannedImages(
     try {
       const images: EmbeddedImage[] = [];
       for (const img of embedded) images.push(await normalizeImage(img.data, img.mimeType));
-      return { mode: "IMAGE", images, source: "PDF_EMBEDDED", pagesRead: images.length, pagesTotal: pageCount };
+      return { mode: "IMAGE", images, originals: embedded.map((i) => i.data), source: "PDF_EMBEDDED", pagesRead: images.length, pagesTotal: pageCount };
     } catch {
       /* صورةٌ قُصّت خطأً — يُجرَّب الرسم */
     }
   }
   const rendered = await renderPdfPages(data).catch(() => null);
   if (rendered && rendered.images.length > 0) {
-    return { mode: "IMAGE", images: rendered.images, source: "PDF_RENDERED", pagesRead: rendered.images.length, pagesTotal: rendered.pageCount };
+    return { mode: "IMAGE", images: rendered.images, originals: rendered.images.map((i) => i.data), source: "PDF_RENDERED", pagesRead: rendered.images.length, pagesTotal: rendered.pageCount };
   }
   return null;
 }
@@ -357,8 +242,9 @@ export async function resolveDocumentInput(
 ): Promise<DocumentInput> {
   if (isDeepseekImageType(mimeType) || HEIF_TYPES.has(mimeType)) {
     try {
-      const image = await normalizeImage(data, mimeType);
-      return { mode: "IMAGE", source: "DIRECT", images: [image], pagesRead: 1, pagesTotal: 1 };
+      const original = await decodable(data, mimeType);
+      const image = await normalizeImage(original, "image/jpeg");
+      return { mode: "IMAGE", source: "DIRECT", images: [image], originals: [original], pagesRead: 1, pagesTotal: 1 };
     } catch (e) {
       return { mode: "UNREADABLE", reason: `تعذّر فتح الصورة: ${(e as Error).message}` };
     }
@@ -368,9 +254,9 @@ export async function resolveDocumentInput(
     return { mode: "UNREADABLE", reason: `نوع ملف لا يُقرأ: ${mimeType}` };
   }
 
-  let words: Awaited<ReturnType<typeof extractPdfWords>>;
+  let read: PdfGlyphs;
   try {
-    words = await extractPdfWords(data);
+    read = await extractPdfGlyphs(data);
   } catch (e) {
     /*
       تعذّرت قراءة بنية الـPDF — وقد يكون مع ذلك صورةً تُنتزَع.
@@ -383,20 +269,20 @@ export async function resolveDocumentInput(
 
   const asText = (): DocumentInput => ({
     mode: "TEXT",
-    text: layoutText(words.words),
-    pageCount: words.pageCount,
-    wordCount: words.words.length,
-    pagesRead: Math.min(words.pageCount, MAX_TEXT_PAGES),
+    text: layoutColumns(read.glyphs),
+    pageCount: read.pageCount,
+    wordCount: read.glyphs.length,
+    pagesRead: read.pagesRead,
   });
 
-  if (words.words.length >= MIN_INVOICE_WORDS) {
+  if (read.glyphs.length >= MIN_INVOICE_WORDS) {
     /*
       نصٌّ كثير — أكتبه نظامُ المورّد أم قرأه ماسح؟ النصّ المخفيّ فوق صورةٍ
       قراءةُ OCR لا نقل: يُقرأ الملفّ صورةً ويُطلَب له شاهدٌ كأيّ ممسوح.
       وإن لم تُنتزَع له صورةٌ ولا رُسم بقي نصّه — القليل خيرٌ من لا شيء.
     */
     if (await hasHiddenOcrLayer(data)) {
-      const scanned = await scannedImages(data, words.pageCount);
+      const scanned = await scannedImages(data, read.pageCount);
       if (scanned) return { ...scanned, ocrLayer: true };
     }
     return asText();
@@ -404,7 +290,7 @@ export async function resolveDocumentInput(
 
   const embedded = extractEmbeddedJpegs(data);
   if (embedded.length > 0) {
-    const scanned = await scannedImages(data, words.pageCount);
+    const scanned = await scannedImages(data, read.pageCount);
     if (scanned) return scanned;
   }
 
@@ -419,7 +305,7 @@ export async function resolveDocumentInput(
     فالعتبة تفاضلٌ بين مسارين حين يوجد المساران، لا شرطُ قبولٍ حين لا
     بديل. و«لا يُقرأ» تبقى لمن لا نصّ له ولا صورة.
   */
-  if (words.words.length > 0) return asText();
+  if (read.glyphs.length > 0) return asText();
 
   /*
     لا نصّ ولا صورةٌ موضوعة — فتُرسَم الصفحة.
@@ -429,7 +315,7 @@ export async function resolveDocumentInput(
     وأُرشفت بلا قيد. والرسمُ (`unpdf` على `@napi-rs/canvas`) يُخرج صورتَها كما تُرى —
     ومعه ما ضُغط بـ`CCITTFax` و`JBIG2` و`JPX`، فمحرّك الرسم يفكّها.
   */
-  const rendered = await scannedImages(data, words.pageCount);
+  const rendered = await scannedImages(data, read.pageCount);
   if (rendered) return rendered;
 
   /* لا نصّ يُقرأ ولا صورةَ تُنتزَع ولا رسمٌ خرج — يُعلَن ولا تُرسَل صفحةٌ فارغة */

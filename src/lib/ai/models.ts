@@ -110,6 +110,10 @@ export const PRICE_PER_MTOK: Record<AiTask, { input: number; output: number }> =
   REASONING: { input: 1.32, output: 3.96 },
 };
 
+/** قارئُ الحروف (`ai/ocr.ts`) — خدمةٌ بالصفحة لا بالرمز: ٠٫٢٢٥ دولاراً لكلّ ألف صفحة. */
+export const OCR_MODEL = "deepseek-ocr";
+export const OCR_USD_PER_PAGE = 0.000225;
+
 /** كلفة نداءٍ بالدولار — تقديراً. */
 export function estimateCostUsd(
   task: AiTask,

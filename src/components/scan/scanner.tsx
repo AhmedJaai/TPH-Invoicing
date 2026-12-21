@@ -36,7 +36,7 @@ import { assessQuality, QUALITY_MESSAGE, type QualityIssue } from "@/lib/scan/qu
  */
 
 /** أطولُ ضلعٍ للصورة التي تُعالَج — والناتجُ دونه */
-const SOURCE_SIDE = 2400;
+const SOURCE_SIDE = 3000;
 const OUTPUT_SIDE = 2000;
 const JPEG_QUALITY = 0.82;
 const MAX_SEND_BYTES = 3.8 * 1024 * 1024;

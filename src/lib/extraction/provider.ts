@@ -14,6 +14,7 @@
  */
 import type { ExtractionResult } from "./schema";
 import type { ExtractionEvidence } from "./evidence";
+import type { SupplierRecall } from "./supplier-memory";
 
 export type ProviderName = "deepseek" | "claude" | "gemini" | "ollama";
 
@@ -23,6 +24,8 @@ export interface ExtractionRequest {
   companyVat: string;
   companyName: string;
   supplierNames: string[];
+  /** ما نعرفه عن البائع من فواتيره السابقة — يُسأل بعد أن يُعرف من هو. غيابُه لا يمنع القراءة */
+  recall?: SupplierRecall;
 }
 
 export interface ExtractionSuccess {

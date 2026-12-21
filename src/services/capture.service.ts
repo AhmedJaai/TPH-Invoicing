@@ -15,10 +15,10 @@ import { captureLinks, captures, documents, employees, extractionCache, invoices
 import { todayInRiyadh } from "@/lib/riyadh-time";
 import { labelRecorded, type RecordedLabel } from "@/lib/capture-recorded";
 import type { ExtractionResult } from "@/lib/extraction/schema";
-import { companyConfig } from "@/config/drive";
 import { recordAudit } from "@/lib/audit";
 import { judgeClarity, type ClarityVerdict } from "@/lib/capture-clarity";
-import { extractDocument, isSupportedUpload, uploadMimeType } from "@/lib/extraction";
+import { isSupportedUpload, uploadMimeType } from "@/lib/extraction";
+import { readDocument } from "./read-document.service";
 import { isReaderOutage } from "@/lib/extraction/provider";
 import { extractionSchema } from "@/lib/extraction/schema";
 import { signatureMatches, sniffMimeType } from "@/lib/file-signature";
@@ -212,13 +212,7 @@ export async function readForClarity(file: InspectedFile, cacheOwnerId: string |
     loadCachedReading(file.sha256, CAPTURE_READING_MAX_AGE_MS),
     loadSupplierRecords(),
   ]);
-  const reading = cached ?? await extractDocument({
-    data: file.buffer,
-    mimeType: file.mimeType,
-    companyVat: companyConfig.vatNumber,
-    companyName: companyConfig.nameAr,
-    supplierNames: suppliers.map((s) => `${s.nameAr} (${s.slug})`),
-  });
+  const reading = cached ?? await readDocument({ data: file.buffer, mimeType: file.mimeType, suppliers });
   if (!reading.ok) {
     if (isReaderOutage(reading)) {
       return { ok: false, outage: true, message: "القراءة الآلية متوقفة الآن. أرسل الصورة كما هي، وسيقرؤها النظام لاحقاً." };

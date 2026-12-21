@@ -263,7 +263,7 @@ export async function replaceLines(tx: Tx, input: ReplaceLinesInput): Promise<nu
     (`packQuantity`): نادك تُقرأ «6» حبّاتِ الكرتون مكانَ ١٥ حبّة في كلّ فاتورة.
   */
   const history = (await loadPriceLines({ supplierId: input.supplierId }, tx)).filter((l) => l.invoiceId !== input.invoiceId);
-  const read = input.lines.map((l) => ({ description: l.description, quantity: l.quantity, unitPrice: l.unitPrice, lineTotal: l.lineTotal }));
+  const read = input.lines.map((l) => ({ description: l.description, quantity: l.quantity, unitPrice: l.unitPrice, lineTotal: l.lineTotal, lineDiscount: l.lineDiscount, byHand: l.byHand }));
   const lines = resolveReadLines(read, input.subtotalMinor, usualUnitLookup(read, history, canonical, todayInRiyadh()), input.discountReadMinor ?? null);
   /* قراءةٌ لا بندَ مسعَّراً فيها لا تمحو بنوداً صالحة — «لم يُقرأ» ليس «لا بنود» */
   if (lines.length === 0 && previous.length > 0) return 0;

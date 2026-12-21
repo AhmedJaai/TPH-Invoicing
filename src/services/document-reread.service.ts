@@ -31,7 +31,8 @@ import { downloadFile, isDriveAuthError } from "@/lib/drive";
 import { fillFromFileName } from "@/lib/extraction/filename-facts";
 import { matchSupplier } from "@/lib/supplier-match";
 import { loadSupplierRecords } from "./upload-review.service";
-import { extractDocument, isSupportedUpload } from "@/lib/extraction";
+import { isSupportedUpload } from "@/lib/extraction";
+import { readDocument } from "./read-document.service";
 import { companyConfig } from "@/config/drive";
 import { InvoiceLinesRefused, replaceLines } from "@/services/invoice.service";
 import { assertMonthsOpen } from "@/services/month-guard";
@@ -124,13 +125,7 @@ export async function rereadDocument(opts: {
     return { ok: false, status: 415, error: `نوع الملفّ «${mimeType}» لا يمكن قراءته آلياً. صحّح الحقول بنفسك.` };
   }
 
-  const supplierNames = (await db.select({ nameAr: suppliers.nameAr }).from(suppliers)).map((s) => s.nameAr);
-  const outcome = await extractDocument({
-    data, mimeType,
-    companyVat: companyConfig.vatNumber,
-    companyName: companyConfig.nameAr,
-    supplierNames,
-  });
+  const outcome = await readDocument({ data, mimeType, documentId: doc.id });
   if (!outcome.ok) return { ok: false, status: 502, error: `تعذّرت القراءة: ${outcome.reason}` };
 
   const x = outcome.value;
@@ -144,7 +139,7 @@ export async function rereadDocument(opts: {
     buyerVat: x.buyerVatNumber?.trim() || null,
     lineCount: x.lines.length,
     lines: x.lines.slice(0, 40).map((l) => ({
-      description: l.description, quantity: l.quantity, unitPrice: l.unitPrice, lineTotal: l.lineTotal,
+      description: l.description, quantity: l.quantity, unitPrice: l.unitPrice, lineTotal: l.lineTotal, lineDiscount: l.lineDiscount,
     })),
   };
 
