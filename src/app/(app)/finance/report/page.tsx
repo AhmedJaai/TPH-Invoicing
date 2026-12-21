@@ -11,8 +11,7 @@ import { MaybeMoney } from "@/components/finance-bits";
 import { ProfitAnswer } from "@/components/finance-answer";
 import { PeriodTabs, loadFinancePeriod, pnlLineHref } from "@/components/finance-period";
 import { Badge, Card, DataTable, EmptyState, LinkButton, NoAccess, Section, type Column } from "@/components/ui";
-import { CATEGORY_LABEL } from "@/lib/bank/rules";
-import { OPEX_SOURCE_LABEL } from "@/lib/finance/pnl";
+import { OPEX_SOURCE_LABEL, opexLabel, type OpexCategory } from "@/lib/finance/pnl";
 import { formatShare } from "@/lib/finance/format";
 import { formatDay, formatMoment, formatMonth, monthEndDay } from "@/lib/riyadh-time";
 import { INVOICE, PRODUCT, countNoun } from "@/lib/arabic";
@@ -60,11 +59,11 @@ export default async function FinanceReportPage({ searchParams }: { searchParams
   const purchasesTotal = invoices.reduce((s, r) => s + r.netMinor, 0);
 
   /* رسومُ الشبكة والبنك مئاتُ حركاتٍ صغيرة — سطرٌ واحد بمجموعها يفتح صفوفه */
-  const fees = new Set(["POS_FEE", "BANK_FEE"]);
+  const fees = new Set<OpexCategory>(["POS_FEE", "BANK_FEE"]);
   const opexLines: OpexLine[] = [
     ...opexShown.filter((r) => !fees.has(r.category)).map((r) => ({
-      key: r.id, label: r.label, day: r.occurredOn, category: CATEGORY_LABEL[r.category], source: OPEX_SOURCE_LABEL[r.source], amountMinor: r.amountMinor, group: false,
-      href: r.declarationId ? `/finance/inputs?month=${month}` : r.bankTransactionId ? `/bank/tx/${r.bankTransactionId}` : undefined,
+      key: r.id, label: r.label, day: r.occurredOn, category: opexLabel(r.category), source: OPEX_SOURCE_LABEL[r.source], amountMinor: r.amountMinor, group: false,
+      href: r.declarationId ? `/finance/inputs?month=${month}` : r.bankTransactionId ? `/bank/tx/${r.bankTransactionId}` : r.invoiceId ? `/purchases/invoices/${r.invoiceId}` : undefined,
     })),
     ...p.opexByCategory.filter((o) => fees.has(o.category)).map((o) => ({
       key: o.category, label: `${o.label} (مجموع حركاتها الصغيرة)`, day: null, category: o.label, source: OPEX_SOURCE_LABEL.BANK, amountMinor: o.amountMinor, group: true,
@@ -156,7 +155,7 @@ export default async function FinanceReportPage({ searchParams }: { searchParams
         title="المصروفات التشغيلية"
         icon={Wallet}
         count={opexLines.length}
-        hint="سداد المورّدين ليس هنا، لأنه محسوب في المشتريات. وكل صف يفتح حركته أو إضافته."
+        hint="سداد المورّدين ليس هنا، لأنه محسوب بفواتيرهم. وكل صف يفتح حركته أو إضافته."
         action={<span className="text-sm"><T s="المجموع {0}" a={[<strong key="0"><Money minor={p.opexMinor} currency /></strong>]} /></span>}
       >
         <DataTable

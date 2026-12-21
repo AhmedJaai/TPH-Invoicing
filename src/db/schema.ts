@@ -346,6 +346,8 @@ export const invoices = pgTable("invoices", {
   inputVatStatus: inputVatStatusEnum("input_vat_status").notNull().default("UNKNOWN"),
   /** معدّة فوق ٣٬٠٠٠ ريال — تُرسمل ولا تُصرف */
   isFixedAsset: boolean("is_fixed_asset").notNull().default(false),
+  /** مصروفُ تشغيلٍ لا بضاعة: `MARKETING` · `UPKEEP` · `SERVICE` · `OTHER` — `null` بضاعةٌ أو أصل (١٢٧، `lib/finance/invoice-kind.ts`) */
+  operatingKind: text("operating_kind"),
 
   postedToAccounting: boolean("posted_to_accounting").notNull().default(false),
   postedAt: timestamp("posted_at", { withTimezone: true }),

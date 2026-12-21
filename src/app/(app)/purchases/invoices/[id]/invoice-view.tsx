@@ -49,7 +49,8 @@ import { ITEM, PAYMENT_RECORD, REASON, countNoun, countNounGen } from "@/lib/ara
 import { txHref } from "@/lib/inspector";
 import { monthOf } from "@/lib/filing";
 import { T } from "@/components/i18n/t";
-import { PostAction } from "@/components/post-action";
+import { InvoiceKindChoice } from "@/components/invoice-kind-choice";
+import { INVOICE_KIND_LABEL, kindEffect } from "@/lib/finance/invoice-kind";
 
 
 /**
@@ -112,6 +113,7 @@ export async function InvoiceView({
   }
 
   const { invoice: inv, supplier, document: doc } = p;
+  const { kind } = inv;
   const canEdit = can(user.role, "document:upload");
   /* مجموعُ البنود مبلغ — فتصحيحُه لمن يصحّح المبالغ */
   const canEditMoney = can(user.role, "invoice:edit");
@@ -169,7 +171,7 @@ export async function InvoiceView({
   */
   const stale = verdict.taxStatus !== inv.taxStatus;
   /* كمّيّةُ البند تُصحَّح في مكانها — والشهرُ المقفل يمنعها، فلا يُعرَض قلمٌ يُرفَض */
-  const monthClosed = stale || (canEdit && p.lines.length > 0) ? (await firstClosedMonth(db, [inv.month])) !== null : false;
+  const monthClosed = stale || canEdit || canEditMoney ? (await firstClosedMonth(db, [inv.month])) !== null : false;
   /* البنودُ تُقيَّد قبل الضريبة — مجموعُها يوافق الصافي بريال (نادك ١٠٩٫٢٠ والصافي ١٣٦٫٥٠) */
   const linesSumMinor = p.lines.reduce((sum, l) => sum + l.lineTotalMinor, 0);
   const linesMismatch = p.lines.length > 0 && inv.subtotalMinor !== null
@@ -273,7 +275,7 @@ export async function InvoiceView({
             {inv.taxStatus !== "VALID" && gaps.length > 0 && (
               <span className="text-xs text-ink-soft"><T s="ينقصها: {0}" a={[<b key="0" className="text-ink">{gaps.join("، ")}</b>]} /></span>
             )}
-            {inv.isFixedAsset && <Badge tone="info">خارج تكلفة المبيعات</Badge>}
+            {kind !== "GOODS" && <Badge tone="info">{INVOICE_KIND_LABEL[kind]}</Badge>}
           </div>
           {!p.settled && <p className="mt-5 text-xs font-bold text-muted">المتبقي عليها</p>}
           <p className={`${p.settled ? "mt-5" : "mt-1.5"} text-[2.2rem] font-bold leading-none tracking-tight sm:text-[2.6rem] ${p.settled ? "text-ok" : ""}`}>
@@ -545,26 +547,19 @@ export async function InvoiceView({
                   {INPUT_VAT_LABEL[inv.inputVatStatus] ?? inv.inputVatStatus}
                 </span>
               </Row>
-              <Row label="التصنيف">
-                <span className="flex flex-wrap items-center gap-2">
-                  {inv.isFixedAsset
-                    ? <span className="text-warn">خارج تكلفة المبيعات: أصل ثابت أو من رأس مال الافتتاح</span>
-                    : <span>مشتريات (تدخل تكلفة المبيعات)</span>}
-                  {canEditMoney && !monthClosed && (
-                    <PostAction
-                      url="/api/invoice-fixed-asset"
-                      body={{ invoiceId: inv.id, isFixedAsset: !inv.isFixedAsset }}
-                      undo={{ body: { invoiceId: inv.id, isFixedAsset: inv.isFixedAsset } }}
-                      variant="quiet"
-                      done={inv.isFixedAsset ? "دخلت تكلفة المبيعات" : "خرجت من تكلفة المبيعات"}
-                    >
-                      {inv.isFixedAsset ? "أدخلها تكلفة المبيعات" : "أخرجها من تكلفة المبيعات"}
-                    </PostAction>
-                  )}
-                </span>
+              <Row label="نوع الفاتورة">
+                <span className="font-bold">{INVOICE_KIND_LABEL[kind]}</span>
+                <span className="mt-0.5 block text-[11px] text-ink-soft">{kindEffect(kind)}</span>
               </Row>
               {inv.carriedForwardFrom && <Row label="مُرحّلة من">{formatMonth(inv.carriedForwardFrom)}</Row>}
             </dl>
+
+            {canEditMoney && !monthClosed && (
+              <details id="kind" className="mt-3 scroll-mt-24 rounded-xl border border-line-soft">
+                <summary className="flex min-h-11 cursor-pointer items-center px-4 text-xs font-bold text-ink-soft hover:text-ink">غيّر نوع الفاتورة</summary>
+                <div className="px-4 pb-4"><InvoiceKindChoice invoiceId={inv.id} current={kind} known /></div>
+              </details>
+            )}
 
             <div id="fix" className="mt-3 scroll-mt-24">
               <InvoiceFix

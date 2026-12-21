@@ -212,7 +212,8 @@
 | `src/lib/cash-runway.ts` · `src/lib/supplier-leverage.ts` · `src/lib/vat-compare.ts` · `src/lib/inventory/waste-board.ts` · `src/lib/extraction/qr-coverage.ts` | أسطرٌ على شاشاتٍ قائمة: أيّامُ النقد الباقية (`/cash`) · أيّامُ السداد وتركّزُ المورّدين (`/suppliers`) · الأرباعُ المقدَّمة جنباً إلى جنب (`/close/vat`) · كلفةُ الهدر بأسبابه (سجلّ الجرد) · رمزُ QR في فواتير المورّد (ملفُّه) — كلٌّ يُحجب أو يقول «غير معروف» حين ينقص أساسُه |
 | `src/lib/growth/` · `growth.service.ts` · `experiment.service.ts` · `/finance/growth` | **النموّ**: آخرُ أربعة أسابيع مقابل ما قبلها (`cube.ts` خاناتُ وقتٍ × يوم، `trend.ts` السبب)، وأثرُ التجربة بفرقها عن باقي المقهى (`experiment.ts`) |
 | `src/lib/sales/item-question.ts` · `sales-question.service.ts` | سؤالُ المستشار عن صنفٍ أو ساعةٍ أو يوم: يفهم الاسمَ بخطأ حرف، ويقول «يحتمل أكثر من صنف» ولا يخمّن |
-| `src/services/non-stock.service.ts` · `equipment-question.tsx` | مشترياتٌ لا صنفَ مخزونٍ فيها: سطرُها في الربح، وسؤالُها «تجهيزٌ أم بضاعة؟» |
+| `src/services/non-stock.service.ts` · `equipment-question.tsx` | مشترياتٌ لا صنفَ مخزونٍ فيها: سطرُها في الربح، وسؤالُها «ما نوعها؟»؛ وشرطُ «فاتورة بضاعة» الواحد (`IS_GOODS`) |
+| `src/lib/finance/invoice-kind.ts` · `invoice-kind-choice.tsx` | نوعُ الفاتورة: بضاعة · تجهيز · تسويق · ديكور وصيانة · خدمة · مصروف آخر — والكتابةُ `setInvoiceKind` عبر `/api/invoice-kind` |
 | `src/lib/until-commit.ts` | قراءةٌ ثقيلة تبقى ما بقيت لقطةُ القاعدة — للاتّصال الافتراضيّ وحده |
 | `src/lib/bank/ledger-note.ts` | غرضُ الحوالة المقروء من نصّ الكشف، و`null` لما لا يُعرف شكلُه |
 | `src/components/shelf-now.tsx` · `registered-recurring.tsx` | «على الرف الآن» في المخزون · «ما سجّلته بيدك» في الخصومات المتكررة |

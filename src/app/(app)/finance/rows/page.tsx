@@ -7,8 +7,7 @@ import { PageShell } from "@/components/page-shell";
 import { Money } from "@/components/money";
 import { Badge, Callout, DataTable, EmptyState, LinkButton, LinkTabs, NoAccess, Section, type Column } from "@/components/ui";
 import { PeriodTabs, loadFinancePeriod } from "@/components/finance-period";
-import { CATEGORY_LABEL, isTxCategory } from "@/lib/bank/rules";
-import { OPEX_SOURCE_LABEL } from "@/lib/finance/pnl";
+import { OPEX_SOURCE_LABEL, isOpexCategory, opexLabel } from "@/lib/finance/pnl";
 import { formatRiyalsDisplay } from "@/lib/money";
 import { formatDay, formatMonth, monthEndDay } from "@/lib/riyadh-time";
 import { INVOICE, LINE, countNoun } from "@/lib/arabic";
@@ -36,7 +35,7 @@ const invoiceColumns: Column<PurchaseInvoiceRow>[] = [
 
 const opexColumns: Column<ExpenseRowView>[] = [
   { key: "label", header: "الوصف", primary: true, cell: (r) => r.label },
-  { key: "category", header: "التصنيف", cell: (r) => CATEGORY_LABEL[r.category], sortBy: (r) => CATEGORY_LABEL[r.category] },
+  { key: "category", header: "التصنيف", cell: (r) => opexLabel(r.category), sortBy: (r) => opexLabel(r.category) },
   { key: "source", header: "المصدر", cell: (r) => <Badge tone={r.source === "SPREAD" || r.source === "OFF_BOOK" ? "accent" : "muted"}>{OPEX_SOURCE_LABEL[r.source]}</Badge>, secondary: true },
   { key: "day", header: "التاريخ", cell: (r) => (r.occurredOn ? <bdi>{formatDay(r.occurredOn)}</bdi> : "—"), sortBy: (r) => r.occurredOn },
   { key: "amount", header: "المبلغ", numeric: true, cell: (r) => <Money minor={r.amountMinor} />, sortBy: (r) => r.amountMinor },
@@ -57,7 +56,7 @@ export default async function FinanceRowsPage({ searchParams }: { searchParams: 
   const period = await loadFinancePeriod(q.month);
   const month = period.month;
   const line: Line = LINES.find((l) => l === q.line) ?? "opex";
-  const category = q.category && isTxCategory(q.category) ? q.category : null;
+  const category = q.category && isOpexCategory(q.category) ? q.category : null;
   const [view, invoices] = await Promise.all([loadPnl(month), loadPurchaseInvoices(`${month}-01`, monthEndDay(month))]);
   /* الرواتبُ سطراً واحداً لمن لا يملك `payroll:view` */
   const opexShown = visibleOpexRows(view.opexRows, user.role);
@@ -86,13 +85,13 @@ export default async function FinanceRowsPage({ searchParams }: { searchParams: 
     const total = rows.reduce((s, r) => s + r.amountMinor, 0);
     const share = p.revenueMinor && p.revenueMinor > 0 ? formatShare(Math.round((total * 10_000) / p.revenueMinor)) : null;
     return (
-      <PageShell user={user} width="wide" title={category ? `${CATEGORY_LABEL[category]} — ${formatMonth(month)}` : `${TITLE[line]} — ${formatMonth(month)}`} actions={back}
-        intro={line === "opex" ? "كل بند دخل في مصروفات الشهر ومصدره. سداد المورّدين ليس هنا، لأنه محسوب في المشتريات." : "مبالغ خرجت في الكشف وليست مصروفات تشغيلية."}>
+      <PageShell user={user} width="wide" title={category ? `${opexLabel(category)} — ${formatMonth(month)}` : `${TITLE[line]} — ${formatMonth(month)}`} actions={back}
+        intro={line === "opex" ? "كل بند دخل في مصروفات الشهر ومصدره. سداد المورّدين ليس هنا، لأنه محسوب بفواتيرهم." : "مبالغ خرجت في الكشف وليست مصروفات تشغيلية."}>
         {head}
         {line === "opex" ? (
           <>
-            <Answer label={category ? CATEGORY_LABEL[category] : "المصروفات التشغيلية"} minor={total}
-              sub={<T s="{0}{1}. سداد المورّدين ليس هنا، لأنه محسوب في المشتريات." a={[countNoun(rows.length, LINE), share ? ` · ${share} من الإيراد` : ""]} />} />
+            <Answer label={category ? opexLabel(category) : "المصروفات التشغيلية"} minor={total}
+              sub={<T s="{0}{1}. سداد المورّدين ليس هنا، لأنه محسوب بفواتيرهم." a={[countNoun(rows.length, LINE), share ? ` · ${share} من الإيراد` : ""]} />} />
             {p.opexByCategory.length > 1 && (
               <div className="no-print mb-4">
                 <LinkTabs label="التصنيف" items={[
@@ -103,8 +102,8 @@ export default async function FinanceRowsPage({ searchParams }: { searchParams: 
             )}
             <DataTable
               columns={opexColumns} rows={rows} keyOf={(r) => r.id} sort={q.sort ?? null}
-              hrefOf={(r) => (r.declarationId ? `/finance/inputs?month=${month}` : r.bankTransactionId ? `/bank/tx/${r.bankTransactionId}` : undefined)}
-              searchOf={(r) => `${r.label} ${CATEGORY_LABEL[r.category]}`}
+              hrefOf={(r) => (r.declarationId ? `/finance/inputs?month=${month}` : r.bankTransactionId ? `/bank/tx/${r.bankTransactionId}` : r.invoiceId ? `/purchases/invoices/${r.invoiceId}` : undefined)}
+              searchOf={(r) => `${r.label} ${opexLabel(r.category)}`}
               empty={<EmptyState icon={Info} title="لا توجد مصروفات مسجّلة هنا." hint="ما لا يظهر في الكشف، كالراتب النقدي أو الإيجار من حساب شخصي، تضيفه من «ما لا يظهر في الكشف»." />}
             />
             <div className="mt-4"><LinkButton href={`/finance/inputs?month=${month}${category ? `&category=${category}` : ""}`} size="sm">أضف ما لا يظهر في الكشف</LinkButton></div>

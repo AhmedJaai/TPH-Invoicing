@@ -342,10 +342,10 @@ export async function loadPurchaseLines(
              ── ما ليس بضاعةً لا يُنقص جرداً ──
 
              ورقُ صنفرةٍ ونباتٌ وثلاجةٌ كانت «بنودَ شراءٍ كمّيّتُها غير معروفة» في كلّ جرد. ولا يُحكَم إلّا
-             بدليل: أصلٌ ثابت، أو بندٌ قال صاحبُه إنّه ليس مخزوناً، أو صنفٌ خارج المخزون، أو مورّدُ متفرّقاتٍ
+             بدليل: أصلٌ ثابت أو مصروفُ تشغيل، أو بندٌ قال صاحبُه إنّه ليس مخزوناً، أو صنفٌ خارج المخزون، أو مورّدُ متفرّقاتٍ
              لم يُربَط منه صنفُ مخزونٍ قطّ. ومورّدُ بنٍّ أو غلافٍ جديد يبقى سؤالاً حتى يُربط.
            */
-           (i.is_fixed_asset
+           (i.is_fixed_asset or i.operating_kind is not null
              or (sp.product_id is not null and p.is_stock_item is false)
              or (sp.product_id is null and (
                exists (select 1 from alert_resolutions ar where ar.key = 'stock-link:' || sp.id and ar.decision = 'DISMISSED')

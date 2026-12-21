@@ -8,7 +8,8 @@
  *   - **الإيراد**: ما دفعه الزبائن — دفعاتُ طلبات فودكس غيرُ «House Account» بعد المرتجَع
  *     (الرقمُ الذي يُقابَل بتسويات البنك في `/money/foodics`) — ناقصاً ضريبةَ المبيعات كما
  *     قيّدها مجالُ المبيعات. مشروباتُ الموظّفين لا إيرادَ لها.
- *   - **المشتريات**: صافي فواتيرنا بتاريخ دخول بضاعتها، بلا الأصول الثابتة.
+ *   - **المشتريات**: صافي فواتيرنا بتاريخ دخول بضاعتها، بلا الأصول الثابتة ولا فواتير مصروف التشغيل
+ *     (تسويقٌ وديكورٌ وخدمة — تدخل المصروفاتِ بأبوابها، `lib/finance/invoice-kind.ts`).
  *   - **المخزون**: ما عُدّ على الرفّ في طرفَي الشهر (`stock-flow.service.ts`) مقوَّماً بآخر
  *     كلفةٍ معروفة عند آخره — معدَّلٌ واحد للطرفين، فتغيّرُ السعر لا يصير تكلفة.
  *   - **المصروفات**: جدولُ `expenses` بشهره، ناقصاً ما ليس مصروفاً (ضريبةُ الرسوم، سدادُ
@@ -31,6 +32,7 @@ import {
   buildPnl, isRecoverableVat, isTaxSettlement, monthsBetween, ownerPaidDeduction, spreadShare,
   type ExcludedRow, type OpexRow, type Pnl, type PnlInput, type StockCogs, type PnlMemo,
 } from "@/lib/finance/pnl";
+import { isOperatingKind } from "@/lib/finance/invoice-kind";
 import { suspectCountJump } from "@/lib/finance/stock-flow";
 import { billAccount, pendingUtilityAccounts, suggestServiceMonths, type CoveredBill } from "@/lib/finance/service-month";
 import { previousMonth, runningWindow, stockWindow, type StockWindow } from "@/lib/finance/stock-window";
@@ -46,7 +48,7 @@ import { microToMinor } from "@/lib/sales/values";
 import { catalogCosts, latestInvoiceUnitCosts, loadSoldForReport, loadWaste } from "./inventory.service";
 import { loadRecipeVersions } from "./recipe.service";
 import { payrollReclass } from "./payroll.service";
-import { loadNonStockMinor } from "./non-stock.service";
+import { IS_GOODS, loadNonStockMinor } from "./non-stock.service";
 import { loadCountAt, loadCountDays } from "./stock-flow.service";
 import { coverageOf } from "./vat-return.service";
 import type { Conn, Tx } from "./types";
@@ -175,7 +177,7 @@ const CREDIT_NOTE_OPEN_FROM = sql`payments p join suppliers su on su.id = p.supp
   where p.method = 'CREDIT_NOTE' and p.status not in ('REVERSED', 'VOID') and ${CREDIT_NOTE_OPEN} > 0`;
 const CREDIT_NOTE_FROM = sql`payment_allocations pa
   join payments p on p.id = pa.payment_id and p.method = 'CREDIT_NOTE' and p.status not in ('REVERSED', 'VOID')
-  join invoices i on i.id = pa.invoice_id and i.is_fixed_asset = false`;
+  join invoices i on i.id = pa.invoice_id`;
 
 /*
   سدادُ مورّدٍ لا تقابله فاتورةٌ مشترياتٌ يومَ دفعه — بإجماليّه (لا ضريبةَ مقروءة). كانت حوالاتُ «مريم —
@@ -201,13 +203,13 @@ async function loadPurchaseDays(from: string, to: string, conn: Conn): Promise<P
       select ${EFFECTIVE_DAY} as day, sum(${INVOICE_NET})::bigint as net, count(*)::int as n,
              count(*) filter (where i.subtotal_minor is null and i.vat_minor is null)::int as gross_only
         from invoices i
-       where i.is_fixed_asset = false and ${EFFECTIVE_DAY} >= ${from} and ${EFFECTIVE_DAY} <= ${to}
+       where ${IS_GOODS} and ${EFFECTIVE_DAY} >= ${from} and ${EFFECTIVE_DAY} <= ${to}
        group by 1
     `),
     conn.execute<{ day: string; net: string }>(sql`
       select ${CREDIT_NOTE_DAY} as day, sum(${CREDIT_NOTE_NET})::bigint as net
         from ${CREDIT_NOTE_FROM}
-       where ${CREDIT_NOTE_DAY} >= ${from} and ${CREDIT_NOTE_DAY} <= ${to}
+       where ${IS_GOODS} and ${CREDIT_NOTE_DAY} >= ${from} and ${CREDIT_NOTE_DAY} <= ${to}
        group by 1
     `),
     conn.execute<{ day: string; net: string; n: number }>(sql`
@@ -255,14 +257,14 @@ export async function loadPurchaseInvoices(from: string, to: string, conn: Conn 
     select i.id, i.invoice_number, su.name_ar as supplier_name, ${EFFECTIVE_DAY} as day, ${INVOICE_NET}::bigint as net,
            (i.subtotal_minor is null and i.vat_minor is null) as gross_only
       from invoices i join suppliers su on su.id = i.supplier_id
-     where i.is_fixed_asset = false and ${EFFECTIVE_DAY} >= ${from} and ${EFFECTIVE_DAY} <= ${to}
+     where ${IS_GOODS} and ${EFFECTIVE_DAY} >= ${from} and ${EFFECTIVE_DAY} <= ${to}
      order by ${INVOICE_NET} desc
   `);
   /* والإشعاراتُ الدائنة بسالبها — فيساوي مجموعُ القائمة رقمَ المشتريات في القائمة */
   const notes = await conn.execute<{ id: string; invoice_number: string; supplier_name: string; day: string; net: string }>(sql`
     select p.id || ':' || i.id as id, i.invoice_number, su.name_ar as supplier_name, ${CREDIT_NOTE_DAY} as day, ${CREDIT_NOTE_NET}::bigint as net
       from ${CREDIT_NOTE_FROM} join suppliers su on su.id = i.supplier_id
-     where ${CREDIT_NOTE_DAY} >= ${from} and ${CREDIT_NOTE_DAY} <= ${to}
+     where ${IS_GOODS} and ${CREDIT_NOTE_DAY} >= ${from} and ${CREDIT_NOTE_DAY} <= ${to}
   `);
   const noInvoice = await conn.execute<{ id: string; supplier_name: string; day: string; net: string }>(sql`
     select p.id, su.name_ar as supplier_name, ${NO_INVOICE_PAY_DAY} as day, ${NO_INVOICE_PAY_NET}::bigint as net
@@ -517,6 +519,38 @@ export interface ExpenseRowView extends OpexRow {
   occurredOn: string | null;
   bankTransactionId: string | null;
   declarationId: string | null;
+  /** الفاتورةُ التي جاء بها (مصروفُ تشغيلٍ بفاتورة) — غائبٌ في لقطةٍ أقدم. */
+  invoiceId?: string;
+}
+
+/**
+ * فواتيرُ مصروف التشغيل في شهر — بصافيها ويوم وصولها، وإشعاراتُها الدائنة بسالبها.
+ *
+ * الشهرُ شهرُ الفاتورة لا شهرُ سدادها، كالمشتريات تماماً: ضريبتُها في الإقرار، وسدادُها حركةُ مورّدٍ
+ * لا تُعدّ مصروفاً ثانية.
+ */
+export async function loadOperatingInvoices(month: string, conn: Conn = db): Promise<ExpenseRowView[]> {
+  const [bills, notes] = await Promise.all([
+    conn.execute<{ id: string; number: string; supplier: string; kind: string; day: string; net: string }>(sql`
+      select i.id, i.invoice_number as number, su.name_ar as supplier, i.operating_kind as kind, ${EFFECTIVE_DAY} as day, ${INVOICE_NET}::bigint::text as net
+        from invoices i join suppliers su on su.id = i.supplier_id
+       where i.operating_kind is not null and left(${EFFECTIVE_DAY}, 7) = ${month}
+       order by ${INVOICE_NET} desc
+    `),
+    conn.execute<{ id: string; invoice_id: string; number: string; supplier: string; kind: string; day: string; net: string }>(sql`
+      select p.id || ':' || i.id as id, i.id as invoice_id, i.invoice_number as number, su.name_ar as supplier, i.operating_kind as kind,
+             ${CREDIT_NOTE_DAY} as day, ${CREDIT_NOTE_NET}::bigint::text as net
+        from ${CREDIT_NOTE_FROM} join suppliers su on su.id = i.supplier_id
+       where i.operating_kind is not null and left(${CREDIT_NOTE_DAY}, 7) = ${month}
+    `),
+  ]);
+  const row = (id: string, invoiceId: string, kind: string, label: string, amountMinor: number, day: string): ExpenseRowView[] => (isOperatingKind(kind)
+    ? [{ id: `invoice-${id}`, category: kind, label, amountMinor, source: "INVOICE", occurredOn: day, bankTransactionId: null, declarationId: null, invoiceId }]
+    : []);
+  return [
+    ...bills.rows.flatMap((r) => row(r.id, r.id, r.kind, `${r.supplier} — فاتورة ${r.number}`, Number(r.net), r.day)),
+    ...notes.rows.flatMap((r) => row(r.id, r.invoice_id, r.kind, `${r.supplier} — إشعار دائن على فاتورة ${r.number}`, -Number(r.net), r.day)),
+  ];
 }
 
 /**
@@ -531,7 +565,7 @@ export function visibleOpexRows(rows: readonly ExpenseRowView[], role: Role | nu
 }
 
 async function loadOpex(month: string, declarations: readonly Declaration[], conn: Conn): Promise<{ opex: ExpenseRowView[]; excluded: (ExcludedRow & { id: string })[]; declaredNone: TxCategory[]; memos: PnlMemo[] }> {
-  const [rows, draws, ownerPaid, toPayroll] = await Promise.all([
+  const [rows, draws, ownerPaid, toPayroll, operating] = await Promise.all([
     conn.execute<{ id: string; category: string; label: string; amount_minor: number; source: string; occurred_on: string; bank_transaction_id: string | null; description: string | null; beneficiary: string | null; transaction_type: string | null }>(sql`
       select e.id, e.category::text as category, e.label, e.amount_minor, e.source::text as source, e.occurred_on,
              e.bank_transaction_id, bt.description, bt.beneficiary_raw as beneficiary, bt.transaction_type
@@ -565,9 +599,10 @@ async function loadOpex(month: string, declarations: readonly Declaration[], con
     `),
     /* ما وُزّع من حوالات الرواتب وتحويلات المالك على موظّفين بغرضه — «الموظفون» (084) */
     payrollReclass(month, conn),
+    loadOperatingInvoices(month, conn),
   ]);
   const spreadTx = new Map(declarations.filter((d) => d.kind === "SPREAD" && d.bankTransactionId).map((d) => [d.bankTransactionId, d]));
-  const opex: ExpenseRowView[] = [];
+  const opex: ExpenseRowView[] = [...operating];
   const excluded: (ExcludedRow & { id: string })[] = [];
   for (const r of rows.rows) {
     if (!isTxCategory(r.category)) continue;
@@ -630,7 +665,7 @@ async function loadOpex(month: string, declarations: readonly Declaration[], con
   if (deductMinor > 0) {
     opex.push({
       id: `owner-paid-${month}`, category: "PERSONAL",
-      label: `سدّدتَ منها نقداً لمورّدين (${countNoun(paid.n, INVOICE)})، محسوبة في المشتريات`
+      label: `سدّدتَ منها نقداً لمورّدين (${countNoun(paid.n, INVOICE)})، محسوبة بفواتيرها`
         + (beyondMinor > 0 ? ` (وزاد ${formatRiyalsDisplay(beyondMinor)} على تحويلات الشهر فلم يُخصم)` : ""),
       amountMinor: -deductMinor, source: "OWNER_PAID", occurredOn: null, bankTransactionId: null, declarationId: null,
     });

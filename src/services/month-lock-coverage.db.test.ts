@@ -57,6 +57,7 @@ describe("الفاتورة في الشهر المقفل: الخصمُ والرس
       await rejected(tx, (sp) => sp.update(invoices).set({ taxStatus: "INVALID" }).where(where));
       await rejected(tx, (sp) => sp.update(invoices).set({ inputVatStatus: "NOT_ELIGIBLE" }).where(where));
       await rejected(tx, (sp) => sp.update(invoices).set({ isFixedAsset: true }).where(where));
+      await rejected(tx, (sp) => sp.update(invoices).set({ operatingKind: "MARKETING" }).where(where));
     }));
 
   it("وما لا يغيّر المال يمرّ: ربطُ ملفٍّ بقيدها، والقيدُ المحاسبيّ", () =>

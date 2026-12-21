@@ -10,6 +10,7 @@
  * دُفع لها ومن أين · من أين جاءت ومن قرأها · أين ظهرت في كشف المورّد ·
  * وما الذي وقع عليها. وكلُّ رقمٍ فيه من القاعدة لا من المتصفّح.
  */
+import { invoiceKindOf, type InvoiceKind } from "@/lib/finance/invoice-kind";
 import { and, asc, desc, eq, lt, ne, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import {
@@ -48,7 +49,7 @@ export interface InvoiceProfile {
     buyerVat: string | null;
     taxStatus: string;
     inputVatStatus: string;
-    isFixedAsset: boolean;
+    kind: InvoiceKind;
     carriedForwardFrom: string | null;
     receivedOn: string | null;
     createdAt: Date;
@@ -271,7 +272,7 @@ export async function loadInvoiceProfile(id: string): Promise<InvoiceProfile | n
       buyerVat: inv.buyerVat,
       taxStatus: inv.taxStatus,
       inputVatStatus: inv.inputVatStatus,
-      isFixedAsset: inv.isFixedAsset,
+      kind: invoiceKindOf(inv),
       carriedForwardFrom: inv.carriedForwardFrom,
       receivedOn: inv.receivedOn,
       createdAt: inv.createdAt,

@@ -20,6 +20,7 @@ import { silencedKeys } from "@/lib/signal-decisions";
 import { addDays, todayInRiyadh } from "@/lib/riyadh-time";
 import { isStoredUnit } from "@/lib/unit-conversion";
 import { loadStockItemOptions, PurchaseLinkRefused, savePurchaseLink, type PurchaseLinkRow, type StockItemOption } from "./inventory-purchase-link.service";
+import { IS_GOODS } from "./non-stock.service";
 import type { Conn } from "./types";
 
 export const notStockKey = (supplierProductId: string) => `stock-link:sp-${supplierProductId}`;
@@ -123,7 +124,7 @@ async function loadLinkRows(conn: Conn, onlyWithEvidence: boolean): Promise<{ ro
         from supplier_products sp
         join suppliers su on su.id = sp.supplier_id
         join invoice_lines il on il.supplier_product_id = sp.id
-        join invoices i on i.id = il.invoice_id and i.is_fixed_asset = false
+        join invoices i on i.id = il.invoice_id and ${IS_GOODS}
         left join products p on p.id = sp.product_id
        ${onlyWithEvidence ? sql`where sp.id in (select il.supplier_product_id ${EVIDENCE_FROM})` : sql.empty()}
        group by sp.id, su.name_ar, p.name_ar, p.is_stock_item
@@ -204,7 +205,7 @@ export async function loadNewUnlinked(conn: Conn = db): Promise<NewUnlinked[]> {
                (array_agg(i.invoice_number order by i.invoice_date desc))[1] as invoice_number,
                coalesce(sum(il.line_total_minor), 0)::bigint as value
           from invoice_lines il
-          join invoices i on i.id = il.invoice_id and i.is_fixed_asset = false
+          join invoices i on i.id = il.invoice_id and ${IS_GOODS}
          where il.supplier_product_id is not null
          group by il.supplier_product_id
       )

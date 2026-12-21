@@ -20,8 +20,20 @@
  */
 import { DAY, countNoun } from "@/lib/arabic";
 import { recognizePos } from "@/lib/bank/pos";
-import { CATEGORY_LABEL, type TxCategory } from "@/lib/bank/rules";
+import { CATEGORY_LABEL, isTxCategory, type TxCategory } from "@/lib/bank/rules";
+import { INVOICE_KIND_LABEL, isOperatingKind, type OperatingKind } from "./invoice-kind";
 import { formatDay } from "@/lib/riyadh-time";
+
+/** أبوابُ المصروف في قائمة الدخل: تصنيفُ حركة البنك، وما جاء بفاتورة (تسويق · ديكور · خدمة — ١٢٧). */
+export type OpexCategory = TxCategory | OperatingKind;
+
+export function isOpexCategory(v: string): v is OpexCategory {
+  return isTxCategory(v) || isOperatingKind(v);
+}
+
+export function opexLabel(category: OpexCategory): string {
+  return isTxCategory(category) ? CATEGORY_LABEL[category] : INVOICE_KIND_LABEL[category];
+}
 
 export type OpexSource = "BANK" | "INVOICE" | "MANUAL" | "SPREAD" | "OFF_BOOK" | "OWNER_PAID";
 
@@ -31,7 +43,7 @@ export const OPEX_SOURCE_LABEL: Record<OpexSource, string> = {
   MANUAL: "مسجّل يدوياً",
   SPREAD: "دفعة في الكشف حدّد المالك الشهر أو الأشهر التي تخصّها",
   OFF_BOOK: "خارج كشف البنك، كما أضافه المالك",
-  OWNER_PAID: "فواتير مورّدين سدّدتها من مالك، محسوبة في المشتريات",
+  OWNER_PAID: "فواتير مورّدين سدّدتها من مالك، محسوبة بفواتيرها",
 };
 
 /**
@@ -50,7 +62,7 @@ export function ownerPaidDeduction(transfersMinor: number, ownerPaidMinor: numbe
 }
 
 export interface OpexRow {
-  category: TxCategory;
+  category: OpexCategory;
   label: string;
   amountMinor: number;
   source: OpexSource;
@@ -215,7 +227,7 @@ export interface Pnl {
   lines: PnlLine[];
   /** الجرد − النظريّة − الهدر المسجَّل: ما خرج من الرفّ ولا يفسّره بيعٌ ولا هدرٌ مكتوب. */
   unexplainedMinor: number | null;
-  opexByCategory: { category: TxCategory; label: string; amountMinor: number; sources: OpexSource[] }[];
+  opexByCategory: { category: OpexCategory; label: string; amountMinor: number; sources: OpexSource[] }[];
 }
 
 const bp = (part: number, whole: number): number | null => (whole > 0 ? Math.round((part * 10_000) / whole) : null);
@@ -274,7 +286,7 @@ export function buildPnl(input: PnlInput): Pnl {
     lines.push({ id: "cogs-theoretical", label: "منها ما تفسّره الوصفات (الاستهلاك النظري)", amountMinor: c.theoreticalMinor, kind: "sub", note: c.theoreticalMinor === null ? "لا وصفات ولا تكلفة" : undefined });
     lines.push({ id: "cogs-waste", label: "والهدر المسجّل", amountMinor: c.wasteMinor, kind: "sub" });
     /* لوحةٌ أو ثلاجةٌ ليست هدراً: تُقال باسمها قبل أن يُقال «غير مفسَّر» */
-    if (c.nonStockMinor) lines.push({ id: "cogs-nonstock", label: "ومشتريات ليست صنفاً في المخزون (تجهيزات، توصيل، وما لم تُقرأ بنوده)", amountMinor: c.nonStockMinor, kind: "sub" });
+    if (c.nonStockMinor) lines.push({ id: "cogs-nonstock", label: "ومشتريات لا يقيسها الجرد (توصيل، وأصناف لم تُجرد بعد، وما لم تُقرأ بنوده أو يُحدَّد نوعه)", amountMinor: c.nonStockMinor, kind: "sub" });
     lines.push({
       id: "cogs-unexplained",
       /* السالبُ ليس ربحاً: صُرف نظريّاً أكثر ممّا خرج من الرفّ — خطأُ بياناتٍ يُسمّى */
@@ -289,7 +301,7 @@ export function buildPnl(input: PnlInput): Pnl {
   lines.push({ id: "gross", label: "مجمل الربح", amountMinor: grossProfitMinor, kind: "total", note: grossProfitMinor === null ? "يحتاج إلى إيراد وتكلفة" : undefined });
 
   /* ── المصروفاتُ التشغيليّة ── */
-  const byCategory = new Map<TxCategory, { amountMinor: number; sources: Set<OpexSource> }>();
+  const byCategory = new Map<OpexCategory, { amountMinor: number; sources: Set<OpexSource> }>();
   for (const row of input.opex) {
     const acc = byCategory.get(row.category) ?? { amountMinor: 0, sources: new Set<OpexSource>() };
     acc.amountMinor += row.amountMinor;
@@ -297,7 +309,7 @@ export function buildPnl(input: PnlInput): Pnl {
     byCategory.set(row.category, acc);
   }
   const opexByCategory = [...byCategory]
-    .map(([category, v]) => ({ category, label: CATEGORY_LABEL[category], amountMinor: v.amountMinor, sources: [...v.sources] }))
+    .map(([category, v]) => ({ category, label: opexLabel(category), amountMinor: v.amountMinor, sources: [...v.sources] }))
     .sort((a, b) => b.amountMinor - a.amountMinor);
   const opexMinor = opexByCategory.reduce((s, x) => s + x.amountMinor, 0);
 

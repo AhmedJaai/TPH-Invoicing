@@ -39,6 +39,19 @@ describe("قائمة الدخل", () => {
     expect(p.unexplainedMinor).toBe(140_000);
     expect(p.profitMinor).toBe(buildPnl(base).profitMinor);
   });
+  it("فاتورةُ وكالة تسويقٍ مصروفٌ باسمه: مجملُ الربح يرتفع بها والربحُ نفسُه (١٢٧)", () => {
+    const asGoods = buildPnl({ ...base, cogs: { ...base.cogs, stock: { ...base.cogs.stock!, minor: 3_375_000 }, nonStockMinor: 375_000 } });
+    const asMarketing = buildPnl({ ...base, opex: [...base.opex, { category: "MARKETING", label: "شباك — فاتورة 85", amountMinor: 375_000, source: "INVOICE" }] });
+    expect(asMarketing.profitMinor).toBe(asGoods.profitMinor);
+    expect(asMarketing.grossProfitMinor! - asGoods.grossProfitMinor!).toBe(375_000);
+    expect(asMarketing.unexplainedMinor).toBe(asGoods.unexplainedMinor);
+    expect(asMarketing.lines.find((l) => l.id === "op-MARKETING")).toMatchObject({ label: "تسويق وإعلان", amountMinor: 375_000, negative: true });
+  });
+  it("و«مصروف آخر» بفاتورةٍ ينضمّ إلى «أخرى» من الكشف — بابٌ واحد لا سطران", () => {
+    const p = buildPnl({ ...base, opex: [...base.opex,
+      { category: "OTHER", label: "من الكشف", amountMinor: 10_000, source: "BANK" }, { category: "OTHER", label: "بفاتورة", amountMinor: 5_000, source: "INVOICE" }] });
+    expect(p.lines.filter((l) => l.id === "op-OTHER").map((l) => l.amountMinor)).toEqual([15_000]);
+  });
   it("تحويلات المالك مصروف كغيره — تطرح من الربح (أحمد، ١٢ أكتوبر ٢٠٢٦)", () => {
     const p = buildPnl({ ...base, opex: [...base.opex, { category: "PERSONAL", label: "تحويل للمالك", amountMinor: 2_000_000, source: "BANK" }] });
     expect(p.opexMinor).toBe(4_120_000);

@@ -13,7 +13,7 @@ import { db } from "@/db";
 import { advisorPlanItems, suppliers } from "@/db/schema";
 import { FactList, type Fact } from "@/lib/finance/reading";
 import { BENCHMARKS, verdictOf, type BenchmarkKey } from "@/lib/finance/performance";
-import { CATEGORY_LABEL, isTxCategory } from "@/lib/bank/rules";
+import { opexLabel } from "@/lib/finance/pnl";
 import { DAY, INVOICE, ORDER, PAYMENT, SUPPLIER, countNoun, countNounGen } from "@/lib/arabic";
 import { addDays, currentMonthRiyadh, formatDay, formatMonth, formatRange, isoDay, todayInRiyadh } from "@/lib/riyadh-time";
 import { VERDICT_LABEL, causeOf, headline, scopeLabel } from "@/lib/growth/words";
@@ -183,7 +183,7 @@ const TOOLS = [
       const f = new FactList();
       for (const x of v.pnl.opexByCategory) f.sar(`${formatMonth(month)} — مجموع باب «${x.label}»`, x.amountMinor);
       for (const r of rows) {
-        const cat = isTxCategory(r.category) ? CATEGORY_LABEL[r.category] : r.category;
+        const cat = opexLabel(r.category);
         f.sar(`${r.occurredOn ?? formatMonth(month)} — ${cat}: ${r.label}`, r.amountMinor);
       }
       return { facts: f.facts, label: `يراجع مصروفات ${formatMonth(month)}` };

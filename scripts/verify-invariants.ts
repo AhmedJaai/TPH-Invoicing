@@ -332,6 +332,15 @@ async function main() {
          on conflict (month) do update set status = 'CLOSED';
        update invoices set is_fixed_asset = not is_fixed_asset where id = '${inv.id}'`,
       { code: "P0001", message: /مقفل/ }),
+    await mustFail("تغييرُ نوع فاتورةٍ إلى مصروف تشغيلٍ في شهرٍ مقفل",
+      `insert into month_closes (id, month, status) values ('t-mc5b', '${inv.period_month}', 'CLOSED')
+         on conflict (month) do update set status = 'CLOSED';
+       update invoices set is_fixed_asset = is_fixed_asset, operating_kind = case when operating_kind is null then 'OTHER' end where id = '${inv.id}'`,
+      { code: "P0001", message: /مقفل/ }),
+    await mustFail("فاتورةٌ أصلٌ ثابت ومصروفُ تشغيلٍ معاً",
+      `update month_closes set status = 'OPEN' where month = '${inv.period_month}';
+       update invoices set is_fixed_asset = true, operating_kind = 'UPKEEP' where id = '${inv.id}'`,
+      { code: "23514", constraint: "invoices_one_cost_kind" }),
     await mustFail("مصروفٌ في شهرٍ مقفل",
       `insert into month_closes (id, month, status) values ('t-mc6', '2099-05', 'CLOSED');
        insert into expenses (id, period_month, occurred_on, category, label, amount_minor, source)

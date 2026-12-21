@@ -234,8 +234,8 @@ describe("كلّ مسار يبدأ بحارس، والكتابة بغير صلا
 });
 
 describe("ما يغيّر رقماً ماليّاً يُحرس بصلاحيّة المال", () => {
-  it("«أصل ثابت» يُخرج الفاتورة من تكلفة المبيعات — invoice:edit لا document:upload (دورُ المشتريات يملك الرفع)", () => {
-    const source = readFileSync(path.join(API, "invoice-fixed-asset", "route.ts"), "utf8");
+  it("نوعُ الفاتورة يُخرجها من تكلفة المبيعات — invoice:edit لا document:upload (دورُ المشتريات يملك الرفع)", () => {
+    const source = readFileSync(path.join(API, "invoice-kind", "route.ts"), "utf8");
     expect(handlerGuards(source).find((h) => h.method === "POST")?.capabilities).toEqual(["invoice:edit"]);
   });
 });

@@ -44,6 +44,8 @@ export type AuditAction =
   /* كمّيّةُ بندٍ قرأها النموذج خطأً — وسعرُ وحدته يتبعها، ومجموعُه لا يتغيّر */
   | "INVOICE_LINE_CORRECTED"
   | "INVOICE_FIXED_ASSET_SET"
+  /* بضاعةٌ أو تجهيزٌ أو مصروفُ تشغيل (١٢٧) — خلف «أصلٌ ثابت أو مشتريات» */
+  | "INVOICE_KIND_SET"
   | "INVOICE_REPLACED"
   /* نسخةٌ مكرّرة دُمجت في أختها — أُسقطت وعاد سدادها رصيداً */
   | "INVOICE_MERGED"

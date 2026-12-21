@@ -2,13 +2,13 @@ import Link from "next/link";
 import { CircleCheck } from "lucide-react";
 import { FlowItem } from "@/components/ui";
 import { Money } from "@/components/money";
-import { PostAction } from "@/components/post-action";
+import { InvoiceKindChoice } from "@/components/invoice-kind-choice";
 import { formatDay } from "@/lib/riyadh-time";
 import { loadEquipmentQuestions } from "@/services/non-stock.service";
 
 /**
- * «تجهيزٌ للمقهى أم بضاعة؟» — كلُّ فاتورةٍ بجوابين. والجوابُ يُحفظ أيّاً كان فلا يُسأل عنها ثانية
- * (`setInvoiceFixedAsset`)، ويُسحب من صفحة الفاتورة.
+ * «ما هذه الفاتورة؟» — بضاعةٌ أم تجهيزٌ أم مصروفُ تشغيل. والجوابُ يُحفظ أيّاً كان فلا يُسأل عنها
+ * ثانية (`setInvoiceKind`)، ويُغيَّر من صفحة الفاتورة.
  */
 export async function EquipmentWorkspace({ canEdit }: { canEdit: boolean }) {
   const rows = await loadEquipmentQuestions();
@@ -34,14 +34,7 @@ export async function EquipmentWorkspace({ canEdit }: { canEdit: boolean }) {
               <p className="shrink-0 text-sm font-bold"><Money minor={r.netMinor} /></p>
             </div>
             {canEdit && (
-              <div className="mt-3 flex flex-wrap gap-2">
-                <PostAction url="/api/invoice-fixed-asset" body={{ invoiceId: r.invoiceId, isFixedAsset: true }} undo={{ body: { invoiceId: r.invoiceId, isFixedAsset: false } }} variant="secondary" done="خرجت من تكلفة المبيعات">
-                  تجهيز يبقى سنوات
-                </PostAction>
-                <PostAction url="/api/invoice-fixed-asset" body={{ invoiceId: r.invoiceId, isFixedAsset: false }} variant="secondary" done="بقيت في تكلفة المبيعات">
-                  يُستهلك، فهو مصروف
-                </PostAction>
-              </div>
+              <div className="mt-3"><InvoiceKindChoice invoiceId={r.invoiceId} current="GOODS" known={false} /></div>
             )}
           </li>
         </FlowItem>

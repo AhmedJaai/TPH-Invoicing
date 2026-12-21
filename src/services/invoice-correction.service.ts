@@ -20,6 +20,7 @@ import { recordAudit } from "@/lib/audit";
 import { SETTLEMENT_FORWARD_DAYS } from "@/lib/allocation";
 import { formatRiyalsDisplay, checkInvoiceTotals, parseRiyals, TOTAL_ROUNDING_TOLERANCE_MINOR } from "@/lib/money";
 import { companyConfig } from "@/config/drive";
+import { INVOICE_KIND_LABEL, invoiceKindOf, kindColumns, type InvoiceKind } from "@/lib/finance/invoice-kind";
 import { assertMonthsOpen } from "./month-guard";
 import { filingMonthFor } from "./invoice.service";
 import { buildSupplierProducts } from "./product.service";
@@ -430,33 +431,37 @@ export async function correctInvoiceLines(
 }
 
 /**
- * «أصلٌ ثابت» أو «بضاعة» — حكمُ إنسان على الفاتورة، يُكتب ويُتراجع عنه.
+ * «ما هي هذه الفاتورة؟» — بضاعةٌ أو تجهيزٌ يبقى سنوات أو مصروفُ تشغيل: حكمُ إنسان يُكتب ويُتراجع عنه.
  *
  * كان كلُّ ما صافيه فوق ٣٬٠٠٠ يُوسَم أصلاً بالمبلغ وحده فيخرج من تكلفة المبيعات، ولا زرَّ يرفعه: أكوابُ
  * الكوب الذهبي وبنُّ الغربيّة واشتراكُ فودكس — نحو ٣٢٬٥٠٠ ريال خرجت من تكلفة مايو–سبتمبر (٢٤ نوفمبر ٢٠٢٦).
- * فالمبلغُ يقترح، وهذا يُقرّ. والشهرُ المقفل يُفتح أوّلاً: الوسمُ يغيّر ربحه.
+ * فالمبلغُ يقترح، وهذا يُقرّ. والشهرُ المقفل يُفتح أوّلاً — شهرُ الإقرار وشهرُ الوصول، فالنوعُ يغيّر ربحه.
  */
-export async function setInvoiceFixedAsset(
+export async function setInvoiceKind(
   tx: Tx,
-  input: { invoiceId: string; isFixedAsset: boolean; reason: string | null },
+  input: { invoiceId: string; kind: InvoiceKind; reason: string | null },
   actorId: string,
-): Promise<{ changed: boolean }> {
-  const [inv] = await tx.select({ id: invoices.id, periodMonth: invoices.periodMonth, isFixedAsset: invoices.isFixedAsset, number: invoices.invoiceNumber })
-    .from(invoices).where(eq(invoices.id, input.invoiceId)).for("update");
+): Promise<{ changed: boolean; previous: InvoiceKind }> {
+  const [inv] = await tx.select({
+    id: invoices.id, periodMonth: invoices.periodMonth, isFixedAsset: invoices.isFixedAsset, operatingKind: invoices.operatingKind,
+    receivedOn: invoices.receivedOn, invoiceDate: invoices.invoiceDate,
+  }).from(invoices).where(eq(invoices.id, input.invoiceId)).for("update");
   if (!inv) throw new InvoiceCorrectionRefused("الفاتورة غير موجودة. حدّث الصفحة.", 404);
-  const changed = inv.isFixedAsset !== input.isFixedAsset;
-  /* «نعم، هي مشتريات» جوابٌ يُحفظ ولو لم يغيّر شيئاً: به يسكت سؤالُ «تجهيزٌ أم بضاعة؟» (`non-stock.service.ts`) */
+  const previous = invoiceKindOf(inv);
+  const changed = previous !== input.kind;
+  /* «نعم، هي بضاعة» جوابٌ يُحفظ ولو لم يغيّر شيئاً: به يسكت سؤالُ «ما هذه الفاتورة؟» (`non-stock.service.ts`) */
   if (changed) {
-    await assertMonthsOpen(tx, [inv.periodMonth]);
-    await tx.update(invoices).set({ isFixedAsset: input.isFixedAsset }).where(eq(invoices.id, inv.id));
+    const arrived = inv.receivedOn ?? isoDay(inv.invoiceDate);
+    await assertMonthsOpen(tx, [...new Set([inv.periodMonth, arrived.slice(0, 7)])]);
+    await tx.update(invoices).set({ ...kindColumns(input.kind), updatedAt: new Date() }).where(eq(invoices.id, inv.id));
   }
   await recordAudit({
     actorId,
-    action: "INVOICE_FIXED_ASSET_SET",
+    action: "INVOICE_KIND_SET",
     entityType: "invoice",
     entityId: inv.id,
-    before: { التصنيف: inv.isFixedAsset ? "أصل ثابت" : "مشتريات" },
-    after: { التصنيف: input.isFixedAsset ? "أصل ثابت" : "مشتريات", السبب: input.reason },
+    before: { التصنيف: INVOICE_KIND_LABEL[previous] },
+    after: { التصنيف: INVOICE_KIND_LABEL[input.kind], السبب: input.reason },
   }, tx);
-  return { changed };
+  return { changed, previous };
 }
