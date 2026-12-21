@@ -139,6 +139,10 @@ export async function confirmMatch(userId: string, body: MatchConfirmBody, conn:
       للمورّد يُخصَّص على فاتورته حين تصل.
     */
     if (body.notAPayment === "ADVANCE") {
+      /* الدفعةُ المقدّمة مالٌ خرج إلى المورّد — والواردةُ مالٌ دخل («المال الداخل ليس سداداً») */
+      if (tx.direction !== "DEBIT") {
+        throw new Refused("«دفعة مقدّمة لمورّد» للحوالات الصادرة وحدها، وهذه حوالة واردة.");
+      }
       const supplierId = body.supplierId ?? tx.supplierId;
       if (!supplierId) {
         throw new Refused("الدفعة المقدّمة تحتاج إلى مورّد. حدّد المورّد الذي دفعت له.");

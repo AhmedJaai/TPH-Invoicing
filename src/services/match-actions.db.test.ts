@@ -77,6 +77,16 @@ describe("confirmMatch", () => {
       expect(e).toBeInstanceOf(Refused);
     }));
 
+  it("حوالةٌ واردة لا تُقيَّد دفعةً مقدّمةً لمورّد، ولا تُنشأ لها دفعة", () =>
+    withRollback(async (tx) => {
+      const inc = await setup(tx, { direction: "CREDIT" });
+      const e = await caught(confirmMatch(inc.userId, { transactionId: inc.txId, notAPayment: "ADVANCE" }, tx));
+      expect(e).toBeInstanceOf(Refused);
+      const paid = await tx.execute<{ n: number }>(sql`select count(*)::int as n from payments where supplier_id = ${inc.supplierId}`);
+      expect(paid.rows[0].n).toBe(0);
+      expect((await read(tx, inc.txId)).matchedPaymentId).toBeNull();
+    }));
+
   it("المقدّمةُ بلا مورّد تُردّ ٤٠٠", () =>
     withRollback(async (tx) => {
       const p = await setup(tx);

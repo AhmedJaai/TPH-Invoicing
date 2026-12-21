@@ -37,7 +37,9 @@ export default async function RecurringPage() {
     );
   }
 
-  const w = await loadRecurringWatch();
+  /* الرواتبُ للمالك وحده: سلسلةُ الراتب وزيادتُه لا تُعرضان لغيره (`lib/payroll/visibility.ts`) */
+  const hideSalaries = !seesSalaries(user.role);
+  const w = await loadRecurringWatch({ hideSalaries });
   const canEdit = can(user.role, "expense:edit");
   const canSilence = can(user.role, "bank:edit");
 
@@ -54,7 +56,7 @@ export default async function RecurringPage() {
     );
   }
 
-  const m = await loadMonthWatch(w, { hideSalaries: !seesSalaries(user.role) });
+  const m = await loadMonthWatch(w, { hideSalaries });
   /* غيابُ هذا الشهر صفٌّ في «هذا الشهر» بفعله — فلا يُكرَّر تنبيهاً تحته */
   const notes = w.series.flatMap((s) => s.openNotes.filter((n) => !(n.note.kind === "MISSING" && n.note.month === m.month)).map((n) => ({ series: s, ...n })));
   const missingKey = new Map(w.series.flatMap((s) => s.openNotes.filter((n) => n.note.kind === "MISSING" && n.note.month === m.month).map((n) => [s.key, n.key] as const)));

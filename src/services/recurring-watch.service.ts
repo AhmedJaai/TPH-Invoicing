@@ -90,11 +90,16 @@ function view(series: RecurringSeries[], registered: readonly RegisteredRecurrin
   }));
 }
 
-export async function loadRecurringWatch(): Promise<RecurringWatch> {
+/**
+ * `hideSalaries`: سلاسلُ «راتب» تحمل اسمَ الموظّف وراتبَه وزيادتَه — لا تُعرض لمن لا يملك
+ * `payroll:view` (`lib/payroll/visibility.ts`)، ولا تدخل مجموعَ السنة المعروضَ له.
+ */
+export async function loadRecurringWatch(opts: { hideSalaries?: boolean } = {}): Promise<RecurringWatch> {
   const [{ rows, lastBankDay }, registered, silenced] = await Promise.all([
     loadDebits(WINDOW_MONTHS), loadRegistered(), loadSilenced(),
   ]);
-  const series = view(detectRecurring(rows, lastBankDay), registered, silenced);
+  const all = view(detectRecurring(rows, lastBankDay), registered, silenced);
+  const series = opts.hideSalaries ? all.filter((s) => !isSalaryRow(s)) : all;
   return { lastBankDay, series, annualMinor: series.reduce((s, x) => s + x.annualMinor, 0) };
 }
 
@@ -102,6 +107,8 @@ export interface RecurringAnomaly {
   key: string;
   label: string;
   kind: "TWICE" | "ROSE";
+  /** بابُ السلسلة — «راتب» يُعرض لمن يرى الرواتب وحده */
+  category: string;
   /** الزائدُ: الخصمُ الثاني، أو فرقُ الارتفاع. */
   amountMinor: number;
   day: string;
@@ -115,8 +122,8 @@ export async function loadRecurringAnomalies(): Promise<RecurringAnomaly[]> {
     for (const note of s.notes) {
       const key = noteKey(s, note);
       if (silenced.has(key)) continue;
-      if (note.kind === "TWICE") out.push({ key, label: s.label, kind: "TWICE", amountMinor: note.excessMinor, day: note.extra[0]?.day ?? s.lastDay });
-      if (note.kind === "ROSE") out.push({ key, label: s.label, kind: "ROSE", amountMinor: note.diffMinor, day: note.day });
+      if (note.kind === "TWICE") out.push({ key, label: s.label, kind: "TWICE", category: s.category, amountMinor: note.excessMinor, day: note.extra[0]?.day ?? s.lastDay });
+      if (note.kind === "ROSE") out.push({ key, label: s.label, kind: "ROSE", category: s.category, amountMinor: note.diffMinor, day: note.day });
     }
   }
   return out.sort((a, b) => b.amountMinor - a.amountMinor);

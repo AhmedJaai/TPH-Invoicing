@@ -122,16 +122,16 @@ const KINDS: { value: string; label: string; only?: "DEBIT" | "CREDIT" }[] = [
 ];
 
 /** ما يُعلَن به أنّ الحركة ليست سداد فاتورة — مطابقٌ لما يقبله الخادم. */
-const NOT_PAYMENT: { value: string; label: string }[] = [
+const NOT_PAYMENT: { value: string; label: string; only?: "DEBIT" }[] = [
   /*
     الدفعة المقدَّمة كانت تُحال إلى «صفحة البنك» — وزرُّها هناك لا يظهر
     أبداً. فصارت هنا حيث عُرف المورّد، وتُقيَّد دفعةً حالُها «مقدَّمة».
   */
-  { value: "ADVANCE", label: "دفعة مقدّمة لمورّد" },
+  { value: "ADVANCE", label: "دفعة مقدّمة لمورّد", only: "DEBIT" },
   { value: "INTERNAL", label: "تحويل داخلي" },
   { value: "PERSONAL", label: "تحويل شخصي" },
   { value: "BANK_FEE", label: "رسم بنكي" },
-  { value: "CUSTOMER_REFUND", label: "ردّ مبلغ لعميل" },
+  { value: "CUSTOMER_REFUND", label: "ردّ مبلغ لعميل", only: "DEBIT" },
 ];
 
 /**
@@ -694,7 +694,7 @@ function Row({
         <div className="mt-2 rounded-xl border border-line bg-sunken px-3 py-2.5">
           <p className="text-xs font-bold">فما نوع هذه الحركة؟</p>
           <div className="mt-2 flex flex-wrap gap-1.5">
-            {NOT_PAYMENT.map((k) => (
+            {NOT_PAYMENT.filter((k) => !k.only || k.only === i.direction).map((k) => (
               <button
                 key={k.value}
                 type="button"

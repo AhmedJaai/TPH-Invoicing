@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { sql } from "drizzle-orm";
 import { bankImports, bankTransactions, monthCloses } from "@/db/schema";
-import { day, withRollback } from "@/test/db";
-import { deriveOpenMonths } from "./expense.service";
+import { HEAVY_TEST_TIMEOUT, day, withRollback } from "@/test/db";
+import { deriveOpenMonths, resyncBankExpenses } from "./expense.service";
 import type { Tx } from "./types";
 
 async function rent(tx: Tx, iso: string, amountMinor: number): Promise<void> {
@@ -55,3 +55,27 @@ describe("المصروف يشتقّ وحده — والشهر المقفل لا 
     }));
 });
 
+
+describe("مصروفٌ قُيّد بيد ثمّ صُنّفت حوالتُه بعد الاستيراد", () => {
+  it("يتبنّاه التصنيفُ ولا يُقيَّد مصروفٌ ثانٍ", () =>
+    withRollback(async (tx) => {
+      await tx.execute(sql`
+        insert into expenses (id, period_month, occurred_on, category, label, amount_minor, source)
+        values (${`t-man-${Math.random()}`}, '2099-11', '2099-11-03', 'RENT', 'إيجار نوفمبر', 800000, 'MANUAL')
+      `);
+      const [imp] = await tx.insert(bankImports).values({ fileName: `derive-${Math.random()}.xlsx` }).returning({ id: bankImports.id });
+      const [t] = await tx.insert(bankTransactions).values({
+        bankImportId: imp.id, valueDate: day("2099-11-04"), amountMinor: 8000_00, direction: "DEBIT",
+        description: "حوالة بلا وصف", category: "UNKNOWN", matchStatus: "UNMATCHED",
+      }).returning({ id: bankTransactions.id });
+      const before = await count(tx, "2099-11");
+
+      await tx.execute(sql`update bank_transactions set category = 'RENT', classification_source = 'HUMAN' where id = ${t.id}`);
+      const out = await resyncBankExpenses(tx, null, { transactionIds: [t.id], insertMissing: true });
+
+      expect(out.created).toBe(0);
+      expect(await count(tx, "2099-11")).toBe(before);
+      const linked = await tx.execute<{ source: string }>(sql`select source from expenses where bank_transaction_id = ${t.id}`);
+      expect(linked.rows.map((r) => r.source)).toEqual(["MANUAL"]);
+    }), HEAVY_TEST_TIMEOUT);
+});

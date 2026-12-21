@@ -351,7 +351,7 @@ export function ReconcileQueue({
                   <Wallet className="h-3.5 w-3.5" strokeWidth={2} aria-hidden />
                   {ACT.settleOnAccount}
                 </button>
-                {single && (
+                {single && single.direction === "DEBIT" && (
                   <button aria-busy={busy === "advance"} type="button" disabled={busy !== null} onClick={markAdvance} className={buttonClass("secondary", "sm")}>
 دفعة مقدّمة قبل صدور فاتورتها
                   </button>

@@ -90,6 +90,7 @@ const GLYPH: Record<AttentionId, LucideIcon> = {
   "repeat-delivery": CopyX,
   "duplicate-hand-payments": CopyX,
   "recurring-anomalies": RotateCcw,
+  "recurring-anomalies-salary": RotateCcw,
   "obligations-expiring": FileClock,
   "tasks-due": ListChecks,
   "missing-statements": FileClock,

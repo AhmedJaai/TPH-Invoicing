@@ -7,6 +7,8 @@
  * القديم يترجمها `respondTo`.
  */
 import { deriveOpenMonths } from "./expense.service";
+import { closedMonthsAmong } from "./month-guard";
+import type { Tx } from "./types";
 import { eq, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { bankRules, invoices, paymentAllocations, supplierAliases, suppliers } from "@/db/schema";
@@ -81,25 +83,7 @@ export async function runStatementImport(userId: string, file: StatementFile, ap
     .from(bankRules);
   const rules: BankRule[] = ruleRows;
 
-  const invRows = await db
-    .select({
-      invoiceId: invoices.id, supplierId: invoices.supplierId, supplierName: suppliers.nameAr,
-      invoiceNumber: invoices.invoiceNumber, invoiceDate: invoices.invoiceDate,
-      periodMonth: invoices.periodMonth, totalMinor: invoices.totalMinor,
-      allocated: sql<number>`coalesce(sum(${paymentAllocations.amountMinor}),0)::int`,
-    })
-    .from(invoices)
-    .leftJoin(suppliers, eq(invoices.supplierId, suppliers.id))
-    .leftJoin(paymentAllocations, eq(paymentAllocations.invoiceId, invoices.id))
-    .groupBy(invoices.id, suppliers.nameAr);
-
-  const open: OpenInvoice[] = invRows
-    .map((r) => ({
-      invoiceId: r.invoiceId, supplierId: r.supplierId, supplierName: r.supplierName ?? "—",
-      invoiceNumber: r.invoiceNumber, invoiceDate: r.invoiceDate, periodMonth: r.periodMonth,
-      outstandingMinor: r.totalMinor - Number(r.allocated),
-    }))
-    .filter((i) => i.outstandingMinor > 0);
+  const open = await loadMatchableInvoices(db);
 
   const txs: BankTx[] = parsed.rows.map((r, i) => ({
     id: rowKey(r, i),
@@ -558,4 +542,35 @@ export async function runStatementImport(userId: string, file: StatementFile, ap
     handLinked,
     linkNotes,
   };
+}
+
+/**
+ * الفواتيرُ التي تُرشَّح لمطابقة حوالات الكشف: بقي عليها شيء، وشهرُها مفتوح.
+ */
+export async function loadMatchableInvoices(conn: typeof db | Tx): Promise<OpenInvoice[]> {
+  const invRows = await conn
+    .select({
+      invoiceId: invoices.id, supplierId: invoices.supplierId, supplierName: suppliers.nameAr,
+      invoiceNumber: invoices.invoiceNumber, invoiceDate: invoices.invoiceDate,
+      periodMonth: invoices.periodMonth, totalMinor: invoices.totalMinor,
+      allocated: sql<number>`coalesce(sum(${paymentAllocations.amountMinor}),0)::int`,
+    })
+    .from(invoices)
+    .leftJoin(suppliers, eq(invoices.supplierId, suppliers.id))
+    .leftJoin(paymentAllocations, eq(paymentAllocations.invoiceId, invoices.id))
+    .groupBy(invoices.id, suppliers.nameAr);
+
+  /*
+    فاتورةُ الشهر المقفل لا تُرشَّح للمطابقة الآليّة: تخصيصُ سدادٍ عليها يردّه مؤثِّرُ ٠٢٨
+    (و`assertMonthsOpen` قبله) — والكتابةُ معاملةٌ واحدة، فكان رفضُ حوالةٍ واحدة يُسقط
+    الكشفَ كلَّه. تبقى الحوالةُ غير مطابَقة، ويُطابقها الإنسانُ بعد إعادة فتح الشهر.
+  */
+  const closedInvoiceMonths = await closedMonthsAmong(conn, invRows.map((r) => r.periodMonth));
+  return invRows
+    .map((r) => ({
+      invoiceId: r.invoiceId, supplierId: r.supplierId, supplierName: r.supplierName ?? "—",
+      invoiceNumber: r.invoiceNumber, invoiceDate: r.invoiceDate, periodMonth: r.periodMonth,
+      outstandingMinor: r.totalMinor - Number(r.allocated),
+    }))
+    .filter((i) => i.outstandingMinor > 0 && !closedInvoiceMonths.has(i.periodMonth));
 }

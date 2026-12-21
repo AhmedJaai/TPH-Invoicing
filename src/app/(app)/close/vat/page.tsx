@@ -1,3 +1,4 @@
+import { isSalaryRow, seesSalaries } from "@/lib/payroll/visibility";
 import { redirect } from "next/navigation";
 import { DownloadButton } from "@/components/download-button";
 import { Suspense, Fragment } from "react";
@@ -117,7 +118,9 @@ export default async function VatPage({ searchParams }: { searchParams: Promise<
   const autoSales = credits.filter((t) => t.category === "POS_SETTLEMENT" && t.choice === null && !isCustomerRefund(t));
   const creditsToJudge = credits.filter((t) => !autoSales.includes(t));
   const vatLines = view.txs.filter((t) => t.direction === "DEBIT" && (t.category === "POS_VAT" || t.category === "BANK_VAT"));
-  const debits = view.txs.filter((t) => t.direction === "DEBIT" && !vatLines.includes(t) && !isCustomerRefund(t));
+  /* حوالاتُ الرواتب تحمل اسمَ الموظّف وراتبَه — للمالك وحده (`lib/payroll/visibility.ts`)، ولا ضريبةَ فيها تُختار */
+  const debits = view.txs.filter((t) => t.direction === "DEBIT" && !vatLines.includes(t) && !isCustomerRefund(t)
+    && (seesSalaries(user.role) || !isSalaryRow(t)));
   /* ما قُرئت ضريبتُه صفراً مشترياتٌ بلا ضريبة — لا «ركنٌ نقص»، فلا تزاحم ما يُنتظر فيه قرار */
   const notDeductible = view.invoices.filter((i) => !i.included && i.vatMinor !== 0);
   const confirmed = view.invoices.filter((i) => i.included && i.choice === true);

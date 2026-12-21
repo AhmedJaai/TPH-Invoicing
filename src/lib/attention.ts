@@ -310,7 +310,7 @@ export interface AttentionFacts {
   /** مهامُّ القائمة التي فات موعدها أو حلّ اليوم أو حلّ تذكيرُها (`lib/tasks.ts`) — يكتبها الفريقُ بيده. */
   dueTasks?: { title: string; level: "OVERDUE" | "TODAY" | "REMINDER"; dueOn: string | null; high: boolean }[];
   /** خصمٌ متكرّر تكرّر في شهره أو ارتفع عن عادته (`lib/recurring-detect.ts`) — والمبلغُ الزائد. */
-  recurringAnomalies?: { key?: string; label: string; kind: "TWICE" | "ROSE"; amountMinor: number; day: string }[];
+  recurringAnomalies?: { key?: string; label: string; kind: "TWICE" | "ROSE"; category?: string; amountMinor: number; day: string }[];
   bouncedPayments?: AttentionEvidence[];
   bouncedPaymentMinor?: number;
   firstBouncedTransactionId?: string | null;
@@ -1521,11 +1521,19 @@ export function buildAttention(f: AttentionFacts): AttentionItem[] {
   }
 
   /* خصمٌ شهريٌّ خرج عن عادته: مرّتين في شهره (يُطالَب به) أو ارتفع (يُسأل عنه). */
-  if ((f.recurringAnomalies?.length ?? 0) > 0) {
-    const list = f.recurringAnomalies!;
+  /*
+    خصمُ «راتب» زاد = زيادةُ راتب موظّفٍ باسمه — للمالك وحده (`payroll:view`)، فيُبنى بندُه
+    منفصلاً بحاجته، ويبقى بندُ غيره لكلّ من يرى البنك.
+  */
+  const anomalyGroups: { list: NonNullable<AttentionFacts["recurringAnomalies"]>; salary: boolean }[] = [
+    { list: (f.recurringAnomalies ?? []).filter((a) => a.category !== "SALARY"), salary: false },
+    { list: (f.recurringAnomalies ?? []).filter((a) => a.category === "SALARY"), salary: true },
+  ];
+  for (const { list, salary } of anomalyGroups) {
+    if (list.length === 0) continue;
     const twiceMinor = list.filter((a) => a.kind === "TWICE").reduce((s, a) => s + a.amountMinor, 0);
     out.push({
-      id: "recurring-anomalies",
+      ...(salary ? { id: "recurring-anomalies-salary", needs: "payroll:view" as const } : { id: "recurring-anomalies" }),
       area: "BANK",
       severity: "MEDIUM",
       title: list.length === 1

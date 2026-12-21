@@ -103,6 +103,32 @@ export async function countUnrecordedBankExpenses(month?: string): Promise<{ cou
   return unrecordedFromBank(deriveFromBank(txs, already));
 }
 
+/**
+ * ما سبق حركتَه من مصروفٍ يدويّ بالمبلغ نفسه في نافذة الأيّام يُتبنّى ولا يُكرَّر —
+ * في كلّ بابٍ يُشتقّ منه المصروف: الاشتقاقُ بعد الكشف، والتصنيفُ بعده (`resyncBankExpenses`).
+ * كان التصنيفُ يُدرج مصروفاً بنكيّاً بجانب اليدويّ فيُعدّ المالُ مرّتين.
+ */
+async function adoptManualExpenses<C extends { periodMonth: string; amountMinor: number; occurredOn: string; bankTransactionId: string }>(
+  conn: Conn,
+  candidates: readonly C[],
+): Promise<{ toInsert: C[]; adoptions: { expenseId: string; bankTransactionId: string }[] }> {
+  if (candidates.length === 0) return { toInsert: [], adoptions: [] };
+  const manual = await conn
+    .select({ id: expenses.id, amountMinor: expenses.amountMinor, occurredOn: expenses.occurredOn })
+    .from(expenses)
+    .where(and(eq(expenses.source, "MANUAL"), sql`${expenses.bankTransactionId} is null`,
+      inArray(expenses.periodMonth, [...new Set(candidates.map((c) => c.periodMonth))])));
+  const adoptions: { expenseId: string; bankTransactionId: string }[] = [];
+  const toInsert = candidates.filter((c) => {
+    const i = manual.findIndex((m) => m.amountMinor === c.amountMinor && Math.abs(daysBetween(m.occurredOn, c.occurredOn)) <= MANUAL_ADOPTION_WINDOW_DAYS);
+    if (i < 0) return true;
+    adoptions.push({ expenseId: manual[i].id, bankTransactionId: c.bankTransactionId });
+    manual.splice(i, 1);
+    return false;
+  });
+  return { toInsert, adoptions };
+}
+
 export async function deriveExpensesFromBank(
   /** `null` حين يُشتقّ آلياً لا بطلب مستخدم. */
   userId: string | null,
@@ -136,19 +162,7 @@ export async function deriveExpensesFromBank(
     آلياً فيقع وحده. فالمبلغُ نفسُه في ثلاثة أيّام لمصروفٍ يدويٍّ بلا حركة: هو هو،
     تُربط به الحركة («الريال يأتي من بابين» كما في الدفعات).
   */
-  const manual = candidates.length === 0 ? [] : await conn
-    .select({ id: expenses.id, amountMinor: expenses.amountMinor, occurredOn: expenses.occurredOn })
-    .from(expenses)
-    .where(and(eq(expenses.source, "MANUAL"), sql`${expenses.bankTransactionId} is null`,
-      inArray(expenses.periodMonth, [...new Set(candidates.map((c) => c.periodMonth))])));
-  const adoptions: { expenseId: string; bankTransactionId: string }[] = [];
-  const toInsert = candidates.filter((c) => {
-    const i = manual.findIndex((m) => m.amountMinor === c.amountMinor && Math.abs(daysBetween(m.occurredOn, c.occurredOn)) <= MANUAL_ADOPTION_WINDOW_DAYS);
-    if (i < 0) return true;
-    adoptions.push({ expenseId: manual[i].id, bankTransactionId: c.bankTransactionId });
-    manual.splice(i, 1);
-    return false;
-  });
+  const { toInsert, adoptions } = await adoptManualExpenses(conn, candidates);
 
   let linked = 0;
   const values = toInsert.map((c) => {
@@ -315,13 +329,34 @@ export async function resyncBankExpenses(
       })
       .from(bankTransactions)
       .where(inArray(bankTransactions.id, [...scope.transactionIds]));
-    const already = new Set(rows.filter((r) => !removeIds.has(r.expenseId)).map((r) => r.txId));
+    /* ما رُبط بالحركة من قبل — بنكيّاً أو يدويّاً تبنّته — لا يُقيَّد ثانيةً */
+    const linkedAny = await tx
+      .select({ txId: expenses.bankTransactionId })
+      .from(expenses)
+      .where(and(inArray(expenses.bankTransactionId, [...scope.transactionIds]), sql`${expenses.source} <> 'BANK'`));
+    const already = new Set([
+      ...rows.filter((r) => !removeIds.has(r.expenseId)).map((r) => r.txId),
+      ...linkedAny.flatMap((r) => (r.txId ? [r.txId] : [])),
+    ]);
     const derivedNow = deriveFromBank(
       txs.map((t) => ({ ...t, direction: t.direction as "DEBIT" | "CREDIT" })),
       already,
     ).candidates;
     const closedNow = await closedMonthsAmong(tx, derivedNow.map((c) => c.periodMonth));
-    const candidates = derivedNow.filter((c) => !closedNow.has(c.periodMonth));
+    const { toInsert: candidates, adoptions } = await adoptManualExpenses(tx, derivedNow.filter((c) => !closedNow.has(c.periodMonth)));
+    for (const a of adoptions) {
+      await tx.update(expenses).set({ bankTransactionId: a.bankTransactionId })
+        .where(and(eq(expenses.id, a.expenseId), sql`${expenses.bankTransactionId} is null`));
+    }
+    if (adoptions.length > 0) {
+      await recordAudit({
+        actorId: userId,
+        action: "EXPENSES_DERIVED",
+        entityType: "expense",
+        entityId: "reclassification",
+        after: { "ربطت بمصروف قيّد بيد": adoptions.length, الحركات: adoptions.map((a) => a.bankTransactionId) },
+      }, tx);
+    }
     if (candidates.length > 0) {
       await tx.insert(expenses).values(candidates.map((c) => ({
         id: createId(),

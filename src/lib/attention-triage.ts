@@ -51,6 +51,7 @@ export const ATTENTION_IDS = [
   "repeat-delivery",
   "duplicate-hand-payments",
   "recurring-anomalies",
+  "recurring-anomalies-salary",
   "obligations-expiring",
   "tasks-due",
   "missing-statements",
@@ -119,6 +120,7 @@ export const SIGNAL_IDS: ReadonlySet<AttentionId> = new Set<AttentionId>([
   "stock-gap-shortage",
   "stock-gap-over",
   "recurring-anomalies",
+  "recurring-anomalies-salary",
   /* رقمٌ شُهد عليه بالإقفال تحرّك بعده — مالٌ في شهرٍ قيل إنّه تمّ */
   "sealed-month-drift",
 ]);
