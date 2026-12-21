@@ -549,7 +549,7 @@ export async function InvoiceView({
                   {inv.isFixedAsset
                     ? <span className="text-warn">خارج تكلفة المبيعات: أصل ثابت أو من رأس مال الافتتاح</span>
                     : <span>مشتريات (تدخل تكلفة المبيعات)</span>}
-                  {canEdit && !monthClosed && (
+                  {canEditMoney && !monthClosed && (
                     <PostAction
                       url="/api/invoice-fixed-asset"
                       body={{ invoiceId: inv.id, isFixedAsset: !inv.isFixedAsset }}

@@ -119,13 +119,13 @@ export async function loadFoodicsTakings(): Promise<FoodicsTakings> {
        where direction = 'CREDIT' and category <> 'POS_SETTLEMENT'
     `),
     db.execute<{ month: string; cash_sales_gross_minor: number }>(sql`select month, cash_sales_gross_minor from vat_period_inputs`),
-    /* ما قُيّد صرفُه من نقد الصندوق (110): مصروفاتٌ «من الصندوق» وسداداتٌ نقداً لم تُردّ */
+    /* ما قُيّد صرفُه من نقد الصندوق (110): مصروفاتٌ «من الصندوق» وسداداتٌ نقداً لم تُردّ ولم تُلغَ */
     db.execute<{ month: string; total: string }>(sql`
       select month, sum(total)::bigint as total from (
         select e.period_month as month, e.amount_minor as total from expenses e where e.paid_from = 'TILL'
         union all
         select to_char(p.paid_at at time zone 'Asia/Riyadh', 'YYYY-MM'), p.amount_minor
-          from payments p where p.method = 'CASH' and p.status <> 'REVERSED'
+          from payments p where p.method = 'CASH' and p.status not in ('REVERSED', 'VOID')
       ) x group by month
     `),
   ]);

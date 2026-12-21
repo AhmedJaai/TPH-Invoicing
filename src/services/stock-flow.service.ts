@@ -12,6 +12,7 @@
 import { and, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { INVENTORY_TX_POSTED } from "@/lib/foodics/types";
+import { SUPPLIER_RETURN_NOTE_PREFIX } from "@/lib/credit-notes";
 import { products } from "@/db/schema";
 import { computeConsumption } from "@/lib/inventory/consumption";
 import { summarisePurchases, unitCostMilliMinor, type PurchaseGap } from "@/lib/inventory/purchases";
@@ -125,7 +126,7 @@ export async function loadStockFlow(window: StockWindow, conn: Conn = db): Promi
     openDuplicates.set(d.productId, (openDuplicates.get(d.productId) ?? 0) + 1);
   }
 
-  const [everLinked, nonStock, opening, closing, moves, moveDays, witnessBuys] = await Promise.all([
+  const [everLinked, nonStock, opening, closing, moves, moveDays, witnessBuys, supplierReturns] = await Promise.all([
     conn.execute<{ product_id: string }>(sql`select distinct product_id from supplier_products where product_id is not null`),
     conn.execute<{ id: string }>(sql`select id from products where is_stock_item = false`),
     window.openingCountDay ? loadCountAt(window.openingCountDay, bySku, conn) : Promise.resolve({ values: new Map<string, number>(), source: null }),
@@ -144,7 +145,19 @@ export async function loadStockFlow(window: StockWindow, conn: Conn = db): Promi
          and p.status = ${INVENTORY_TX_POSTED}
        group by i.sku
     `),
+    /* المرتجعُ للمورّد بإشعارٍ دائن: حركةُ خروجٍ بملاحظتها — يُنقص المشترى، وإلّا بدا فاقداً */
+    conn.execute<{ product_id: string; unit: StoredUnit; milli: string }>(sql`
+      select product_id, unit::text as unit, sum(quantity_milli)::text as milli
+        from inventory_movements
+       where kind = 'ADJUST_OUT' and starts_with(note, ${SUPPLIER_RETURN_NOTE_PREFIX})
+         and occurred_on >= ${window.from} and occurred_on <= ${window.to}
+       group by product_id, unit
+    `),
   ]);
+  const returnedToSupplier = new Map<string, number>();
+  for (const r of supplierReturns.rows) {
+    returnedToSupplier.set(r.product_id, (returnedToSupplier.get(r.product_id) ?? 0) + toCanonical(Number(r.milli), r.unit));
+  }
   const linkedSet = new Set(everLinked.rows.map((r) => r.product_id));
   const nonStockSet = new Set(nonStock.rows.map((r) => r.id));
   const days = daysBetween(window.from, window.to) + 1;
@@ -194,6 +207,7 @@ export async function loadStockFlow(window: StockWindow, conn: Conn = db): Promi
         : reached.has(p.id) && soldLines.length > 0 ? { milli: 0, salesMilli: 0, staffMilli: 0, refundsMilli: 0 } : null,
       unitConflict: (used?.unitConflict ?? null) !== null,
       wasteMilli: waste.get(p.id) ?? 0,
+      returnedToSupplierMilli: returnedToSupplier.get(p.id) ?? 0,
       openingMilli: opening.values.get(p.id) ?? null,
       closingMilli: closing.values.get(p.id) ?? null,
       rateMilliMinor, costBasis,

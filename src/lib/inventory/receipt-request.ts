@@ -6,6 +6,7 @@
  * بقراءةٍ عشريّة — **ولا تُشتقّ منها كمّيّة**.
  */
 import { z } from "zod";
+import { parseRiyals } from "@/lib/money";
 import { ambiguousThousandsMessage, decimalToMilli, isAmbiguousThousands } from "./units";
 import { firstMessage, isoDate, storedUnit } from "./count-request";
 
@@ -27,13 +28,16 @@ const quantity = z.string().max(24).transform((v, ctx) => {
 /** ريالاتٌ نصّاً ← هللات. والفراغُ «لا كلفةَ معروفة». */
 const riyals = z.union([z.string().max(24), z.null()]).transform((v, ctx) => {
   if (v === null || v.trim() === "") return null;
-  const milli = decimalToMilli(v.trim().replace(/,/g, ""));
-  if (milli === null || milli < 0 || milli % 10 !== 0) {
-    ctx.addIssue({ code: "custom", message: `المبلغ غير مقروء: «${v}». اكتبه بالريال بخانتين عشريتين على الأكثر` });
+  /*
+    بقارئ المال نفسه (`parseRiyals`) لا بحذف كلّ فاصلة: «12,50» كانت تُحفظ ١٬٢٥٠ ريالاً
+    فتدخل كلفةَ الجرد مئةَ ضعف. والفاصلةُ تُقبل فاصلةَ آلافٍ في موضعها وحده.
+  */
+  const halalas = parseRiyals(v);
+  if (halalas === null || halalas < 0) {
+    ctx.addIssue({ code: "custom", message: `المبلغ غير مقروء: «${v}». اكتبه بالريال بخانتين عشريتين على الأكثر، والفاصلةُ العشرية نقطة` });
     return z.NEVER;
   }
-  /* مِلّي‑ريال ÷ ١٠ = هللة — بلا عائمة */
-  return milli / 10;
+  return halalas;
 });
 
 const resolution = z.discriminatedUnion("kind", [

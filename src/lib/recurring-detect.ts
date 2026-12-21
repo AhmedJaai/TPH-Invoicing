@@ -164,12 +164,18 @@ export function detectRecurring(rows: readonly DebitTx[], lastBankDay: string | 
       notes.push({ kind: "ROSE", day: last.day, fromMinor: usualMinor, toMinor: last.amountMinor, diffMinor: last.amountMinor - usualMinor });
     }
 
-    /* مرّتين: في شهر آخر خصمٍ أكثرُ من خصمٍ في حدود العادة — وما قبله مرّةٌ في الشهر */
+    /*
+      مرّتين: في شهر آخر خصمٍ خصمٌ آخرُ في حدود العادة **قريبٌ منه** (أقلّ من نحو شهر) —
+      وما قبله لم يتقارب فيه خصمان. فخصمُ آخر الشهر الذي تأخّر إلى الأوّل ثمّ جاء خصمُ
+      الشهر نفسه في آخره خصمان في شهرٍ تقويميّ وبينهما شهر: ليس «خُصم مرّتين».
+    */
     const lastMonth = last.day.slice(0, 7);
-    const sameMonth = (byMonth.get(lastMonth) ?? []).filter((t) => t.id !== last.id && within(t.amountMinor, usualMinor));
+    const near = (a: DebitTx, b: DebitTx) => Math.abs(dayNumber(a.day) - dayNumber(b.day)) < GAP_MIN_DAYS;
+    const usual = (txs: readonly DebitTx[]) => txs.filter((t) => within(t.amountMinor, usualMinor));
+    const sameMonth = usual(byMonth.get(lastMonth) ?? []).filter((t) => t.id !== last.id && near(t, last));
     const usuallyOnce = [...byMonth.entries()]
       .filter(([m]) => m !== lastMonth)
-      .every(([, txs]) => txs.filter((t) => within(t.amountMinor, usualMinor)).length <= 1);
+      .every(([, txs]) => !usual(txs).some((a, i, all) => all.some((b, j) => j > i && near(a, b))));
     if (sameMonth.length > 0 && usuallyOnce) {
       notes.push({
         kind: "TWICE",

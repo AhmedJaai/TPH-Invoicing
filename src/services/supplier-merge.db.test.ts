@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { eq } from "drizzle-orm";
-import { caught, day, makeDocument, makeInvoice, makeSupplier, withRollback } from "@/test/db";
+import { eq, sql } from "drizzle-orm";
+import { caught, day, HEAVY_TEST_TIMEOUT, makeDocument, makeInvoice, makeSupplier, withRollback } from "@/test/db";
+import { makeBranch, makeStockProduct } from "@/test/inventory";
 import {
   auditLogs, bankImports, bankTransactions, documents, invoices, monthCloses, payments, supplierAliases, suppliers, users,
 } from "@/db/schema";
@@ -72,6 +73,34 @@ describe("دمج مورّد في آخر (supplier:merge)", () => {
       expect(src2.mergedIntoId).toBeNull();
       expect(src2.isActive).toBe(true);
     }));
+
+  it("استلامٌ في أسبوع جردٍ مقفل لا يُسقط الدمج ولا التراجع — والقفلُ قائمٌ على كمّيّته", () =>
+    withRollback(async (tx) => {
+      const actor = await owner(tx);
+      const a = await makeSupplier(tx);
+      const b = await makeSupplier(tx);
+      const branch = await makeBranch(tx);
+      const coffee = await makeStockProduct(tx, "حبوب قهوة", "KG", "COFFEE");
+      const [r] = (await tx.execute<{ id: string }>(sql`
+        insert into inventory_receipts (id, product_id, branch_id, received_on, entered_milli, entered_unit, canonical_milli, supplier_id)
+        values (gen_random_uuid()::text, ${coffee}, ${branch.id}, '2099-05-04', 2000, 'KG', 2000, ${a}) returning id
+      `)).rows;
+      await tx.execute(sql`
+        insert into inventory_counts (id, branch_id, period_start, period_end, status, finalised_at)
+        values (gen_random_uuid()::text, ${branch.id}, '2099-05-01', '2099-05-07', 'FINALISED', now())
+      `);
+
+      await mergeSuppliers(a, b, actor, tx);
+      const moved = (await tx.execute<{ s: string }>(sql`select supplier_id as s from inventory_receipts where id = ${r.id}`)).rows[0];
+      expect(moved.s).toBe(b);
+      await undoMerge(a, actor, tx);
+      const back = (await tx.execute<{ s: string }>(sql`select supplier_id as s from inventory_receipts where id = ${r.id}`)).rows[0];
+      expect(back.s).toBe(a);
+
+      /* وما سوى المورّد مقفلٌ كما كان */
+      const err = await caught(tx.execute(sql`update inventory_receipts set canonical_milli = 3000 where id = ${r.id}`));
+      expect(String((err as { cause?: unknown } | undefined)?.cause ?? err)).toMatch(/جردُه مقفَل/);
+    }), HEAVY_TEST_TIMEOUT);
 
   it("دمجٌ يمسّ شهراً مقفلاً يُردّ بقائمة أشهره، ولا يُكتب شيء", () =>
     withRollback(async (tx) => {

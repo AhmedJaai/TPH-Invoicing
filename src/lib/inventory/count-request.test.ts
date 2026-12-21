@@ -79,6 +79,8 @@ describe("طلب الكمّيّة المستلمة يفحص كذلك", () => {
     ["كمّيّة صفر", { action: "create", productId: "p", receivedOn: "2026-09-16", quantity: "0", unit: "KG" }],
     ["بلا كمّيّة", { action: "create", productId: "p", receivedOn: "2026-09-16", unit: "KG" }],
     ["كلفة بثلاث خانات", { action: "create", productId: "p", receivedOn: "2026-09-16", quantity: "1", unit: "KG", cost: "1.005" }],
+    ["كلفة بفاصلةٍ عشريّة «12,50» — كانت تُحفظ ١٬٢٥٠ ريالاً", { action: "create", productId: "p", receivedOn: "2026-09-16", quantity: "1", unit: "KG", cost: "12,50" }],
+    ["كلفة سالبة", { action: "create", productId: "p", receivedOn: "2026-09-16", quantity: "1", unit: "KG", cost: "-5" }],
     ["إلغاء بلا سبب", { action: "void", receiptId: "r" }],
     ["ربط بلا بند", { action: "resolve", receiptId: "r", resolution: { kind: "LINK" } }],
     ["حسم مجهول", { action: "resolve", receiptId: "r", resolution: { kind: "MERGE" } }],

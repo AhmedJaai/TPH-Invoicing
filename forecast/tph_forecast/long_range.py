@@ -101,6 +101,8 @@ def monthly(y: pd.Series, first_day: date, daily_p50: dict[date, float], horizon
                 unmeasured.add("رمضان")
             if fl["eid_fitr"]:
                 unmeasured.add("عيد الفطر")
+            if d > cal.SCHOOL_KNOWN_UNTIL:
+                unmeasured.add("إجازات المدارس")
             if fl["summer"]:
                 tags.add("الإجازة الصيفية")
             if fl["break_short"]:

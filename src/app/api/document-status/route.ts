@@ -37,6 +37,8 @@ const Body = z.object({
   action: z.enum(["reject", "confirm", "confirm-eligible", "restore"]).optional(),
   /** الاستدراكُ الخلفيّ عند فتح الصفحات — لا يُعاد ما لم يتغيّر شيء (الضغطُ بيدٍ يجري دائماً) */
   background: z.boolean().optional(),
+  /** كنسٌ يتبع الإعادةَ من الرفض — يحترم إيقافَ العمل الآليّ (لا يُكنَس ما ينتظر وهو موقوف) */
+  followUp: z.boolean().optional(),
 });
 type Body = z.infer<typeof Body>;
 
@@ -69,7 +71,7 @@ async function handle(request: Request) {
   if (body.action === "confirm-eligible") {
     /* التنفيذُ في `backlog-sweep.service.ts` — يمرّ به التشغيلُ المجدول أيضاً */
     const background = body.background === true;
-    const out = await runAsSystemIf(background, () => runBacklogSweep(user, { background }));
+    const out = await runAsSystemIf(background, () => runBacklogSweep(user, { background, followUp: body.followUp === true }));
     if (out.kind === "forbidden") return NextResponse.json({ error: out.error }, { status: 403 });
     if (out.kind === "skipped") {
       return NextResponse.json({

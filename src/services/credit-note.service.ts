@@ -12,7 +12,7 @@
 import { eq, sql } from "drizzle-orm";
 import { invoices, products, suppliers } from "@/db/schema";
 import { recordAudit } from "@/lib/audit";
-import { CREDIT_NOTE_LABEL_PREFIX } from "@/lib/credit-notes";
+import { CREDIT_NOTE_LABEL_PREFIX, SUPPLIER_RETURN_NOTE_PREFIX } from "@/lib/credit-notes";
 import { formatRiyalsDisplay } from "@/lib/money";
 import { formatDay } from "@/lib/riyadh-time";
 import { allocate, createPayment } from "./payment.service";
@@ -68,7 +68,7 @@ async function takeOutReturned(
   try {
     await recordMovement({
       productId: returned.productId, kind: "ADJUST_OUT", quantityMilli: returned.quantityMilli,
-      unit: product.baseUnit, occurredOn: issuedOn, note: `مرتجع للمورّد · ${label}`, actorId,
+      unit: product.baseUnit, occurredOn: issuedOn, note: `${SUPPLIER_RETURN_NOTE_PREFIX}${label}`, actorId,
     }, tx);
   } catch (e) {
     if (e instanceof MovementRefused) throw new CreditNoteRefused(e.message);

@@ -44,7 +44,11 @@ export type SweepOutcome =
   | { kind: "skipped"; reason: "paused" | "unchanged" | "busy"; message: string }
   | { kind: "ran"; message: string; counts: SweepCounts };
 
-export async function runBacklogSweep(actor: SweepActor, opts: { background: boolean }): Promise<SweepOutcome> {
+/**
+ * `followUp`: كنسٌ يتبع عملاً آخر (إعادةُ مستندٍ من الرفض) لا ضغطةً عليه بعينه —
+ * فيحترم الإيقاف كالخلفيّ، ويبقى بهويّة صاحبه.
+ */
+export async function runBacklogSweep(actor: SweepActor, opts: { background: boolean; followUp?: boolean }): Promise<SweepOutcome> {
   if (!can(actor.role, "amounts:view")) {
     return { kind: "forbidden", error: "الاعتماد يحتاج إلى صلاحية عرض المبالغ" };
   }
@@ -52,7 +56,7 @@ export async function runBacklogSweep(actor: SweepActor, opts: { background: boo
     موقوفٌ بيد صاحبه: الخلفيُّ لا يقيّد ولا يعتمد حتى يشغّله. والضغطُ بيدٍ يجري —
     من ضغط «أكّد المؤهَّل» طلب العملَ بعينه.
   */
-  if (opts.background && await isAutoPaused()) {
+  if ((opts.background || opts.followUp) && await isAutoPaused()) {
     return { kind: "skipped", reason: "paused", message: "العمل الآلي موقوف" };
   }
   /*

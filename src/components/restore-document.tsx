@@ -25,13 +25,15 @@ export function RestoreDocument({ documentId }: { documentId: string }) {
           setError(null);
           const r = await postJson("/api/document-status", { documentId, action: "restore" });
           /* ثمّ يُحكَم عليه كأيّ مستندٍ ينتظر — فإن اجتمعت فيه الشروط دخل وحده */
-          const then = r.ok ? await postJson<{ message?: string }>("/api/document-status", { action: "confirm-eligible" }) : null;
+          const then = r.ok ? await postJson<{ message?: string; paused?: boolean }>("/api/document-status", { action: "confirm-eligible", followUp: true }) : null;
           setBusy(false);
           if (!r.ok) { setError(r.error); return; }
           toast({
             tone: "ok",
             title: "أُعيد المستند إلى المراجعة",
-            body: then?.ok && then.data.message ? then.data.message : "ستجده تحت «ينتظر المراجعة».",
+            body: then?.ok && then.data.paused
+              ? "العمل الآليّ موقوف، فلن يُعتمد وحده. ستجده تحت «ينتظر المراجعة»."
+              : then?.ok && then.data.message ? then.data.message : "ستجده تحت «ينتظر المراجعة».",
           });
           router.refresh();
         }}

@@ -79,6 +79,18 @@ describe("detectRecurring", () => {
     expect(twice).toMatchObject({ kind: "TWICE", month: "2026-08", excessMinor: 460_00 });
   });
 
+  it("خصمُ آخر الشهر تأخّر إلى الأوّل ثمّ جاء خصمُ الشهر في آخره — ليس «مرّتين»", () => {
+    const rows = [tx("2026-05-30", 460_00), tx("2026-06-30", 460_00), tx("2026-08-01", 460_00), tx("2026-08-31", 460_00)];
+    const out = detectRecurring(rows, "2026-09-05");
+    expect(out.flatMap((s) => s.notes.filter((n) => n.kind === "TWICE"))).toEqual([]);
+  });
+
+  it("وانزلاقٌ قديم لا يُسكت «مرّتين» حقيقيّةً بعده", () => {
+    const rows = [tx("2026-04-30", 460_00), tx("2026-06-01", 460_00), tx("2026-06-30", 460_00), tx("2026-07-30", 460_00), tx("2026-08-30", 460_00), tx("2026-08-31", 460_00)];
+    const twice = detectRecurring(rows, "2026-09-05").flatMap((s) => s.notes.filter((n) => n.kind === "TWICE"));
+    expect(twice).toMatchObject([{ month: "2026-08", excessMinor: 460_00 }]);
+  });
+
   it("من يدفع له مرّتين كلّ شهر عادةً لا ينبّه عليه", () => {
     const rows = ["2026-05", "2026-06", "2026-07", "2026-08"].flatMap((m) => [tx(`${m}-01`, 460_00), tx(`${m}-15`, 460_00)]);
     const out = detectRecurring(rows, "2026-08-20");

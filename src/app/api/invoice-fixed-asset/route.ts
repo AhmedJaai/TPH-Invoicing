@@ -20,7 +20,7 @@ const Body = z.object({
 
 export async function POST(request: Request) {
   try {
-    const user = await guard("invoice-fixed-asset", "document:upload");
+    const user = await guard("invoice-fixed-asset", "invoice:edit");
     const read = await readJson(request, Body);
     if (!read.ok) return read.response;
     const out = await db.transaction((tx) => setInvoiceFixedAsset(tx, { ...read.body, reason: read.body.reason || null }, user.id));

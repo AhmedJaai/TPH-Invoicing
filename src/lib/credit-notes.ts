@@ -285,3 +285,9 @@ export function matchCreditNotes(
     notInStatement: ns.filter((n, ni) => !noteTaken.has(ni) && n.day >= period.from && n.day <= period.to),
   };
 }
+
+/**
+ * بادئةُ ملاحظةِ حركة «مرتجع للمورّد» التي يكتبها الإشعارُ الدائن (`credit-note.service.ts`).
+ * بها تعرفها صفحةُ «المشترى والمباع» فتُنقص مشترياتِ الصنف — البضاعةُ عادت ولم تُستهلَك.
+ */
+export const SUPPLIER_RETURN_NOTE_PREFIX = "مرتجع للمورّد · ";

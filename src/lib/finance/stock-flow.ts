@@ -88,6 +88,8 @@ export interface FlowItemInput {
   consumed: { milli: number; salesMilli: number; staffMilli: number; refundsMilli: number } | null;
   unitConflict: boolean;
   wasteMilli: number;
+  /** ما رُدّ للمورّد بإشعارٍ دائن في النافذة — خرج من المشترى لا من الرفّ ولا من البيع. */
+  returnedToSupplierMilli?: number;
   openingMilli: number | null;
   closingMilli: number | null;
   /** معدَّلُ الكلفة بمِلّي‑الهللة لوحدة الأساس وأساسُه — `null` لا كلفةَ معروفة. */
@@ -136,7 +138,7 @@ export function buildFlowItem(i: FlowItemInput): FlowItem {
   const cost = (milli: number | null) => varianceCostMinor(milli, i.rateMilliMinor, i.baseUnit);
 
   const surplusMilli = purchasedKnownMilli !== null && consumedMilli !== null
-    ? purchasedKnownMilli - consumedMilli - i.wasteMilli : null;
+    ? purchasedKnownMilli - (i.returnedToSupplierMilli ?? 0) - consumedMilli - i.wasteMilli : null;
 
   if (i.openingMilli === null) missing.push("NO_OPENING_COUNT");
   if (i.closingMilli === null) missing.push("NO_CLOSING_COUNT");

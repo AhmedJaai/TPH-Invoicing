@@ -22,6 +22,12 @@ describe("الفرق غير المفسّر", () => {
     expect(f.staffMinor).toBe(6_000);
     expect(f.missing).toEqual([]);
   });
+  it("المرتجعُ للمورّد بإشعارٍ دائن يُنقص المشترى — لا يبدو فاقداً", () => {
+    /* ٢ كجم رُدّت للمورّد فنقص الرفُّ ٢ كجم (الختاميّ ٨٫٥): الفرقُ يبقى ٢ كما بلا مرتجع — كان يصير ٤ */
+    const f = buildFlowItem({ ...base, returnedToSupplierMilli: 2_000_000, closingMilli: 8_500_000 });
+    expect(f.unexplainedMilli).toBe(2_000_000);
+    expect(f.surplusMilli).toBe(5_500_000);
+  });
   it("بلا عدّ في طرف لا فرق — يبقى «مشترى أكثر من المباع»", () => {
     const f = buildFlowItem({ ...base, openingMilli: null });
     expect(f.unexplainedMilli).toBeNull();
