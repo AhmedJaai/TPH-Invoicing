@@ -88,6 +88,8 @@ async function main() {
            coalesce((select sum(amount_minor) from payment_allocations where invoice_id = i.id), 0) as allocated
       from invoices i
      where i.supplier_id is not null
+       /* في شهرٍ مفتوح: وإلّا ردّ قفلُ الشهر كلَّ تجربةٍ قبل القيد المقصود (مايو ٢٠٢٦ أُقفل فسقطت ثمانية) */
+       and not month_is_closed(i.period_month)
      order by i.total_minor desc limit 1
   `);
   const tx = await one<{ id: string }>(`select id from bank_transactions order by amount_minor desc limit 1`);
@@ -402,8 +404,10 @@ async function main() {
     «تحويلاً للمالك»، والربطُ لا يُعدَّل. موظّفٌ وحوالةٌ يصنعهما الفحصُ داخل معاملته.
   */
   const salaryTx = await one<{ id: string; amount_minor: number }>(
-    `select id, amount_minor from bank_transactions where direction = 'DEBIT' and category = 'SALARY' and amount_minor > 1000
-       and not month_is_closed(to_char(value_date at time zone 'Asia/Riyadh', 'YYYY-MM')) limit 1`);
+    `select id, amount_minor from bank_transactions bt where direction = 'DEBIT' and category = 'SALARY' and amount_minor > 1000
+       and not month_is_closed(to_char(value_date at time zone 'Asia/Riyadh', 'YYYY-MM'))
+       /* لم يُوزَّع منها شيء: الموزَّعةُ يتجاوز كلُّ ربطٍ جديدٍ مبلغَها فيُردّ لسببٍ غير المقصود */
+       and not exists (select 1 from payroll_links l where l.bank_transaction_id = bt.id) limit 1`);
   const creditTx = await one<{ id: string }>(`select id from bank_transactions where direction = 'CREDIT' limit 1`);
   const employee = `insert into employees (id, name, kind, hired_on) values ('t-emp', 'موظف الفحص', 'MONTHLY', '2026-05-01');`;
   const payroll = salaryTx ? [
