@@ -10,7 +10,8 @@
 import http from "node:http";
 import path from "node:path";
 import { copyFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
-import { createOAuthClient, DRIVE_SCOPE_FULL, DRIVE_SCOPE_READONLY } from "@/lib/drive";
+import { DRIVE_SCOPE_FULL, DRIVE_SCOPE_READONLY, googleApp } from "@/lib/drive";
+import { exchangeGoogleCode, googleConsentUrl } from "@/lib/google-drive";
 
 const PORT = 53682;
 const REDIRECT = `http://127.0.0.1:${PORT}/callback`;
@@ -19,12 +20,9 @@ async function main() {
   const wantsWrite = process.argv.includes("--write");
   const scope = wantsWrite ? DRIVE_SCOPE_FULL : DRIVE_SCOPE_READONLY;
 
-  const client = createOAuthClient(REDIRECT);
-  const url = client.generateAuthUrl({
-    access_type: "offline",
-    prompt: "consent", // إجباري للحصول على refresh token في كل مرة
-    scope: [scope, "openid", "email", "profile"],
-  });
+  const app = googleApp();
+  /* الموافقةُ إجباريّةٌ في كلّ مرّة (`prompt=consent`) — بلاها لا يصل refresh token */
+  const url = googleConsentUrl(app, REDIRECT, [scope, "openid", "email", "profile"]);
 
   console.log(`\nالصلاحية المطلوبة: ${wantsWrite ? "قراءة وكتابة" : "قراءة فقط"}`);
   console.log("\nافتح هذا الرابط في المتصفح وسجّل الدخول بحساب جوجل الذي يملك الأرشيف:\n");
@@ -55,7 +53,7 @@ async function main() {
     setTimeout(() => { server.close(); reject(new Error("انتهت المهلة")); }, 5 * 60_000);
   });
 
-  const { tokens } = await client.getToken(code);
+  const tokens = await exchangeGoogleCode(app, code, REDIRECT);
   if (!tokens.refresh_token) {
     console.error("\nلم يصل refresh token. احذف صلاحية التطبيق من حسابك وأعد المحاولة.");
     process.exit(1);

@@ -27,7 +27,7 @@ import {
 import { homedir } from "node:os";
 import path from "node:path";
 import { pipeline } from "node:stream/promises";
-import type { drive_v3 } from "googleapis";
+import type { DriveClient } from "@/lib/drive";
 import { Client } from "pg";
 import { driveForCli, getFileMeta, isFolder, listChildren, type DriveFile } from "@/lib/drive";
 import {
@@ -157,7 +157,7 @@ function backupSecrets(): string {
 interface MirrorEntry { version: string | null; path: string; name: string; drivePath: string }
 type MirrorState = Record<string, MirrorEntry>;
 
-async function storedDrive(pg: Client): Promise<drive_v3.Drive> {
+async function storedDrive(pg: Client): Promise<DriveClient> {
   return driveForCli(async () => {
     /* تفويضُ المالك — هو من يملك الأرشيف — والأحدثُ صلاحيةً أوّلاً */
     const r = await pg.query<{ t: string }>(
@@ -169,14 +169,11 @@ async function storedDrive(pg: Client): Promise<drive_v3.Drive> {
   });
 }
 
-async function download(drive: drive_v3.Drive, f: DriveFile, dest: string): Promise<void> {
+async function download(drive: DriveClient, f: DriveFile, dest: string): Promise<void> {
   mkdirSync(path.dirname(dest), { recursive: true });
   const tmp = `${dest}.part`;
   const exp = GOOGLE_EXPORTS[f.mimeType];
-  const res = exp
-    ? await drive.files.export({ fileId: f.id, mimeType: exp.mime }, { responseType: "stream" })
-    : await drive.files.get({ fileId: f.id, alt: "media", supportsAllDrives: true }, { responseType: "stream" });
-  await pipeline(res.data as NodeJS.ReadableStream, createWriteStream(tmp));
+  await pipeline(await drive.files.stream(f.id, exp?.mime), createWriteStream(tmp));
   renameSync(tmp, dest); // لا يبقى في المرآة نصفُ ملفّ يُظنّ كاملاً
 }
 
@@ -184,7 +181,7 @@ async function backupDrive(): Promise<string> {
   const pg = new Client({ connectionString: process.env.DATABASE_URL });
   await pg.connect();
   await pg.query("set default_transaction_read_only = on");
-  let drive: drive_v3.Drive;
+  let drive: DriveClient;
   let referenced: { id: string; rejected: boolean }[];
   try {
     drive = await storedDrive(pg);

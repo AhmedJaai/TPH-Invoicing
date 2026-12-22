@@ -9,7 +9,7 @@ import { parseEvidence, qrArchiveFacts } from "@/lib/extraction/evidence";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { documents, invoices, statements, suppliers } from "@/db/schema";
-import type { drive_v3 } from "googleapis";
+import type { DriveClient } from "@/lib/drive";
 import { autoArchive, sumLineTotals, type AutoArchiveVerdict } from "@/lib/extraction/auto-archive";
 import { factsFromFileName } from "@/lib/extraction/filename-facts";
 import { recordAudit } from "@/lib/audit";
@@ -199,7 +199,7 @@ export async function approveEligible(actorId: string, limit = 80): Promise<{
  */
 export async function processDocumentBacklog(
   actorId: string,
-  drive: drive_v3.Drive | null,
+  drive: DriveClient | null,
 ): Promise<{
   recorded: number; approved: number; renamed: { from: string; to: string }[]; reread: number; notes: string[];
   /** ما قُيِّد وما اعتُمد بأعيانه ومبالغه — ما يحرّك رقماً يُقال (`lib/auto-work.ts`). */

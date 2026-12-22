@@ -4,9 +4,10 @@
  * مبدأ ثابت: هذا الملف لا يحذف شيئاً أبداً. لا توجد فيه دالة حذف ولا نقل،
  * وأدوات المرحلة صفر تعمل بصلاحية قراءة فقط حتى تكون الكتابة مستحيلة تقنياً.
  */
-import { google, type drive_v3 } from "googleapis";
-import { OAuth2Client } from "google-auth-library";
+import { googleDrive, ResponseTooLargeError, type DriveClient, type DriveResource, type GoogleApp } from "./google-drive";
 import { openToken } from "./token-crypto";
+
+export type { DriveClient } from "./google-drive";
 
 export const DRIVE_SCOPE_READONLY = "https://www.googleapis.com/auth/drive.readonly";
 export const DRIVE_SCOPE_FULL = "https://www.googleapis.com/auth/drive";
@@ -35,7 +36,7 @@ export interface DriveFile {
 const FILE_FIELDS =
   "id, name, mimeType, size, modifiedTime, createdTime, parents, md5Checksum, sha256Checksum, lastModifyingUser(displayName)";
 
-function toDriveFile(f: drive_v3.Schema$File): DriveFile | null {
+function toDriveFile(f: DriveResource): DriveFile | null {
   if (!f.id || !f.name || !f.mimeType) return null;
   return {
     id: f.id,
@@ -53,7 +54,8 @@ function toDriveFile(f: drive_v3.Schema$File): DriveFile | null {
 
 export const FOLDER_MIME = "application/vnd.google-apps.folder";
 
-export function createOAuthClient(redirectUri?: string): OAuth2Client {
+/** اعتمادُ التطبيق عند جوجل — من متغيّرات البيئة، ويُقال غيابُه باسمه. */
+export function googleApp(): GoogleApp {
   const clientId = process.env.GOOGLE_CLIENT_ID;
   const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
   if (!clientId || !clientSecret) {
@@ -62,7 +64,7 @@ export function createOAuthClient(redirectUri?: string): OAuth2Client {
         "راجع قسم «إعداد جوجل» في README.md",
     );
   }
-  return new google.auth.OAuth2(clientId, clientSecret, redirectUri);
+  return { clientId, clientSecret };
 }
 
 /**
@@ -73,7 +75,7 @@ export function createOAuthClient(redirectUri?: string): OAuth2Client {
  */
 export async function driveForCli(
   lookupStoredToken?: () => Promise<string | null>,
-): Promise<drive_v3.Drive> {
+): Promise<DriveClient> {
   /*
     ── المخزَّنُ أوّلاً، كما يقول التعليق ──
     كان المتغيّرُ يُقدَّم على المخزَّن خلافَ ما كُتب أعلاه. وتفويضُ `.env` كُتب مرّةً بـ`drive:auth`
@@ -101,9 +103,7 @@ export async function driveForCli(
       lastError = e;
       continue;
     }
-    const auth = createOAuthClient();
-    auth.setCredentials({ refresh_token: refresh });
-    const drive = google.drive({ version: "v3", auth });
+    const drive = googleDrive(googleApp(), refresh);
     try {
       await drive.about.get({ fields: "user(emailAddress)" });
       return drive;
@@ -119,19 +119,17 @@ export async function driveForCli(
 }
 
 /** نسخة متزامنة تعتمد متغيّر البيئة وحده. */
-export function driveFromEnv(): drive_v3.Drive {
+export function driveFromEnv(): DriveClient {
   const token = process.env.GOOGLE_DRIVE_REFRESH_TOKEN;
   if (!token) {
     throw new Error("GOOGLE_DRIVE_REFRESH_TOKEN غير مضبوط. شغّل: npm run drive:auth");
   }
-  const auth = createOAuthClient();
-  auth.setCredentials({ refresh_token: openToken(token) });
-  return google.drive({ version: "v3", auth });
+  return googleDrive(googleApp(), openToken(token));
 }
 
 /** يسرد كل أبناء مجلد، مع اجتياز الصفحات كاملةً. قراءة فقط. */
 export async function listChildren(
-  drive: drive_v3.Drive,
+  drive: DriveClient,
   folderId: string,
 ): Promise<DriveFile[]> {
   const out: DriveFile[] = [];
@@ -144,8 +142,6 @@ export async function listChildren(
       pageSize: 1000,
       orderBy: "name",
       pageToken,
-      supportsAllDrives: true,
-      includeItemsFromAllDrives: true,
     });
 
     for (const f of res.data.files ?? []) {
@@ -214,10 +210,8 @@ export function isDriveNotFound(e: unknown): boolean {
 }
 
 /** عميل درايف بصلاحية مستخدم بعينه — الرفع يتم باسمه لا باسم حساب مشترك. */
-export function driveForUser(refreshToken: string): drive_v3.Drive {
-  const auth = createOAuthClient();
-  auth.setCredentials({ refresh_token: openToken(refreshToken) });
-  return google.drive({ version: "v3", auth });
+export function driveForUser(refreshToken: string): DriveClient {
+  return googleDrive(googleApp(), openToken(refreshToken));
 }
 
 /**
@@ -225,53 +219,43 @@ export function driveForUser(refreshToken: string): drive_v3.Drive {
  * يجب أن تعني «لا يُكتب في الأرشيف شيء»، ومجلّدٌ يُنشأ كتابة.
  */
 export async function findFolder(
-  drive: drive_v3.Drive,
+  drive: DriveClient,
   parentId: string,
   name: string,
 ): Promise<string | null> {
-  const escaped = name.replace(/'/g, "\\'");
+  const escaped = name.replace(/[\\']/g, "\\$&");
   const res = await drive.files.list({
     q: `'${parentId}' in parents and name = '${escaped}' and mimeType = '${FOLDER_MIME}' and trashed = false`,
     fields: "files(id, name)",
     pageSize: 1,
-    supportsAllDrives: true,
-    includeItemsFromAllDrives: true,
   });
   return res.data.files?.[0]?.id ?? null;
 }
 
 /** يبحث عن مجلد باسمه داخل أب، أو ينشئه. لا يحذف ولا ينقل شيئاً. */
 export async function findOrCreateFolder(
-  drive: drive_v3.Drive,
+  drive: DriveClient,
   parentId: string,
   name: string,
 ): Promise<string> {
-  const escaped = name.replace(/'/g, "\\'");
+  const escaped = name.replace(/[\\']/g, "\\$&");
   const res = await drive.files.list({
     q: `'${parentId}' in parents and name = '${escaped}' and mimeType = '${FOLDER_MIME}' and trashed = false`,
     fields: "files(id, name)",
     pageSize: 1,
-    supportsAllDrives: true,
-    includeItemsFromAllDrives: true,
   });
 
   const existing = res.data.files?.[0]?.id;
   if (existing) return existing;
 
-  const created = await drive.files.create({
-    requestBody: { name, mimeType: FOLDER_MIME, parents: [parentId] },
-    fields: "id",
-    supportsAllDrives: true,
-  });
-
-  const id = created.data.id;
+  const { id } = await drive.files.createFolder({ parentId, name, mimeType: FOLDER_MIME });
   if (!id) throw new Error(`تعذّر إنشاء المجلد: ${name}`);
   return id;
 }
 
 /** أسماء الملفات الموجودة في مجلد — لحساب لاحقة النسخة عند التكرار. */
 export async function existingNamesIn(
-  drive: drive_v3.Drive,
+  drive: DriveClient,
   folderId: string,
 ): Promise<string[]> {
   const files = await listChildren(drive, folderId);
@@ -290,25 +274,18 @@ export interface UploadResult {
  * يجب أن يكون المتصل قد حسم الاسم البديل عبر resolveNameCollision.
  */
 export async function uploadFile(
-  drive: drive_v3.Drive,
+  drive: DriveClient,
   options: { folderId: string; fileName: string; mimeType: string; data: Buffer },
 ): Promise<UploadResult> {
-  const { Readable } = await import("node:stream");
-  const created = await drive.files.create({
-    requestBody: { name: options.fileName, parents: [options.folderId] },
-    media: { mimeType: options.mimeType, body: Readable.from(options.data) },
-    fields: "id, name, webViewLink",
-    supportsAllDrives: true,
-  });
-
-  const id = created.data.id;
+  const created = await drive.files.upload(options);
+  const id = created.id;
   if (!id) throw new Error("لم يُرجع الدرايف معرّف الملف بعد الرفع");
 
   return {
     fileId: id,
-    fileName: created.data.name ?? options.fileName,
+    fileName: created.name ?? options.fileName,
     folderId: options.folderId,
-    webViewLink: created.data.webViewLink ?? undefined,
+    webViewLink: created.webViewLink,
   };
 }
 
@@ -319,13 +296,12 @@ export async function uploadFile(
  * الإجمالي وحده، والمحتوى يعطي التفصيل الضريبي والبنود.
  */
 export async function downloadFile(
-  drive: drive_v3.Drive,
+  drive: DriveClient,
   fileId: string,
 ): Promise<{ data: Buffer; mimeType: string }> {
   const meta = await drive.files.get({
     fileId,
     fields: "mimeType, size",
-    supportsAllDrives: true,
   });
 
   /*
@@ -336,13 +312,12 @@ export async function downloadFile(
   const size = meta.data.size ? Number(meta.data.size) : null;
   if (size !== null && size > MAX_DOWNLOAD_BYTES) throw new DriveFileTooLargeError(size);
 
-  const res = await drive.files.get(
-    { fileId, alt: "media", supportsAllDrives: true },
-    { responseType: "arraybuffer", maxContentLength: MAX_DOWNLOAD_BYTES },
-  );
+  const data = await drive.files.download(fileId, MAX_DOWNLOAD_BYTES).catch((e: unknown) => {
+    throw e instanceof ResponseTooLargeError ? new DriveFileTooLargeError(e.bytes) : e;
+  });
 
   return {
-    data: Buffer.from(res.data as ArrayBuffer),
+    data,
     mimeType: meta.data.mimeType ?? "application/octet-stream",
   };
 }
@@ -355,14 +330,13 @@ export async function downloadFile(
  * المورّدين — عشرون ثانية تُهدَر قبل أن يُقرأ حرف.
  */
 export async function getFileMeta(
-  drive: drive_v3.Drive,
+  drive: DriveClient,
   fileId: string,
 ): Promise<DriveFile | null> {
   try {
     const res = await drive.files.get({
       fileId,
       fields: FILE_FIELDS,
-      supportsAllDrives: true,
     });
     return toDriveFile(res.data);
   } catch (e) {
@@ -385,9 +359,9 @@ export type FilePresence =
   | { state: "gone" }
   | { state: "unknown" };
 
-export async function probeFile(drive: drive_v3.Drive, fileId: string): Promise<FilePresence> {
+export async function probeFile(drive: DriveClient, fileId: string): Promise<FilePresence> {
   try {
-    const res = await drive.files.get({ fileId, fields: "id, name, parents, trashed", supportsAllDrives: true });
+    const res = await drive.files.get({ fileId, fields: "id, name, parents, trashed" });
     if (res.data.trashed) return { state: "trashed" };
     if (!res.data.name) return { state: "unknown" };
     return { state: "present", name: res.data.name, parentId: res.data.parents?.[0] ?? null };
@@ -415,13 +389,9 @@ export async function probeFile(drive: drive_v3.Drive, fileId: string): Promise<
  * ولا تُستدعى من سكربت ولا من مسار آليّ — من فعل إنسانٍ وحده.
  */
 export async function renameFile(
-  drive: drive_v3.Drive,
+  drive: DriveClient,
   fileId: string,
   newName: string,
 ): Promise<void> {
-  await drive.files.update({
-    fileId,
-    requestBody: { name: newName },
-    supportsAllDrives: true,
-  });
+  await drive.files.rename(fileId, newName);
 }

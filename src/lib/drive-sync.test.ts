@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import type { drive_v3 } from "googleapis";
+import type { DriveClient } from "./google-drive";
 import {
   archivePlace, DriveArchiveInvisibleError, misplacedFiles, missingFromDrive, recentMonths, walkArchive,
 } from "./drive-sync";
@@ -11,7 +11,7 @@ import { DriveAuthExpiredError, FOLDER_MIME, isDriveAuthError, isDriveNotFound }
  * وقع في ١٤ سبتمبر ٢٠٢٦: رمز التجديد يُردّ بـ`invalid_grant`، والمشي
  * يبتلع الخطأ عند مجلّد السنة، فتقول الشاشة «٠ ملفّات جديدة».
  */
-function driveThat(fail: (parent: string) => unknown): drive_v3.Drive {
+function driveThat(fail: (parent: string) => unknown): DriveClient {
   return {
     files: {
       list: async (params: { q: string }) => {
@@ -21,7 +21,7 @@ function driveThat(fail: (parent: string) => unknown): drive_v3.Drive {
         return { data: { files: [] } };
       },
     },
-  } as unknown as drive_v3.Drive;
+  } as unknown as DriveClient;
 }
 
 beforeAll(() => {
@@ -67,7 +67,7 @@ describe("ملفّ في مجلد شهر غير شهر فاتورته", () => {
 });
 
 /** أرشيفٌ صغير في الذاكرة: أبٌ ← أبناؤه. والمجلّدُ الذي في `broken` يُردّ بـ٥٠٠. */
-function archive(tree: Record<string, { id: string; name: string; folder?: boolean }[]>, broken: readonly string[] = []): drive_v3.Drive {
+function archive(tree: Record<string, { id: string; name: string; folder?: boolean }[]>, broken: readonly string[] = []): DriveClient {
   return {
     files: {
       list: async (params: { q: string }) => {
@@ -83,7 +83,7 @@ function archive(tree: Record<string, { id: string; name: string; folder?: boole
         };
       },
     },
-  } as unknown as drive_v3.Drive;
+  } as unknown as DriveClient;
 }
 
 const TREE = {

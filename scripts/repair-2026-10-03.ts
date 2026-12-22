@@ -245,7 +245,7 @@ async function main() {
       for (const k of known) {
         if (!k.id) continue;
         try {
-          const meta = await d.files.get({ fileId: k.id, fields: "name", supportsAllDrives: true });
+          const meta = await d.files.get({ fileId: k.id, fields: "name" });
           if (meta.data.name && meta.data.name !== k.name) live.set(k.id, meta.data.name);
         } catch { /* ملفٌّ لم يعد يُرى — لا يُمسّ */ }
       }

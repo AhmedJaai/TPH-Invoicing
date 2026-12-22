@@ -22,7 +22,7 @@
  * القراءة نداءٌ مدفوع — ويكتب ما يستقيم وحده. ولا يُعاد ما أُعيد في
  * الأيّام السبعة الأخيرة: قراءةٌ لم تستقم لا تستقيم بتكرارها.
  */
-import type { drive_v3 } from "googleapis";
+import type { DriveClient } from "@/lib/drive";
 import { and, eq, gte, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { auditLogs, documents, invoiceLines, invoices, suppliers } from "@/db/schema";
@@ -75,7 +75,7 @@ export function amountsProblem(subtotal: number | null, vat: number | null, tota
 export async function rereadDocument(opts: {
   documentId: string;
   actorId: string;
-  drive: drive_v3.Drive;
+  drive: DriveClient;
   apply: boolean;
   auto?: boolean;
 }): Promise<RereadOutcome> {
@@ -303,7 +303,7 @@ export async function rereadDocument(opts: {
  * يعيد قراءةَ ما نقص تفصيلُه الضريبيّ أو بنودُه — `limit` في كلّ مرّة،
  * ولا يعيد ما أُعيد في الأيّام السبعة الأخيرة.
  */
-export async function autoRereadGaps(actorId: string, drive: drive_v3.Drive, limit = 2): Promise<{ reread: number; notes: string[] }> {
+export async function autoRereadGaps(actorId: string, drive: DriveClient, limit = 2): Promise<{ reread: number; notes: string[] }> {
   const recent = db
     .select({ id: auditLogs.entityId })
     .from(auditLogs)

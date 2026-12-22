@@ -11,7 +11,8 @@ import { currentUser } from "@/lib/session";
 import { can } from "@/lib/permissions";
 import { activeProviderName } from "@/lib/extraction";
 import { deepseekBaseUrl, deepseekKey } from "@/lib/ai/models";
-import { createOAuthClient } from "@/lib/drive";
+import { googleApp } from "@/lib/drive";
+import { googleAccessToken } from "@/lib/google-drive";
 import { openToken, sealedWithCurrentKey, tokenEncryptionEnabled } from "@/lib/token-crypto";
 import { accounts } from "@/db/schema";
 import { and, eq } from "drizzle-orm";
@@ -160,13 +161,10 @@ export async function GET() {
       driveToken = { ok: false, error: "لا رمز درايف لهذا الحساب" };
     } else {
       try {
-        const client = createOAuthClient();
-        client.setCredentials({ refresh_token: openToken(row.token) });
-        const t = await client.getAccessToken();
+        /* رمزٌ جديد لا المحفوظ في الذاكرة — وإلّا قال الفحصُ «سليم» لتفويضٍ أُلغي قبل دقيقة */
+        await googleAccessToken(googleApp(), openToken(row.token), { fresh: true });
         const sealed = sealedWithCurrentKey(row.token);
-        driveToken = t.token
-          ? { ok: true, sealed, ...(sealed ? {} : { fix: "الرمز غير مشفّر بالمفتاح الحالي. سجّل الخروج ثم ادخل من جديد، أو شغّل scripts/reseal-drive-tokens.ts" }) }
-          : { ok: false, error: "لم يصدر رمز وصول" };
+        driveToken = { ok: true, sealed, ...(sealed ? {} : { fix: "الرمز غير مشفّر بالمفتاح الحالي. سجّل الخروج ثم ادخل من جديد، أو شغّل scripts/reseal-drive-tokens.ts" }) };
       } catch (e) {
         driveToken = { ok: false, error: (e as Error).message.slice(0, 80) };
       }

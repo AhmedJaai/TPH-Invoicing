@@ -4,7 +4,7 @@
  * منطق واحد يخدم الترحيل الأوّل والمزامنة التدريجية معاً، فلا يفترق سلوك
  * السكربت عن سلوك التطبيق. قراءة فقط — لا حذف ولا نقل ولا تعديل.
  */
-import type { drive_v3 } from "googleapis";
+import type { DriveClient } from "./google-drive";
 import { DriveAuthExpiredError, isDriveAuthError, isDriveNotFound, isFolder, listChildren, type DriveFile } from "./drive";
 import { driveConfig, SUPPLIER_INFO_CARD } from "@/config/drive";
 import { currentMonthRiyadh } from "./riyadh-time";
@@ -129,7 +129,7 @@ async function inBatches<T, R>(
  * مئة نداء لجوجل بلا فائدة، والملفات الجديدة تصل إلى الأشهر القريبة وحدها.
  */
 export async function walkArchive(
-  drive: drive_v3.Drive,
+  drive: DriveClient,
   options: WalkOptions = {},
 ): Promise<WalkResult> {
   const wanted = options.months?.length ? new Set(options.months) : null;

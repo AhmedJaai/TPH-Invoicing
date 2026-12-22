@@ -15,7 +15,7 @@
  * والكتابةُ على الدرايف في الإنتاج وحده (`drive-readonly.ts`).
  */
 
-import type { drive_v3 } from "googleapis";
+import type { DriveClient } from "@/lib/drive";
 import { and, eq, inArray, isNotNull, ne, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { documents, invoices, statements, suppliers } from "@/db/schema";
@@ -50,7 +50,7 @@ export interface RenameOutcome {
  *   ٤. يُسمّى، ثمّ يُحدَّث القيد — واسمُ الوصول يُحفظ مرّةً ولا يُكتب فوقه.
  */
 export async function applyRenames(
-  drive: drive_v3.Drive,
+  drive: DriveClient,
   targets: readonly RenameTarget[],
   trace: { actorId: string; via: string },
 ): Promise<RenameOutcome> {
@@ -158,7 +158,7 @@ const MAX_AUTO = 25;
  * يُحسَم. وما لا يُبنى له اسمٌ يُترَك ويُعاد سببُه.
  */
 export async function renameArchived(
-  drive: drive_v3.Drive,
+  drive: DriveClient,
   /** `null`: كلُّ ما أُرشِف — لاستدراك ما سبق التسميةَ الآليّة. */
   driveFileIds: readonly string[] | null,
   actorId: string,
