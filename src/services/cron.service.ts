@@ -349,6 +349,18 @@ export async function dailyCronJob(deps: DailyCronDeps): Promise<CronOutcome> {
     ? `رصيد القراءة الذكية ${formatAiBalance(balance)}${balanceIsLow(balance) ? " (ينفد)" : ""}`
     : `رصيد القراءة الذكية غير معروف: ${balance.reason}`);
 
+  /* الكتالوجُ قبل فحص الأسعار: ما صُحّح في فودكس أمس لا يُسأل عنه اليوم */
+  if (deps.refreshCatalog) {
+    const r = await deps.refreshCatalog().catch((e: unknown) => (e instanceof Error ? e : new Error(String(e))));
+    if (r instanceof Error) {
+      ok = false;
+      parts.push(`تعذّرت قراءة وصفات فودكس: ${r.message.split("\n")[0].slice(0, 160)}`);
+    } else {
+      parts.push(r.written > 0 ? `وصفات فودكس: تغيّرت ${r.written} فسرت من اليوم` : "وصفات فودكس كما هي");
+      if (r.blocked > 0) parts.push(`ووصفات لم تُقرأ (${r.blocked})`);
+    }
+  }
+
   if (deps.checkUnitCosts) {
     const found = await deps.checkUnitCosts().catch((e: unknown) => (e instanceof Error ? e : new Error(String(e))));
     if (found instanceof Error) {
@@ -376,17 +388,6 @@ export async function dailyCronJob(deps: DailyCronDeps): Promise<CronOutcome> {
       parts.push(`تعذّر فحص الميزانية: ${over.message.split("\n")[0].slice(0, 160)}`);
     } else if (over.length > 0) {
       parts.push(`تجاوز الميزانية: ${over.map((f) => f.label).join("، ")}`);
-    }
-  }
-
-  if (deps.refreshCatalog) {
-    const r = await deps.refreshCatalog().catch((e: unknown) => (e instanceof Error ? e : new Error(String(e))));
-    if (r instanceof Error) {
-      ok = false;
-      parts.push(`تعذّرت قراءة وصفات فودكس: ${r.message.split("\n")[0].slice(0, 160)}`);
-    } else {
-      parts.push(r.written > 0 ? `وصفات فودكس: تغيّرت ${r.written} فسرت من اليوم` : "وصفات فودكس كما هي");
-      if (r.blocked > 0) parts.push(`ووصفات لم تُقرأ (${r.blocked})`);
     }
   }
 

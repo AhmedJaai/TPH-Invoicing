@@ -834,6 +834,23 @@ describe("صنفٌ يُشترى ولا يصرفه فودكس", () => {
   });
 });
 
+describe("تكلفةٌ في فودكس تخالف آخر فاتورة", () => {
+  const cups = { productId: "p1", name: "كاسات ١٢ اونص", packUnit: "كرتون", foodicsMinor: 18_750, invoiceMinor: 16_875, monthlyMinor: 12_694, key: "foodics-cost:p1:18750:16875" };
+  it("يُقال بالرقمين وأثرِه في الشهر، ويُسكَت صنفاً صنفاً", () => {
+    expect(ids({ foodicsCostStale: [] })).not.toContain("foodics-cost-stale");
+    const [item] = buildAttention({ ...quiet, foodicsCostStale: [cups] });
+    expect(item.id).toBe("foodics-cost-stale");
+    expect(item.title).toContain("كاسات ١٢ اونص");
+    expect(item.detail).toContain("126.94");
+    expect(item.evidence?.[0]).toMatchObject({ sub: "في فودكس 187.50 لكل كرتون · آخر فاتورة 168.75", signalKey: cups.key });
+  });
+  it("وما يزيد وما ينقص لا يُلغي أحدُهما الآخر في المجموع", () => {
+    const [item] = buildAttention({ ...quiet, foodicsCostStale: [cups, { ...cups, productId: "p2", name: "ديكاف", monthlyMinor: -8_624, key: "foodics-cost:p2:1:2" }] });
+    expect(item.count).toBe(2);
+    expect(item.detail).toContain("213.18");
+  });
+});
+
 describe("جرد الأسبوع المتأخّر في «يحتاج قرارك»", () => {
   it("المسوّدةُ تُقال «مفتوح ولم يُقفل»، ومن خمسة أيّام عالية", async () => {
     const { buildAttention } = await import("./attention");

@@ -15,6 +15,8 @@ import { foodicsConfigured } from "@/lib/foodics/client";
 import { guard, respondTo, failWith } from "@/services/guard";
 import { importFoodicsCatalog, importParsedCatalog, type CatalogFile } from "@/services/catalog-import.service";
 import { fetchFoodicsCatalog } from "@/services/foodics-sync.service";
+import { withDeadline } from "@/lib/ai/deadline";
+import { checkUnitCosts } from "@/services/daily-checks.service";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -53,9 +55,16 @@ export async function POST(request: Request) {
     }
     try {
       const parsed = await fetchFoodicsCatalog();
-      return NextResponse.json(await importParsedCatalog(parsed, {
+      const imported = await importParsedCatalog(parsed, {
         effectiveFrom: read.body.effectiveFrom, actorId: user.id, dryRun: read.body.dryRun === true,
-      }));
+      });
+      /* تكلفةٌ صُحّحت في فودكس تخرج من «يحتاج قرارك» الآن لا غداً — وتعذّرُ الفحص لا يُسقط قراءةً كُتبت */
+      if (read.body.dryRun !== true) {
+        await withDeadline(15_000, () => checkUnitCosts()).catch((e: unknown) => {
+          console.error(JSON.stringify({ kind: "unit-cost-recheck-failed", message: e instanceof Error ? e.message : String(e) }));
+        });
+      }
+      return NextResponse.json(imported);
     } catch (e) {
       return failWith(e, "inventory-catalog");
     }

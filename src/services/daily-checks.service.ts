@@ -9,6 +9,7 @@ import { db } from "@/db";
 import { dailyChecks } from "@/db/schema";
 import { balanceIsLow, type AiBalance } from "@/lib/ai/balance";
 import { fetchDeepseekBalance } from "@/lib/ai/deepseek";
+import type { StaleFoodicsCost } from "@/lib/inventory/foodics-cost";
 import type { Conn } from "./types";
 
 export type DailyCheckKind = "SEAL_DRIFT" | "AI_BALANCE" | "UNIT_COST" | "COUNT_JUMP";
@@ -67,11 +68,15 @@ export async function loadLowAiBalance(now: Date = new Date(), conn: Conn = db):
 
 export interface UnitCostFinding { productId: string; name: string; invoiceRate: number; catalogRate: number }
 
-/** يحسب أصنافَ السعر المشكوك ويحفظها — يجري صباحاً لأنّه يقرأ بنودَ الفواتير كلَّها. */
+/**
+ * يحسب أصنافَ السعر المشكوك ويحفظها — يجري صباحاً لأنّه يقرأ بنودَ الفواتير كلَّها. ومعها في الصفّ نفسِه
+ * ما قدُمت تكلفتُه في فودكس (`stale`): السؤالُ واحد — أيوافق فودكس فواتيرَنا؟
+ */
 export async function checkUnitCosts(conn: Conn = db): Promise<UnitCostFinding[]> {
-  const { loadSuspectUnitCosts } = await import("./stock-balance.service");
-  const found = (await loadSuspectUnitCosts(conn)).map((x) => ({ productId: x.productId, name: x.name, invoiceRate: x.invoiceRate, catalogRate: x.catalogRate }));
-  await recordDailyCheck("UNIT_COST", { findings: found }, conn);
+  const { loadStaleFoodicsCosts, loadSuspectUnitCosts } = await import("./stock-balance.service");
+  const [suspects, stale] = [await loadSuspectUnitCosts(conn), await loadStaleFoodicsCosts(undefined, conn)];
+  const found = suspects.map((x) => ({ productId: x.productId, name: x.name, invoiceRate: x.invoiceRate, catalogRate: x.catalogRate }));
+  await recordDailyCheck("UNIT_COST", { findings: found, stale }, conn);
   return found;
 }
 
@@ -85,6 +90,17 @@ export async function loadUnitCostFindings(now: Date = new Date(), conn: Conn = 
       && typeof get(f, "invoiceRate") === "number" && typeof get(f, "catalogRate") === "number")
     : [];
   return findings.length > 0 ? { findings, checkedAt: last.checkedAt } : null;
+}
+
+/** أصنافٌ تكلفتُها في فودكس غيرُ آخر فاتورة — من الفحص نفسِه، وفحصٌ أقدم من يومين لا يُنذر. */
+export async function loadStaleCostFindings(now: Date = new Date(), conn: Conn = db): Promise<StaleFoodicsCost[]> {
+  const last = await latestDailyCheck("UNIT_COST", conn);
+  if (!last || now.getTime() - last.checkedAt.getTime() > AI_CHECK_FRESH_MS) return [];
+  const raw = get(last.payload, "stale");
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((f): f is StaleFoodicsCost =>
+    ["productId", "name", "packUnit"].every((k) => typeof get(f, k) === "string")
+    && ["foodicsMinor", "invoiceMinor", "monthlyMinor"].every((k) => typeof get(f, k) === "number"));
 }
 
 /* ── عدٌّ لا يُصدَّق (128) ── */

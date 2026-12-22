@@ -25,7 +25,7 @@ import { loadSilentPush } from "@/services/push.service";
 import { loadCronRuns } from "@/services/job-state.service";
 import { downJobs } from "./cron";
 import { pushFailureText } from "@/lib/push/web-push";
-import { loadCountJumps, loadUnitCostFindings } from "@/services/daily-checks.service";
+import { loadCountJumps, loadStaleCostFindings, loadUnitCostFindings } from "@/services/daily-checks.service";
 import { lateWeeklyCount } from "@/lib/inventory/count-due";
 import { lowSalesDay } from "@/lib/pulse";
 import { loadPulseOnce } from "@/services/pulse.service";
@@ -39,6 +39,7 @@ import { buildAttention, type AttentionItem } from "./attention";
 import { gatherAttentionFacts } from "./attention-facts";
 import { partitionSnoozed, type SnoozedItem } from "./attention-snooze";
 import { snapshotMemo } from "./snapshot-memo";
+import { foodicsCostKey, silencedKeys } from "./signal-decisions";
 import { addDays, formatDay, formatMoment, todayInRiyadh } from "./riyadh-time";
 import { areaCounts, tabCounts } from "./nav";
 import { can, type Capability, type Role } from "./permissions";
@@ -67,7 +68,7 @@ const builtAttention = cache(async (): Promise<AttentionItem[]> => {
   /* حارسُ الآيبان وقائعُه مستقلّة — تُطلَب مع البقيّة لا بعدها */
   /* تُبدأ الآن وتُنتظر مع البقيّة — لا رحلةٌ بعد رحلة */
   const watchPromise = loadOpenIbanWatch();
-  const [facts, iban, missingSettlements, recurringAnomalies, dueDocs, foodics, orphanProformas, finance, repeats, handDups, payroll, drift, aiLow, dueTasks, backup, unitCosts, budgets, countRows, pulse, growth, equipmentQuestions, countJumps, silent, cronRuns] = await Promise.all([
+  const [facts, iban, missingSettlements, recurringAnomalies, dueDocs, foodics, orphanProformas, finance, repeats, handDups, payroll, drift, aiLow, dueTasks, backup, unitCosts, budgets, countRows, pulse, growth, equipmentQuestions, countJumps, silent, cronRuns, staleCosts] = await Promise.all([
     gatherAttentionFacts(), watchPromise.then((w) => w.alerts), loadMissingSettlementFacts(), loadRecurringAnomalies(), loadDueObligations(),
     loadFoodicsAttentionFacts(), loadOrphanProformas(), loadFinanceAttentionFacts(), loadRepeatDeliveries(), loadDuplicateHandPayments(),
     loadPayrollAttentionFacts(todayInRiyadh()),
@@ -96,6 +97,8 @@ const builtAttention = cache(async (): Promise<AttentionItem[]> => {
     loadSilentPush().catch(() => null),
     /* العملُ المجدول: أيجري في مواعيده؟ */
     loadCronRuns(["drive", "daily"]).catch(() => ({})),
+    /* تكلفةٌ في فودكس قدُمت — من صفّ فحص الصباح نفسِه، وما أُسكت يخرج */
+    loadStaleCosts().catch(() => []),
   ]);
   const { first } = await watchPromise;
   const misreadIds = new Set((facts.itemMisreads ?? []).map((m) => m.supplierProductId));
@@ -146,6 +149,7 @@ const builtAttention = cache(async (): Promise<AttentionItem[]> => {
       checkedAt: formatMoment(aiLow.checkedAt),
     } : null,
     unitCostSuspects: unitCosts ? unitCosts.findings.map((f) => ({ name: f.name, ratio: f.invoiceRate / f.catalogRate })) : [],
+    foodicsCostStale: staleCosts,
     countJumps: countJumps.flatMap((j) => (isStoredUnit(j.baseUnit) ? [{
       productId: j.productId, name: j.name, day: j.day, lastDay: j.lastDay,
       counted: readableQuantity(j.countedMilli, j.baseUnit), last: readableQuantity(j.lastMilli, j.baseUnit),
@@ -171,6 +175,14 @@ const builtAttention = cache(async (): Promise<AttentionItem[]> => {
     },
   });
 });
+
+async function loadStaleCosts() {
+  const found = (await loadStaleCostFindings()).map((c) => ({ ...c, key: foodicsCostKey(c.productId, c.foodicsMinor, c.invoiceMinor) }));
+  if (found.length === 0) return [];
+  const rows = await db.execute<{ key: string; decision: string }>(sql`select key, decision from alert_resolutions where key like 'foodics-cost:%'`);
+  const silenced = silencedKeys(rows.rows, todayInRiyadh());
+  return found.filter((c) => !silenced.has(c.key));
+}
 
 /** سطرٌ لكلّ مورّد — المبلغُ ما يظهر «رصيداً لك» من دفعاته المكرّرة. */
 function groupBySupplier(list: readonly { supplierId: string; supplierName: string; supplierSlug: string; creditMinor: number }[]) {

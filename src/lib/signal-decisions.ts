@@ -34,6 +34,7 @@ export const SIGNAL_PREFIXES = [
   "vat-risk",
   "payroll-tx",
   "foodics-unsold",
+  "foodics-cost",
 ] as const;
 
 export type SignalPrefix = (typeof SIGNAL_PREFIXES)[number];
@@ -60,6 +61,7 @@ export const SIGNAL_LABEL: Record<SignalPrefix, string> = {
   "statement-paid": "سداد لم يقيّده المورّد في كشفه",
   "statement-credit": "إشعار دائن أو سداد في كشف المورّد لم نسجّله",
   "foodics-unsold": "صنف يُشترى ولا يصرفه فودكس عند البيع",
+  "foodics-cost": "تكلفة صنف في فودكس تخالف آخر فاتورة",
   "vat-risk": "ضريبة فاتورة لا تُخصم",
   "payroll-tx": "حوالة راتب ليست لموظف",
 };
@@ -87,6 +89,11 @@ export function qtyOutlierKey(lineId: string): string {
 /** صنفُ مخزونٍ يُشترى ولا يصرفه فودكس عند البيع — منتجُه أو إضافتُه بلا مكوّنات. بالصنف. */
 export function foodicsUnsoldKey(productId: string): string {
   return `foodics-unsold:${productId.slice(0, 80)}`;
+}
+
+/** تكلفةُ صنفٍ في فودكس تخالف آخر فاتورة — بالصنف والسعرين: سعرٌ جديد يعيد السؤال. */
+export function foodicsCostKey(productId: string, foodicsMinor: number, invoiceMinor: number): string {
+  return `foodics-cost:${productId.slice(0, 80)}:${foodicsMinor}:${invoiceMinor}`;
 }
 
 /** سطرُ دائنٍ في كشف المورّد لا نعرفه — بكشفه ويومه ومبلغه. */

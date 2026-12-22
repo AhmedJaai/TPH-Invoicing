@@ -3,6 +3,7 @@ import {
 MORNING } from "./arabic";
 import { OVERDUE_DAYS } from "./invoice-filter";
 import type { Capability } from "./permissions";
+import type { StaleFoodicsCost } from "./inventory/foodics-cost";
 import { formatDay, formatMonth, formatWeekday } from "./riyadh-time";
 import { formatRiyalsDisplay } from "./money";
 import { vatInsideGross } from "./vat";
@@ -300,6 +301,8 @@ export interface AttentionFacts {
   monthsLeftOpen?: string[];
   /** سعرُ وحدةٍ من الفواتير يخالف كلفةَ الكتالوج أضعافاً — `ratio` الفواتيرُ ÷ الكتالوج (فحص الصباح، 108). */
   unitCostSuspects?: { name: string; ratio: number }[];
+  /** تكلفةُ صنفٍ في فودكس غيرُ آخر ثمنٍ دُفع فيه (`lib/inventory/foodics-cost.ts`، من فحص الصباح نفسِه). */
+  foodicsCostStale?: (StaleFoodicsCost & { key: string })[];
   /** آخرُ عدٍّ لصنفٍ قفز عن دفتره بلا شراء — نصوصُه جاهزةٌ للعرض (فحص الصباح والمزامنة، 128). */
   countJumps?: { productId: string; name: string; counted: string; day: string; last: string; lastDay: string }[];
   /** يومُ عملٍ مكتملٌ بيعُه دون معتاد يومه بكثير (`lowSalesDay`). */
@@ -1916,6 +1919,35 @@ export function buildAttention(f: AttentionFacts): AttentionItem[] {
         sub: `اشتُري بـ${formatRiyalsDisplay(u.boughtMinor)} ريال في ${countNounGen(u.invoices, INVOICE)} · لم يُصرف في فودكس`,
         href: "/finance/stock",
         signalKey: u.key,
+      })),
+      needs: "amounts:view",
+    });
+  }
+
+  /* فودكس لا يحدّث تكلفةَ صنفٍ من شرائه: كلُّها ثابتةٌ تُكتب باليد. كاسات ١٢ أونص رخصت وبقي سعرُها القديم */
+  const oldCosts = f.foodicsCostStale ?? [];
+  if (oldCosts.length > 0) {
+    const monthly = oldCosts.reduce((s, c) => s + Math.abs(c.monthlyMinor), 0);
+    const one = oldCosts[0];
+    out.push({
+      id: "foodics-cost-stale",
+      area: "DATA",
+      severity: "MEDIUM",
+      title: oldCosts.length === 1
+        ? `تكلفة «${one.name}» في فودكس تخالف آخر فاتورة`
+        : `${countNoun(oldCosts.length, PRODUCT)} تكلفتها في فودكس تخالف آخر فاتورة`,
+      detail: `فودكس لا يحدّث التكلفة حين تشتري بسعر جديد، فتقاريره تحسب بالسعر القديم. الفرق نحو ${formatRiyalsDisplay(monthly)} ريال في الشهر. وربحك هنا محسوب من الفواتير، فلا يتأثر.`,
+      action: "في فودكس: المخزون ← الأصناف، افتح كل صنف واكتب التكلفة المذكورة أمامه. ثم «اقرأ من فودكس» في «الجرد ← الاستيراد» فيخرج من هنا.",
+      actionLabel: "اقرأ من فودكس",
+      href: "/inventory/import",
+      count: oldCosts.length,
+      /* لا مالَ ضاع ولا رقمَ عندنا ينقص — تقاريرُ فودكس وحدها */
+      impact: { kind: "BLOCKED", amountMinor: null },
+      evidence: oldCosts.slice(0, 12).map((c) => ({
+        label: c.name,
+        sub: `في فودكس ${formatRiyalsDisplay(c.foodicsMinor)} لكل ${c.packUnit} · آخر فاتورة ${formatRiyalsDisplay(c.invoiceMinor)}`,
+        href: "/finance/stock",
+        signalKey: c.key,
       })),
       needs: "amounts:view",
     });

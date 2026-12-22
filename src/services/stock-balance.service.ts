@@ -20,6 +20,7 @@ import { sameUnitFamily, toCanonical } from "@/lib/inventory/units";
 import { DayMoves, SHELF_REACH_DAYS, shelfAt, type CountPoint, type Shelf } from "@/lib/finance/shelf";
 import { buildBalanceItem, COVER_WINDOW_DAYS, DORMANT_DAYS, totalBalance, unitCostSuspect, type BalanceItem, type BalanceTotals, type RangeFigures } from "@/lib/finance/stock-balance";
 import { addDays, monthEndDay, todayInRiyadh } from "@/lib/riyadh-time";
+import { RECENT_USE_DAYS, staleFoodicsCosts, USE_WINDOW_DAYS, type StaleFoodicsCost } from "@/lib/inventory/foodics-cost";
 import type { StoredUnit } from "@/lib/unit-conversion";
 import { catalogCosts, latestInvoiceUnitCosts, loadPurchaseLines, loadSoldForReport } from "./inventory.service";
 import { loadRates } from "./profit.service";
@@ -289,3 +290,25 @@ export async function loadSuspectUnitCosts(conn: Conn = db): Promise<SuspectUnit
   }).sort((a, b) => Math.abs(Math.log(b.invoiceRate / b.catalogRate)) - Math.abs(Math.log(a.invoiceRate / a.catalogRate)));
 }
 
+/** أصنافٌ تكلفتُها في فودكس غيرُ آخر ثمنٍ دُفع فيها (`staleFoodicsCosts`) — من كتالوجه المقروء وما يصرفه. */
+export async function loadStaleFoodicsCosts(today: string = todayInRiyadh(), conn: Conn = db): Promise<StaleFoodicsCost[]> {
+  const [rows, invoice] = await Promise.all([
+    conn.execute<{ id: string; name: string; unit: string | null; pack_milli: string; cost: string; used: string; recent: boolean }>(sql`
+      select p.id, p.name_ar as name, p.catalog_pack_unit as unit, p.catalog_pack_milli::text as pack_milli, p.catalog_pack_cost_minor::text as cost,
+             sum(m.storage_micro)::text as used, max(m.business_date) > ${addDays(today, -RECENT_USE_DAYS)} as recent
+        from products p join foodics_item_moves m on m.sku = p.foodics_item_sku
+       where p.is_stock_item and p.is_active and p.catalog_pack_milli > 0 and p.catalog_pack_cost_minor > 0
+         and m.kind = 8 and m.business_date > ${addDays(today, -USE_WINDOW_DAYS)} and m.business_date <= ${today}
+       group by p.id
+    `),
+    latestInvoiceUnitCosts(today, conn),
+  ]);
+  return staleFoodicsCosts(rows.rows.flatMap((r) => {
+    const invoiceRate = invoice.get(r.id);
+    /* بلا فاتورةٍ لا يُعرف ثمنُه — ولا يُقاس على مجهول */
+    return invoiceRate === undefined ? [] : [{
+      productId: r.id, name: r.name, packUnit: r.unit ?? "الوحدة", packMilli: Number(r.pack_milli), foodicsMinor: Number(r.cost),
+      invoiceRate, usedPacksMicro: Number(r.used), usedRecently: r.recent,
+    }];
+  }));
+}

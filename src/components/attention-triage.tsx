@@ -114,6 +114,7 @@ const GLYPH: Record<AttentionId, LucideIcon> = {
   "line-qty-misread": ScanSearch,
   "line-name-misread": ScanSearch,
   "foodics-unconsumed": ScanSearch,
+  "foodics-cost-stale": ReceiptText,
   "month-left-open": FileQuestion,
   "files-wrong-month": FolderInput,
   "files-missing-in-drive": FolderX,

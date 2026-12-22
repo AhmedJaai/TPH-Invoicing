@@ -74,6 +74,7 @@ export const ATTENTION_IDS = [
   "line-qty-misread",
   "line-name-misread",
   "foodics-unconsumed",
+  "foodics-cost-stale",
   "month-left-open",
   "files-wrong-month",
   "files-missing-in-drive",
