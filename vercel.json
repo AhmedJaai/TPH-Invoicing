@@ -1,5 +1,11 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "regions": ["cle1"],
-  "ignoreCommand": "git diff --quiet ${VERCEL_GIT_PREVIOUS_SHA:-HEAD^} HEAD -- . ':(exclude)docs' ':(exclude)*.md' ':(exclude)**/*.md' ':(exclude)**/*.test.ts' ':(exclude)**/*.test.tsx' ':(exclude).github'"
+  "ignoreCommand": "git diff --quiet ${VERCEL_GIT_PREVIOUS_SHA:-HEAD^} HEAD -- . ':(exclude)docs' ':(exclude)*.md' ':(exclude)**/*.md' ':(exclude)**/*.test.ts' ':(exclude)**/*.test.tsx' ':(exclude).github'",
+  "schedules": {
+    "foodics": { "schedule": "17 * * * *", "timezone": "Asia/Riyadh", "path": "/api/cron/foodics" },
+    "drive": { "schedule": "27 0,7-23 * * *", "timezone": "Asia/Riyadh", "path": "/api/cron/drive" },
+    "daily": { "schedule": "30 5 * * *", "timezone": "Asia/Riyadh", "path": "/api/cron/daily" },
+    "brief": { "schedule": "0 10 * * *", "timezone": "Asia/Riyadh", "path": "/api/cron/brief" }
+  }
 }

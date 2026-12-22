@@ -1,6 +1,6 @@
 import Link from "next/link";
 import {
-  Armchair,
+  Armchair, BellOff,
   PiggyBank, FlaskConical, TrendingDown,
   Activity, ArrowDown, ArrowLeft, Ban, Banknote, BatteryLow, Boxes, CalendarClock, CalendarX, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, CircleDot, CircleHelp, Clock, Copy, CopyX, FileClock, FileSearch, FileSignature, FileText, FileWarning, FileX, FolderInput, FolderX, HandCoins, Hourglass, Info, Landmark, Lightbulb, Link2, ListChecks, Percent, ReceiptText, RefreshCw, RotateCcw, Scale, ScanLine, ScanSearch, ShieldAlert, Sparkles, Stamp, TrendingUp, TriangleAlert, Undo2, Unlink, Users, Zap, type LucideIcon, FileQuestion, MessageSquareText, Inbox } from "lucide-react";
 import { Money, Prose } from "./money";
@@ -100,6 +100,8 @@ const GLYPH: Record<AttentionId, LucideIcon> = {
   "statement-invoice-missing": FileQuestion,
   "statement-payment-missing": FileQuestion,
   "backup-stale": FileQuestion,
+  "push-silent": BellOff,
+  "jobs-down": CalendarX,
   "unit-cost-suspect": FileQuestion,
   "count-jump": FileQuestion,
   "inventory-count-late": FileQuestion,

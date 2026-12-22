@@ -31,6 +31,8 @@ import { listUsersForAdmin } from "@/services/user-admin.service";
 import { cookies } from "next/headers";
 import { LanguageSwitch } from "@/components/i18n/language-switch";
 import { PushSettings } from "@/components/push-settings";
+import { ScheduledRunLine } from "@/components/scheduled-run";
+import { loadCronRuns } from "@/services/job-state.service";
 import { pushPublicKey } from "@/services/push.service";
 import { asLocale, LOCALE_COOKIE } from "@/lib/i18n/locale";
 import { T } from "@/components/i18n/t";
@@ -51,6 +53,15 @@ const HEALTH_UI: Record<HealthState, { tone: "ok" | "warn" | "danger" | "muted";
  * صارت أقساماً بفهرسٍ ثابت: الحساب · المصروفات المتكرّرة (وهي تغذّي النقد
  * القادم فتستحقّ موضعاً بارزاً) · قواعد التصنيف · صحّة البيانات · النظام.
  */
+/** ما يجري في موعده — والمواعيدُ في `vercel.json` (يحرسها `deploy-guards.test.ts`). */
+const SCHEDULED_JOBS = [
+  { job: "foodics", label: "قراءة مبيعات فودكس", cadence: "كل ساعة" },
+  { job: "drive", label: "قراءة الدرايف وأرشفة الجديد", cadence: "كل ساعة من السابعة صباحاً حتى منتصف الليل" },
+  { job: "daily", label: "لقطة اليوم وفحوص الصباح", cadence: "كل يوم قبل السادسة صباحاً" },
+  { job: "brief", label: "إشعار الصباح", cadence: "كل يوم في العاشرة صباحاً" },
+  { job: "forecast", label: "التنبؤ بالمبيعات", cadence: "كل يوم" },
+] as const;
+
 export default async function SettingsPage() {
   const user = await currentUser();
   if (!user) redirect("/login?from=/settings");
@@ -62,7 +73,7 @@ export default async function SettingsPage() {
     );
   }
 
-  const [[f], rulesRows, health, serverErrorRows, backup] = await Promise.all([
+  const [[f], rulesRows, health, serverErrorRows, backup, cronRuns] = await Promise.all([
     db.execute<Record<string, number>>(sql`
       select
         (select count(*)::int from suppliers where is_active)     as suppliers,
@@ -81,6 +92,7 @@ export default async function SettingsPage() {
     /* أعطابُ الخادم (107) — للمالك وحده، وقاعدةٌ بلا الجدول بعد لا تُسقط الصفحة */
     can(user.role, "audit:view") ? loadRecentServerErrors(7).catch(() => null) : Promise.resolve(null),
     can(user.role, "audit:view") ? loadBackupVerdict().catch(() => null) : Promise.resolve(null),
+    can(user.role, "audit:view") ? loadCronRuns(SCHEDULED_JOBS.map((j) => j.job)).catch(() => null) : Promise.resolve(null),
   ]);
 
   const rules: BankRuleRow[] = rulesRows.map((r) => ({
@@ -137,6 +149,7 @@ export default async function SettingsPage() {
     { id: "system-group", title: "صحة النظام", hint: "هل البيانات مكتملة، وهل النسخة الاحتياطية حديثة، وهل تعطّل شيء.", items: [
       { id: "health", label: "صحة البيانات", icon: Activity },
       { id: "system", label: "النظام", icon: Cpu },
+      ...(cronRuns !== null ? [{ id: "jobs", label: "العمل الآلي", icon: CalendarClock }] : []),
       ...(backup !== null ? [{ id: "backup", label: "النسخة الاحتياطية", icon: HardDrive }] : []),
       ...(serverErrorRows !== null ? [{ id: "errors", label: "أعطال النظام", icon: ShieldAlert }] : []),
     ] },
@@ -391,6 +404,24 @@ export default async function SettingsPage() {
               </div>
             </div>
           </Section>
+
+          {cronRuns !== null && (
+            <Section id="jobs" title="العمل الآلي" icon={CalendarClock} hint="ما يعمله النظام وحده في موعده ولو لم يفتح أحد التطبيق، وما وقع في آخر مرة.">
+              <ul className="divide-y divide-line rounded-xl border border-line bg-raised">
+                {SCHEDULED_JOBS.map(({ job, label, cadence }) => {
+                  const run = cronRuns[job] ?? null;
+                  return (
+                    <li key={job} className="space-y-1 p-4">
+                      <p className="flex flex-wrap items-baseline justify-between gap-x-3 text-sm font-bold">
+                        <span>{label}</span><span className="text-[11px] font-normal text-muted">{cadence}</span>
+                      </p>
+                      <ScheduledRunLine run={run} cadence={cadence} />
+                    </li>
+                  );
+                })}
+              </ul>
+            </Section>
+          )}
 
           {backup !== null && (
             <Section

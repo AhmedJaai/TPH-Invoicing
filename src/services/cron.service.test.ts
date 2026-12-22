@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  CronRefusal, cronGuard, dailyCronJob, driveCronJob, foodicsCronJob, readDriveReply, resolveSystemActor,
+  briefCronJob, CronRefusal, cronGuard, dailyCronJob, driveCronJob, foodicsCronJob, readDriveReply, resolveSystemActor, runCron,
   type DriveCronDeps, type SystemActor,
 } from "./cron.service";
 import { runLeasedFoodicsSync, type SyncCounts, type SyncResult } from "./foodics-sync.service";
@@ -263,25 +263,6 @@ describe("لقطةُ اليوم", () => {
     checkAiBalance: async (): Promise<AiBalance> => ({ known: true, currency: "USD", cents: 42_00, available: true }),
   };
 
-  it("إشعارُ الصباح مع لقطة اليوم وحدها — التشغيلُ الثاني لا يوقظ أحداً مرّتين", async () => {
-    let calls = 0;
-    const pushBrief = async () => { calls++; return { enabled: true as const, sent: 2, gone: 1, failed: 0 }; };
-    const first = await dailyCronJob({ ...quietDeps, pushBrief });
-    expect(first.result).toContain("إشعار الصباح: وصل إلى 2 · انتهى اشتراك 1");
-    const again = await dailyCronJob({ ...quietDeps, write: async () => false, pushBrief });
-    expect(calls).toBe(1);
-    expect(again.result).not.toContain("إشعار الصباح");
-  });
-
-  it("بلا مفتاحين لا سطرَ للإشعار، وتعذُّرُه يُقال ولا يُسقط التشغيل", async () => {
-    const off = await dailyCronJob({ ...quietDeps, pushBrief: async () => ({ enabled: false as const }) });
-    expect(off.ok).toBe(true);
-    expect(off.result).not.toContain("إشعار");
-    const broken = await dailyCronJob({ ...quietDeps, pushBrief: async () => { throw new Error("relation push_subscriptions does not exist"); } });
-    expect(broken.ok).toBe(true);
-    expect(broken.result).toContain("تعذّر إرسال إشعار الصباح");
-  });
-
   it("وفحصا الصباح في سطر النتيجة: الأشهرُ كما خُتمت، والرصيدُ بمبلغه", async () => {
     const r = await dailyCronJob(quietDeps);
     expect(r.ok).toBe(true);
@@ -327,5 +308,42 @@ describe("لقطةُ اليوم", () => {
     const broken = await dailyCronJob({ ...quietDeps, refreshReadings: async () => { throw new Error("انقطع"); } });
     expect(broken.ok).toBe(true);
     expect(broken.result).toContain("تعذّرت إعادة القراءة الذكية: انقطع");
+  });
+});
+
+describe("إشعارُ الصباح في العاشرة", () => {
+  const at = (iso: string) => new Date(iso);
+  const push = (r: Partial<{ sent: number; gone: number; failed: number; reasons: string[] }>) => async () => ({ enabled: true as const, sent: 0, gone: 0, failed: 0, reasons: [], ...r });
+
+  it("مرّةً في يوم الرياض — والفاشلُ يُعاد في يومه، وأمسُ لا يمنع اليوم", async () => {
+    let calls = 0;
+    const deps = (last: { at: Date; ok: boolean } | null) => ({ last: async () => last, push: async () => { calls++; return push({ sent: 1 })(); }, now: () => at("2026-12-22T07:05:00Z") });
+    expect(await briefCronJob(deps(null))).toEqual({ ok: true, record: true, result: "أُرسل إلى جهاز واحد" });
+    expect(await briefCronJob(deps({ at: at("2026-12-22T07:01:00Z"), ok: true }))).toMatchObject({ ok: true, record: false });
+    expect(calls).toBe(1);
+    await briefCronJob(deps({ at: at("2026-12-22T07:01:00Z"), ok: false }));
+    await briefCronJob(deps({ at: at("2026-12-21T07:01:00Z"), ok: true }));
+    expect(calls).toBe(3);
+  });
+
+  it("ما لم يصل فشلٌ بسببه: «تعذّر 1» وحدها بقيت خمسين صباحاً لا يعرف أحدٌ لِمَ", async () => {
+    const run = (p: Parameters<typeof briefCronJob>[0]["push"]) => briefCronJob({ last: async () => null, push: p, now: () => at("2026-12-22T07:05:00Z") });
+    expect(await run(push({ failed: 1, reasons: ["400 VapidPkHashMismatch"] }))).toEqual({ ok: false, record: true, result: "تعذّر 1 (400 VapidPkHashMismatch)" });
+    expect((await run(push({}))).result).toBe("لا جهاز فعّل الإشعار");
+    expect(await run(async () => ({ enabled: false }))).toMatchObject({ ok: true, result: "إشعار الصباح غير مفعّل على الخادم" });
+  });
+});
+
+describe("احتياطُ GitHub يتنحّى للأصل", () => {
+  const call = async (headers: Record<string, string>, ranRecently: boolean, job: "drive" | "brief" = "drive") => {
+    let worked = false;
+    const res = await runCron(job, new Request("https://tph.test/api/cron/x", { method: "POST", headers }), async () => { worked = true; return { ok: true, record: false, result: "عمل" }; }, async () => ranRecently);
+    return { worked, status: res.status };
+  };
+  it("جرى الأصلُ قريباً فلا يُعاد، وإن غاب عمل — ونداءُ الموعد نفسِه يعمل دائماً", async () => {
+    expect(await call({ "x-cron-backup": "1" }, true)).toEqual({ worked: false, status: 200 });
+    expect(await call({ "x-cron-backup": "1" }, false)).toEqual({ worked: true, status: 200 });
+    expect(await call({}, true)).toEqual({ worked: true, status: 200 });
+    expect(await call({ "x-cron-backup": "1" }, true, "brief")).toEqual({ worked: true, status: 200 });
   });
 });

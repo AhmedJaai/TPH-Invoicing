@@ -1,5 +1,5 @@
 /**
- * التشغيلُ المجدول لمزامنة فودكس — كلَّ ساعة من `.github/workflows/schedule.yml`.
+ * التشغيلُ المجدول لمزامنة فودكس — كلَّ ساعة (`schedules` في `vercel.json`).
  *
  * بسرّ `CRON_SECRET` وحده (`cronGuard`) وباسم المالك، وبالعقد نفسه الذي يأخذه «زامن الآن»:
  * إن كانت مزامنةٌ تجري ردّ هذا `200` بلا عمل. وجولاتٌ متتالية حتى يكتمل ما تغيّر أو يضيق العمر.
@@ -22,5 +22,5 @@ export async function POST(request: Request) {
     if (refused) return refused;
     throw e;
   }
-  return runCron("foodics", () => foodicsCronJob(actor, defaultFoodicsDeps((o) => runLeasedFoodicsSync(o), () => withDeadline(45_000, () => checkCountJumps()))));
+  return runCron("foodics", request, () => foodicsCronJob(actor, defaultFoodicsDeps((o) => runLeasedFoodicsSync(o), () => withDeadline(45_000, () => checkCountJumps()))));
 }

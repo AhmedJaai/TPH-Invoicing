@@ -3,9 +3,9 @@
  * ثمّ فحصا الصباح: أرقامُ الأشهر المقفلة كما خُتمت (`month-seal.service.ts`)، ورصيدُ
  * القراءة الذكيّة عند المزوّد. وما وجداه صفٌّ في `daily_checks` تقرؤه «يحتاج قرارك».
  *
- * مرّةً في يوم الرياض: التشغيلُ الثاني (إعادةُ GitHub أو تشغيلٌ بيد) لا يغيّر اللقطة،
+ * مرّةً في يوم الرياض: التشغيلُ الثاني (احتياطُ GitHub أو تشغيلٌ بيد) لا يغيّر اللقطة،
  * ويعيد الفحصين (قراءةٌ وصفٌّ جديد). بسرّ `CRON_SECRET` وحده وباسم المالك.
- * ومع اللقطة الأولى إشعارُ الصباح إلى الأجهزة المشتركة (خاملٌ بلا مفاتيح VAPID).
+ * وإشعارُ الصباح عملٌ وحده في العاشرة (`/api/cron/brief`).
  */
 import { cronGuard, cronRefused, dailyCronJob, runCron } from "@/services/cron.service";
 import { writeDailyFigures, type DayFigures } from "@/services/daily-figures.service";
@@ -18,7 +18,6 @@ import { runSealCheck } from "@/services/month-seal.service";
 import { checkCountJumps, checkUnitCosts } from "@/services/daily-checks.service";
 import { refreshBudgetFindings } from "@/services/budget.service";
 import { checkAiBalance } from "@/services/daily-checks.service";
-import { sendMorningPush } from "@/services/push.service";
 import { foodicsConfigured } from "@/lib/foodics/client";
 import { fetchFoodicsCatalog } from "@/services/foodics-sync.service";
 import { importParsedCatalog } from "@/services/catalog-import.service";
@@ -44,15 +43,13 @@ export async function POST(request: Request) {
     if (refused) return refused;
     throw e;
   }
-  return runCron("daily", () => dailyCronJob({
+  return runCron("daily", request, () => dailyCronJob({
     day: () => snapshotDay(),
     gather: gatherDayFigures,
     write: writeDailyFigures,
     checkSeals: () => runSealCheck(actorId),
     /* نداءُ المزوّد تحت موعدٍ معلَن — والمجهولُ يُحفظ مجهولاً */
     checkAiBalance: () => withDeadline(12_000, () => checkAiBalance()),
-    /* خاملٌ بلا `VAPID_*` — وإلّا فنداءٌ فارغ إلى كلّ جهازٍ مشترك */
-    pushBrief: () => withDeadline(30_000, () => sendMorningPush()),
     /* يقرأ بنودَ الفواتير كلَّها — صباحاً لا مع كلّ صفحة */
     checkUnitCosts: () => withDeadline(60_000, () => checkUnitCosts()),
     checkCountJumps: () => withDeadline(60_000, () => checkCountJumps()),

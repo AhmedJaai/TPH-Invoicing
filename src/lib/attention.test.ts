@@ -40,6 +40,34 @@ describe("الكشف الواقف", () => {
   });
 });
 
+describe("العملُ المجدول إن وقف", () => {
+  it("الدرايفُ يُفتح مكانُه بسببه، والاثنان بندٌ واحد", () => {
+    expect(ids({ jobsDown: [] })).not.toContain("jobs-down");
+    const [failed] = buildAttention({ ...quiet, jobsDown: [{ job: "drive", why: "failed", at: "أمس 9:27 م", result: "انتهى تفويض الدرايف" }] });
+    expect(failed.id).toBe("jobs-down");
+    expect(failed.title).toBe("تعذّرت قراءة الدرايف الآلية");
+    expect(failed.detail).toContain("انتهى تفويض الدرايف");
+    expect(failed.href).toBe("/documents/drive");
+    const both = buildAttention({ ...quiet, jobsDown: [{ job: "daily", why: "late", at: "الأحد", result: "" }, { job: "drive", why: "late", at: "الأحد", result: "" }] });
+    expect(both).toHaveLength(1);
+    expect(both[0]).toMatchObject({ count: 2, title: "العمل الآلي متوقف" });
+  });
+});
+
+describe("إشعارُ الصباح الصامت", () => {
+  it("يُقال كم صباحاً ولماذا، ويفتح مكانَ إصلاحه — ولا يُقال شيءٌ ما دام يصل", () => {
+    expect(ids({ silentPush: null })).not.toContain("push-silent");
+    const [never] = buildAttention({ ...quiet, silentPush: { failures: 50, lastSentAt: null, why: "السبب." } });
+    expect(never.id).toBe("push-silent");
+    expect(never.title).toContain("لم يصل إلى جوالك منذ فعّلته");
+    expect(never.detail).toBe("فشل إرساله 50 صباحاً. السبب.");
+    expect(never.href).toBe("/settings#push");
+    const [stopped] = buildAttention({ ...quiet, silentPush: { failures: 3, lastSentAt: "3 ديسمبر 2026", why: "السبب." } });
+    expect(stopped.title).toContain("منذ 3 ديسمبر 2026");
+    expect(stopped.detail).toContain("3 صباحات");
+  });
+});
+
 describe("buildAttention", () => {
   it("البيانات النظيفة لا تنتج بنوداً", () => {
     expect(buildAttention(quiet)).toHaveLength(0);

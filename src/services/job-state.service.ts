@@ -7,7 +7,7 @@
  * ولا يُعاد ما لم تتغيّر، إلّا بعد حدٍّ من الوقت: فللسياسات أيّامُها (نافذةُ
  * الخصم سبعة أيّام) وتتقدّم ولو لم يتغيّر صفّ.
  */
-import { eq, sql } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { jobState } from "@/db/schema";
 import type { Conn } from "./types";
@@ -72,6 +72,13 @@ export async function releaseLease(name: string, holder: string, conn: Conn = db
 export async function loadCronRun(job: CronJob, conn: Conn = db): Promise<CronRun | null> {
   const [row] = await conn.select().from(jobState).where(eq(jobState.name, cronStateRow(job))).limit(1);
   return row ? decodeCronRun(row.fingerprint, row.ranAt) : null;
+}
+
+/** آخرُ تشغيلٍ لكلّ عملٍ مجدول برحلةٍ واحدة — للإعدادات ولـ«يحتاج قرارك». */
+export async function loadCronRuns(jobs: readonly CronJob[], conn: Conn = db): Promise<Partial<Record<CronJob, CronRun | null>>> {
+  const rows = await conn.select().from(jobState).where(inArray(jobState.name, jobs.map(cronStateRow)));
+  const byName = new Map(rows.map((r) => [r.name, decodeCronRun(r.fingerprint, r.ranAt)]));
+  return Object.fromEntries(jobs.map((job) => [job, byName.get(cronStateRow(job)) ?? null]));
 }
 
 export async function recordCronRun(job: CronJob, run: { ok: boolean; result: string }, conn: Conn = db): Promise<void> {

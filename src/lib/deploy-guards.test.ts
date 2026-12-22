@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { BACKUP_HEADER } from "./cron";
 import { readFileSync, readdirSync } from "node:fs";
 import { createHash } from "node:crypto";
 
@@ -195,4 +196,45 @@ describe("أدواتُ GitHub مثبَّتةٌ ببصمتها", () => {
       expect(uses.filter((u) => !/^[\w.-]+\/[\w./-]+@[0-9a-f]{40} # v[\d.]+$/.test(u))).toEqual([]);
     });
   }
+});
+
+describe("المواعيدُ في vercel.json", () => {
+  type Schedule = { schedule: string; timezone?: string; path: string };
+  const schedules: Record<string, Schedule> = JSON.parse(readFileSync("vercel.json", "utf8")).schedules;
+
+  /** قائمةُ ما يطابقه حقلٌ من التعبير: `*` أو `7-23` أو `0,7-23` — وهي كلُّ ما نستعمله. */
+  const field = (f: string, max: number): number[] => f === "*" ? Array.from({ length: max }, (_, i) => i)
+    : f.split(",").flatMap((p) => { const [a, b = a] = p.split("-").map(Number); return Array.from({ length: b - a + 1 }, (_, i) => a + i); });
+
+  it("كلُّ موعدٍ له بابٌ يقبل POST وله اسمُ عمله", () => {
+    for (const [name, s] of Object.entries(schedules)) {
+      expect(s.path).toBe(`/api/cron/${name}`);
+      expect(readFileSync(`src/app/api/cron/${name}/route.ts`, "utf8")).toMatch(/export async function POST/);
+    }
+  });
+
+  it("تسعها الخطّةُ المجانيّة: موعدٌ في الساعة على الأكثر، وأقلُّ من خمسة آلاف تشغيلٍ في الشهر", () => {
+    let monthly = 0;
+    for (const s of Object.values(schedules)) {
+      const [minute, hour, ...rest] = s.schedule.split(" ");
+      expect(minute).toMatch(/^\d{1,2}$/);
+      expect(rest).toEqual(["*", "*", "*"]);
+      monthly += field(hour, 24).length * 31;
+    }
+    expect(monthly).toBeLessThan(5_000);
+  });
+
+  it("إشعارُ الصباح بتوقيت الرياض وفي ساعةٍ لا توقظ أحداً: بين التاسعة والظهر", () => {
+    expect(schedules.brief.timezone).toBe("Asia/Riyadh");
+    const [hour] = field(schedules.brief.schedule.split(" ")[1], 24);
+    expect(hour).toBeGreaterThanOrEqual(9);
+    expect(hour).toBeLessThan(12);
+  });
+
+  it("واحتياطُ GitHub ينادي بترويسته، وكلُّ موعدٍ فيه يعرف عمله", () => {
+    const yml = readFileSync(".github/workflows/schedule.yml", "utf8");
+    const crons = [...yml.matchAll(/- cron: "([^"]+)"/g)].map((m) => m[1]);
+    for (const c of crons) expect(yml).toContain(`"${c}") job=`);
+    expect(yml).toContain(BACKUP_HEADER);
+  });
 });

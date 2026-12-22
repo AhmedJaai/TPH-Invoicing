@@ -53,7 +53,7 @@ export async function POST(request: Request) {
     const issue = parsed.error.issues[0];
     return NextResponse.json({ ok: false, error: `تنبّؤٌ غير مفهوم (${issue?.path.join(".")}): ${issue?.message}` }, { status: 400 });
   }
-  return runCron("forecast", async () => {
+  return runCron("forecast", request, async () => {
     const r = await ingestForecastRun(parsed.data);
     return { ok: true, result: `تنبّؤ ${parsed.data.issuedOn}: ${r.points} نقطة`, record: true };
   });

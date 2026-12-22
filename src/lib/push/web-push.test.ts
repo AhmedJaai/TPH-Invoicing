@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createPublicKey, generateKeyPairSync, verify } from "node:crypto";
-import { isPushEndpoint, pushBriefText, pushConfig, pushOutcome, pushRequest, vapidJwt } from "./web-push";
+import { deliverPush, isPushEndpoint, pushBriefText, pushConfig, pushFailureText, pushOutcome, pushReason, pushRequest, PUSH_TOPIC, vapidJwt } from "./web-push";
 
 /* زوجٌ بصيغة `npx web-push generate-vapid-keys`: النقطةُ غيرُ المضغوطة (٦٥ بايتاً) والسرُّ (٣٢) */
 function vapidPair() {
@@ -58,6 +58,70 @@ describe("vapidJwt — توقيعٌ يتحقّق منه المزوّد بالم�
     expect(headers["Content-Length"]).toBe("0");
     expect(headers.Authorization).toMatch(new RegExp(`^vapid t=[\\w-]+\\.[\\w-]+\\.[\\w-]+, k=${pub}$`));
     expect(headers.TTL).toBe("43200");
+  });
+});
+
+describe("الإرسال: السببُ يُحفظ، والصيغةُ المرفوضة تُعاد بأبسطها", () => {
+  const setup = () => {
+    const { pub, priv } = vapidPair();
+    return pushConfig({ VAPID_PUBLIC_KEY: pub, VAPID_PRIVATE_KEY: priv, VAPID_SUBJECT: "mailto:a@b.c" })!;
+  };
+  const provider = (...answers: Response[]) => {
+    const sent: Record<string, string>[] = [];
+    const impl: typeof fetch = async (_url, init) => {
+      sent.push(Object.fromEntries(new Headers(init?.headers)));
+      return answers.shift() ?? new Response(null, { status: 500 });
+    };
+    return { impl, sent };
+  };
+  const refuse = (reason: string) => new Response(JSON.stringify({ reason }), { status: 400 });
+  const APPLE = "https://web.push.apple.com/QAbc";
+
+  it("الوسمُ ترميزُ base64url صحيح: بحروفه وبطوله", () => {
+    expect(PUSH_TOPIC).toMatch(/^[\w-]{1,32}$/);
+    expect(Buffer.from(PUSH_TOPIC, "base64url").toString("base64url")).toBe(PUSH_TOPIC);
+  });
+
+  it("رفضُ الصيغة يُعاد مرّةً بلا وسمٍ ولا أولويّة، فيصل", async () => {
+    const p = provider(refuse("BadWebPushTopic"), new Response(null, { status: 201 }));
+    expect(await deliverPush(p.impl, APPLE, setup(), NOW)).toEqual({ outcome: "sent", error: null });
+    expect(p.sent[0].topic).toBe(PUSH_TOPIC);
+    expect(Object.keys(p.sent[1]).sort()).toEqual(["authorization", "content-length", "ttl"]);
+  });
+
+  it("وإن رُفضت الثانيةُ حُفظ السببُ كما سمّاه المزوّد", async () => {
+    const p = provider(refuse("BadTtl"), refuse("BadTtl"));
+    expect(await deliverPush(p.impl, APPLE, setup(), NOW)).toEqual({ outcome: "failed", error: "400 BadTtl" });
+    expect(p.sent).toHaveLength(2);
+  });
+
+  it("المفتاحُ الذي تغيّر لا يُصلحه تكرار: محاولةٌ واحدة، ويُقال «أعد التفعيل»", async () => {
+    const p = provider(refuse("VapidPkHashMismatch"));
+    const r = await deliverPush(p.impl, APPLE, setup(), NOW);
+    expect(r).toEqual({ outcome: "failed", error: "400 VapidPkHashMismatch" });
+    expect(p.sent).toHaveLength(1);
+    expect(pushFailureText(r.error)).toContain("تغيّر مفتاح الإشعار");
+  });
+
+  it("عطلُ المزوّد (٥٠٠) لا يُكرَّر عليه، و٤١٠ انتهاء، وانقطاعُ الشبكة يُقال", async () => {
+    const down = provider(new Response("oops", { status: 503 }));
+    expect(await deliverPush(down.impl, APPLE, setup(), NOW)).toEqual({ outcome: "failed", error: "503" });
+    expect(down.sent).toHaveLength(1);
+    expect((await deliverPush(provider(new Response(null, { status: 410 })).impl, APPLE, setup(), NOW)).outcome).toBe("gone");
+    const cut: typeof fetch = async () => { throw new Error("fetch failed"); };
+    expect(await deliverPush(cut, APPLE, setup(), NOW)).toEqual({ outcome: "failed", error: "fetch failed" });
+  });
+
+  it("الانقطاعُ والعطلُ لا يُسمّيان رفضاً، وما حُفظ قبل السبب يُقرأ رفضاً", () => {
+    for (const down of ["fetch failed", "503", "connect ECONNREFUSED 17.188.1.4:443", null]) expect(pushFailureText(down)).toContain("لم تستجب");
+    for (const refused of ["400 BadTtl", "403", "ردّ مزوّد الإشعار 400"]) expect(pushFailureText(refused)).toContain("رفضت شركة الجوال");
+  });
+
+  it("لا يُحفظ من ردّ المزوّد إلّا اسمُ السبب", () => {
+    expect(pushReason('{"reason":"BadUrgency"}')).toBe("BadUrgency");
+    expect(pushReason('{"reason":"<script>alert(1)</script>"}')).toBeNull();
+    expect(pushReason("null")).toBeNull();
+    expect(pushReason("not json")).toBeNull();
   });
 });
 

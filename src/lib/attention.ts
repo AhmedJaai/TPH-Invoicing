@@ -1,6 +1,6 @@
 import {
   BLOCKER, DAY, DOCUMENT, INVOICE, ITEM, PAYMENT, PAYMENT_RECORD, PRODUCT, SUPPLIER, TRANSACTION, TRANSFER, countNoun, countNounGen, type NounForms, EMPLOYEE, MONTH, COMPLAINT, MESSAGE, ORDER,
-} from "./arabic";
+MORNING } from "./arabic";
 import { OVERDUE_DAYS } from "./invoice-filter";
 import type { Capability } from "./permissions";
 import { formatDay, formatMonth, formatWeekday } from "./riyadh-time";
@@ -316,6 +316,10 @@ export interface AttentionFacts {
   budgetOver?: { label: string; budgetMinor: number; actualMinor: number }[];
   /** النسخةُ الاحتياطيّة على جهاز المالك متأخّرة (`backup-status.service.ts`). الغائبُ: سليمة أو غير معروفة. */
   backupStale?: { core: boolean; lastCore: string | null; lastFull: string | null; reportedAt: string; failed: { part: string; detail: string }[] } | null;
+  /** عملٌ مجدولٌ فشل آخرُ تشغيلٍ له أو توقّف (`downJobs`) — والوقتُ مكتوبٌ بتوقيت الرياض. */
+  jobsDown?: { job: "drive" | "daily"; why: "failed" | "late"; at: string; result: string }[];
+  /** إشعارُ الصباح لا يصل إلى جهازٍ فعّله صاحبُه (`loadSilentPush`). الغائبُ: يصل أو لم يُفعَّل. */
+  silentPush?: { failures: number; lastSentAt: string | null; why: string } | null;
   stockRecurringGaps?: { productId: string; name: string; kind: "SHORTAGE" | "OVER_AVAILABLE"; months: number; totalMinor: number; byWitness: boolean }[];
   /**
    * وثائقُ انتهت أو دخلت مهلةَ تذكيرها (`lib/obligations.ts`) — يكتبها صاحبُها بيده.
@@ -1329,6 +1333,50 @@ export function buildAttention(f: AttentionFacts): AttentionItem[] {
       impact: { kind: "BLOCKED", amountMinor: null },
       evidence: [],
       needs: "audit:view",
+    });
+  }
+
+  /*
+    العملُ المجدول يعمل بلا صفحةٍ مفتوحة، فإن وقف لم يُر: كان بريدُ GitHub وحده يقوله. فصار بنداً.
+  */
+  const jd = f.jobsDown ?? [];
+  if (jd.length > 0) {
+    const name = { drive: "قراءة الدرايف", daily: "لقطة اليوم وفحوص الصباح" };
+    const first = jd[0];
+    out.push({
+      id: "jobs-down",
+      area: "DATA",
+      severity: "MEDIUM",
+      title: jd.length > 1 ? "العمل الآلي متوقف" : first.why === "late" ? `${name[first.job]} متوقفة منذ ${first.at}` : `تعذّرت ${name[first.job]} الآلية`,
+      detail: jd.map((j) => `${name[j.job]}: ${j.why === "late" ? `لم تجرِ منذ ${j.at}` : `آخر محاولة ${j.at}، ${j.result.slice(0, 160)}`}.`).join(" "),
+      action: jd.some((j) => j.job === "drive")
+        ? "اضغط «زامن الآن» في صفحة الدرايف. وإن طلب التفويض فادخل من جديد بحساب المالك. وما عداه يُعاد وحده في موعده القادم."
+        : "تُعاد وحدها في موعدها القادم. إن بقيت متوقفة يومين فأرسل هذا النص لمن يطوّر النظام.",
+      actionLabel: jd.some((j) => j.job === "drive") ? "افتح الدرايف" : "اعرض العمل الآلي",
+      href: jd.some((j) => j.job === "drive") ? "/documents/drive" : "/settings#jobs",
+      count: jd.length,
+      impact: { kind: "BLOCKED", amountMinor: null },
+      evidence: [],
+      needs: "audit:view",
+    });
+  }
+
+  /* إشعارٌ فعّله صاحبُه وفشل خمسين صباحاً بلا أن يُقال له: من لا يصله شيءٌ يظنّ أنّ لا شيء ينتظره */
+  const sp = f.silentPush ?? null;
+  if (sp) {
+    out.push({
+      id: "push-silent",
+      area: "DATA",
+      severity: "MEDIUM",
+      title: sp.lastSentAt ? `إشعار الصباح لا يصل إلى جوالك منذ ${sp.lastSentAt}` : "إشعار الصباح لم يصل إلى جوالك منذ فعّلته",
+      detail: `فشل إرساله ${countNoun(sp.failures, MORNING)}. ${sp.why}`,
+      action: "افتح التطبيق من أيقونته على جوالك، ثم الإعدادات، ثم «إشعار الصباح»، واضغط «أعد التفعيل». يصلك إشعار تجربة في الحال.",
+      actionLabel: "افتح إشعار الصباح",
+      href: "/settings#push",
+      count: 1,
+      impact: { kind: "BLOCKED", amountMinor: null },
+      evidence: [],
+      needs: "amounts:view",
     });
   }
 

@@ -9,12 +9,16 @@ vi.mock("@/services/guard", () => ({
 }));
 const saveMock = vi.fn();
 const removeMock = vi.fn();
+const statusMock = vi.fn();
+const testMock = vi.fn();
 vi.mock("@/services/push.service", async () => {
   class PushUnavailableError extends Error {}
   return {
     PushUnavailableError,
     saveSubscription: (...a: unknown[]) => saveMock(...a),
     removeSubscription: (...a: unknown[]) => removeMock(...a),
+    deviceStatus: (...a: unknown[]) => statusMock(...a),
+    sendTestPush: (...a: unknown[]) => testMock(...a),
   };
 });
 
@@ -32,6 +36,8 @@ beforeEach(() => {
   guardMock.mockReset().mockResolvedValue({ id: "u1", role: "OWNER" });
   saveMock.mockReset().mockResolvedValue(undefined);
   removeMock.mockReset().mockResolvedValue(undefined);
+  statusMock.mockReset().mockResolvedValue(null);
+  testMock.mockReset().mockResolvedValue({ outcome: "sent", error: null });
 });
 
 describe("/api/push", () => {
@@ -62,6 +68,27 @@ describe("/api/push", () => {
   it("الإيقافُ يمحو جهازَ صاحبه وحده", async () => {
     await post({ action: "unsubscribe", endpoint: sub.endpoint });
     expect(removeMock).toHaveBeenCalledWith("u1", sub.endpoint);
+  });
+
+  it("حالُ الجهاز: ما لا يعرفه الخادمُ يُقال، وما فشل يُقال بسببه", async () => {
+    const ask = async () => (await post({ action: "status", endpoint: sub.endpoint })).json();
+    expect(await ask()).toEqual({ status: null });
+    expect(statusMock).toHaveBeenCalledWith("u1", sub.endpoint);
+    statusMock.mockResolvedValue({ lastSentAt: null, failures: 50, lastError: "400 VapidPkHashMismatch" });
+    expect((await ask()).status.failure).toContain("أعد التفعيل");
+    statusMock.mockResolvedValue({ lastSentAt: new Date("2026-12-22T02:30:00Z"), failures: 0, lastError: null });
+    expect(await ask()).toEqual({ status: { lastSentAt: "2026-12-22T02:30:00.000Z", failure: null } });
+  });
+
+  it("إشعارُ التجربة: لا يُقال «أُرسل» إلّا حين قبله المزوّد", async () => {
+    const test = () => post({ action: "test", endpoint: sub.endpoint });
+    expect((await test()).status).toBe(200);
+    testMock.mockResolvedValue({ outcome: "failed", error: "400 BadDeviceToken" });
+    const failed = await test();
+    expect(failed.status).toBe(409);
+    expect((await failed.json()).error).toContain("لم يعد صالحاً");
+    testMock.mockResolvedValue(null);
+    expect((await (await test()).json()).error).toContain("انتهى اشتراك هذا الجهاز");
   });
 
   it("الطلبُ المشوَّه يُردّ ٤٠٠", async () => {

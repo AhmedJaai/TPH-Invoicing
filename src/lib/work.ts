@@ -21,6 +21,10 @@
  * فلا تُستعلَم القاعدةُ ثلاثاً عن الشيء نفسه.
  */
 import { loadBackupVerdict } from "@/services/backup-status.service";
+import { loadSilentPush } from "@/services/push.service";
+import { loadCronRuns } from "@/services/job-state.service";
+import { downJobs } from "./cron";
+import { pushFailureText } from "@/lib/push/web-push";
 import { loadCountJumps, loadUnitCostFindings } from "@/services/daily-checks.service";
 import { lateWeeklyCount } from "@/lib/inventory/count-due";
 import { lowSalesDay } from "@/lib/pulse";
@@ -35,7 +39,7 @@ import { buildAttention, type AttentionItem } from "./attention";
 import { gatherAttentionFacts } from "./attention-facts";
 import { partitionSnoozed, type SnoozedItem } from "./attention-snooze";
 import { snapshotMemo } from "./snapshot-memo";
-import { addDays, formatMoment, todayInRiyadh } from "./riyadh-time";
+import { addDays, formatDay, formatMoment, todayInRiyadh } from "./riyadh-time";
 import { areaCounts, tabCounts } from "./nav";
 import { can, type Capability, type Role } from "./permissions";
 import { loadOpenIbanWatch } from "@/services/iban-guard.service";
@@ -63,7 +67,7 @@ const builtAttention = cache(async (): Promise<AttentionItem[]> => {
   /* حارسُ الآيبان وقائعُه مستقلّة — تُطلَب مع البقيّة لا بعدها */
   /* تُبدأ الآن وتُنتظر مع البقيّة — لا رحلةٌ بعد رحلة */
   const watchPromise = loadOpenIbanWatch();
-  const [facts, iban, missingSettlements, recurringAnomalies, dueDocs, foodics, orphanProformas, finance, repeats, handDups, payroll, drift, aiLow, dueTasks, backup, unitCosts, budgets, countRows, pulse, growth, equipmentQuestions, countJumps] = await Promise.all([
+  const [facts, iban, missingSettlements, recurringAnomalies, dueDocs, foodics, orphanProformas, finance, repeats, handDups, payroll, drift, aiLow, dueTasks, backup, unitCosts, budgets, countRows, pulse, growth, equipmentQuestions, countJumps, silent, cronRuns] = await Promise.all([
     gatherAttentionFacts(), watchPromise.then((w) => w.alerts), loadMissingSettlementFacts(), loadRecurringAnomalies(), loadDueObligations(),
     loadFoodicsAttentionFacts(), loadOrphanProformas(), loadFinanceAttentionFacts(), loadRepeatDeliveries(), loadDuplicateHandPayments(),
     loadPayrollAttentionFacts(todayInRiyadh()),
@@ -88,6 +92,10 @@ const builtAttention = cache(async (): Promise<AttentionItem[]> => {
     loadEquipmentQuestions(),
     /* عدٌّ قفز عن دفتر صنفه — آخرُ ما وجدته المزامنةُ أو الصباح (128) */
     loadCountJumps().catch(() => []),
+    /* إشعارُ الصباح: أيصل فعلاً؟ */
+    loadSilentPush().catch(() => null),
+    /* العملُ المجدول: أيجري في مواعيده؟ */
+    loadCronRuns(["drive", "daily"]).catch(() => ({})),
   ]);
   const { first } = await watchPromise;
   const misreadIds = new Set((facts.itemMisreads ?? []).map((m) => m.supplierProductId));
@@ -155,6 +163,12 @@ const builtAttention = cache(async (): Promise<AttentionItem[]> => {
       reportedAt: formatMoment(new Date(backup.hb.at)),
       failed: backup.hb.failed,
     } : null,
+    jobsDown: downJobs(cronRuns).flatMap((d) => d.job === "drive" || d.job === "daily" ? [{ job: d.job, why: d.why, at: formatMoment(d.at), result: d.result }] : []),
+    silentPush: silent && {
+      failures: silent.failures,
+      lastSentAt: silent.lastSentAt ? formatDay(silent.lastSentAt) : null,
+      why: pushFailureText(silent.lastError),
+    },
   });
 });
 

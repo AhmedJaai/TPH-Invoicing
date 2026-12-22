@@ -3,7 +3,7 @@
  *
  * يزامن الجديد (شهرين، وسنةً كاملة مرّةً في الأسبوع) ثمّ يجري المراجعةَ الآليّة (الاستدراك)
  * — بالخدمتين اللتين تناديهما الشاشة وبعقديهما. بسرّ `CRON_SECRET` وحده وباسم المالك
- * وتفويض درايفه؛ وغيابُ التفويض فشلٌ يُقال (٥٠٢) فيصل بريدُ GitHub إلى صاحبه.
+ * وتفويض درايفه؛ وغيابُ التفويض فشلٌ يُقال (٥٠٢) ويظهر في «يحتاج قرارك» (`jobs-down`).
  */
 import { cronGuard, cronRefused, defaultDriveDeps, driveCronJob, runCron } from "@/services/cron.service";
 import { runDriveSync } from "@/services/drive-sync.service";
@@ -23,7 +23,7 @@ export async function POST(request: Request) {
     if (refused) return refused;
     throw e;
   }
-  return runCron("drive", () => driveCronJob(defaultDriveDeps(actor, {
+  return runCron("drive", request, () => driveCronJob(defaultDriveDeps(actor, {
     paused: () => isAutoPaused(),
     runDriveSync,
     sweep: (a) => runBacklogSweep(a, { background: true }),

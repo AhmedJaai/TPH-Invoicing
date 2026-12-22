@@ -1,26 +1,23 @@
 name: التشغيل المجدول
 
-# العملُ الخلفيّ بلا صفحةٍ مفتوحة: ينادي /api/cron/<job> على الإنتاج بسرّ CRON_SECRET.
-# خطّة Vercel (Hobby) لا تجدول أكثر من مرّةٍ في اليوم — فالجدولُ هنا.
-# والأوقاتُ بتوقيت UTC (الرياض = UTC+3). وGitHub قد يؤخّر التشغيلَ المجدول دقائقَ أو أكثر
-# تحت الضغط، أو يُسقط بعضه — مقبول: القشرةُ في التطبيق تعمل احتياطاً حين يتأخّر.
-# والفشلُ (ردٌّ غير 2xx) يُسقط المهمّة، فيصل بريدُ GitHub إلى صاحب المستودع.
+# احتياطٌ لا أصل: المواعيدُ في `vercel.json` (`schedules`، ٢٢ ديسمبر ٢٠٢٦) — كان GitHub يُسقط أكثرَها
+# (ستّة تشغيلات في اليوم من ٦٧، ولقطةُ الفجر ظهراً). فهذا ينادي /api/cron/<job> مرّاتٍ قليلة بترويسة
+# `x-cron-backup`، ويتنحّى الخادمُ إن نجح الأصلُ قريباً (`runCron`). والتشغيلُ بيدٍ (workflow_dispatch)
+# بلا الترويسة فيعمل دائماً. والأوقاتُ UTC (الرياض = UTC+3)، والفشلُ (غيرُ 2xx) يصل بريدُه إلى المالك.
 on:
   schedule:
-    # فودكس: كلَّ ساعة عند الدقيقة ١٧ (أحمد، ٢٤ نوفمبر ٢٠٢٦)
-    - cron: "17 * * * *"
-    # موعدٌ ثانٍ في الساعة: GitHub يُسقط كثيراً من المواعيد (٣–٦ تشغيلات في اليوم بدل ٢٤، نوفمبر ٢٠٢٦)
-    - cron: "47 * * * *"
-    # الدرايف والمراجعة الآلية: كلَّ ساعة من ٠٧:٤١ حتى ٠٠:٤١ بتوقيت الرياض
-    - cron: "41 4-21 * * *"
-    # لقطة أرقام اليوم: ٠٥:٣٠ بتوقيت الرياض
-    - cron: "30 2 * * *"
+    # فودكس: أربعَ مرّاتٍ في اليوم
+    - cron: "47 1,7,13,19 * * *"
+    # الدرايف: ثلاثَ مرّاتٍ في النهار
+    - cron: "11 7,13,19 * * *"
+    # لقطة اليوم: ٠٨:٠٠ بتوقيت الرياض، بعد موعدها بساعتين ونصف
+    - cron: "0 5 * * *"
   workflow_dispatch:
     inputs:
       job:
         description: "أيّ عمل"
         type: choice
-        options: [foodics, drive, daily]
+        options: [foodics, drive, daily, brief]
         default: drive
 
 # ينادي رابطاً ولا يقرأ من المستودع شيئاً
@@ -34,7 +31,8 @@ concurrency:
 
 jobs:
   run:
-    runs-on: ubuntu-latest
+    # نداءُ رابطٍ وحده: أصغرُ جهازٍ يكفيه، وثمنُه ثلثُ الكبير إن حُسبت الدقائق
+    runs-on: ubuntu-slim
     timeout-minutes: 15
     steps:
       - name: أيّ عمل
@@ -44,14 +42,14 @@ jobs:
           INPUT_JOB: ${{ inputs.job }}
         run: |
           case "$SCHEDULE" in
-            "17 * * * *"|"47 * * * *") job=foodics ;;
-            "41 4-21 * * *") job=drive ;;
-            "30 2 * * *") job=daily ;;
+            "47 1,7,13,19 * * *") job=foodics ;;
+            "11 7,13,19 * * *") job=drive ;;
+            "0 5 * * *") job=daily ;;
             "") job="$INPUT_JOB" ;;
             *) job="" ;;
           esac
           case "$job" in
-            foodics|drive|daily) ;;
+            foodics|drive|daily|brief) ;;
             *) echo "::error::جدولٌ لا عملَ له: '$SCHEDULE'"; exit 1 ;;
           esac
           echo "job=$job" >> "$GITHUB_OUTPUT"
@@ -60,12 +58,13 @@ jobs:
         env:
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
           JOB: ${{ steps.pick.outputs.job }}
+          BACKUP: ${{ github.event_name == 'schedule' && 'x-cron-backup: 1' || 'x-cron-manual: 1' }}
         run: |
           if [ -z "$CRON_SECRET" ]; then echo "::error::سرّ CRON_SECRET غير موجود في أسرار المستودع"; exit 1; fi
           url="https://tph-invoicing.vercel.app/api/cron/$JOB"
           for attempt in 1 2; do
             if curl --silent --show-error --fail-with-body --max-time 320 \
-                 -X POST -H "Authorization: Bearer $CRON_SECRET" "$url"; then
+                 -X POST -H "Authorization: Bearer $CRON_SECRET" -H "$BACKUP" "$url"; then
               echo
               exit 0
             fi

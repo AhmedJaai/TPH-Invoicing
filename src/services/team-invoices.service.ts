@@ -14,7 +14,7 @@ import { db } from "@/db";
 import { captureLinks, captures, documents, employees, extractionCache, teamPushSubscriptions } from "@/db/schema";
 import { judgeClarity } from "@/lib/capture-clarity";
 import { extractionSchema } from "@/lib/extraction/schema";
-import { isPushEndpoint, pushConfig, pushOutcome, pushRequest } from "@/lib/push/web-push";
+import { deliverPush, isPushEndpoint, pushConfig } from "@/lib/push/web-push";
 import { pgErrorCode } from "@/lib/pg-error";
 import { addDays, todayInRiyadh } from "@/lib/riyadh-time";
 
@@ -135,15 +135,7 @@ export async function notifyInvoiceReceivers(senderEmployeeId: string | null, fe
     let sent = 0;
     for (const row of rows) {
       if (row.employeeId === senderEmployeeId || !isPushEndpoint(row.endpoint)) continue;
-      let status = 0, error: string | null = null;
-      try {
-        const res = await fetchImpl(row.endpoint, { ...pushRequest(row.endpoint, config, now), signal: AbortSignal.timeout(10_000) });
-        status = res.status;
-        if (status >= 300) error = `ردّ مزوّد الإشعار ${status}`;
-      } catch (e) {
-        error = e instanceof Error ? e.message.slice(0, 160) : "تعذّر الاتصال بمزوّد الإشعار";
-      }
-      const outcome = status ? pushOutcome(status) : "failed";
+      const { outcome, error } = await deliverPush(fetchImpl, row.endpoint, config, now);
       if (outcome === "sent") {
         sent++;
         await db.update(teamPushSubscriptions).set({ lastSentAt: now, failures: 0, lastError: null }).where(eq(teamPushSubscriptions.id, row.id));

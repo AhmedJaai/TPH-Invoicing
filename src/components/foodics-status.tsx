@@ -48,7 +48,7 @@ export function FoodicsStatusBar({ status, canSync }: { status: FoodicsStatus; c
             ? <><T s="{0} من {1} إلى {2} · {3} شراء. القراءة فقط، ولا يُكتب شيء في فودكس." a={[<span key="0" className="nums">{countNoun(status.orders, ORDER).replace(/^\d+/, (d) => Number(d).toLocaleString("en-US"))}</span>, <bdi key="1">{formatDay(status.firstDay)}</bdi>, <bdi key="2">{formatDay(status.lastDay)}</bdi>, <span key="3" className="nums">{countNoun(status.purchases, TRANSACTION)}</span>]} /></>
             : "لم تُقرأ أي طلبات بعد. اضغط «زامن الآن» لقراءة الأيام الأخيرة."}
         </p>
-        <div className="mt-1.5"><ScheduledRunLine run={status.scheduled} cadence="كل ثلاث ساعات" /></div>
+        <div className="mt-1.5"><ScheduledRunLine run={status.scheduled} cadence="كل ساعة" /></div>
       </div>
       {canSync && (
         <div className="flex max-w-full shrink-0 flex-wrap items-center gap-2">

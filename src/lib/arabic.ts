@@ -293,6 +293,20 @@ export const PAYMENT: NounForms = {
   zero: "لا مدفوعات",
 };
 
+export const DEVICE: NounForms = {
+  one: "جهاز واحد",
+  two: "جهازين",
+  few: "أجهزة",
+  many: "جهازاً",
+};
+
+export const MORNING: NounForms = {
+  one: "صباحاً واحداً",
+  two: "صباحين",
+  few: "صباحات",
+  many: "صباحاً",
+};
+
 export const DAY: NounForms = {
   one: "يوم واحد",
   two: "يومان",

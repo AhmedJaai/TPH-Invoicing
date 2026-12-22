@@ -81,14 +81,20 @@ export function vapidJwt(endpoint: string, config: PushConfig, now: Date): strin
   return `${input}.${b64url(signature)}`;
 }
 
-/** النداءُ الفارغ — يبقى في المزوّد اثنتي عشرة ساعة، وإحاطةٌ أحدث تحلّ محلّ أقدم لم تصل. */
+/**
+ * وسمُ الإشعار: إحاطةٌ أحدث تحلّ محلّ أقدم لم تصل. **وطولُه من مضاعفات الأربعة**: المعيارُ يقيّد
+ * الحروف وحدها، ومن يفكّه base64url يردّ «morning-brief» (ثلاثةَ عشر حرفاً) لأنّه ليس ترميزاً صحيحاً.
+ */
+export const PUSH_TOPIC = "morningbrief";
+
+/** النداءُ الفارغ — يبقى في المزوّد اثنتي عشرة ساعة. */
 export function pushRequest(endpoint: string, config: PushConfig, now: Date): RequestInit {
   return {
     method: "POST",
     headers: {
       TTL: String(12 * 3600),
       Urgency: "normal",
-      Topic: "morning-brief",
+      Topic: PUSH_TOPIC,
       "Content-Length": "0",
       Authorization: `vapid t=${vapidJwt(endpoint, config, now)}, k=${config.publicKey}`,
     },
@@ -100,6 +106,63 @@ export function pushOutcome(status: number): "sent" | "gone" | "failed" {
   if (status >= 200 && status < 300) return "sent";
   if (status === 404 || status === 410) return "gone";
   return "failed";
+}
+
+/** سببُ الرفض كما يسمّيه المزوّد: أبل تردّه `{"reason":"BadWebPushTopic"}` — والاسمُ وحده يُقبل. */
+export function pushReason(body: string): string | null {
+  try {
+    const reason: unknown = (JSON.parse(body) as { reason?: unknown } | null)?.reason;
+    return typeof reason === "string" && /^[A-Za-z]{3,40}$/.test(reason) ? reason : null;
+  } catch {
+    return null;
+  }
+}
+
+/** اشتراكٌ لا يصلح بإعادة الإرسال — يُصلحه صاحبُه من جهازه بإعادة التفعيل. */
+const NEEDS_RESUBSCRIBE: ReadonlySet<string> = new Set(["VapidPkHashMismatch", "BadDeviceToken", "Unregistered", "ExpiredToken"]);
+
+export interface PushDelivery {
+  outcome: "sent" | "gone" | "failed";
+  /** ما يُحفظ مع الاشتراك: الرمزُ والسببُ كما قالهما المزوّد — `null` حين وصل. */
+  error: string | null;
+}
+
+/**
+ * إرسالٌ واحد إلى جهازٍ واحد — لإشعار الصباح ولتنبيه الفريق.
+ *
+ * كان الردُّ «٤٠٠» يُكتب بلا سببه، ففشل إشعارُ المالك خمسين صباحاً متتالياً ولم يُعرف لماذا. فصار السببُ
+ * يُقرأ ويُحفظ، والرفضُ الذي سببُه الصيغة يُعاد مرّةً بالترويسات اللازمة وحدها (`TTL` والتوقيع).
+ */
+export async function deliverPush(fetchImpl: typeof fetch, endpoint: string, config: PushConfig, now: Date): Promise<PushDelivery> {
+  const full = pushRequest(endpoint, config, now);
+  const headers = new Headers(full.headers);
+  const minimal: RequestInit = { method: "POST", headers: { TTL: headers.get("TTL") ?? "0", "Content-Length": "0", Authorization: headers.get("Authorization") ?? "" } };
+  let error: string | null = null;
+  for (const init of [full, minimal]) {
+    let res: Response;
+    try {
+      res = await fetchImpl(endpoint, { ...init, signal: AbortSignal.timeout(10_000) });
+    } catch (e) {
+      return { outcome: "failed", error: e instanceof Error ? e.message.slice(0, 160) : "لا اتصال" };
+    }
+    const outcome = pushOutcome(res.status);
+    if (outcome !== "failed") return { outcome, error: null };
+    const reason = pushReason(await res.text().catch(() => ""));
+    error = reason ? `${res.status} ${reason}` : String(res.status);
+    if (res.status !== 400 || (reason !== null && NEEDS_RESUBSCRIBE.has(reason))) break;
+  }
+  return { outcome: "failed", error };
+}
+
+/** السببُ المحفوظ جملةً يفهمها صاحبُ الجهاز، وما الذي يفعله. */
+export function pushFailureText(error: string | null): string {
+  const reason = error?.split(" ")[1] ?? "";
+  if (reason === "VapidPkHashMismatch") return "تغيّر مفتاح الإشعار في الخادم بعد أن فعّلته على هذا الجهاز. أعد التفعيل ليصلك.";
+  if (NEEDS_RESUBSCRIBE.has(reason)) return "اشتراك هذا الجهاز لم يعد صالحاً. أعد التفعيل ليصلك.";
+  /* لا رمزَ (انقطاع) أو ٥٠٠ فما فوق: عطلٌ عندهم لا رفض — و«ردّ مزوّد الإشعار 400» صيغةُ ما حُفظ قبل السبب */
+  const status = Number(/^(?:ردّ مزوّد الإشعار )?(\d{3})\b/.exec(error ?? "")?.[1] ?? 0);
+  if (status < 400 || status >= 500) return "لم تستجب خدمة الإشعارات عند شركة الجوال أو المتصفح. جرّبه بعد قليل.";
+  return "رفضت شركة الجوال أو المتصفح تسليم الإشعار. أعد التفعيل ليصلك.";
 }
 
 /**

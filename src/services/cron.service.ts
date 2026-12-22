@@ -1,5 +1,5 @@
 /**
- * التشغيلُ المجدول — بابُ `/api/cron/*` وأعمالُه الثلاثة، بالخدمات والعقود القائمة نفسها.
+ * التشغيلُ المجدول — بابُ `/api/cron/*` وأعمالُه، بالخدمات والعقود القائمة نفسها.
  *
  * **الحارس** (`cronGuard`): سرُّ `CRON_SECRET` في `Authorization: Bearer` وحده — لا جلسةَ ولا
  * كعكة، ولا يمرّ بـ`guard()` (لا جلسةَ له). وبعده فاعلٌ آليّ مسمّى: **المالكُ الواحد**
@@ -12,7 +12,7 @@
  * و`runBacklogSweep` — فإن تداخل تشغيلان ردّ العقدُ القائمُ الثاني `busy` فلا يعمل.
  * والأثرُ صفٌّ في `job_state` (`cron:<job>`) تقرؤه حالُ الدرايف وفودكس، وتتنحّى به القشرة.
  */
-import { FILE, countNoun } from "@/lib/arabic";
+import { DEVICE, FILE, countNoun, countNounGen } from "@/lib/arabic";
 import { NextResponse } from "next/server";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
@@ -21,7 +21,8 @@ import { can, type Capability, type Role } from "@/lib/permissions";
 import { logEvent } from "@/lib/log";
 import { CRON_ACTOR_LABEL, runAsSystem } from "@/lib/actor-context";
 import { withDeadline } from "@/lib/ai/deadline";
-import { checkCronAuth, ranRecently, type CronJob } from "@/lib/cron";
+import { BACKUP_HEADER, BACKUP_QUIET_MS, checkCronAuth, ranRecently, type CronJob } from "@/lib/cron";
+import { todayInRiyadh } from "@/lib/riyadh-time";
 import { formatRiyalsDisplay } from "@/lib/money";
 import { foodicsConfigured } from "@/lib/foodics/client";
 import { isDue, loadCronRun, markRan, recordCronRun } from "./job-state.service";
@@ -39,8 +40,7 @@ import { balanceIsLow, formatAiBalance, type AiBalance } from "@/lib/ai/balance"
  */
 export const BROWSER_SYNC_EVERY_MS = 3 * 60 * 60_000;
 /**
- * وفودكسُ أقصر: «مبيعات اليوم حتى الآن» على الرئيسيّة تعيش عليه، والتشغيلُ «كلَّ ساعة» من GitHub يجري
- * في الواقع ثلاثاً إلى ستّاً في اليوم (٢٤–٢٥ نوفمبر ٢٠٢٦) — فكانت المبيعاتُ متأخّرةً ساعاتٍ عن المقهى.
+ * وفودكسُ أقصر: «مبيعات اليوم حتى الآن» على الرئيسيّة تعيش عليه، والجدولُ كلَّ ساعة.
  * والمزامنةُ تقرأ ما تغيّر وحده، فكلفتُها ثوانٍ.
  */
 export const BROWSER_FOODICS_EVERY_MS = 40 * 60_000;
@@ -116,8 +116,15 @@ export interface CronOutcome {
   record: boolean;
 }
 
-/** يجري العملَ باسم الفاعل الآليّ، ويكتب أثره، ويردّ: ٢٠٠ لما وقع أو تُرك عمداً، و٥٠٢ للفشل. */
-export async function runCron(job: CronJob, work: () => Promise<CronOutcome>): Promise<NextResponse> {
+/**
+ * يجري العملَ باسم الفاعل الآليّ، ويكتب أثره، ويردّ: ٢٠٠ لما وقع أو تُرك عمداً، و٥٠٢ للفشل.
+ * والنداءُ الاحتياطيّ (`BACKUP_HEADER`) يتنحّى إن نجح الأصلُ قريباً — فلا يتضاعف العمل.
+ */
+export async function runCron(job: CronJob, request: Request, work: () => Promise<CronOutcome>, recent = scheduledRanRecently): Promise<NextResponse> {
+  const quiet = BACKUP_QUIET_MS[job];
+  if (quiet !== undefined && request.headers.has(BACKUP_HEADER) && await recent(job, quiet)) {
+    return NextResponse.json({ ok: true, job, skipped: true, result: "جرى في موعده، فلا حاجة إلى الاحتياط" });
+  }
   let outcome: CronOutcome;
   try {
     outcome = await runAsSystem(CRON_ACTOR_LABEL, work);
@@ -287,11 +294,6 @@ export interface DailyCronDeps {
   checkSeals: () => Promise<SealCheckSummary>;
   /** رصيدُ القراءة الذكيّة عند المزوّد — لا يرمي، والمجهولُ مجهول. */
   checkAiBalance: () => Promise<AiBalance>;
-  /**
-   * إشعارُ الصباح (`sendMorningPush`) — يُرسَل حين تُكتب لقطةُ اليوم وحدها: التشغيلُ الثاني
-   * في اليوم نفسه (إعادةُ GitHub) لا يوقظ أحداً مرّتين. وبلا مفتاحين لا سطرَ له.
-   */
-  pushBrief?: () => Promise<MorningPushResult>;
   /** سعرُ وحدةٍ من الفواتير يخالف الكتالوج أضعافاً (`checkUnitCosts`، 108). */
   checkUnitCosts?: () => Promise<{ name: string }[]>;
   /** عدٌّ قفز عن دفتر صنفه بلا شراء (`checkCountJumps`، 128). */
@@ -397,12 +399,32 @@ export async function dailyCronJob(deps: DailyCronDeps): Promise<CronOutcome> {
     }
   }
 
-  if (written && deps.pushBrief) {
-    /* الإشعارُ تابعٌ لا شرط: تعذُّره يُقال ولا يُسقط ما كُتب قبله */
-    const push = await deps.pushBrief().catch((e: unknown) => e instanceof Error ? e : new Error(String(e)));
-    if (push instanceof Error) parts.push(`تعذّر إرسال إشعار الصباح: ${push.message.split("\n")[0].slice(0, 120)}`);
-    else if (push.enabled) parts.push(`إشعار الصباح: وصل إلى ${push.sent}${push.failed ? ` · تعذّر ${push.failed}` : ""}${push.gone ? ` · انتهى اشتراك ${push.gone}` : ""}`);
-  }
-
   return { ok, record: true, result: parts.join(" · ") };
+}
+
+/* ─────────────────────────── إشعارُ الصباح ─────────────────────────── */
+
+export interface BriefCronDeps {
+  /** آخرُ تشغيلٍ لهذا العمل — من أُرسل له اليومَ لا يُوقَظ مرّتين. */
+  last: () => Promise<{ at: Date; ok: boolean } | null>;
+  push: () => Promise<MorningPushResult>;
+  now: () => Date;
+}
+
+/**
+ * إشعارُ الصباح في موعده (العاشرة) لا مع لقطة الفجر: المقهى يغلق الثالثة، وجوّالٌ يرنّ في
+ * الخامسة والنصف يُطفأ إشعارُه إلى الأبد. وما لم يصل فشلٌ يُقال بسببه.
+ */
+export async function briefCronJob(deps: BriefCronDeps): Promise<CronOutcome> {
+  const last = await deps.last();
+  if (last?.ok && todayInRiyadh(last.at) === todayInRiyadh(deps.now())) {
+    return { ok: true, record: false, result: "أُرسل إشعار اليوم من قبل" };
+  }
+  const push = await deps.push();
+  if (!push.enabled) return { ok: true, record: true, result: "إشعار الصباح غير مفعّل على الخادم" };
+  const parts: string[] = [];
+  if (push.sent > 0) parts.push(`أُرسل إلى ${countNounGen(push.sent, DEVICE)}`);
+  if (push.failed > 0) parts.push(`تعذّر ${push.failed} (${push.reasons.join("، ")})`);
+  if (push.gone > 0) parts.push(`انتهى اشتراك ${push.gone}`);
+  return { ok: push.failed === 0, record: true, result: parts.join(" · ") || "لا جهاز فعّل الإشعار" };
 }

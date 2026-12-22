@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkCronAuth, decodeCronRun, encodeCronRun, ranRecently } from "./cron";
+import { checkCronAuth, decodeCronRun, encodeCronRun, ranRecently, downJobs, type CronRun } from "./cron";
 
 describe("سرّ التشغيل المجدول", () => {
   it("السرُّ الغائب في الخادم يرفض كلَّ طلب — لا «كلُّ أحدٍ مأذون»", () => {
@@ -64,5 +64,19 @@ describe("أنجح تشغيلٌ مجدول قريباً؟ — به تتنحّى 
 
   it("وطابعٌ في المستقبل (ساعةٌ منحرفة) لا يُعدّ قريباً", () => {
     expect(ranRecently(run(true, -1), 3 * H, now)).toBe(false);
+  });
+});
+
+const DOWN_NOW = Date.parse("2026-12-22T09:00:00Z");
+const ranAt = (hoursAgo: number, ok = true): CronRun => ({ at: new Date(DOWN_NOW - hoursAgo * 3_600_000), ok, result: ok ? "تمّ" : "انتهى التفويض" });
+
+describe("توقّفُ العمل المجدول", () => {
+  it("سكونُ الدرايف ليلاً ليس توقّفاً، ويومٌ بلا لقطةٍ توقّف", () => {
+    expect(downJobs({ drive: ranAt(8), daily: ranAt(26) }, DOWN_NOW)).toEqual([]);
+    expect(downJobs({ drive: ranAt(20), daily: ranAt(50) }, DOWN_NOW).map((d) => [d.job, d.why])).toEqual([["drive", "late"], ["daily", "late"]]);
+  });
+  it("آخرُ تشغيلٍ فاشل يُقال بسببه، وما لم يجرِ قطّ لا يُتّهم", () => {
+    expect(downJobs({ drive: ranAt(1, false), daily: null }, DOWN_NOW)).toMatchObject([{ job: "drive", why: "failed", result: "انتهى التفويض" }]);
+    expect(downJobs({}, DOWN_NOW)).toEqual([]);
   });
 });

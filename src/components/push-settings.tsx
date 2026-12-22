@@ -1,9 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { BellOff, BellRing, CircleAlert, CircleCheck, Info, Smartphone } from "lucide-react";
+import { BellOff, BellRing, CircleAlert, CircleCheck, Info, RefreshCw, Send, Smartphone } from "lucide-react";
 import { ActionButton } from "./ui-client";
 import { postJson } from "@/lib/http-client";
+import { timeAgo } from "@/lib/arabic";
+import { T } from "./i18n/t";
 
 type Support =
   | { kind: "checking" }
@@ -12,6 +14,9 @@ type Support =
   | { kind: "ios-install" }
   | { kind: "denied" }
   | { kind: "ready"; subscribed: boolean };
+
+/** ما يعرفه الخادمُ عن هذا الجهاز: `null` لا يعرفه، و`failure` لِمَ لم يصل آخرُ إشعار. */
+type Delivery = { lastSentAt: string | null; failure: string | null } | null;
 
 function isIos(): boolean {
   const ua = navigator.userAgent;
@@ -49,6 +54,9 @@ async function registration(): Promise<ServiceWorkerRegistration | null> {
 export function PushSettings({ publicKey }: { publicKey: string | null }) {
   const [support, setSupport] = useState<Support>({ kind: "checking" });
   const [error, setError] = useState<string | null>(null);
+  /** `undefined`: لم يُسأل الخادمُ بعد، أو تعذّر سؤاله — فلا يُدّعى وصولٌ ولا فشل. */
+  const [delivery, setDelivery] = useState<Delivery | undefined>(undefined);
+  const [tested, setTested] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -61,6 +69,11 @@ export function PushSettings({ publicKey }: { publicKey: string | null }) {
         const reg = await registration();
         const sub = reg ? await reg.pushManager.getSubscription() : null;
         next = { kind: "ready", subscribed: sub !== null };
+        if (sub) {
+          /* المتصفّحُ يقول «مشترك» ولو محا الخادمُ الجهازَ أو فشل كلُّ إرسال — فيُسأل الخادم */
+          const r = await postJson<{ status: Delivery }>("/api/push", { action: "status", endpoint: sub.endpoint });
+          if (alive && r.ok) setDelivery(r.data.status);
+        }
       }
       if (alive) setSupport(next);
     })().catch(() => { if (alive) setSupport({ kind: "unsupported" }); });
@@ -97,10 +110,44 @@ export function PushSettings({ publicKey }: { publicKey: string | null }) {
       return false;
     }
     setSupport({ kind: "ready", subscribed: true });
+    /* يُجرَّب في لحظته: «مفعّل» لا تُقال عن إشعارٍ لم يصل قطّ */
+    return test(sub.endpoint);
+  }
+
+  async function test(endpoint?: string): Promise<boolean> {
+    setError(null);
+    setTested(false);
+    const target = endpoint ?? (await (await registration())?.pushManager.getSubscription())?.endpoint;
+    if (!target) {
+      setSupport({ kind: "ready", subscribed: false });
+      return false;
+    }
+    const r = await postJson("/api/push", { action: "test", endpoint: target });
+    if (!r.ok) {
+      setDelivery({ lastSentAt: delivery?.lastSentAt ?? null, failure: r.error });
+      return false;
+    }
+    setDelivery({ lastSentAt: new Date().toISOString(), failure: null });
+    setTested(true);
     return true;
   }
 
+  /** اشتراكٌ لا يصل يُستبدل كلُّه: عنوانٌ جديد بمفتاح الخادم الحاليّ. والبطاقةُ تثبت حتى ينتهي. */
+  async function renew(): Promise<boolean> {
+    if (!(await drop())) return false;
+    const done = await subscribe();
+    const kept = done || (await (await registration())?.pushManager.getSubscription().catch(() => null)) != null;
+    if (!kept) setSupport({ kind: "ready", subscribed: false });
+    return done;
+  }
+
   async function unsubscribe(): Promise<boolean> {
+    if (!(await drop())) return false;
+    setSupport({ kind: "ready", subscribed: false });
+    return true;
+  }
+
+  async function drop(): Promise<boolean> {
     setError(null);
     const reg = await registration();
     const sub = reg ? await reg.pushManager.getSubscription() : null;
@@ -112,7 +159,6 @@ export function PushSettings({ publicKey }: { publicKey: string | null }) {
       }
       await sub.unsubscribe().catch(() => undefined);
     }
-    setSupport({ kind: "ready", subscribed: false });
     return true;
   }
 
@@ -141,8 +187,27 @@ export function PushSettings({ publicKey }: { publicKey: string | null }) {
         <div className="flex flex-wrap items-center gap-3">
           {support.subscribed ? (
             <>
-              {note(<CircleCheck className={`${iconCls} text-ok`} strokeWidth={2} aria-hidden />, "مفعّل على هذا الجهاز.", "text-ok font-bold")}
-              <ActionButton onAction={unsubscribe} size="sm" variant="quiet" busyText="يوقف الإشعار…">
+              {delivery === null || delivery?.failure
+                ? note(<CircleAlert className={`${iconCls} text-warn`} strokeWidth={2} aria-hidden />, delivery?.failure ?? "انتهى اشتراك هذا الجهاز. أعد التفعيل ليصلك.", "basis-full text-warn font-bold")
+                : note(
+                  <CircleCheck className={`${iconCls} text-ok`} strokeWidth={2} aria-hidden />,
+                  tested ? "أُرسل إشعار تجربة إلى هذا الجهاز، وسيظهر خلال ثوان."
+                    : delivery?.lastSentAt ? <T s="مفعّل على هذا الجهاز، وآخر إشعار أُرسل {0}." a={[timeAgo(delivery.lastSentAt)]} />
+                      : "مفعّل على هذا الجهاز.",
+                  "basis-full text-ok font-bold",
+                )}
+              {delivery === null || delivery?.failure ? (
+                <ActionButton key="renew" onAction={renew} size="sm" variant="primary" busyText="يعيد التفعيل ويجرّبه…">
+                  <RefreshCw className="h-3.5 w-3.5" strokeWidth={2} aria-hidden />
+                  <span>أعد التفعيل</span>
+                </ActionButton>
+              ) : (
+                <ActionButton key="test" onAction={() => test()} size="sm" variant="secondary" busyText="يرسل إشعار تجربة…">
+                  <Send className="h-3.5 w-3.5" strokeWidth={2} aria-hidden />
+                  <span>جرّبه الآن</span>
+                </ActionButton>
+              )}
+              <ActionButton key="stop" onAction={unsubscribe} size="sm" variant="quiet" busyText="يوقف الإشعار…">
                 <BellOff className="h-3.5 w-3.5" strokeWidth={2} aria-hidden />
                 <span>أوقفه على هذا الجهاز</span>
               </ActionButton>

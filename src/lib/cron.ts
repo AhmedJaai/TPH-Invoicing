@@ -2,14 +2,14 @@
  * التشغيلُ المجدول — ما لا يلمس القاعدة: السرّ، وأثرُ آخر تشغيل، و«أنجح قريباً؟».
  *
  * كان العملُ الخلفيّ لا يقع إلّا وصفحةٌ مفتوحة (`auto-process.tsx`): فودكس كلَّ ثلاث
- * ساعات، والدرايف والاستدراك عند فتح الصفحات. فصار جدولٌ في GitHub Actions
- * (`.github/workflows/schedule.yml`) ينادي `/api/cron/<job>` بسرّ `CRON_SECRET`،
- * والقشرةُ باقيةٌ احتياطاً تتنحّى إن نجح تشغيلٌ مجدول قريباً.
+ * ساعات، والدرايف والاستدراك عند فتح الصفحات. فصار جدولٌ (`schedules` في `vercel.json`)
+ * ينادي `/api/cron/<job>` بسرّ `CRON_SECRET`. وGitHub (`.github/workflows/schedule.yml`)
+ * احتياطٌ يعمل إن غاب الأصلُ وحده، والقشرةُ بعدهما.
  */
 import { createHash, timingSafeEqual } from "node:crypto";
 import { todayInRiyadh } from "./riyadh-time";
 
-export type CronJob = "foodics" | "drive" | "daily" | "forecast";
+export type CronJob = "foodics" | "drive" | "daily" | "brief" | "forecast";
 
 /** صفُّ آخر تشغيلٍ في `job_state`. */
 export const cronStateRow = (job: CronJob) => `cron:${job}`;
@@ -59,6 +59,33 @@ export function ranRecently(run: CronRun | null, withinMs: number, now: number =
   if (!run || !run.ok) return false;
   const age = now - run.at.getTime();
   return age >= 0 && age < withinMs;
+}
+
+const HOUR = 3_600_000;
+
+/** ترويسةُ النداء الاحتياطيّ (GitHub) — من ناداه بها يتنحّى إن نجح الأصلُ قريباً. */
+export const BACKUP_HEADER = "x-cron-backup";
+/** نجاحٌ داخل هذه المدّة يُغني عن الاحتياط. وما ليس هنا لا احتياطَ له. */
+export const BACKUP_QUIET_MS: Partial<Record<CronJob, number>> = { foodics: 3 * HOUR, drive: 3 * HOUR, daily: 20 * HOUR };
+
+/**
+ * الأعمالُ التي يُنبَّه إلى توقّفها، وأطولُ ما يُقبل بين تشغيلين: الدرايفُ يقف ليلاً سبعَ ساعات.
+ * وفودكسُ له بندُه (`foodics-stale`)، والإشعارُ له بندُه (`push-silent`)، والتنبّؤُ تقوله صفحتُه.
+ */
+const WATCHED: Partial<Record<CronJob, number>> = { drive: 14 * HOUR, daily: 30 * HOUR };
+
+export interface DownJob { job: CronJob; why: "failed" | "late"; at: Date; result: string }
+
+/** ما فشل آخرُ تشغيلٍ له أو تأخّر — وما لم يجرِ قطّ لا يُتّهم: خادمٌ جديد لم يحن موعدُه. */
+export function downJobs(runs: Partial<Record<CronJob, CronRun | null>>, now: number = Date.now()): DownJob[] {
+  const down: DownJob[] = [];
+  for (const job of ["drive", "daily"] as const) {
+    const run = runs[job], limit = WATCHED[job];
+    if (!run || limit === undefined) continue;
+    const late = now - run.at.getTime() > limit;
+    if (late || !run.ok) down.push({ job, why: late ? "late" : "failed", at: run.at, result: run.result });
+  }
+  return down;
 }
 
 /** يومُ لقطة الأرقام — يومُ الرياض لا يومُ الخادم: ٠٢:٣٠ UTC هي ٠٥:٣٠ من اليوم نفسه، و٢١:٠٠ UTC من الغد. */
