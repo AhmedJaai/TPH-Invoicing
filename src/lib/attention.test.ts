@@ -637,6 +637,30 @@ describe("موعد إقرار الضريبة", () => {
     expect(item).toMatchObject({ severity: "MEDIUM", href: "/close/vat?period=2026-Q2", amountMinor: 1_420_932 });
     expect(item.title).not.toContain("فات");
   });
+  it("ربعٌ سُدِّد ولم يُسجَّل لا يُخفي موعدَ ربعٍ بعده لم يُقدَّم (F12 — الربع الرابع ٢٠٢٦)", () => {
+    const q2 = { periodKey: "2026-Q2", label: "الربع الثاني 2026", deadline: "2026-07-31", daysLeft: -179, paid: { day: "2026-07-31", amountMinor: 1_420_932 } };
+    const q4 = { periodKey: "2026-Q4", label: "الربع الرابع 2026", deadline: "2027-01-31", daysLeft: 5 };
+    const items = buildAttention({ ...quiet, vatReturnsDue: [q2, q4] });
+    const recorded = items.find((i) => i.id === "vat-return-unrecorded")!;
+    expect(recorded).toMatchObject({ severity: "MEDIUM", href: "/close/vat?period=2026-Q2", count: 1, amountMinor: 1_420_932 });
+    expect(recorded.detail).not.toContain("الربع الرابع");
+    const dueItem = items.find((i) => i.id === "vat-return-due")!;
+    expect(dueItem).toMatchObject({ severity: "HIGH", href: "/close/vat?period=2026-Q4", count: 1 });
+    expect(dueItem.title).toContain("بعد 5 أيّام");
+  });
+  it("ربعان سُدِّدا ولم يُسجَّلا، وربعٌ فات: لكلٍّ بندُه وعدُّه", () => {
+    const paid = (periodKey: string, label: string) => ({ periodKey, label, deadline: "2026-07-31", daysLeft: -90, paid: { day: "2026-07-30", amountMinor: 100_00 } });
+    const items = buildAttention({ ...quiet, vatReturnsDue: [paid("2026-Q1", "الربع الأوّل 2026"), { ...due, daysLeft: -3 }, paid("2026-Q2", "الربع الثاني 2026")] });
+    const recorded = items.find((i) => i.id === "vat-return-unrecorded")!;
+    expect(recorded.count).toBe(2);
+    expect(recorded.detail).toContain("الربع الثاني 2026");
+    expect(items.find((i) => i.id === "vat-return-due")).toMatchObject({ severity: "HIGH", href: "/close/vat?period=2026-Q3", count: 1 });
+  });
+  it("وما يُسمّى بعد الأقدم يُقال معه موعدُه", () => {
+    const fourth = { periodKey: "2026-Q4", label: "الربع الرابع 2026", deadline: "2027-01-31", daysLeft: 5 };
+    const item = buildAttention({ ...quiet, vatReturnsDue: [{ ...due, daysLeft: -87 }, fourth] }).find((i) => i.id === "vat-return-due")!;
+    expect(item.detail).toContain("31 يناير 2027");
+  });
 });
 
 describe("ردٌّ لعميل لم يُخصم من مبيعات الإقرار", () => {

@@ -490,44 +490,51 @@ export function buildAttention(f: AttentionFacts): AttentionItem[] {
     يبقى حتى يُسجَّل «قدّمتُه». والمبلغُ في صفحته — لا يُحسب هنا مع كلّ فتح.
   */
   if (f.vatReturnsDue && f.vatReturnsDue.length > 0) {
-    /* الأقدمُ يقود البند، ومن بعده يُسمّى فيه — فلا يختفي ربعٌ حين يبدأ الذي بعده */
-    const [v, ...others] = f.vatReturnsDue;
-    const late = v.daysLeft < 0;
-    if (v.paid) {
+    /*
+      ما سُدِّد ولم يُسجَّل بندٌ، وما لم يُسدَّد بندٌ بموعده: كان الأقدمُ يقود القائمةَ كلَّها، فإن كان مسدَّداً
+      اختفى موعدُ ربعٍ بعده وشدّتُه (F12). وفي كلٍّ منهما الأقدمُ يقود ومن بعده يُسمّى فيه، فلا يسقط ربع.
+    */
+    const [settled, ...settledAfter] = f.vatReturnsDue.flatMap((q) => (q.paid ? [{ ...q, paid: q.paid }] : []));
+    const [v, ...others] = f.vatReturnsDue.filter((q) => !q.paid);
+    if (settled) {
       /* سُدِّد للهيئة في موعده ولم يُسجَّل «قدّمته»: لا غرامة تُخشى، والناقصُ تسجيلُه وأرقامُه */
       out.push({
         id: "vat-return-unrecorded",
         area: "VAT",
         severity: "MEDIUM",
-        title: `إقرار ضريبة ${v.label} سُدِّد ${formatRiyalsDisplay(v.paid.amountMinor)} ريالاً يوم ${formatDay(v.paid.day)} ولم يُسجَّل تقديمه`,
+        title: `إقرار ضريبة ${settled.label} سُدِّد ${formatRiyalsDisplay(settled.paid.amountMinor)} ريالاً يوم ${formatDay(settled.paid.day)} ولم يُسجَّل تقديمه`,
         detail: "في كشف البنك سداد لهيئة الزكاة والضريبة والجمارك بعد نهاية الربع وقبل موعده، فالإقرار قُدّم على الأرجح. ولم يُسجَّل في النظام، فلا يُقفل الربع ولا يُعرف أيطابق ما سُدّد حسابَ الإقرار عندنا."
-          + (others.length > 0 ? ` ولم يُسجَّل بعده تقديمُ ${others.map((o) => o.label).join(" و")}.` : ""),
+          + (settledAfter.length > 0 ? ` ومثله ${settledAfter.map((o) => o.label).join(" و")}.` : ""),
         action: "افتح الإقرار وقارن صافيه بما سُدّد. إن اختلفا فراجع الفرق مع المحاسب، ثم سجّل «قدّمته» بيوم السداد.",
         actionLabel: "افتح الإقرار",
-        href: `/close/vat?period=${v.periodKey}`,
-        count: 1 + others.length,
-        amountMinor: v.paid.amountMinor,
+        href: `/close/vat?period=${settled.periodKey}`,
+        count: 1 + settledAfter.length,
+        amountMinor: settled.paid.amountMinor,
         impact: { kind: "OWED", amountMinor: null },
         evidence: [],
       });
-    } else out.push({
-      id: "vat-return-due",
-      area: "VAT",
-      severity: late || v.daysLeft <= 10 ? "HIGH" : "MEDIUM",
-      title: late
-        ? `فات موعد إقرار ضريبة ${v.label} منذ ${countNounGen(-v.daysLeft, DAY)}`
-        : `إقرار ضريبة ${v.label}: آخر موعد له ${formatDay(v.deadline)} (بعد ${countNounGen(v.daysLeft, DAY)})`,
-      detail: (late
-        ? "إن كنت قدّمته فسجّل ذلك ليختفي هذا البند، وإلا فالتأخير عليه غرامة عند الهيئة."
-        : "قدّمه وسدّد المبلغ عبر بوابة هيئة الزكاة والضريبة والجمارك. حسابه وما ينقصه في صفحة الإقرار.")
-        + (others.length > 0 ? ` ولم يُسجَّل بعده تقديمُ ${others.map((o) => o.label).join(" و")}.` : ""),
-      action: "راجع الحساب وقدّمه في البوابة، ثم سجّل «قدّمته».",
-      actionLabel: "افتح الإقرار",
-      href: `/close/vat?period=${v.periodKey}`,
-      count: 1 + others.length,
-      impact: { kind: "OWED", amountMinor: null },
-      evidence: [],
-    });
+    }
+    if (v) {
+      const late = v.daysLeft < 0;
+      out.push({
+        id: "vat-return-due",
+        area: "VAT",
+        severity: late || v.daysLeft <= 10 ? "HIGH" : "MEDIUM",
+        title: late
+          ? `فات موعد إقرار ضريبة ${v.label} منذ ${countNounGen(-v.daysLeft, DAY)}`
+          : `إقرار ضريبة ${v.label}: آخر موعد له ${formatDay(v.deadline)} (بعد ${countNounGen(v.daysLeft, DAY)})`,
+        detail: (late
+          ? "إن كنت قدّمته فسجّل ذلك ليختفي هذا البند، وإلا فالتأخير عليه غرامة عند الهيئة."
+          : "قدّمه وسدّد المبلغ عبر بوابة هيئة الزكاة والضريبة والجمارك. حسابه وما ينقصه في صفحة الإقرار.")
+          + (others.length > 0 ? ` ولم يُسجَّل بعده تقديمُ ${others.map((o) => `${o.label} (آخر موعد له ${formatDay(o.deadline)})`).join(" و")}.` : ""),
+        action: "راجع الحساب وقدّمه في البوابة، ثم سجّل «قدّمته».",
+        actionLabel: "افتح الإقرار",
+        href: `/close/vat?period=${v.periodKey}`,
+        count: 1 + others.length,
+        impact: { kind: "OWED", amountMinor: null },
+        evidence: [],
+      });
+    }
   }
 
   /*
