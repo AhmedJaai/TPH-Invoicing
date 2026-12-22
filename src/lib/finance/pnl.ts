@@ -22,6 +22,7 @@ import { DAY, countNoun } from "@/lib/arabic";
 import { recognizePos } from "@/lib/bank/pos";
 import { CATEGORY_LABEL, isTxCategory, type TxCategory } from "@/lib/bank/rules";
 import { INVOICE_KIND_LABEL, isOperatingKind, type OperatingKind } from "./invoice-kind";
+import type { SalaryAccrual } from "./salary-accrual";
 import { formatDay } from "@/lib/riyadh-time";
 
 /** أبوابُ المصروف في قائمة الدخل: تصنيفُ حركة البنك، وما جاء بفاتورة (تسويق · ديكور · خدمة — ١٢٧). */
@@ -35,7 +36,7 @@ export function opexLabel(category: OpexCategory): string {
   return isTxCategory(category) ? CATEGORY_LABEL[category] : INVOICE_KIND_LABEL[category];
 }
 
-export type OpexSource = "BANK" | "INVOICE" | "MANUAL" | "SPREAD" | "OFF_BOOK" | "OWNER_PAID";
+export type OpexSource = "BANK" | "INVOICE" | "MANUAL" | "SPREAD" | "OFF_BOOK" | "OWNER_PAID" | "PAYROLL";
 
 export const OPEX_SOURCE_LABEL: Record<OpexSource, string> = {
   BANK: "من كشف البنك",
@@ -44,6 +45,7 @@ export const OPEX_SOURCE_LABEL: Record<OpexSource, string> = {
   SPREAD: "دفعة في الكشف حدّد المالك الشهر أو الأشهر التي تخصّها",
   OFF_BOOK: "خارج كشف البنك، كما أضافه المالك",
   OWNER_PAID: "فواتير مورّدين سدّدتها من مالك، محسوبة بفواتيرها",
+  PAYROLL: "من الرواتب، ولم يُدفع بعد",
 };
 
 /**
@@ -190,6 +192,11 @@ export interface PnlInput {
    * تُدفع بعدُ أو لم يُحدَّد شهرُها. غائبٌ في لقطةٍ أقدم.
    */
   pendingUtilities?: readonly string[];
+  /**
+   * رواتبُ ما مضى من شهرٍ لم تُدفع رواتبُه بعد (`salary-accrual.ts`) — مبلغُها سطرٌ في `opex` مصدرُه
+   * `PAYROLL`، وهذا بيانُه. غائبٌ لشهرٍ خرجت رواتبُه أو جُمّد.
+   */
+  salaryAccrual?: SalaryAccrual | null;
 }
 
 export type PnlGapId = "NO_REVENUE" | "SALES_DAYS" | "OPEN" | "COGS_IS_PURCHASES" | "RENT" | "SALARY" | "RENT_LUMP" | "UTILITY_PENDING" | "BANK_DAYS" | "NO_BANK";
@@ -324,7 +331,9 @@ export function buildPnl(input: PnlInput): Pnl {
     .sort((a, b) => b.amountMinor - a.amountMinor);
   const opexMinor = opexByCategory.reduce((s, x) => s + x.amountMinor, 0);
 
-  const has = (category: TxCategory) => (byCategory.get(category)?.amountMinor ?? 0) > 0 || input.declaredNone.includes(category);
+  const accrual = input.salaryAccrual ?? null;
+  /* رواتبُ أوّلِ يومٍ من الشهر معروفةٌ وإن لم يمضِ منها شيء */
+  const has = (category: TxCategory) => (byCategory.get(category)?.amountMinor ?? 0) > 0 || input.declaredNone.includes(category) || (category === "SALARY" && accrual !== null);
   const essentials: { category: TxCategory; id: PnlGapId; name: string }[] = [
     { category: "RENT", id: "RENT", name: "الإيجار" },
     { category: "SALARY", id: "SALARY", name: "الرواتب" },
@@ -360,7 +369,8 @@ export function buildPnl(input: PnlInput): Pnl {
   for (const x of opexByCategory) {
     lines.push({
       id: `op-${x.category}`, label: x.label, amountMinor: x.amountMinor, kind: "item", negative: true,
-      note: x.sources.some((s) => s === "SPREAD" || s === "OFF_BOOK") ? "تشمل ما أضفته بنفسك" : undefined,
+      note: x.sources.some((s) => s === "SPREAD" || s === "OFF_BOOK") ? "تشمل ما أضفته بنفسك"
+        : x.sources.includes("PAYROLL") && accrual ? accrualNote(accrual) : undefined,
     });
   }
   for (const e of missingEssentials) {
@@ -376,7 +386,11 @@ export function buildPnl(input: PnlInput): Pnl {
   const before = [...missingEssentials.map((e) => e.name), ...(pendingUtilities.length > 0 ? ["مرافق الشهر"] : [])];
   const otherGaps = gaps.some((g) => g.id === "SALES_DAYS" || g.id === "BANK_DAYS" || g.id === "NO_BANK" || g.id === "RENT_LUMP");
   const complete = profitMinor !== null && before.length === 0 && !otherGaps && !input.open && cogsMethod === "STOCK";
-  let profitLabel = profitMinor === null ? "الربح" : before.length > 0 ? `الربح قبل ${before.join(" و")}` : "صافي الربح";
+  /* في الشهر الجاري يُقال إنّ الرواتب طُرحت: كان الاسمُ «قبل الرواتب» إلى يوم صرفها */
+  const afterSalaries = input.open && accrual !== null;
+  let profitLabel = profitMinor === null ? "الربح"
+    : before.length > 0 ? `${afterSalaries ? "الربح بعد الرواتب وقبل" : "الربح قبل"} ${before.join(" و")}`
+    : afterSalaries ? "صافي الربح بعد الرواتب" : "صافي الربح";
   if (profitMinor !== null) {
     if (otherGaps) profitLabel += " — غير مكتمل";
     else if (cogsMethod === "PURCHASES") profitLabel += " — بتكلفة المشتريات";
@@ -416,6 +430,13 @@ export function buildPnl(input: PnlInput): Pnl {
     netMarginBp: profitMinor !== null && revenueMinor !== null ? bp(profitMinor, revenueMinor) : null,
     profitLabel, complete, gaps, lines, unexplainedMinor, opexByCategory,
   };
+}
+
+/** «رواتب 21 يوماً من 31، ولم تُدفع بعد» — من أين جاء رقمُ الرواتب قبل صرفها. */
+export function accrualNote(a: SalaryAccrual): string {
+  return a.days < a.monthDays
+    ? `منها رواتب ما مضى من الشهر (${countNoun(a.days, DAY)} من ${a.monthDays})، ولم تُدفع بعد`
+    : "منها رواتب الشهر التي لم تُدفع بعد";
 }
 
 /** أشهرُ إقرارٍ من `from` إلى `to` شاملةً. */

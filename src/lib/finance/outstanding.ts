@@ -2,12 +2,12 @@
  * «الربح بعد كلّ ما عليك» لشهرٍ لم يُقفل (أحمد، ٢٣ نوفمبر ٢٠٢٦: «ابغى يكون في اضافة تحت تشمل الربح
  * بعد كامل المصروفات حتى اللي لسا باقي ما اندفعت مثل الفواتير و الرواتب»).
  *
- * الربحُ في «المالية» يحسب المشتريات بتاريخ الفاتورة — المدفوعةُ وغيرها سواء — لكنّه يحسب الرواتب
- * والفواتيرَ الدوريّة (اتصالات، كهرباء) حين تخرج من البنك. فقبل يوم الرواتب يبدو الشهرُ أربحَ ممّا هو.
+ * الربحُ في «المالية» يحسب المشتريات بتاريخ الفاتورة — المدفوعةُ وغيرها سواء — ومن الرواتب نصيبَ ما
+ * مضى من الشهر (`salary-accrual.ts`)، والفواتيرَ الدوريّة (اتصالات، كهرباء) حين تخرج من البنك.
  * فيُطرح هنا:
  *
- * - **رواتبُ الشهر الباقية** من المسيّر (`loadPayrollDues`) — بعد خصم حوالاتِ رواتبٍ خرجت ولم توزَّع
- *   (محسوبةٌ في الربح أصلاً)، ومن لا راتبَ مكتوبٌ له يُقال ولا يُحسب.
+ * - **رواتبُ الشهر الباقية** من المسيّر (`loadPayrollDues`) — بعد خصم ما دخل الربحَ منها: نصيبُ ما مضى،
+ *   وحوالاتُ رواتبٍ خرجت ولم توزَّع. ومن لا راتبَ مكتوبٌ له يُقال ولا يُحسب.
  * - **خصمٌ شهريّ معتاد لم يأتِ بعد** في الشهر الجاري وحده، بمبلغه المعتاد — **تقديرٌ** يُسمّى كذلك.
  *   والرواتبُ والإيجارُ خارجه: الأولى من المسيّر، والثاني محسوبٌ في الربح كلَّ شهر.
  *
@@ -36,7 +36,7 @@ export interface OutstandingInput {
   today: string;
   profitMinor: number | null;
   /** `null`: المسيّرُ لم يُقرأ — فلا يُقال عن الرواتب شيء. */
-  payroll: { owedMinor: number; people: number; unknownPeople: number; undistributedMinor: number } | null;
+  payroll: { owedMinor: number; people: number; unknownPeople: number; undistributedMinor: number; /** ما دخل الربحَ من الباقي نصيباً لما مضى — لا يُطرح ثانيةً. */ accruedMinor?: number } | null;
   recurring: readonly OutstandingSeries[];
   unpaidInvoices: { count: number; openMinor: number };
 }
@@ -61,12 +61,13 @@ export interface OutstandingView {
 
 export function buildOutstanding(i: OutstandingInput): OutstandingView {
   const lines: OutstandingLine[] = [];
-  if (i.payroll && i.payroll.owedMinor > 0) {
+  const accruedMinor = i.payroll?.accruedMinor ?? 0;
+  if (i.payroll && i.payroll.owedMinor > accruedMinor) {
     lines.push({
       id: "payroll",
-      label: "رواتب الشهر الباقية",
+      label: accruedMinor > 0 ? "رواتب باقي أيام الشهر" : "رواتب الشهر الباقية",
       note: i.payroll.undistributedMinor > 0 ? "بعد خصم حوالات رواتب خرجت ولم توزَّع على موظف، فهي محسوبة في الربح" : null,
-      amountMinor: i.payroll.owedMinor,
+      amountMinor: i.payroll.owedMinor - accruedMinor,
       estimate: false,
     });
   }

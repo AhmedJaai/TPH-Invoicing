@@ -109,6 +109,8 @@ export interface PayrollDue {
   unknownPeople: number;
   /** حوالاتُ رواتب في الكشف لم توزَّع بعد خُصمت من الباقي — خرجت من الرصيد فعلاً */
   undistributedMinor?: number;
+  /** ما خرج فعلاً من رواتب الشهر: المدفوعُ لأصحابه وما خرج ولم يوزَّع. */
+  settledMinor?: number;
 }
 
 /**

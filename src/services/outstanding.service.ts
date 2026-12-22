@@ -6,10 +6,11 @@
 import { buildOutstanding, type OutstandingView } from "@/lib/finance/outstanding";
 import { gatherMonthFacts } from "@/lib/month-close-facts";
 import { todayInRiyadh } from "@/lib/riyadh-time";
-import { loadPayrollDues } from "./cash-outlook.service";
+import { loadPayrollDues } from "./payroll-dues.service";
 import { loadRecurringWatch } from "./recurring-watch.service";
 
-export async function loadOutstanding(month: string, profitMinor: number | null): Promise<OutstandingView> {
+/** `accruedMinor`: ما في `profitMinor` من رواتبٍ لم تُدفع (`PnlInput.salaryAccrual`) — فلا تُطرح مرّتين. */
+export async function loadOutstanding(month: string, profitMinor: number | null, accruedMinor = 0): Promise<OutstandingView> {
   const [dues, watch, facts] = await Promise.all([
     loadPayrollDues([month]),
     loadRecurringWatch(),
@@ -21,7 +22,7 @@ export async function loadOutstanding(month: string, profitMinor: number | null)
     month,
     today: todayInRiyadh(),
     profitMinor,
-    payroll: due ? { owedMinor: due.amountMinor, people: due.people, unknownPeople: due.unknownPeople, undistributedMinor: due.undistributedMinor ?? 0 } : null,
+    payroll: due ? { owedMinor: due.amountMinor, people: due.people, unknownPeople: due.unknownPeople, undistributedMinor: due.undistributedMinor ?? 0, accruedMinor } : null,
     recurring: watch.series.map((s) => ({
       key: s.key, label: s.registered?.label ?? s.label, category: s.category, usualMinor: s.usualMinor,
       lastDay: s.lastDay, dayOfMonth: s.dayOfMonth, chargeDays: s.charges.map((c) => c.day),

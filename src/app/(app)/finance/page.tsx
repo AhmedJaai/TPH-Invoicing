@@ -5,9 +5,10 @@ import { Fragment } from "react";
 import { loadUnitCostFindings } from "@/services/daily-checks.service";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { CircleHelp, FileSpreadsheet, Info, Lock, Scale, Snowflake, TrendingUp, Wallet } from "lucide-react";
+import { CircleHelp, FileSpreadsheet, Info, Lock, Scale, Snowflake, TrendingUp } from "lucide-react";
 import { currentUser } from "@/lib/session";
 import { can } from "@/lib/permissions";
+import { seesSalaries } from "@/lib/payroll/visibility";
 import { PageShell } from "@/components/page-shell";
 import { Money } from "@/components/money";
 import { PrintButton } from "@/components/print-button";
@@ -16,7 +17,7 @@ import { FinanceReading } from "@/components/finance-reading";
 import { MaybeMoney, MonthTabs, ProfitTrend, Unknown, type TrendMonth } from "@/components/finance-bits";
 import { Badge, Callout, Card, KeyFigure, LinkButton, NoAccess, Section, Fold } from "@/components/ui";
 import { formatShare } from "@/lib/finance/format";
-import { EMPLOYEE, INVOICE, PRODUCT, countNoun } from "@/lib/arabic";
+import { INVOICE, PRODUCT, countNoun } from "@/lib/arabic";
 import { currentMonthRiyadh, formatDay, formatMoment, formatMonth } from "@/lib/riyadh-time";
 import { loadPnlSeries, type PnlView } from "@/services/profit.service";
 import { ProfitSpark } from "@/components/profit-spark";
@@ -24,6 +25,7 @@ import { loadStoredReading } from "@/services/finance-reading.service";
 import { loadOutstanding } from "@/services/outstanding.service";
 import { loadMonthCourse } from "@/services/month-course.service";
 import { CourseCard } from "@/components/course-card";
+import { ProfitAfterCard, SalariesInside } from "@/components/profit-after";
 import { T } from "@/components/i18n/t";
 import { BudgetSection } from "@/components/budget-section";
 import { ProfitBridgeCard } from "@/components/profit-bridge";
@@ -85,8 +87,7 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
   const [stored, unitCosts, outstanding, course] = await Promise.all([
     loadStoredReading(month, view), loadUnitCostFindings().catch(() => null),
     /* الشهرُ المقفل ثابت؛ والمفتوحُ يُقال ما بقي عليه — والتعذّرُ لا يُسقط الصفحة */
-    /* والجاري لا يُطرح منه ما عليه كلُّه — مصاريفُ شهرٍ من بعضه خسارةٌ كاذبة؛ يُقال أين يستقرّ */
-    view.closed || view.input.open ? Promise.resolve(null) : loadOutstanding(month, view.pnl.profitMinor).catch(() => null),
+    view.closed ? Promise.resolve(null) : loadOutstanding(month, view.pnl.profitMinor, view.input.salaryAccrual?.accruedMinor ?? 0).catch(() => null),
     view.input.open ? loadMonthCourse(month).catch(() => null) : Promise.resolve(null),
   ]);
   const p = view.pnl;
@@ -137,7 +138,7 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
         </Callout>
       )}
 
-      {course && <CourseCard course={course} className="mt-5" />}
+      {course && <CourseCard course={course} soFarMinor={p.profitMinor} className="mt-5" />}
 
       <div className="mt-5 grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)]">
         <div className="space-y-4">
@@ -152,9 +153,10 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
               : <><T s="هامشه {0}، {1} لأنه ينقصه ما في القائمة أدناه." a={[<strong key="0" className="text-ink">{formatShare(p.netMarginBp)}</strong>, <strong key="1" className="text-ink">وليس صافياً بعد</strong>]} /></>
             }
           >
+            <SalariesInside pnl={p} accrual={view.input.salaryAccrual} />
             <ProfitSpark months={series.map(trendOf)} active={month} />
             {p.gaps.length > 0 && (
-              <ul className="space-y-2 text-xs leading-relaxed text-ink-soft">
+              <ul className="mt-3 space-y-2 text-xs leading-relaxed text-ink-soft">
                 {p.gaps.map((g) => (
                   <li key={g.id} className="flex items-start gap-2">
                     <CircleHelp className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warn" strokeWidth={2} aria-hidden />
@@ -169,6 +171,12 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
               </ul>
             )}
           </KeyFigure>
+
+          {/* حين لا يبقى شيءٌ يُطرح يساوي «بعد كل ما عليك» الربحَ أعلاه — فيتكرّر الرقمُ نفسُه بلا جديد */}
+          {outstanding && (outstanding.lines.length > 0 || outstanding.unknownPeople > 0) && (
+            <ProfitAfterCard pnl={p} outstanding={outstanding} course={course} month={month} paySelf={can(user.role, "payment:approve")} seesPayroll={seesSalaries(user.role)}
+              soldDays={view.input.open ? view.input.revenue?.coveredDays ?? null : null} />
+          )}
 
           {bridge && previous ? (
             <ProfitBridgeCard bridge={bridge} month={month} previous={previous.month} profitLabel={p.profitLabel} hrefOf={(id) => pnlLineHref(id, month)} />
@@ -217,54 +225,6 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
           </ul>
         </Card>
       </div>
-
-      {/* حين لا يبقى شيءٌ يُطرح يساوي «بعد كل ما عليك» الربحَ أعلاه — فيتكرّر الرقمُ نفسُه ثالثةً بلا جديد */}
-      {outstanding && (outstanding.lines.length > 0 || outstanding.unknownPeople > 0) && (
-        <Section
-          title="الربح بعد كل ما عليك لهذا الشهر"
-          icon={Wallet}
-          hint="الربح أعلاه يحسب الرواتب والفواتير الدورية حين تخرج من البنك. هنا يُطرح منه ما بقي عليك للشهر ولم يُدفع بعد، فترى ما يبقى لك فعلاً."
-        >
-          <Card padded={false}>
-            <ul className="divide-y divide-line-soft">
-              <li className="flex flex-wrap items-baseline justify-between gap-x-4 px-4 py-2.5">
-                <span className="text-[13px]">{p.profitLabel}</span>
-                <MaybeMoney minor={p.profitMinor} />
-              </li>
-              {outstanding.lines.map((l) => (
-                <li key={l.id} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 px-4 py-2.5">
-                  <span className="min-w-0 flex-1 basis-48 ps-4 text-[12px] text-ink-soft">
-                    {l.id === "payroll" ? <Link href={`/payroll?month=${month}`} className="hover:underline">{l.label}</Link> : <bdi dir="auto">{l.label}</bdi>}
-                    {l.estimate && <span className="ms-2 inline-block"><Badge tone="warn">تقدير</Badge></span>}
-                    {l.note && <span className="block text-[11px] text-muted">{l.note}</span>}
-                  </span>
-                  <span className="text-sm"><Money minor={-l.amountMinor} /></span>
-                </li>
-              ))}
-              {outstanding.lines.length === 0 && (
-                <li className="px-4 py-2.5 text-[12px] text-muted">لا رواتب باقية لهذا الشهر، ولا خصماً شهرياً معتاداً لم يأتِ بعد.</li>
-              )}
-              <li className="flex flex-wrap items-baseline justify-between gap-x-4 bg-sunken/60 px-4 py-2.5">
-                <span className="text-[13px] font-bold">الربح بعد كل ما عليك</span>
-                <span className="text-sm font-bold">{outstanding.profitAfterMinor === null ? <Unknown why="الربح نفسه غير معروف بعد" /> : <Money minor={outstanding.profitAfterMinor} signed />}</span>
-              </li>
-            </ul>
-          </Card>
-          <ul className="mt-2 space-y-1 text-[11px] leading-relaxed text-muted">
-            {outstanding.unpaidInvoices.count > 0 && (
-              <li>
-                <T s="فواتير الشهر غير المسدّدة ({0}، {1}) محسوبة في المشتريات من يوم قيدها، فلا تُطرح مرة ثانية." a={[countNoun(outstanding.unpaidInvoices.count, INVOICE), <Money key="1" minor={outstanding.unpaidInvoices.openMinor} />]} />{" "}
-                {/* «الدفعات» للمالك وحده — والمحاسبُ يرى الحسابات لا «خارج صلاحيتك» */}
-                {can(user.role, "payment:approve")
-                  ? <Link href="/payments" className="no-print font-bold text-accent hover:underline">ادفعها ←</Link>
-                  : <Link href="/suppliers" className="no-print font-bold text-accent hover:underline">افتح الحسابات ←</Link>}
-              </li>
-            )}
-            {outstanding.unknownPeople > 0 && <li className="text-warn">{countNoun(outstanding.unknownPeople, EMPLOYEE)} بلا راتب مكتوب لهذا الشهر، فلم يُطرح راتبه.</li>}
-            <li>إن دفعت لموظف من تحويلاتك لحسابك فوزّعها عليه في الرواتب، وإلا طُرحت هنا مرة ثانية.</li>
-          </ul>
-        </Section>
-      )}
 
       {/* المعتمدةُ منها سطرٌ في القائمة أعلاه؛ والمقارنةُ تشخيصٌ يُفتح حين يُسأل «لماذا؟» */}
       <Section title="تكلفة المبيعات بثلاث طرق" icon={Scale} hint="تُحسب الطرق الثلاث وتُعرض معاً، والفرق بينها يساعدك على كشف هدر أو تسريب أو فاتورة ناقصة.">

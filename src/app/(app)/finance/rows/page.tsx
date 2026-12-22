@@ -102,7 +102,7 @@ export default async function FinanceRowsPage({ searchParams }: { searchParams: 
             )}
             <DataTable
               columns={opexColumns} rows={rows} keyOf={(r) => r.id} sort={q.sort ?? null}
-              hrefOf={(r) => (r.declarationId ? `/finance/inputs?month=${month}` : r.bankTransactionId ? `/bank/tx/${r.bankTransactionId}` : r.invoiceId ? `/purchases/invoices/${r.invoiceId}` : undefined)}
+              hrefOf={(r) => (r.source === "PAYROLL" ? `/payroll?month=${month}` : r.declarationId ? `/finance/inputs?month=${month}` : r.bankTransactionId ? `/bank/tx/${r.bankTransactionId}` : r.invoiceId ? `/purchases/invoices/${r.invoiceId}` : undefined)}
               searchOf={(r) => `${r.label} ${opexLabel(r.category)}`}
               empty={<EmptyState icon={Info} title="لا توجد مصروفات مسجّلة هنا." hint="ما لا يظهر في الكشف، كالراتب النقدي أو الإيجار من حساب شخصي، تضيفه من «ما لا يظهر في الكشف»." />}
             />

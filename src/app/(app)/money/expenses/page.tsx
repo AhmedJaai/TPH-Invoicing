@@ -284,7 +284,7 @@ export default async function ExpensesPage({
 
       {pnlView && pnlView.pnl.opexMinor !== actualTotal && (
         <p className="mt-1 text-xs leading-relaxed text-muted">
-          <T s="وفي «الربح» مصروفات {0} التشغيلية {1}، لأنها تضيف رواتب دفعتها من حسابك، وتحويلاتك الشخصية كما اخترت، وما أضفته مما لا يظهر في الكشف، وتوزّع الإيجار على أشهره، ولا تعدّ ضريبة الرسوم مصروفاً. " a={[formatMonth(month), <Money key="1" minor={pnlView.pnl.opexMinor} />]} />
+          <T s="وفي «الربح» مصروفات {0} التشغيلية {1}، لأنها تضيف رواتب دفعتها من حسابك أو لم تُدفع بعد، وتحويلاتك الشخصية كما اخترت، وما أضفته مما لا يظهر في الكشف، وتوزّع الإيجار على أشهره، ولا تعدّ ضريبة الرسوم مصروفاً. " a={[formatMonth(month), <Money key="1" minor={pnlView.pnl.opexMinor} />]} />
           <Link href={`/finance/rows?month=${month}&view=expenses`} className="font-bold text-ink underline-offset-2 hover:underline">قارن بنودهما</Link>
         </p>
       )}

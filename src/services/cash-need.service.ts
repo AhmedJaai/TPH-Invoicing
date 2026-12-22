@@ -8,7 +8,8 @@ import { addMonths } from "@/lib/filing";
 import { todayInRiyadh } from "@/lib/riyadh-time";
 import { isZatcaPayment } from "@/lib/bank/rules";
 import { bankAverages, buildCashNeed, CASH_NEED_MONTHS, coverageOf, withoutOneOffs, type BankAverages, type BankMonthRow, type CashNeedPlan } from "@/lib/finance/cash-need";
-import { loadPayrollDues, loadUpcomingDues, type loadCashOutlook } from "./cash-outlook.service";
+import { loadUpcomingDues, type loadCashOutlook } from "./cash-outlook.service";
+import { loadPayrollDues } from "./payroll-dues.service";
 
 export interface CashNeed {
   plan: CashNeedPlan;

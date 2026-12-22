@@ -30,7 +30,8 @@ import { SinceYesterdayLine } from "@/components/since-yesterday";
 import { loadStartState } from "@/services/start.service";
 import { loadBalanceTotals, loadOverdueBalances } from "@/services/supplier-balance.service";
 import { loadPaymentRun } from "@/services/payment-run.service";
-import { loadPaidRecurringThisMonth, loadPayrollDues, loadRecurringInputs, loadVatDues, weekDue } from "@/services/cash-outlook.service";
+import { loadPaidRecurringThisMonth, loadRecurringInputs, loadVatDues, weekDue } from "@/services/cash-outlook.service";
+import { loadPayrollDues } from "@/services/payroll-dues.service";
 import type { WeekDue } from "@/lib/cash-outlook";
 import { greeting, loadCashPosition, loadCloseProgress, longDate } from "@/services/briefing.service";
 import { T } from "@/components/i18n/t";
@@ -43,6 +44,7 @@ import { loadTrendOnce } from "@/services/growth.service";
 import { dividendDues } from "@/lib/dividends";
 import { loadDividends } from "@/services/dividend.service";
 import { loadMonthCourse } from "@/services/month-course.service";
+import { loadPnlSeries } from "@/services/profit.service";
 import { CourseCard, CourseCardSkeleton } from "@/components/course-card";
 import { loadPulseOnce } from "@/services/pulse.service";
 
@@ -382,8 +384,10 @@ async function ChangesList({ factsP }: { factsP: Promise<ChangeFacts> }) {
 
 /** أين يستقرّ الشهرُ الجاري (`month-course.service.ts`) — وما لا يُعرف لا بطاقةَ له. */
 async function MonthCourseCard() {
-  const course = await loadMonthCourse().catch(() => null);
-  return course ? <CourseCard course={course} className="mt-3 sm:mt-4" /> : null;
+  /* السلسلةُ نفسُها التي بُني منها المسار — قراءةٌ واحدة */
+  const [course, series] = await Promise.all([loadMonthCourse().catch(() => null), loadPnlSeries().catch(() => [])]);
+  const view = series.find((v) => v.month === course?.month);
+  return course ? <CourseCard course={course} soFarMinor={view?.pnl.profitMinor ?? null} className="mt-3 sm:mt-4" /> : null;
 }
 
 async function PulseCard() {

@@ -44,6 +44,15 @@ describe("الربح بعد كل ما عليك", () => {
     expect(v.unknownPeople).toBe(2);
   });
 
+  it("نصيبُ ما مضى دخل الربحَ: يُطرح الباقي وحده، والناتجُ هو نفسُه", () => {
+    const accruedMinor = 18_000_00;
+    const v = buildOutstanding({ ...base, profitMinor: base.profitMinor! - accruedMinor, payroll: { ...base.payroll!, accruedMinor } });
+    expect(v.lines[0]).toMatchObject({ id: "payroll", label: "رواتب باقي أيام الشهر", amountMinor: 6_706_88 });
+    expect(v.profitAfterMinor).toBe(buildOutstanding(base).profitAfterMinor);
+    /* انتهى الشهر ودخلت كلُّها: لا سطرَ يُطرح بصفر */
+    expect(buildOutstanding({ ...base, payroll: { ...base.payroll!, accruedMinor: base.payroll!.owedMinor }, recurring: [] }).lines).toEqual([]);
+  });
+
   it("لا شيء باقٍ: الربح نفسه", () => {
     const v = buildOutstanding({ ...base, payroll: { ...base.payroll!, owedMinor: 0 }, recurring: [] });
     expect(v.lines).toEqual([]);

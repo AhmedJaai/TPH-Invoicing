@@ -33,6 +33,21 @@ describe("قائمة الدخل", () => {
     /* الجرد − النظريّة − الهدر */
     expect(p.unexplainedMinor).toBe(400_000);
   });
+  it("الشهرُ الجاري بعد رواتب ما مضى منه: يُقال في الاسم، والرواتبُ ليست ناقصة", () => {
+    const noSalary = base.opex.filter((o) => o.category !== "SALARY");
+    const accrual = { accruedMinor: 700_000, monthMinor: 1_200_000, days: 17, monthDays: 30, unknownPeople: 0 };
+    const open = { ...base, open: true, opex: [...noSalary, { category: "SALARY" as const, label: "رواتب ما مضى", amountMinor: 700_000, source: "PAYROLL" as const }], salaryAccrual: accrual };
+    const p = buildPnl(open);
+    expect(p.profitLabel).toBe("صافي الربح بعد الرواتب — حتى اليوم");
+    expect(p.profitMinor).toBe(4_880_000 + 500_000);
+    expect(p.lines.find((l) => l.id === "op-SALARY")?.note).toContain("لم تُدفع بعد");
+    expect(p.gaps.map((g) => g.id)).toEqual(["OPEN"]);
+    expect(buildPnl({ ...open, pendingUtilities: ["الكهرباء"] }).profitLabel).toBe("الربح بعد الرواتب وقبل مرافق الشهر — حتى اليوم");
+    /* أوّلُ يومٍ: لا نصيبَ بعد ولا يُقال «لا رواتب مسجّلة» */
+    expect(buildPnl({ ...open, opex: noSalary, salaryAccrual: { ...accrual, accruedMinor: 0, days: 0 } }).gaps.some((g) => g.id === "SALARY")).toBe(false);
+    /* ولا رواتبَ في المسيّر: الاسمُ كما كان */
+    expect(buildPnl({ ...open, opex: noSalary, salaryAccrual: null }).profitLabel).toBe("الربح قبل الرواتب — حتى اليوم");
+  });
   it("ثلاجةٌ في المشتريات تُسمّى باسمها ولا تُقال هدراً، والربحُ لا يتغيّر بالتسمية", () => {
     const p = buildPnl({ ...base, cogs: { ...base.cogs, nonStockMinor: 260_000 } });
     expect(p.lines.find((l) => l.id === "cogs-nonstock")?.amountMinor).toBe(260_000);

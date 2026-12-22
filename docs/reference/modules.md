@@ -195,6 +195,7 @@
 | `src/lib/attention-snooze.ts` · `/api/attention-snooze` | **«أجِّله»**: بندُ الطابور يخرج من العدّ إلى يومه؛ المفتاحُ فيه مبلغُه وعددُه فيعود إن تغيّرا. `attentionSplit` في `work.ts` مصدرُ المفتوح والمؤجَّل |
 | `src/lib/finance/pnl.ts` · `profit.service.ts` · `/finance` | **قائمةُ الدخل الصادقة** — الموضعُ الواحد لـ«كم ربحتُ؟»: إيرادُ ما دفعه الزبائن، تكلفةُ المبيعات بالجرد (أو المشتريات حين لا عدّ)، المصروفاتُ وإقراراتُ المالك؛ والرقمُ يُسمّى بما يشمله. `/finance/rows` الصفوفُ التي كوّنته، `/finance/report` ورقةُ المحاسب، `/finance/inputs` ما لا يراه الكشف |
 | `src/lib/finance/month-course.ts` · `course-words.ts` · `month-course.service.ts` · `/finance/target` · `course-*.tsx` · `what-if.tsx` | **مسارُ الشهر**: نصيبُ كلّ يومٍ من المصاريف، ويومُ التغطية، وأين يستقرّ الشهر بمداه، و«ماذا لو؟» |
+| `src/lib/finance/salary-accrual.ts` · `payroll-dues.service.ts` · `profit-after.tsx` | **رواتبُ ما مضى من الشهر في الربح** قبل صرفها، وما بقي منها لـ«النقد القادم»، وبطاقةُ «الربح بعد كل ما عليك» |
 | `src/lib/finance/menu.ts` · `price-change.ts` · `menu.service.ts` · `/finance/menu` · `price-trial.tsx` | **القائمة**: ما يبقى من كلّ صنفٍ وحكمُه، وتجربةُ سعرٍ قبل تغييره، وأثرُ ما تغيّر |
 | `src/lib/finance/hour-worth.ts` · `hour-worth.service.ts` · `/finance/hours` · `hour-worth-map.tsx` | **الساعات**: ما بقي من كلّ ساعةٍ مقابل أجر من يعمل فيها (`payroll:view`) |
 | `src/lib/dividends.ts` · `dividend.service.ts` · `/api/dividend` · `dividend-section.tsx` · `dividend-actions.tsx` | **توزيعُ الأرباح**: يُعلَن ويُربط بحوالته ويُلغى، ولا يُطرح من الربح |

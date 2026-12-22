@@ -10,10 +10,17 @@ import type { MonthCourse } from "@/lib/finance/month-course";
  * «هل يربح هذا الشهر؟» في بطاقةٍ واحدة — الرئيسيّةُ و«الربح» معاً. كان الجوابُ رقمين متناقضين: ربحٌ حتى اليوم
  * بلا إيجار، و«بعد كل ما عليك» يطرح مصاريفَ الشهر كلِّه من بعضه. فصار واحداً: أين يستقرّ الشهر.
  */
-export function CourseCard({ course: c, className = "" }: { course: MonthCourse; className?: string }) {
+export function CourseCard({ course: c, soFarMinor = null, className = "" }: {
+  course: MonthCourse;
+  /** ربحُ ما مضى كما في «الربح» — بعد رواتبه وتحويلات المالك. `null` لا يُعرف. */
+  soFarMinor?: number | null;
+  className?: string;
+}) {
   const mood = courseMood(c);
   const today = c.days.find((d) => d.partial);
   const left = today ? today.needMinor - (today.paidMinor ?? 0) : null;
+  /* يُقال «بعد الرواتب» حين تكون فيه فعلاً — من المسيّر أو البنك أو المعتاد */
+  const salaries = c.costs.some((x) => (x.id === "SALARY" || x.id === "payroll" || x.id === "usual-SALARY") && x.amountMinor > 0);
   return (
     <section aria-labelledby="course-title" className={`rounded-2xl border bg-raised p-5 shadow-raised sm:p-6 ${mood === "bad" ? "border-danger/40" : "border-line"} ${className}`}>
       <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
@@ -29,9 +36,18 @@ export function CourseCard({ course: c, className = "" }: { course: MonthCourse;
                 : <T s="نصيب اليوم من المصاريف {0}، وقد غطّاه." a={[<strong key="0" className="text-ink"><Money minor={today.needMinor} /></strong>]} />}
             </p>
           )}
+          {salaries && soFarMinor !== null && !c.ended && (
+            <p className="mt-1 text-xs leading-relaxed text-ink-soft">
+              <Link href={`/finance?month=${c.month}`} className="hover:underline hover:underline-offset-4">
+                <T s={c.ownerMinor > 0 ? "ربحك حتى اليوم {0}، بعد رواتب ما مضى من الشهر وتحويلاتك." : "ربحك حتى اليوم {0}، بعد رواتب ما مضى من الشهر."} a={[<strong key="0" className={soFarMinor < 0 ? "text-danger" : "text-ink"}><Money minor={soFarMinor} signed /></strong>]} />
+              </Link>
+            </p>
+          )}
         </div>
         <div className="text-start sm:text-end">
-          <p className="text-[11px] font-bold text-muted">{c.ownerMinor > 0 ? "ربح الشهر كما يتّجه، قبل تحويلاتك" : "ربح الشهر كما يتّجه"}</p>
+          <p className="text-[11px] font-bold text-muted">{salaries
+            ? c.ownerMinor > 0 ? "ربح الشهر كما يتّجه، بعد الرواتب وقبل تحويلاتك" : "ربح الشهر كما يتّجه، بعد الرواتب"
+            : c.ownerMinor > 0 ? "ربح الشهر كما يتّجه، قبل تحويلاتك" : "ربح الشهر كما يتّجه"}</p>
           <p className={`mt-1 text-xl font-bold leading-none ${mood === "bad" ? "text-danger" : ""}`}><Rough minor={c.landing.expectedMinor} /></p>
           {c.ownerMinor > 0 && <p className="mt-1.5 text-[11px] text-ink-soft"><T s="وبعدها {0}" a={[<strong key="0" className={c.landingAfterOwner.expectedMinor < 0 ? "text-danger" : "text-ink"}><Rough minor={c.landingAfterOwner.expectedMinor} /></strong>]} /></p>}
         </div>

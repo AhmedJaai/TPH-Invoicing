@@ -47,9 +47,12 @@ function usualVariableBp(settled: readonly PnlView[]): number | null {
 }
 
 async function costsOf(view: PnlView, settled: readonly PnlView[]): Promise<CourseCost[]> {
+  /* الشهرُ كلُّه هنا: رواتبُه الباقية سطرٌ واحد كامل، فيُخرَج ما دخل الربحَ منها نصيباً لما مضى */
+  const accruedMinor = view.input.salaryAccrual?.accruedMinor ?? 0;
   const known: CourseCost[] = view.pnl.opexByCategory
-    .filter((c) => !VARIABLE.has(c.category) && c.category !== OWNER && c.amountMinor !== 0)
-    .map((c) => ({ id: c.category, label: c.label, amountMinor: c.amountMinor, kind: "KNOWN" }));
+    .filter((c) => !VARIABLE.has(c.category) && c.category !== OWNER)
+    .map((c): CourseCost => ({ id: c.category, label: c.label, amountMinor: c.amountMinor - (c.category === "SALARY" ? accruedMinor : 0), kind: "KNOWN" }))
+    .filter((c) => c.amountMinor !== 0);
   if (view.closed) return known;
 
   const due: CourseCost[] = (await loadOutstanding(view.month, view.pnl.profitMinor)).lines.map((l) => ({

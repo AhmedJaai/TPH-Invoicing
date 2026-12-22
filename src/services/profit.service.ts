@@ -35,6 +35,7 @@ import {
   type ExcludedRow, type OpexRow, type Pnl, type PnlInput, type StockCogs, type PnlMemo,
 } from "@/lib/finance/pnl";
 import { isOperatingKind } from "@/lib/finance/invoice-kind";
+import { accrueSalaries, accruesSalaries, type SalaryAccrual } from "@/lib/finance/salary-accrual";
 import { DayMoves, SHELF_REACH_DAYS, shelfAt, type Shelf, type ShelfBasis, type ShelfHistory } from "@/lib/finance/shelf";
 import { billAccount, pendingUtilityAccounts, suggestServiceMonths, type CoveredBill } from "@/lib/finance/service-month";
 import { previousMonth, runningWindow, stockWindow, type StockWindow } from "@/lib/finance/stock-window";
@@ -42,7 +43,7 @@ import { addDays, currentMonthRiyadh, daysBetween, daysInMonth, monthEndDay, tod
 import type { StoredUnit } from "@/lib/unit-conversion";
 import { recordAudit } from "@/lib/audit";
 import { untilCommit } from "@/lib/until-commit";
-import { INVOICE, ITEM, PRODUCT, TRANSACTION, countNoun } from "@/lib/arabic";
+import { DAY, INVOICE, ITEM, PRODUCT, TRANSACTION, countNoun } from "@/lib/arabic";
 import { collapseSalaryRows, HIDDEN_SALARY_LABEL } from "@/lib/payroll/visibility";
 import type { Role } from "@/lib/permissions";
 import { formatRiyalsDisplay } from "@/lib/money";
@@ -50,6 +51,7 @@ import { microToMinor } from "@/lib/sales/values";
 import { catalogCosts, latestInvoiceUnitCosts, loadPurchaseLines, loadSoldForReport, loadWaste } from "./inventory.service";
 import { loadRecipeVersions } from "./recipe.service";
 import { payrollReclass } from "./payroll.service";
+import { loadPayrollDues } from "./payroll-dues.service";
 import { goodsOf, INVOICE_DAY, INVOICE_NET, IS_GOODS, kindShareOf, loadNonStockMinor, OTHER_KINDS } from "./non-stock.service";
 import { loadCountDays, loadCountHistory } from "./stock-flow.service";
 import { coverageOf } from "./vat-return.service";
@@ -866,7 +868,7 @@ async function computePnl(month: string, shared: Shared, conn: Conn): Promise<Fr
   const [rates, previousRates] = await Promise.all([month, previousMonth(month)].map((m) => closingRates(m, today, shared.basics.baseUnitOf, conn)));
   /* صنفٌ لا سعرَ له قبل هذا الشهر: لم يُقوَّم في آخر السابق أصلاً، فأوّلُ سعرٍ عُرف له للطرفين — لا سعرَ يُخترَع */
   const openingRates = new Map([...rates, ...previousRates]);
-  const [soldLines, purchases, waste, coverage, opexData, foodics, otherSales, nonStockMinor] = await Promise.all([
+  const [soldLines, purchases, waste, coverage, opexData, foodics, otherSales, nonStockMinor, salaryAccrual] = await Promise.all([
     loadSoldForReport(soldFrom < from ? soldFrom : from, to, shared.rawVersions, conn),
     loadPurchaseDays(from, to, conn),
     loadWaste(monthStart, monthEnd, null, conn),
@@ -885,7 +887,15 @@ async function computePnl(month: string, shared: Shared, conn: Conn): Promise<Fr
          and to_char(value_date at time zone 'Asia/Riyadh', 'YYYY-MM') = ${month}
     `),
     loadNonStockMinor(monthStart, open ? today : monthEnd, conn),
+    salariesSoFar(month, today, shared.closed.has(month), conn),
   ]);
+  const opex: ExpenseRowView[] = salaryAccrual && salaryAccrual.accruedMinor > 0
+    ? [...opexData.opex, {
+      id: `payroll-accrued-${month}`, category: "SALARY", source: "PAYROLL", amountMinor: salaryAccrual.accruedMinor,
+      label: salaryAccrual.days < salaryAccrual.monthDays ? `رواتب ما مضى من الشهر (${countNoun(salaryAccrual.days, DAY)} من ${salaryAccrual.monthDays})` : "رواتب الشهر التي لم تُدفع بعد",
+      occurredOn: null, bankTransactionId: null, declarationId: null,
+    }]
+    : opexData.opex;
   const pricedAt = (r: ReadonlyMap<string, number>): Pricing => ({ rates: r, theoretical: dailyTheoretical(soldLines, shared.versions, r, shared.basics.baseUnitOf) });
   const closed = pricedAt(rates);
   const { theoretical } = closed;
@@ -919,14 +929,25 @@ async function computePnl(month: string, shared: Shared, conn: Conn): Promise<Fr
       staffMinor: hasSales ? sumDays(theoretical, monthStart, monthEnd, (v) => v.staffMinor) : null,
       returnedMinor: hasSales ? sumDays(theoretical, monthStart, monthEnd, (v) => v.returnedMinor) : null,
     },
-    opex: opexData.opex, excluded: opexData.excluded, declaredNone: opexData.declaredNone, memos: opexData.memos,
+    opex, excluded: opexData.excluded, declaredNone: opexData.declaredNone, memos: opexData.memos,
     pendingUtilities: pendingUtilityAccounts(month, shared.utilityCovered),
+    salaryAccrual,
     bankGapDays: coverage[0]?.gapDays ?? null,
   };
   return {
     month, pnl: buildPnl(input), input, revenue, window, stock: stock.cogs,
-    opexRows: opexData.opex, excludedRows: opexData.excluded, closed: shared.closed.has(month),
+    opexRows: opex, excludedRows: opexData.excluded, closed: shared.closed.has(month),
   };
+}
+
+/**
+ * رواتبُ ما مضى من شهرٍ لم تُدفع رواتبُه بعد. والمقفلُ لا يُضاف إليه شيء: ثبت بما خرج من بنكه، وراتبٌ
+ * يخرج بعد إقفاله يدخل شهرَ خروجه — فلا يُحسب في الشهرين.
+ */
+async function salariesSoFar(month: string, today: string, closed: boolean, conn: Conn): Promise<SalaryAccrual | null> {
+  if (closed || !accruesSalaries(month, today)) return null;
+  const due = (await loadPayrollDues([month], conn)).find((d) => d.month === month);
+  return due ? accrueSalaries({ month, today, remainingMinor: due.amountMinor, settledMinor: due.settledMinor ?? 0, unknownPeople: due.unknownPeople }) : null;
 }
 
 type Frozen = Omit<PnlView, "frozenAt" | "stale" | "live">;
