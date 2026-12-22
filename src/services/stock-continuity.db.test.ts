@@ -118,4 +118,23 @@ describe("مخزونُ أوّل الشهر هو مخزونُ آخر السابق
       expect(june.stock!.repricedMinor).toBe(0);
       expect(breaks(may.stock, june.stock)).toEqual([0]);
     }));
+
+  it("وعدٌّ مشكوكٌ فيه يومَ الحدّ يُقرأ بكمّيّةٍ واحدة في الشهرين، ولو أكّده عدٌّ بعده", () =>
+    withRollback(async (tx) => {
+      const [beans, cups] = [await item(tx, "بن"), await item(tx, "كاسات")];
+      await isolateProducts(tx, [beans.id, cups.id]);
+      await buy(tx, beans, "2024-04-20", 1, 150_00);
+      await buy(tx, cups, "2024-04-20", 10, 100_00);
+      await count(tx, "2024-04-30", [[beans, 1], [cups, 10]]);
+      /* كيلو صار ثمانين بلا فاتورة، ثمّ عُدّ ٧٨ */
+      await count(tx, "2024-05-31", [[beans, 80], [cups, 8]]);
+      await count(tx, "2024-06-30", [[beans, 78], [cups, 6]]);
+
+      const [may, june] = [await loadLivePnl("2024-05", tx), await loadLivePnl("2024-06", tx)];
+
+      expect(of(june.stock, beans)!.openingMinor).toBe(of(may.stock, beans)!.closingMinor);
+      expect(june.stock!.openingValueMinor).toBe(may.stock!.closingValueMinor);
+      /* والصنفُ يُسمّى ليُصحَّح */
+      expect(june.stock!.suspectItems).toHaveLength(1);
+    }));
 });
