@@ -1,5 +1,8 @@
 /**
- * نبضُ المقهى — ما بيع في يوم العمل حتى الآن، مقارَناً بيوم الأسبوع نفسه قبل أسبوع **حتى الساعة نفسها**.
+ * نبضُ المقهى — ما بيع في يوم العمل حتى آخر قراءةٍ لفودكس، مقارَناً بنظيره قبل أسبوع **حتى الساعة نفسها**.
+ *
+ * و«الساعةُ نفسها» ساعةُ آخر مزامنة لا ساعةُ الحائط: ما بيع منذ المزامنة لم يصلنا بعد، فمقارنتُه بنظيرٍ
+ * يصل إلى الآن تُنقص اليومَ دائماً — وتقول «−٦٤٪» إن تأخّرت المزامنةُ خمس ساعات (٢٢ ديسمبر ٢٠٢٦).
  *
  * يومُ العمل يبدأ الخامسةَ فجراً: المقهى يفتح نحو الثامنة ويُغلق بعد الثانية ليلاً، فطلبُ الواحدة
  * ليلاً من يوم أمس (`business_date` في فودكس). والمقارنةُ بالساعة نفسها لا باليوم كلّه — يومٌ لم
@@ -34,6 +37,8 @@ export interface PulseInput {
   yesterdayUsualMinor: number | null;
   /** آخرُ مزامنةٍ ناجحة — ISO. */
   syncedAt: string | null;
+  /** لحظةُ آخر ما نعرفه من بيع اليوم — ISO، وساعتُها بالرياض. `null` لم يُقرأ فودكس منذ بدأ يومُ العمل. */
+  readUntil: { at: string; hour: number } | null;
   /** أكثرُ الأصناف طلباً اليوم حتى الآن، بالكمّيّة (مِلّي) — بلا مرتجعٍ ولا ملغى ولا ضيافة. */
   topItems?: readonly { name: string; quantityMilli: number }[];
 }
@@ -43,6 +48,8 @@ export interface PulseView {
   paidMinor: number;
   orders: number;
   avgOrderMinor: number | null;
+  /** لحظةُ آخر ما نعرفه من بيع اليوم — `null` لم يُقرأ بعد، فـ«صفر» ليس جواباً. */
+  readUntil: string | null;
   /** الفرقُ عن نظيره حتى الساعة نفسها، بنقاط الأساس (١٠٠ = ١٪) — `null` لا نظيرَ معروف. */
   vsLastWeekBp: number | null;
   lastWeekToNowMinor: number | null;
@@ -68,6 +75,8 @@ export function buildPulse(i: PulseInput): PulseView {
   const todayBy = new Map(i.today.map((h) => [h.hour, h.paidMinor]));
   const weekBy = new Map(i.lastWeek.map((h) => [h.hour, h.paidMinor]));
   const nowIndex = BUSINESS_HOURS.indexOf(i.nowHour);
+  const readIndex = i.readUntil ? BUSINESS_HOURS.indexOf(i.readUntil.hour) : -1;
+  const before = i.readUntil ? i.lastWeekToNow : null;
   /* الساعاتُ من أوّل بيعٍ في أيٍّ من اليومين إلى آخره — لا ساعاتُ الإغلاق الفارغة */
   const active = BUSINESS_HOURS.map((h, idx) => ({ h, idx })).filter(({ h }) => (todayBy.get(h) ?? 0) > 0 || (weekBy.get(h) ?? 0) > 0);
   const first = active.length ? active[0].idx : nowIndex;
@@ -76,8 +85,8 @@ export function buildPulse(i: PulseInput): PulseView {
     const idx = BUSINESS_HOURS.indexOf(hour);
     return {
       hour,
-      /* ساعةٌ لم تأتِ بعد ليست صفراً */
-      todayMinor: idx > nowIndex ? null : todayBy.get(hour) ?? 0,
+      /* ساعةٌ لم تأتِ بعد، أو أتت ولم تُقرأ، ليست صفراً */
+      todayMinor: idx > readIndex ? null : todayBy.get(hour) ?? 0,
       lastWeekMinor: weekBy.get(hour) ?? 0,
     };
   });
@@ -87,13 +96,14 @@ export function buildPulse(i: PulseInput): PulseView {
     paidMinor,
     orders,
     avgOrderMinor: orders > 0 ? Math.round(paidMinor / orders) : null,
-    vsLastWeekBp: i.lastWeekToNow ? bp(paidMinor, i.lastWeekToNow.paidMinor) : null,
-    lastWeekToNowMinor: i.lastWeekToNow?.paidMinor ?? null,
+    readUntil: i.readUntil?.at ?? null,
+    vsLastWeekBp: before ? bp(paidMinor, before.paidMinor) : null,
+    lastWeekToNowMinor: before?.paidMinor ?? null,
     hours,
     peakMinor,
     yesterday: i.yesterday ? { ...i.yesterday, vsUsualBp: bp(i.yesterday.paidMinor, i.yesterdayUsualMinor) } : null,
     lastDay: i.nowHour < BUSINESS_DAY_START_HOUR && i.nowHour >= 3
-      ? (orders > 0 ? { day: i.businessDay, paidMinor, orders, vsBp: i.lastWeekToNow ? bp(paidMinor, i.lastWeekToNow.paidMinor) : null, against: "LAST_WEEK" as const } : null)
+      ? (orders > 0 ? { day: i.businessDay, paidMinor, orders, vsBp: before ? bp(paidMinor, before.paidMinor) : null, against: "LAST_WEEK" as const } : null)
       : i.yesterday ? { day: i.yesterdayDay, ...i.yesterday, vsBp: bp(i.yesterday.paidMinor, i.yesterdayUsualMinor), against: "USUAL" as const } : null,
     syncedAt: i.syncedAt,
     topItems: [...(i.topItems ?? [])].filter((t) => t.quantityMilli > 0).sort((a, b) => b.quantityMilli - a.quantityMilli).slice(0, 3),

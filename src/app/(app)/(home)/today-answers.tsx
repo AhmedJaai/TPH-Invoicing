@@ -3,7 +3,7 @@ import { Activity, ArrowLeft, CircleAlert, CircleCheck, Landmark } from "lucide-
 import { Money } from "@/components/money";
 import { Delta } from "@/components/ui";
 import { T } from "@/components/i18n/t";
-import { formatDay, formatWeekday } from "@/lib/riyadh-time";
+import { formatClock, formatDay, formatWeekday } from "@/lib/riyadh-time";
 import type { PulseView } from "@/lib/pulse";
 import type { WeekDue } from "@/lib/cash-outlook";
 
@@ -75,12 +75,12 @@ function SalesTile({ pulse }: { pulse: PulseView | null }) {
     <Link href="/finance/sales" className={tile}>
       <TileHead icon={Activity} label="مبيعات اليوم" />
       <span className="mt-2 text-[1.45rem] font-bold leading-none tracking-tight sm:text-[2rem]">
-        <Money minor={pulse.paidMinor} />
+        {pulse.readUntil === null && pulse.orders === 0 ? <span className="text-base text-muted sm:text-lg">غير معروف</span> : <Money minor={pulse.paidMinor} />}
       </span>
       <span className="mt-2 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[11px] leading-snug text-ink-soft sm:text-xs">
         {/* قبل أوّل طلبٍ «−١٠٠٪» ضجيج — يُقال أنّه لم يُطلب شيء بعد */}
         {pulse.orders === 0
-          ? "لم يُسجَّل طلب بعد"
+          ? pulse.readUntil === null ? "لم تُقرأ مبيعات اليوم من فودكس بعد" : "لم يُسجَّل طلب بعد"
           : pulse.vsLastWeekBp !== null && pulse.lastWeekToNowMinor !== null
             ? <T s="{0} {1} عن {2} الماضي" a={[
                 <Delta key="0" pct={pulse.vsLastWeekBp / 100} favourable={pulse.vsLastWeekBp >= 0} />,
@@ -91,7 +91,7 @@ function SalesTile({ pulse }: { pulse: PulseView | null }) {
       </span>
       {pulse.orders > 0 && pulse.vsLastWeekBp !== null && pulse.lastWeekToNowMinor !== null && (
         <span className="mt-1 text-[11px] leading-snug text-muted sm:text-xs">
-          <T s="حتى الساعة نفسها كان {0}" a={[<span key="0" className="font-bold text-ink-soft"><Money minor={pulse.lastWeekToNowMinor} /></span>]} />
+          <T s="حتى {0} كان {1}" a={[formatClock(pulse.readUntil ?? new Date()), <span key="1" className="font-bold text-ink-soft"><Money minor={pulse.lastWeekToNowMinor} /></span>]} />
         </span>
       )}
       {y && y.paidMinor > 0 && (

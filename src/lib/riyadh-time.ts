@@ -95,6 +95,10 @@ export function formatWeekday(value: Date | string): string {
 
 const CLOCK = new Intl.DateTimeFormat("ar-SA-u-nu-latn-ca-gregory", { timeZone: RIYADH, hour: "numeric", minute: "2-digit" });
 const DAY_NAME = new Intl.DateTimeFormat("ar-SA-u-nu-latn-ca-gregory", { timeZone: RIYADH, weekday: "long", day: "numeric", month: "long" });
+/** «4:20 م» — ساعةُ لحظةٍ بتوقيت الرياض. */
+export function formatClock(value: Date | string): string {
+  return CLOCK.format(new Date(value));
+}
 
 /**
  * لحظةٌ بساعتها بتوقيت الرياض: «اليوم 3:12 ص» · «أمس 4:05 م» · «السبت، 26 سبتمبر · 3:12 ص».

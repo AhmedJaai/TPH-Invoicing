@@ -20,7 +20,16 @@ export async function loadPulse(now = new Date(), conn: Conn = db): Promise<Puls
   const weekAgo = addDays(day, -7);
   const yesterday = addDays(day, -1);
   const sameDays = [8, 15, 22, 29].map((n) => addDays(day, -n));
-  const nowWeekAgo = new Date(now.getTime() - 7 * 86_400_000);
+
+  /* ما نعرفه من اليوم ينتهي ببدء آخر مزامنةٍ ناجحة، فإليها وحدها يُقارَن الأسبوعُ الماضي */
+  const { rows: [sync] } = await conn.execute<{ at: string | null; read_at: string | null }>(sql`
+    select max(finished_at)::text as at, max(started_at)::text as read_at
+      from foodics_sync_runs where status in ('OK', 'SUCCESS', 'DONE', 'ok', 'success')
+  `);
+  const syncStart = sync?.read_at ? new Date(sync.read_at) : null;
+  const readAt = syncStart && syncStart < now ? syncStart : syncStart ? now : null;
+  const readInDay = readAt !== null && businessDayOf(todayInRiyadh(readAt), hourInRiyadh(readAt), addDays) === day ? readAt : null;
+  const readWeekAgo = new Date((readInDay ?? now).getTime() - 7 * 86_400_000);
 
   const hourly = (d: string, until: Date | null) => conn.execute<{ hour: number; paid: string; orders: number }>(sql`
     select extract(hour from o.opened_at at time zone 'Asia/Riyadh')::int as hour,
@@ -31,10 +40,10 @@ export async function loadPulse(now = new Date(), conn: Conn = db): Promise<Puls
        ${until ? sql`and o.opened_at <= ${until.toISOString()}` : sql``}
      group by 1
   `);
-  const [today, lastWeek, lastWeekToNow, days, sync, top] = await Promise.all([
+  const [today, lastWeek, lastWeekToNow, days, top] = await Promise.all([
     hourly(day, now),
     hourly(weekAgo, null),
-    hourly(weekAgo, nowWeekAgo),
+    hourly(weekAgo, readWeekAgo),
     conn.execute<{ day: string; paid: string; orders: number }>(sql`
       select o.business_date as day,
              coalesce(sum(p.amount_minor) filter (where p.method_type <> 5), 0)::bigint as paid,
@@ -42,9 +51,6 @@ export async function loadPulse(now = new Date(), conn: Conn = db): Promise<Puls
         from foodics_orders o join foodics_order_payments p on p.order_id = o.id
        where o.status in (4, 5) and o.business_date in (${sql.join([yesterday, ...sameDays].map((d) => sql`${d}`), sql`, `)})
        group by 1
-    `),
-    conn.execute<{ at: string | null }>(sql`
-      select max(finished_at)::text as at from foodics_sync_runs where status in ('OK', 'SUCCESS', 'DONE', 'ok', 'success')
     `),
     /* ما يُطلب اليوم — سطورُ البيع نفسُها التي يقرؤها الجرد، بلا إضافاتٍ ولا مرتجعٍ ولا ملغى ولا ضيافة */
     conn.execute<{ name: string; qty: string }>(sql`
@@ -72,7 +78,8 @@ export async function loadPulse(now = new Date(), conn: Conn = db): Promise<Puls
     yesterday: byDay.get(yesterday) ?? null,
     yesterdayDay: yesterday,
     yesterdayUsualMinor: usual.length === 0 ? null : Math.round(usual.reduce((a, b) => a + b, 0) / usual.length),
-    syncedAt: sync.rows[0]?.at ? new Date(sync.rows[0].at).toISOString() : null,
+    syncedAt: sync?.at ? new Date(sync.at).toISOString() : null,
+    readUntil: readInDay ? { at: readInDay.toISOString(), hour: hourInRiyadh(readInDay) } : null,
     topItems: top.rows.flatMap((r) => {
       const quantityMilli = decimalToMilli(r.qty);
       return quantityMilli === null ? [] : [{ name: r.name, quantityMilli }];

@@ -10,7 +10,8 @@ const base = {
   yesterday: { paidMinor: 4_200_00, orders: 140 },
   yesterdayDay: "2026-11-24",
   yesterdayUsualMinor: 3_500_00,
-  syncedAt: "2026-11-25T10:00:00.000Z",
+  syncedAt: "2026-11-25T11:00:00.000Z",
+  readUntil: { at: "2026-11-25T11:00:00.000Z", hour: 14 },
 };
 
 describe("نبض المقهى", () => {
@@ -33,6 +34,16 @@ describe("نبض المقهى", () => {
     expect(v.peakMinor).toBe(900_00);
   });
 
+  it("ما بيع منذ آخر مزامنة لم يصلنا: ساعاتُه مجهولةٌ لا صفر، ويومٌ لم يُقرأ بعد لا يُقارَن", () => {
+    const late = buildPulse({ ...base, nowHour: 19 });
+    expect(late.hours.find((h) => h.hour === 14)?.todayMinor).toBe(0);
+    expect(late.hours.find((h) => h.hour === 17)?.todayMinor).toBeNull();
+    expect(late.readUntil).toBe("2026-11-25T11:00:00.000Z");
+    const none = buildPulse({ ...base, today: [], readUntil: null });
+    expect(none).toMatchObject({ readUntil: null, vsLastWeekBp: null, lastWeekToNowMinor: null });
+    expect(none.hours.every((h) => h.todayMinor === null)).toBe(true);
+  });
+
   it("بلا نظيرٍ معروف لا نسبة، وما بعد منتصف الليل من يوم العمل نفسه", () => {
     expect(buildPulse({ ...base, lastWeekToNow: null }).vsLastWeekBp).toBeNull();
     expect(businessDayOf("2026-11-25", 2, addDays)).toBe("2026-11-24");
@@ -42,7 +53,7 @@ describe("نبض المقهى", () => {
 
   it("«أمس» قبل الخامسة فجراً هو يومُ العمل الذي أُغلق للتوّ، وبعدها أمسُ بمعتاده", () => {
     expect(buildPulse(base).lastDay).toEqual({ day: "2026-11-24", paidMinor: 4_200_00, orders: 140, vsBp: 2000, against: "USUAL" });
-    const late = buildPulse({ ...base, nowHour: 4 });
+    const late = buildPulse({ ...base, nowHour: 4, readUntil: { at: "2026-11-26T01:00:00.000Z", hour: 4 } });
     expect(late.lastDay).toEqual({ day: "2026-11-25", paidMinor: 400_00, orders: 14, vsBp: 2500, against: "LAST_WEEK" });
   });
 
