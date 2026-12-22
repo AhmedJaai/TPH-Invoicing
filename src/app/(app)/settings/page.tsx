@@ -2,10 +2,12 @@ import Link from "next/link";
 import { ProfileName } from "@/components/profile-name";
 import { redirect } from "next/navigation";
 import { sql } from "drizzle-orm";
-import { Activity, BellRing, CalendarClock, Camera, Cpu, HardDrive, Languages, Palette, ScrollText, ShieldAlert, SlidersHorizontal, Store, UserRound, UsersRound } from "lucide-react";
+import { Activity, BellRing, CalendarClock, Camera, Cpu, HardDrive, Languages, Palette, Plug, ScrollText, ShieldAlert, SlidersHorizontal, Store, UserRound, UsersRound } from "lucide-react";
 import { CaptureLinks } from "@/components/capture-links";
+import { ConnectorKeys } from "@/components/connector-keys";
 import { AppearanceSettings } from "@/components/appearance-settings";
 import { listLinks } from "@/services/capture.service";
+import { listConnectorKeys } from "@/services/connector.service";
 import { BankRules, type BankRuleRow } from "@/components/bank-rules";
 import { CATEGORY_LABEL, isTxCategory } from "@/lib/bank/rules";
 import { db } from "@/db";
@@ -105,7 +107,9 @@ export default async function SettingsPage() {
   const balanceCheck = showMoney ? await latestDailyCheck("AI_BALANCE") : null;
   const aiBalance = balanceCheck ? readAiBalance(balanceCheck.payload) : null;
   const managedUsers = can(user.role, "users:manage") && !isAuthBypassed() ? await listUsersForAdmin() : null;
-  const captureLinks = can(user.role, "users:manage") ? await listLinks() : null;
+  const [captureLinks, connectorKeys] = can(user.role, "users:manage")
+    ? await Promise.all([listLinks(), listConnectorKeys()])
+    : [null, null];
   const locale = asLocale((await cookies()).get(LOCALE_COOKIE)?.value);
   /*
     الأقسامُ مجموعةٌ بالعمل لا بترتيب بنائها: «أنت وهذا الجهاز» · «الفريق» · «ما يتكرّر» ·
@@ -119,9 +123,10 @@ export default async function SettingsPage() {
       { id: "language", label: "اللغة", icon: Languages },
       ...(showMoney ? [{ id: "push", label: "إشعار الصباح", icon: BellRing }] : []),
     ] },
-    ...(managedUsers || captureLinks ? [{ id: "team", title: "الفريق والدخول", hint: "من يدخل النظام وبأي دور، وروابط التصوير التي يرسل بها الفريق فواتيره.", items: [
+    ...(managedUsers || captureLinks ? [{ id: "team", title: "الفريق والدخول", hint: "من يدخل النظام وبأي دور، وروابط التصوير التي يرسل بها الفريق فواتيره، وربط Claude بأرقامك.", items: [
       ...(managedUsers ? [{ id: "users", label: "المستخدمون", icon: UsersRound }] : []),
       ...(captureLinks ? [{ id: "team-links", label: "روابط التصوير", icon: Camera }] : []),
+      ...(connectorKeys ? [{ id: "claude", label: "ربط Claude", icon: Plug }] : []),
     ] }] : []),
     ...(can(user.role, "reports:view") ? [{ id: "obligations-group", title: "ما له تاريخ انتهاء", hint: "الرخص والشهادات والإقامات والعقود، ومتى ينتهي كل منها.", items: [
       { id: "obligations", label: "الوثائق والتراخيص", icon: CalendarClock },
@@ -252,6 +257,24 @@ export default async function SettingsPage() {
                   ...l,
                   createdAt: l.createdAt.toISOString(),
                   lastUsedAt: l.lastUsedAt?.toISOString() ?? null,
+                }))}
+              />
+            </Section>
+          )}
+
+          {connectorKeys && (
+            <Section
+              id="claude"
+              title="ربط Claude"
+              icon={Plug}
+              count={connectorKeys.length}
+              hint="اسأل Claude عن ربح المقهى ومبيعاته ومورّديه من جوالك أو جهازك. وهو مغلق حتى تنشئ مفتاحاً، ويمكنك إيقافه متى شئت."
+            >
+              <ConnectorKeys
+                keys={connectorKeys.map((k) => ({
+                  ...k,
+                  createdAt: k.createdAt.toISOString(),
+                  lastUsedAt: k.lastUsedAt?.toISOString() ?? null,
                 }))}
               />
             </Section>

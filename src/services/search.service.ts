@@ -204,6 +204,7 @@ async function findProducts(like: string): Promise<SearchHit[]> {
       id: supplierProducts.id,
       name: supplierProducts.displayName,
       supplier: suppliers.nameAr,
+      supplierSlug: suppliers.slug,
       canonical: products.nameAr,
     })
     .from(supplierProducts)
@@ -221,7 +222,8 @@ async function findProducts(like: string): Promise<SearchHit[]> {
     id: r.id,
     title: r.name,
     subtitle: `${r.supplier ?? "بلا مورّد"}${r.canonical ? ` · ${r.canonical}` : " · غير مربوط"}`,
-    href: "/analysis",
+    /* أصنافُ مورّده لا الصفحةُ الجامعة: من بحث عنه لا يبحث ثانيةً */
+    href: r.supplierSlug ? `/suppliers/${r.supplierSlug}?tab=prices` : "/analysis",
   }));
 }
 

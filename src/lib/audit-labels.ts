@@ -72,6 +72,8 @@ export const ACTION_LABEL: Record<AuditAction | LegacyAction, string> = {
   DOCUMENT_REJECTED: "رفض مستند",
   DOCUMENT_CAPTURE_LINK_CREATED: "إنشاء رابط تصوير لموظف",
   DOCUMENT_CAPTURE_LINK_REVOKED: "إلغاء رابط تصوير",
+  CONNECTOR_KEY_CREATED: "إنشاء مفتاح لربط Claude",
+  CONNECTOR_KEY_REVOKED: "إلغاء مفتاح ربط Claude",
   DOCUMENT_CAPTURE_REJECTED: "رفض صورة من الفريق",
   FIELD_CORRECTED: "تصحيح حقل",
   SUPPLIER_CREATED: "إنشاء مورّد",

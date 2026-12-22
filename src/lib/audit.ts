@@ -26,6 +26,9 @@ export type AuditAction =
   | "DOCUMENT_CAPTURE_LINK_CREATED"
   | "DOCUMENT_CAPTURE_LINK_REVOKED"
   | "DOCUMENT_CAPTURE_REJECTED"
+  /* ربطُ Claude بالدفاتر للقراءة (130): مفتاحٌ أُنشئ أو أُلغي */
+  | "CONNECTOR_KEY_CREATED"
+  | "CONNECTOR_KEY_REVOKED"
   | "FIELD_CORRECTED"
   | "SUPPLIER_CREATED"
   | "SUPPLIER_UPDATED"

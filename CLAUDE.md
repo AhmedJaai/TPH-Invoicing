@@ -101,7 +101,7 @@ Vitest 4.1.12 · zod 4.6.7 · الدرايفُ بعميلٍ مكتوبٍ لنا 
 | الدرايف، المزامنة، التسمية | `docs/decisions/drive.md` | `drive.ts` · `naming.ts` · `canonical-name.ts` · `drive-rename.service.ts` |
 | الجرد، الوصفات، كتالوج فودكس، استيراد المبيعات | `docs/decisions/inventory-foodics.md` | `src/lib/inventory/` · `src/lib/sales/` · `inventory.service.ts` · `sales-import.service.ts` · `catalog-import.service.ts` |
 | واجهةُ فودكس، مرآتُه، مقارنتُه بالبنك وبالفواتير | `docs/decisions/foodics-witness.md` | `src/lib/foodics/` · `foodics-sync.service.ts` · `foodics-takings.service.ts` · `foodics-compare.service.ts` |
-| المالية: الربح، الوضع الآن، المبيعات، المشترى والمباع، القراءةُ الذكيّة | `docs/decisions/finance.md` | `src/lib/finance/` · `profit.service.ts` · `stock-flow.service.ts` · `stock-link.service.ts` · `sales-analysis.service.ts` · `finance-reading.service.ts` |
+| المالية: الربح، الوضع الآن، المبيعات، المشترى والمباع، القراءةُ الذكيّة، ربطُ Claude | `docs/decisions/finance.md` | `src/lib/finance/` · `profit.service.ts` · `stock-flow.service.ts` · `stock-link.service.ts` · `sales-analysis.service.ts` · `finance-reading.service.ts` · `connector.service.ts` |
 | الموظّفون، الرواتب، ربطُ الحوالات بغرضها، الحضور برابط الموقع | `docs/decisions/payroll.md` | `src/lib/payroll/` · `payroll.service.ts` · `/payroll` · `/a/[token]` |
 | القاعدة والمخطّط والهجرات | `docs/data-model/migrations.md` | `src/db/schema.ts` · `drizzle/sql/` |
 | نصوص الإصلاح، البوّابة، الاختبار، التشغيل، الأمان | `docs/decisions/engineering-ops.md` | `scripts/` · `guard.ts` · `SECURITY.md` |

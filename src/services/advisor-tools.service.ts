@@ -47,6 +47,8 @@ export interface ToolResult {
   facts: Fact[];
   /** ما يُقال لصاحب المقهى وهو ينتظر: «يراجع ربح سبتمبر». */
   label: string;
+  /** لم تُقرأ: أداةٌ غير متاحة، أو معاملاتٌ لا تُفهم، أو مصدرٌ تعذّر. */
+  failed?: true;
 }
 
 const Month = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
@@ -130,9 +132,13 @@ export async function growthFacts(): Promise<Fact[]> {
 
 interface ToolSpec<A extends z.ZodType> {
   name: string;
+  /** اسمُها كما يقرؤه إنسان — يظهر في Claude عند ربطه (`connector.service.ts`). */
+  title: string;
   description: string;
   parameters: Record<string, unknown>;
   args: A;
+  /** تكتب بنداً في الخطّة — فلا تُعطى إلّا للمستشار داخل البرنامج. */
+  writes?: true;
   /** لا تُعطى أداةُ الرواتب لمن لا يراها. */
   allowed?: (ctx: ToolContext) => boolean;
   run: (args: z.infer<A>, ctx: ToolContext) => Promise<ToolResult>;
@@ -149,6 +155,7 @@ function tool<A extends z.ZodType>(spec: ToolSpec<A>): ToolSpec<A> {
 const TOOLS = [
   tool({
     name: "months_overview",
+    title: "مؤشرات كل الأشهر",
     description: "مؤشّرات كلّ شهر منذ الافتتاح: الإيراد والطلبات ومتوسّط الطلب ونسب التكلفة والرواتب والإيجار ورسوم الشبكة والربح والهامش، ومرجع الصناعة العامّ.",
     parameters: { type: "object", properties: {} },
     args: noArgs,
@@ -156,6 +163,7 @@ const TOOLS = [
   }),
   tool({
     name: "month_pnl",
+    title: "ربح شهر بأسطره",
     description: "قائمة دخل شهر بأسطرها: الإيراد، تكلفة المبيعات وطريقتها، المصروفات بأبوابها، الربح واسمه، وما ينقص الشهر.",
     parameters: monthParam,
     args: monthArg,
@@ -174,6 +182,7 @@ const TOOLS = [
   }),
   tool({
     name: "month_expenses",
+    title: "مصروفات شهر",
     description: "أكبر مصروفات شهر سطراً سطراً (من كشف البنك وما أضافه المالك): الباب والجهة والمبلغ واليوم.",
     parameters: monthParam,
     args: monthArg,
@@ -191,6 +200,7 @@ const TOOLS = [
   }),
   tool({
     name: "month_sales",
+    title: "مبيعات شهر",
     description: "مبيعات شهر بتفصيلها: الأيّام الأعلى والأدنى، المبيعات بالساعة، متوسّط كلّ يوم من أيّام الأسبوع، طرق الدفع، نوع الطلب، الأصناف الأكثر بيعاً بالمبلغ والكمّيّة، والخصومات والمرتجع ومشروبات الموظّفين.",
     parameters: monthParam,
     args: monthArg,
@@ -218,6 +228,7 @@ const TOOLS = [
   }),
   tool({
     name: "sales_query",
+    title: "سؤال عن المبيعات",
     description: "مبيعات أيّ صنف بيع قطّ (باسمه أو جزء منه، ولو بخطأ حرف) أو المقهى كلّه، في أيّ مدّة، ولساعات وأيّام أسبوع بعينها، مجموعةً أو بحسب اليوم أو الأسبوع أو الشهر أو يوم الأسبوع أو الساعة. استعملها قبل أن تقول عن صنف إنّه غير موجود أو لم يُبع.",
     parameters: {
       type: "object",
@@ -268,6 +279,7 @@ const TOOLS = [
   }),
   tool({
     name: "growth_overview",
+    title: "النمو وأسبابه",
     description: "هل المبيعات تنزل أو ترتفع: آخر أربعة أسابيع مقابل ما قبلها ومقابل أفضل أربعة أسابيع، وأين الفرق (وقت اليوم وأيّام الأسبوع)، وهل هو في عدد الطلبات أم حجمها، والأصناف التي تحرّكت، والأصناف الجديدة، والتجارب المسجّلة وأثر كلّ منها. ابدأ بها في كلّ سؤال عن النموّ أو نقص الزبائن.",
     parameters: { type: "object", properties: {} },
     args: noArgs,
@@ -275,6 +287,7 @@ const TOOLS = [
   }),
   tool({
     name: "service_speed",
+    title: "سرعة التحضير",
     description: "سرعة التحضير من شاشة المطبخ في فودكس: الوسيط والعُشر الأبطأ ونسبة ما تجاوز عشر دقائق، وبحسب ساعة اليوم، لعدد أيّام تختاره.",
     parameters: { type: "object", properties: { days: { type: "integer", description: "عدد الأيّام الأخيرة، من 7 إلى 120" } }, required: ["days"] },
     args: z.object({ days: z.coerce.number().int().min(7).max(120) }),
@@ -303,6 +316,7 @@ const TOOLS = [
   }),
   tool({
     name: "cash_and_obligations",
+    title: "النقد والالتزامات",
     description: "النقد الآن وما عليه: رصيد البنك وتاريخه، ما يُدفع حتى آخر الشهر القادم بأقسامه، الضريبة المستحقّة، المستحقّ للمورّدين والمتأخّر منه.",
     parameters: { type: "object", properties: {} },
     args: noArgs,
@@ -341,6 +355,7 @@ const TOOLS = [
   }),
   tool({
     name: "suppliers_owed",
+    title: "المستحق للموردين",
     description: "المورّدون الذين عليك لهم أكبر مبالغ، بعدد فواتيرهم المفتوحة وما سدّدته لهم.",
     parameters: { type: "object", properties: {} },
     args: noArgs,
@@ -359,6 +374,7 @@ const TOOLS = [
   }),
   tool({
     name: "payroll_month",
+    title: "رواتب شهر",
     description: "مسيّر رواتب شهر: كلّ موظّف براتبه المستحقّ وما حُوّل له والباقي، والمجموع.",
     parameters: monthParam,
     args: monthArg,
@@ -379,6 +395,7 @@ const TOOLS = [
   }),
   tool({
     name: "inventory_status",
+    title: "الجرد والهدر",
     description: "الجرد: آخر الجرود المعتمدة بنقصها وزيادتها، والهدر المسجّل والمرتجع، وجواب الكاشير في فودكس عن هدر مكوّنات المرتجع.",
     parameters: { type: "object", properties: {} },
     args: noArgs,
@@ -401,6 +418,7 @@ const TOOLS = [
   }),
   tool({
     name: "plan_items",
+    title: "بنود الخطة",
     description: "بنود خطّتك مع صاحب المقهى: المفتوحة والمنجزة والمتروكة، بأفقها ومؤشّرها — لتتابعها.",
     parameters: { type: "object", properties: {} },
     args: noArgs,
@@ -414,6 +432,8 @@ const TOOLS = [
   }),
   tool({
     name: "save_plan_item",
+    title: "كتابة بند في الخطة",
+    writes: true,
     description: "اكتب بنداً في خطّة صاحب المقهى بعد أن يتّفق معك عليه أو يطلب خطّة: عنوانٌ فعليّ قصير، وتفصيل، وأفق 30 أو 60 أو 90 يوماً، والمؤشّر الذي يُقاس به.",
     parameters: {
       type: "object",
@@ -451,6 +471,8 @@ const TOOLS = [
   }),
   tool({
     name: "update_plan_item",
+    title: "تحديث بند في الخطة",
+    writes: true,
     description: "غيّر حال بند في الخطّة حين يقول صاحب المقهى إنّه أنجزه أو تركه.",
     parameters: { type: "object", properties: { id: { type: "string" }, status: { type: "string", enum: ["OPEN", "DONE", "DROPPED"] } }, required: ["id", "status"] },
     args: z.object({ id: z.string().min(1).max(64), status: z.enum(["OPEN", "DONE", "DROPPED"]) }),
@@ -468,27 +490,33 @@ export function advisorToolsFor(ctx: ToolContext): DeepseekTool[] {
   return TOOLS.filter((t) => !t.allowed || t.allowed(ctx)).map((t) => ({ name: t.name, description: t.description, parameters: t.parameters }));
 }
 
+/** أدواتُ القراءة وحدها — ما يُعطى لمن يربط Claude بالدفاتر. */
+export function readingToolsFor(ctx: ToolContext): { name: string; title: string; description: string; parameters: Record<string, unknown> }[] {
+  return TOOLS.filter((t) => !t.writes && (!t.allowed || t.allowed(ctx)))
+    .map((t) => ({ name: t.name, title: t.title, description: t.description, parameters: t.parameters }));
+}
+
 /** ينفّذ أداةً طلبها النموذج — والمعاملاتُ تُفحَص هنا؛ ما لا يُفهم يُقال له لا يُرمى. */
 export async function runAdvisorTool(name: string, rawArgs: string, ctx: ToolContext): Promise<ToolResult> {
   const spec = TOOLS.find((t) => t.name === name);
   const f = new FactList();
   if (!spec || (spec.allowed && !spec.allowed(ctx))) {
     f.note("خطأ", `لا أداة باسم ${name} متاحة`);
-    return { facts: f.facts, label: "يبحث" };
+    return { facts: f.facts, label: "يبحث", failed: true };
   }
   let parsed: unknown;
   try { parsed = JSON.parse(rawArgs || "{}"); } catch { parsed = null; }
   const args = spec.args.safeParse(parsed);
   if (!args.success) {
     f.note("خطأ في المعاملات", args.error.issues.map((i) => i.message).join("، "));
-    return { facts: f.facts, label: "يعيد السؤال" };
+    return { facts: f.facts, label: "يعيد السؤال", failed: true };
   }
   try {
     return await (spec.run as (a: unknown, c: ToolContext) => Promise<ToolResult>)(args.data, ctx);
   } catch (e) {
     console.error(`[advisor] ${name}:`, (e as Error).message);
     f.note("تعذّرت القراءة", "لم تُقرأ هذه البيانات الآن — قل ذلك ولا تخمّن رقمها");
-    return { facts: f.facts, label: "تعذّرت قراءة مصدر" };
+    return { facts: f.facts, label: "تعذّرت قراءة مصدر", failed: true };
   }
 }
 

@@ -86,6 +86,9 @@ export const RULES: Record<string, RateLimitRule> = {
   "capture-analyze": { limit: 400, windowSeconds: 3600 },
   "capture-decide": { limit: 120, windowSeconds: 3600 },
   "capture-link": { limit: 30, windowSeconds: 3600 },
+  "connector-key": { limit: 30, windowSeconds: 3600 },
+  /* أسئلةُ Claude من الدفاتر — سؤالٌ واحد قد يفتح خمس أدوات، والعدُّ لكلّ مفتاح */
+  connector: { limit: 300, windowSeconds: 3600 },
   /* مئةُ صورةٍ من الفريق تُعتمد في جلسة — ستّون في الساعة كان يقطعها، وكلُّ واحدةٍ بضغطة إنسان */
   archive: { limit: 240, windowSeconds: 3600 },
   "statement-reconcile": { limit: 20, windowSeconds: 3600 },
@@ -202,7 +205,7 @@ export const RULES: Record<string, RateLimitRule> = {
  * وهو كافٍ لما لا نموذجَ فيه ولا كتابة — يوقف الحلقةَ العالقة ولا يحرس مالاً.
  * وكلُّ ما سواهما يبقى في القاعدة.
  */
-export const MEMORY_COUNTED_ROUTES: ReadonlySet<string> = new Set(["notifications", "search", "advisor-status"]);
+export const MEMORY_COUNTED_ROUTES: ReadonlySet<string> = new Set(["notifications", "search", "advisor-status", "connector"]);
 
 /** بلا حدّ: لا يُعدّ أصلاً — عدُّ ما لا يُرفَض كتابةٌ بلا نفع. */
 export function isUnlimited(rule: RateLimitRule): boolean {

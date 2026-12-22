@@ -26,7 +26,11 @@ import { previewAllowed } from "@/lib/preview-mode";
   `/privacy`: سياسةُ الخصوصيّة — صفحةٌ عامّة تطلبها جوجل لنشر شاشة الموافقة، وتُقرأ قبل الدخول. **مطابقةٌ تامّة** لا
   بالبادئة: كي لا تفتح صفحةً أخرى اسمُها يبدأ بها يوماً.
 */
-const PUBLIC_EXACT = new Set(["/privacy"]);
+/*
+  `/api/mcp`: ربطُ Claude — بلا جلسة، ومفتاحُه في ترويسة الطلب هو إذنُه (`connector.service.ts`)، ولا يملك إلّا
+  القراءة. ومطابقةٌ تامّة كذلك.
+*/
+const PUBLIC_EXACT = new Set(["/privacy", "/api/mcp"]);
 const PUBLIC_PATHS = ["/login", "/api/auth", "/api/health", "/i18n/", "/c/", "/api/capture/scan/", "/models/", "/ort/", "/a/", "/api/attend", "/api/team/", "/api/cron/"];
 
 const WRITE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);

@@ -2548,6 +2548,22 @@ export const captureLinks = pgTable("capture_links", {
 });
 
 /**
+ * مفتاحُ ربط Claude بالدفاتر — قراءةٌ فقط (130). تُحفظ بصمتُه لا هو، ويُلغى ولا يُحذف.
+ */
+export const connectorKeys = pgTable("connector_keys", {
+  id: id(),
+  label: text("label").notNull(),
+  keyHash: text("key_hash").notNull().unique(),
+  /** رواتبُ الموظّفين بأسمائهم — لا تُقرأ بالمفتاح إلّا باختيارٍ صريح عند إنشائه. */
+  includesPayroll: boolean("includes_payroll").notNull().default(false),
+  createdById: text("created_by_id").notNull().references(() => users.id),
+  createdAt: now(),
+  lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+  revokedAt: timestamp("revoked_at", { withTimezone: true }),
+  revokedById: text("revoked_by_id").references(() => users.id),
+});
+
+/**
  * صورةُ فاتورةٍ ورقيّة من الفريق، تنتظر إقرار صاحب العمل. لا تبلغ الدرايف
  * ولا الدفاتر إلّا بالأرشفة المعتادة (`/api/archive` بـ`captureId`).
  */

@@ -87,6 +87,9 @@
 | `src/components/live-money.tsx` | المبلغُ الذي تغيّر بعد فعلٍ ينتقل إليه ويومض — لا في أوّل رسم |
 | `src/lib/supplier-suggest.ts` · `src/components/supplier-picker.tsx` | «لعلّه هذا المورّد» من نصّ البنك: اقتراحٌ لا قرار، ومنتقٍ واحد لطابور البنك ومراجعة الحركات |
 | `scripts/lib/local-postgres.mjs` · `test-db-local.mjs` · `local-copy.mjs` · `page-weight.mjs` | Postgres على الجهاز: اختباراتُ القاعدة، ونسخةٌ من بيانات الإنتاج يُجرَّب عليها، ووزنُ كلّ صفحة |
+| `src/lib/google-drive.ts` | عميلُ الدرايف: سبعةُ طلباتٍ بـ`fetch`، بلا حذفٍ ولا نقل |
+| `src/components/nav-link.tsx` | رابطُ التنقّل: يحمّل صفحتَه حين يقترب منه المؤشّر |
+| `src/lib/mcp/protocol.ts` · `src/services/connector.service.ts` · `/api/mcp` · `connector-keys.tsx` | ربطُ Claude بالدفاتر للقراءة: البروتوكول · المفاتيحُ وما يراه Claude · الباب · بطاقتُه في الإعدادات |
 | `src/lib/preview-mode.ts` | وضع المعاينة — لا يعمل في الإنتاج مهما فُعِّل المتغيّر |
 | `src/lib/canonical-name.ts` | الاسم القياسيّ من المقيَّد — ولا يُمَسّ اسمٌ يُقرأ |
 | `src/lib/nav.ts` | **إحدى عشرة مساحةً في ثلاث مجموعات** (اليوم · المال · التشغيل)، ولكلٍّ أيقونتُها وحرفُ `G` وسؤالُها. `entryHref` يفتح أوّلَ لسانٍ يملكه الدور، و`chordsFor` اختصاراتُ لوحة المفاتيح. الإعدادات في `ACCOUNT_LINKS` |

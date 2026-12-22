@@ -13,9 +13,9 @@ describe("أبواب سجلّ التدقيق", () => {
     expect(auditKind("BANK_RULE_LEARNED")).toBe("learned");
   });
 
-  it("كلّ فعل مسمّى له باب غير «أخرى» — إلّا إدارة المستخدمين", () => {
+  it("كلّ فعل مسمّى له باب غير «أخرى» — إلّا إدارة الدخول: المستخدمون ومفاتيحُ ربط Claude", () => {
     const orphans = Object.keys(ACTION_LABEL).filter((a) => auditKind(a) === "other");
-    expect(orphans).toEqual(["USER_ROLE_CHANGED", "USER_ACCESS_CHANGED", "USER_SESSIONS_ENDED", "USER_NAME_SET"]);
+    expect(orphans).toEqual(["CONNECTOR_KEY_CREATED", "CONNECTOR_KEY_REVOKED", "USER_ROLE_CHANGED", "USER_ACCESS_CHANGED", "USER_SESSIONS_ENDED", "USER_NAME_SET"]);
   });
 
   it("يرفض باباً غير معروف في العنوان", () => {
