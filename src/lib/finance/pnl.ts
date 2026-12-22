@@ -121,8 +121,14 @@ export interface StockCogs {
   countedItems: number;
   /** وأصنافٌ فاتها أحدُ العدَّين فقُدّر طرفُها من عدٍّ أسبق (`shelf.ts`) — غائبٌ في لقطةٍ أقدم. */
   estimatedItems?: number;
+  /** بسعر آخر الشهر السابق — فهو مخزونُ آخره بالهللة. */
   openingValueMinor: number;
   closingValueMinor: number;
+  /**
+   * ما في `minor` من فرق السعر على مخزون أوّل الشهر: قيمتُه بسعر آخر السابق ناقصاً قيمتَه بسعر هذا الشهر.
+   * غائبٌ في لقطةٍ أقدم (كان الطرفان بسعر الشهر نفسِه).
+   */
+  repricedMinor?: number;
   /** أصنافٌ عدُّها مشكوكٌ فيه (قفزةٌ لا يفسّرها شراءٌ ولا بيع) — أُخرجت وتُسمّى. */
   suspectItems: string[];
 }
@@ -283,10 +289,13 @@ export function buildPnl(input: PnlInput): Pnl {
       ? `من جرد ${formatDay(c.stock.openingDay)} إلى جرد ${formatDay(c.stock.closingDay)} · أصنافٌ معدودة: ${c.stock.countedItems}${c.stock.adjustedDays > 0 ? ` · ${countNoun(c.stock.adjustedDays, DAY)} ${input.open ? "لا يغطيها جرد" : "بين الجرد ونهاية الشهر"} قُدّرت بالاستهلاك النظري` : ""}`
       : undefined,
   });
-  const unexplainedMinor = c.stock && c.theoreticalMinor !== null ? c.stock.minor - c.theoreticalMinor - c.wasteMinor - (c.nonStockMinor ?? 0) : null;
+  /* النظريّةُ بسعر الشهر: فرقُ السعر على ما كان على الرفّ قبله ليس صرفاً ولا فاقداً */
+  const repricedMinor = c.stock?.repricedMinor ?? 0;
+  const unexplainedMinor = c.stock && c.theoreticalMinor !== null ? c.stock.minor - repricedMinor - c.theoreticalMinor - c.wasteMinor - (c.nonStockMinor ?? 0) : null;
   if (c.stock) {
     lines.push({ id: "cogs-theoretical", label: "منها ما تفسّره الوصفات (الاستهلاك النظري)", amountMinor: c.theoreticalMinor, kind: "sub", note: c.theoreticalMinor === null ? "لا وصفات ولا تكلفة" : undefined });
     lines.push({ id: "cogs-waste", label: "والهدر المسجّل", amountMinor: c.wasteMinor, kind: "sub" });
+    if (repricedMinor !== 0) lines.push({ id: "cogs-repriced", label: "وفرق السعر على مخزون أول الشهر", amountMinor: repricedMinor, kind: "sub", note: "ما كان على الرف أول الشهر يُحسب بسعره في آخر الشهر السابق، لا بسعر هذا الشهر" });
     /* لوحةٌ أو ثلاجةٌ ليست هدراً: تُقال باسمها قبل أن يُقال «غير مفسَّر» */
     if (c.nonStockMinor) lines.push({ id: "cogs-nonstock", label: "ومشتريات لا يقيسها الجرد (توصيل، وأصناف لم تُجرد بعد، وما لم تُقرأ بنوده أو يُحدَّد نوعه)", amountMinor: c.nonStockMinor, kind: "sub" });
     lines.push({

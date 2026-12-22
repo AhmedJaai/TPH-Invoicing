@@ -10,8 +10,9 @@
  *     قيّدها مجالُ المبيعات. مشروباتُ الموظّفين لا إيرادَ لها.
  *   - **المشتريات**: صافي فواتيرنا بتاريخ دخول بضاعتها، بلا الأصول الثابتة ولا فواتير مصروف التشغيل
  *     (تسويقٌ وديكورٌ وخدمة — تدخل المصروفاتِ بأبوابها، `lib/finance/invoice-kind.ts`).
- *   - **المخزون**: ما عُدّ على الرفّ في طرفَي الشهر (`stock-flow.service.ts`) مقوَّماً بآخر
- *     كلفةٍ معروفة عند آخره — معدَّلٌ واحد للطرفين، فتغيّرُ السعر لا يصير تكلفة.
+ *   - **المخزون**: ما عُدّ على الرفّ في طرفَي الشهر (`stock-flow.service.ts`)، كلُّ طرفٍ بآخر كلفةٍ
+ *     معروفة عنده (`closingRates`) — فمخزونُ أوّل الشهر هو مخزونُ آخر السابق بالهللة، وفرقُ السعر
+ *     بينهما سطرٌ باسمه (`repricedMinor`) لا فاقد.
  *   - **المصروفات**: جدولُ `expenses` بشهره، ناقصاً ما ليس مصروفاً (ضريبةُ الرسوم، سدادُ
  *     الهيئة)، ومعه تحويلاتُ حساب المالك من الكشف (مصروفٌ بقرار أحمد) وما أقرّه
  *     (`finance_declarations`).
@@ -382,6 +383,17 @@ export async function loadRates(asOf: string, baseUnitOf: ReadonlyMap<string, St
   return out;
 }
 
+/**
+ * سعرُ كلّ صنفٍ عند آخر الشهر (واليومَ للجاري) — به يُقوَّم مخزونُ آخره **ومخزونُ أوّل الذي يليه**.
+ *
+ * كان الطرفان بسعر الشهر نفسِه، فالجردُ الواحد يُقوَّم بسعرين في شهرين: ديكافُ جرد ٣ أكتوبر ٣٨٥ في آخر
+ * سبتمبر و٧١٢ في أوّل أكتوبر — تكلفةٌ لم يدفعها أحد (٢٢ ديسمبر ٢٠٢٦).
+ */
+function closingRates(month: string, today: string, baseUnitOf: ReadonlyMap<string, StoredUnit>, conn: Conn): Promise<Map<string, number>> {
+  const end = monthEndDay(month);
+  return loadRates(end < today ? end : today, baseUnitOf, conn);
+}
+
 interface DayCost {
   minor: number; staffMinor: number; returnedMinor: number; unpricedMilli: number;
   /** ما صُرف من كلّ صنفٍ يومَها — `null` وصفتان بوحدتين لا تتحوّلان. لدفتر الصنف (`shelf.ts`). */
@@ -487,33 +499,40 @@ async function loadShelves(
   }]));
 }
 
+/** بمَ يُقوَّم طرفٌ من طرفَي الشهر: المعدودُ بسعره، وما صُرف بين يوم العدّ وحدّ الشهر بالسعر نفسِه. */
+interface Pricing { rates: ReadonlyMap<string, number>; theoretical: ReadonlyMap<string, DayCost> }
+
 async function stockCogs(
-  month: string, asOf: string, window: StockWindow, basics: StockBasics, rates: ReadonlyMap<string, number>,
-  purchases: readonly PurchaseDay[], theoretical: ReadonlyMap<string, DayCost>, conn: Conn,
+  month: string, asOf: string, window: StockWindow, basics: StockBasics, opened: Pricing, closed: Pricing,
+  purchases: readonly PurchaseDay[], conn: Conn,
 ): Promise<{ cogs: StockCogsDetail | null; missing: string | null }> {
   if (!window.openingCountDay) return { cogs: null, missing: "لا جرد قريب من أول الشهر" };
   /* `asOf` آخرُ الشهر لما انتهى، واليومُ للجاري — وآخرُ عدٍّ فيه يُمدّ إليه بما اشتُري وما صُرف */
   const running = asOf < monthEndDay(month);
   if (!window.closingCountDay) return { cogs: null, missing: running ? "لا جرد حديث في هذا الشهر" : "لا جرد قريب من آخر الشهر" };
   const { openingCountDay, closingCountDay } = window;
-  const shelves = await loadShelves(window, basics, theoretical, conn);
+  const shelves = await loadShelves(window, basics, closed.theoretical, conn);
   const items: StockCogsDetail["items"] = [];
+  /* مخزونُ أوّل الشهر لو قُوّم بسعر آخره — به يُعرف كم من التكلفة تغيّرُ سعرٍ لا صرف */
+  let openingAtCloseMinor = 0;
   const suspectItems: string[] = [];
   for (const [productId, base] of basics.baseUnitOf) {
-    const rate = rates.get(productId) ?? null;
     const history = shelves.get(productId);
-    if (rate === null || !history) continue;
-    const valueOf = (milli: number) => varianceCostMinor(milli, rate, base);
+    if (!history) continue;
+    const valueAt = (p: Pricing) => (milli: number) => varianceCostMinor(milli, p.rates.get(productId) ?? null, base);
+    const [openedValue, closedValue] = [valueAt(opened), valueAt(closed)];
     const name = basics.nameOf.get(productId) ?? productId;
-    const [opening, closing]: [Shelf | null, Shelf | null] = [shelfAt(openingCountDay, history, valueOf), shelfAt(closingCountDay, history, valueOf)];
+    const [opening, closing]: [Shelf | null, Shelf | null] = [shelfAt(openingCountDay, history, openedValue), shelfAt(closingCountDay, history, closedValue)];
     /* عدٌّ لا يُصدَّق وقع في هذه النافذة: يُستعاض عنه بدفتر الصنف ويُسمّى ليُصحَّح */
     if ([opening, closing].some((s) => s?.distrusted && s.distrusted.day >= openingCountDay)) suspectItems.push(name);
     if (!opening || !closing) continue;
-    const openingMinor = valueOf(opening.milli);
-    const closingMinor = valueOf(closing.milli);
-    if (openingMinor === null || closingMinor === null) continue;
+    const openingMinor = openedValue(opening.milli);
+    const closingMinor = closedValue(closing.milli);
+    const atClose = closedValue(opening.milli);
+    if (openingMinor === null || closingMinor === null || atClose === null) continue;
     /* لم يكن هنا في الطرفين — لا فرقَ له ولا سطر */
     if (opening.basis === "NOT_YET" && closing.basis === "NOT_YET") continue;
+    openingAtCloseMinor += atClose;
     items.push({
       productId, name, openingMinor, closingMinor,
       openingBasis: opening.basis, closingBasis: closing.basis, openingCountDay: opening.countDay, closingCountDay: closing.countDay,
@@ -524,20 +543,19 @@ async function stockCogs(
   const openingValueMinor = items.reduce((s, x) => s + x.openingMinor, 0);
   const closingValueMinor = items.reduce((s, x) => s + x.closingMinor, 0);
   const P = (from: string, to: string) => (from > to ? 0 : purchases.filter((p) => p.day >= from && p.day <= to).reduce((s, p) => s + p.netMinor, 0));
-  const B = (from: string, to: string) => (from > to ? 0 : sumDays(theoretical, from, to, (v) => v.minor));
+  const B = (p: Pricing, from: string, to: string) => (from > to ? 0 : sumDays(p.theoretical, from, to, (v) => v.minor));
   /* مخزونُ طرف التقويم = المعدود ± ما اشتُري وما صُرف نظريّاً في الأيّام بينهما */
-  const rollTo = (boundary: string, countDay: string, value: number) =>
+  const rollTo = (boundary: string, countDay: string, value: number, p: Pricing) =>
     countDay <= boundary
-      ? value + P(addDays(countDay, 1), boundary) - B(addDays(countDay, 1), boundary)
-      : value - P(addDays(boundary, 1), countDay) + B(addDays(boundary, 1), countDay);
+      ? value + P(addDays(countDay, 1), boundary) - B(p, addDays(countDay, 1), boundary)
+      : value - P(addDays(boundary, 1), countDay) + B(p, addDays(boundary, 1), countDay);
 
   const monthStart = `${month}-01`;
   const monthEnd = asOf;
   const eve = addDays(monthStart, -1);
   const purchasesMonthMinor = P(monthStart, monthEnd);
-  const minor = purchasesMonthMinor
-    + rollTo(eve, window.openingCountDay, openingValueMinor)
-    - rollTo(monthEnd, window.closingCountDay, closingValueMinor);
+  const openedMinor = rollTo(eve, openingCountDay, openingValueMinor, opened);
+  const minor = purchasesMonthMinor + openedMinor - rollTo(monthEnd, closingCountDay, closingValueMinor, closed);
   return {
     cogs: {
       minor,
@@ -546,6 +564,7 @@ async function stockCogs(
       countedItems: items.filter((x) => x.openingBasis !== "ROLLED" && x.closingBasis !== "ROLLED").length,
       estimatedItems: items.filter((x) => x.openingBasis === "ROLLED" || x.closingBasis === "ROLLED").length,
       openingValueMinor, closingValueMinor, suspectItems,
+      repricedMinor: openedMinor - rollTo(eve, openingCountDay, openingAtCloseMinor, closed),
       items: items.sort((a, b) => Math.abs(b.openingMinor - b.closingMinor) - Math.abs(a.openingMinor - a.closingMinor)),
       purchasesMonthMinor,
     },
@@ -787,7 +806,7 @@ export interface PnlView {
   frozenAt: Date | null;
   stale: boolean;
   /** حسابُ اليوم حين يخالف المجمَّد — يُقال الفرقُ قبل أن يُعاد التجميد. `null` لم يختلف أو لم يُقارَن. */
-  live?: { profitMinor: number | null; revenueMinor: number | null; /** جُمّد قبل دفتر الصنف (`shelf.ts`) */ olderMethod: boolean } | null;
+  live?: { profitMinor: number | null; revenueMinor: number | null; /** جُمّد قبل أن يُقوَّم أوّلُ الشهر بآخر السابق (وقبله دفترُ الصنف، `shelf.ts`) */ olderMethod: boolean } | null;
 }
 
 interface Shared {
@@ -835,7 +854,9 @@ async function computePnl(month: string, shared: Shared, conn: Conn): Promise<Fr
   /* دفترُ الصنف الذي فاته عدُّ أوّل الشهر يُبنى على عدٍّ أسبقَ منه — فتُقرأ مبيعاتُ ما بينهما */
   const soldFrom = window.openingCountDay && window.closingCountDay ? addDays(window.openingCountDay, -SHELF_REACH_DAYS) : from;
 
-  const rates = await loadRates(monthEnd < today ? monthEnd : today, shared.basics.baseUnitOf, conn);
+  const [rates, previousRates] = await Promise.all([month, previousMonth(month)].map((m) => closingRates(m, today, shared.basics.baseUnitOf, conn)));
+  /* صنفٌ لا سعرَ له قبل هذا الشهر: لم يُقوَّم في آخر السابق أصلاً، فأوّلُ سعرٍ عُرف له للطرفين — لا سعرَ يُخترَع */
+  const openingRates = new Map([...rates, ...previousRates]);
   const [soldLines, purchases, waste, coverage, opexData, foodics, otherSales, nonStockMinor] = await Promise.all([
     loadSoldForReport(soldFrom < from ? soldFrom : from, to, shared.rawVersions, conn),
     loadPurchaseDays(from, to, conn),
@@ -856,9 +877,11 @@ async function computePnl(month: string, shared: Shared, conn: Conn): Promise<Fr
     `),
     loadNonStockMinor(monthStart, open ? today : monthEnd, conn),
   ]);
-  const theoretical = dailyTheoretical(soldLines, shared.versions, rates, shared.basics.baseUnitOf);
+  const pricedAt = (r: ReadonlyMap<string, number>): Pricing => ({ rates: r, theoretical: dailyTheoretical(soldLines, shared.versions, r, shared.basics.baseUnitOf) });
+  const closed = pricedAt(rates);
+  const { theoretical } = closed;
   const inMonth = purchases.filter((p) => p.day >= monthStart && p.day <= monthEnd);
-  const stock = await stockCogs(month, open ? today : monthEnd, window, shared.basics, rates, purchases, theoretical, conn);
+  const stock = await stockCogs(month, open ? today : monthEnd, window, shared.basics, pricedAt(openingRates), closed, purchases, conn);
 
   const revenue = shared.revenue.get(month) ?? null;
   const hasSales = soldLines.some((l) => l.businessDate >= monthStart && l.businessDate <= monthEnd);
@@ -940,7 +963,7 @@ async function readPnl(month: string, conn: Conn, shared?: Shared, checkStale = 
     ...snap.view, closed: true, frozenAt: snap.frozenAt, stale,
     live: stale ? {
       profitMinor: live.pnl.profitMinor, revenueMinor: live.pnl.revenueMinor,
-      olderMethod: (snap.view.stock?.items ?? []).some((x) => x.openingBasis === undefined),
+      olderMethod: snap.view.stock !== null && snap.view.stock.repricedMinor === undefined,
     } : null,
   };
 }

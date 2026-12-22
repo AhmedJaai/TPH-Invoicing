@@ -39,6 +39,17 @@ describe("قائمة الدخل", () => {
     expect(p.unexplainedMinor).toBe(140_000);
     expect(p.profitMinor).toBe(buildPnl(base).profitMinor);
   });
+  it("سعرٌ تغيّر على مخزون أوّل الشهر يُقال باسمه ولا يُقرأ فاقداً", () => {
+    const p = buildPnl({ ...base, cogs: { ...base.cogs, stock: { ...base.cogs.stock!, minor: 3_050_000, repricedMinor: 50_000 } } });
+    expect(p.lines.find((l) => l.id === "cogs-repriced")?.amountMinor).toBe(50_000);
+    expect(p.unexplainedMinor).toBe(400_000);
+    expect(p.profitMinor).toBe(4_830_000);
+    /* والأسطرُ تحت التكلفة تجمعها بالهللة */
+    const sub = p.lines.filter((l) => l.kind === "sub").reduce((s, l) => s + (l.amountMinor ?? 0), 0);
+    expect(sub).toBe(p.cogsMinor);
+    /* لم يتغيّر سعرٌ، أو لقطةٌ أقدم من هذا السطر: لا سطرَ بصفر */
+    expect(buildPnl(base).lines.some((l) => l.id === "cogs-repriced")).toBe(false);
+  });
   it("فاتورةُ وكالة تسويقٍ مصروفٌ باسمه: مجملُ الربح يرتفع بها والربحُ نفسُه (١٢٧)", () => {
     const asGoods = buildPnl({ ...base, cogs: { ...base.cogs, stock: { ...base.cogs.stock!, minor: 3_375_000 }, nonStockMinor: 375_000 } });
     const asMarketing = buildPnl({ ...base, opex: [...base.opex, { category: "MARKETING", label: "شباك — فاتورة 85", amountMinor: 375_000, source: "INVOICE" }] });

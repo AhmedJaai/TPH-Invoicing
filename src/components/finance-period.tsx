@@ -54,7 +54,7 @@ export function PeriodTabs({ base, period, extra = "" }: { base: string; period:
  */
 export function pnlLineHref(id: string, month: string): string | null {
   if (id === "revenue") return `/finance/sales?month=${month}`;
-  if (id === "cogs" || id === "gross") return `/finance/rows?month=${month}&line=cogs`;
+  if (id === "cogs" || id === "gross" || id === "cogs-repriced") return `/finance/rows?month=${month}&line=cogs`;
   if (id === "cogs-nonstock") return `/purchases/invoices?month=${month}`;
   if (id === "cogs-theoretical" || id === "cogs-unexplained" || id === "cogs-waste" || id === "staff-drinks") return `/finance/stock?month=${month}`;
   if (id === "opex") return `/finance/rows?month=${month}&line=opex`;

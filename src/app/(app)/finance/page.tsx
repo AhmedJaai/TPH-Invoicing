@@ -114,7 +114,7 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
           action={canClose ? <PostAction url="/api/finance/freeze" body={{ month }} done="أُعيد تجميد التقرير">أعد تجميده بأرقام اليوم</PostAction> : undefined}>
           {view.live && <T s="الربح المجمَّد {0}، وحسابه اليوم {1}. " a={[<strong key="0"><MaybeMoney minor={p.profitMinor} /></strong>, <strong key="1"><MaybeMoney minor={view.live.profitMinor} /></strong>]} />}
           {view.live?.olderMethod
-            ? "أكثر الفرق من طريقة حساب المخزون: كان الصنف الذي فاته أحد الجردين يخرج من الحساب، فصار يُقدَّر من آخر عدّ له. "
+            ? "أكثر الفرق من طريقة حساب المخزون: صار الصنف الذي فاته أحد الجردين يُقدَّر من آخر عدّ له، ومخزون أول الشهر يُحسب بسعر آخر الشهر السابق. "
             : "السبب فاتورة وصلت متأخرة، أو إضافة أدخلتها، أو ربط تغيّر. "}
           يبقى التقرير المجمّد كما هو حتى تعيد تجميده.
         </Callout>
@@ -202,7 +202,7 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
                   ) : (
                     <span className={`text-sm ${strong ? "font-bold" : ""}`}>
                       {/* ما يُطرَح يُكتب بإشارته داخل الرقم نفسِه — إشارةٌ خارجه تنقلب موضعاً في سطرٍ عربيّ */}
-                      <Money minor={l.negative ? -l.amountMinor : l.amountMinor} signed={l.id === "profit" || l.id === "gross" || l.id === "cogs-unexplained"} />
+                      <Money minor={l.negative ? -l.amountMinor : l.amountMinor} signed={l.id === "profit" || l.id === "gross" || l.id === "cogs-unexplained" || l.id === "cogs-repriced"} />
                     </span>
                   )}
                 </li>
