@@ -195,6 +195,12 @@ describe("أدواتُ GitHub مثبَّتةٌ ببصمتها", () => {
       const uses = [...readFileSync(`.github/workflows/${file}`, "utf8").matchAll(/^\s*-?\s*uses:\s*(.+)$/gm)].map((m) => m[1].trim());
       expect(uses.filter((u) => !/^[\w.-]+\/[\w./-]+@[0-9a-f]{40} # v[\d.]+$/.test(u))).toEqual([]);
     });
+    /* نقطتان ومسافةٌ في قيمةٍ بلا اقتباس تُسقطان الملفَّ كلَّه عند GitHub ولا يقوله فحصٌ عندنا (٢٢ ديسمبر ٢٠٢٦) */
+    it(`${file}: القيمةُ التي فيها نقطتان مقتبسة`, () => {
+      const broken = readFileSync(`.github/workflows/${file}`, "utf8").split("\n")
+        .filter((line) => /^\s*(?:- )?[\w-]+:\s+(?!["'|>#[{&*])[^#]*:\s/.test(line));
+      expect(broken).toEqual([]);
+    });
   }
 });
 

@@ -58,13 +58,14 @@ jobs:
         env:
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
           JOB: ${{ steps.pick.outputs.job }}
-          BACKUP: ${{ github.event_name == 'schedule' && 'x-cron-backup: 1' || 'x-cron-manual: 1' }}
+          # الاسمُ وحده في القيمة: نقطتان بلا اقتباسٍ تُسقطان الملفَّ كلَّه
+          HEADER: ${{ github.event_name == 'schedule' && 'x-cron-backup' || 'x-cron-manual' }}
         run: |
           if [ -z "$CRON_SECRET" ]; then echo "::error::سرّ CRON_SECRET غير موجود في أسرار المستودع"; exit 1; fi
           url="https://tph-invoicing.vercel.app/api/cron/$JOB"
           for attempt in 1 2; do
             if curl --silent --show-error --fail-with-body --max-time 320 \
-                 -X POST -H "Authorization: Bearer $CRON_SECRET" -H "$BACKUP" "$url"; then
+                 -X POST -H "Authorization: Bearer $CRON_SECRET" -H "$HEADER: 1" "$url"; then
               echo
               exit 0
             fi
