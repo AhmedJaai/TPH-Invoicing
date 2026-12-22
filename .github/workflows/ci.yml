@@ -19,14 +19,18 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
           cache: npm
 
       - run: npm ci
+
+      # ثغرةٌ عاليةٌ معلَنة في حزمةٍ تصل إلى الإنتاج تُسقط الفحص (أدواتُ التطوير لا تصل إليه)
+      - name: لا ثغرةَ عاليةً في حزم الإنتاج
+        run: npm audit --omit=dev --audit-level=high
 
       - name: فحص الأنواع
         run: npm run typecheck
@@ -46,9 +50,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
           cache: npm
@@ -89,9 +93,9 @@ jobs:
       DATABASE_URL: postgresql://postgres:postgres@localhost:5432/tph_ci_test
       TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/tph_ci_test
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
           cache: npm

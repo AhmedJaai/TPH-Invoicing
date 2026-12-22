@@ -183,3 +183,16 @@ describe("الهجرة الجديدة إضافة — والحذف وإعادة �
     expect(destructiveStatements("-- two-step-ok:\nalter table a drop column x;")).toEqual(["حذف عمود"]);
   });
 });
+
+/*
+  الوسمُ (`@v4`) يُنقَل: من يملك مستودعَ الأداة — أو سرقه — يبدّل ما يجري عندنا بلا كوميتٍ منّا، وفي
+  «التنبّؤ» و«المجدول» سرُّ `CRON_SECRET`. فتُثبَّت ببصمة الكوميت، والنسخةُ تعليقٌ بجانبها.
+*/
+describe("أدواتُ GitHub مثبَّتةٌ ببصمتها", () => {
+  for (const file of readdirSync(".github/workflows").filter((f) => f.endsWith(".yml"))) {
+    it(file, () => {
+      const uses = [...readFileSync(`.github/workflows/${file}`, "utf8").matchAll(/^\s*-?\s*uses:\s*(.+)$/gm)].map((m) => m[1].trim());
+      expect(uses.filter((u) => !/^[\w.-]+\/[\w./-]+@[0-9a-f]{40} # v[\d.]+$/.test(u))).toEqual([]);
+    });
+  }
+});
