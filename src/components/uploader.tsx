@@ -26,7 +26,8 @@ import { CAPTURE_MAX_BYTES } from "@/lib/capture-limits";
 import { fitScale } from "@/lib/scan/geometry";
 import { deleteDraft, loadDrafts, saveDraft } from "@/lib/review-drafts";
 import { Sheet, toast } from "./ui-client";
-import { imagesToPdf, type JpegPage } from "@/lib/images-to-pdf";
+import { imagesToPdf, PDF_OVERHEAD_BYTES } from "@/lib/images-to-pdf";
+import { pagesWithin } from "@/components/scan/page-image";
 import { Money } from "./money";
 import { captureIdOf, onCaptured, tagCapture, takeCaptured } from "@/lib/capture-queue";
 import { takeShared } from "@/lib/shared-inbox";
@@ -284,33 +285,6 @@ async function prepareForUpload(file: File): Promise<File> {
     return heif && !file.type ? new File([file], file.name, { type: ext === "heif" ? "image/heif" : "image/heic" }) : file;
   }
 }
-
-/**
- * صورةٌ من رابطها المحلّيّ إلى صفحة JPEG بأطول ضلعٍ `maxSide` — لضمّ الصفحات.
- * تُرسَم على لوحٍ فتخرج JPEG مهما كان أصلُها (PNG · WebP)، وبحجمٍ يُبقي الملفَّ
- * المضموم تحت حدّ الرفع.
- */
-async function pageFromImage(url: string, maxSide: number, quality: number): Promise<JpegPage> {
-  const img = new Image();
-  img.src = url;
-  await img.decode();
-  const scale = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
-  canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
-  const ctx = canvas.getContext("2d");
-  if (!ctx) throw new Error("تعذّر رسم الصورة في هذا المتصفح.");
-  /* أرضيّةٌ بيضاء: JPEG بلا شفافيّة، وPNG شفّافٌ كان يخرج أسود */
-  ctx.fillStyle = "#ffffff";
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", quality));
-  if (!blob) throw new Error("تعذّر تحويل الصورة.");
-  return { jpeg: new Uint8Array(await blob.arrayBuffer()), width: canvas.width, height: canvas.height };
-}
-
-/** درجاتُ الضمّ: الأدقُّ أوّلاً، ثمّ أصغرُ حتّى يقع الملفُّ تحت حدّ الرفع. */
-const MERGE_STEPS: readonly (readonly [number, number])[] = [[2000, 0.85], [1600, 0.78], [1300, 0.7]];
 
 /* ─────────────────────────── الأجزاء الصغيرة ─────────────────────────── */
 
@@ -1130,18 +1104,12 @@ export function Uploader({
     setMergeBusy(true);
     setMergeError(null);
     try {
-      let pdf: Uint8Array<ArrayBuffer> | null = null;
-      for (const [side, quality] of MERGE_STEPS) {
-        const pages: JpegPage[] = [];
-        for (const it of chosenPages) pages.push(await pageFromImage(it.previewUrl, side, quality));
-        const built = imagesToPdf(pages);
-        if (built.length <= MAX_BYTES) { pdf = built; break; }
-      }
-      if (!pdf) {
+      const pages = await pagesWithin(chosenPages.map((it) => it.previewUrl), MAX_BYTES - PDF_OVERHEAD_BYTES);
+      if (!pages) {
         setMergeError("الصفحات المضمومة أكبر من 3 ميجابايت حتى بعد التصغير. اضمم عدداً أقل منها، أو ارفعها مستندات منفصلة.");
         return;
       }
-      const file = new File([pdf], `مستند-${chosenPages.length}-صفحات.pdf`, { type: "application/pdf" });
+      const file = new File([imagesToPdf(pages)], `مستند-${chosenPages.length}-صفحات.pdf`, { type: "application/pdf" });
       chosenPages.forEach((it) => remove(it.id));
       analyze(file);
       setMergeOpen(false);

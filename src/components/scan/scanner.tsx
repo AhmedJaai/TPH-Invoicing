@@ -8,6 +8,7 @@ import {
 import { BrandMark } from "@/components/icons";
 import { LiveScanner } from "./live-scanner";
 import { detect, warmDetector } from "./detector";
+import { pagesWithin } from "./page-image";
 
 const noSubscribe = () => () => {};
 /** آيفون أو آيباد (والآيباد الحديث يعلن نفسَه «ماك» ذا لمس) */
@@ -19,7 +20,7 @@ import { buttonClass } from "@/components/ui-tokens";
 import { readResponse } from "@/lib/http-client";
 import { countNoun, PAGE, SECOND, timeAgo } from "@/lib/arabic";
 import type { ClarityVerdict } from "@/lib/capture-clarity";
-import { imagesToPdf, type JpegPage } from "@/lib/images-to-pdf";
+import { imagesToPdf, PDF_OVERHEAD_BYTES, type JpegPage } from "@/lib/images-to-pdf";
 import { enhanceScan, type ScanMode } from "@/lib/scan/enhance";
 import { frameSpan, insetQuad, orderQuad, warpQuad, type Point, type Quad, type Raster } from "@/lib/scan/geometry";
 import { assessQuality, QUALITY_MESSAGE, type QualityIssue } from "@/lib/scan/quality";
@@ -35,9 +36,16 @@ import { assessQuality, QUALITY_MESSAGE, type QualityIssue } from "@/lib/scan/qu
  * أسرع. والمعالجةُ كلُّها على الجهاز؛ ولا يخرج إلّا الملفُّ النظيف.
  */
 
-/** أطولُ ضلعٍ للصورة التي تُعالَج — والناتجُ دونه */
-const SOURCE_SIDE = 3000;
-const OUTPUT_SIDE = 2000;
+/**
+ * أطولُ ضلعٍ للصورة التي تُعالَج: صورةُ الجوال كاملة (٤٠٣٢) — والناتجُ دونه.
+ *
+ * الإيصالُ يملأ طولَ الصورة لا عرضَها، فتصغيرُها إلى ٣٠٠٠ كان يُبقي من عرضه ٦٧٥ نقطةً من
+ * ٩٠٠. والمكسبُ رمزُ الفاتورة: يُفكّ أقلَّ كلّما صُغِّرت الصورةُ نفسُها. أمّا النصُّ فلم يضرّه
+ * تصغيرُ ٤٣ صورةً إلى ٧٧٪ (ديسمبر ٢٠٢٦).
+ */
+const SOURCE_SIDE = 4000;
+/** والصفحةُ الكاملة بمقاس صفحة الرفع: رمزُ الفاتورة فيها يضيع دونه */
+const OUTPUT_SIDE = 2400;
 const JPEG_QUALITY = 0.82;
 const MAX_SEND_BYTES = 3.8 * 1024 * 1024;
 
@@ -60,8 +68,12 @@ interface ScanPage {
   width: number;
   height: number;
   issues: QualityIssue[];
-  /** الإطارُ الأصل وزواياه — لـ«عدّل الحدود» بعد الالتقاط */
-  source: Raster;
+  /**
+   * الإطارُ الأصل وزواياه — لـ«عدّل الحدود» بعد الالتقاط. مضغوطاً: الخامُ ٤٨ ميجابايت
+   * للصفحة، وخمسُ صفحاتٍ منه تُسقط متصفّحَ جوالٍ قديم.
+   */
+  source: Promise<Uint8Array>;
+  sourceWidth: number;
   quad: Quad;
 }
 
@@ -85,7 +97,7 @@ type Stage =
 
 /* ─────────────────────── المعالجة على الجهاز ─────────────────────── */
 
-async function loadRaster(file: File): Promise<{ raster: Raster; url: string }> {
+async function loadRaster(file: Blob): Promise<{ raster: Raster; url: string }> {
   const url = URL.createObjectURL(file);
   try {
     const img = new Image();
@@ -111,14 +123,14 @@ async function loadRaster(file: File): Promise<{ raster: Raster; url: string }> 
   }
 }
 
-async function encodeJpeg(r: Raster): Promise<Uint8Array> {
+async function encodeJpeg(r: Raster, quality = JPEG_QUALITY): Promise<Uint8Array> {
   const canvas = document.createElement("canvas");
   canvas.width = r.width;
   canvas.height = r.height;
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("no-canvas");
   ctx.putImageData(new ImageData(new Uint8ClampedArray(r.data), r.width, r.height), 0, 0);
-  const blob = await new Promise<Blob | null>((res) => canvas.toBlob(res, "image/jpeg", JPEG_QUALITY));
+  const blob = await new Promise<Blob | null>((res) => canvas.toBlob(res, "image/jpeg", quality));
   if (!blob) throw new Error("no-blob");
   return new Uint8Array(await blob.arrayBuffer());
 }
@@ -227,8 +239,11 @@ export function Scanner({ token, label, recent, embedded = false }: { token: str
     const quality = assessQuality(warped, frameSpan(quad, source.width, source.height));
     const clean = enhanceScan(warped, mode);
     const jpeg = await encodeJpeg(clean);
+    /* لا يُنتظر: الصفحةُ تظهر، والأصلُ يُضغط خلفها */
+    const original = encodeJpeg(source, 0.92);
+    original.catch(() => undefined);
     return {
-      id, warped, jpeg, width: clean.width, height: clean.height, issues: quality.issues, source, quad,
+      id, warped, jpeg, width: clean.width, height: clean.height, issues: quality.issues, source: original, sourceWidth: source.width, quad,
       url: URL.createObjectURL(new Blob([new Uint8Array(jpeg)], { type: "image/jpeg" })),
     };
   }, [mode]);
@@ -287,9 +302,17 @@ export function Scanner({ token, label, recent, embedded = false }: { token: str
     if (!page) return;
     setStage({ kind: "preparing" });
     await paint();
-    const jpeg = await encodeJpeg(page.source);
-    const url = URL.createObjectURL(new Blob([new Uint8Array(jpeg)], { type: "image/jpeg" }));
-    setStage({ kind: "adjust", source: page.source, url, quad: page.quad, detected: true, replaceId: id });
+    try {
+      const { raster, url } = await loadRaster(new Blob([new Uint8Array(await page.source)], { type: "image/jpeg" }));
+      /* إطارُ الكاميرا قد يزيد على الحدّ فيُصغَّر عند فتحه — والزوايا معه */
+      const k = raster.width / page.sourceWidth;
+      const at = (p: Point): Point => ({ x: p.x * k, y: p.y * k });
+      const quad: Quad = [at(page.quad[0]), at(page.quad[1]), at(page.quad[2]), at(page.quad[3])];
+      setStage({ kind: "adjust", source: raster, url, quad, detected: true, replaceId: id });
+    } catch {
+      setError("تعذّر فتح الصورة الأصلية. صوّرها مرة أخرى.");
+      setStage({ kind: "pages" });
+    }
   }, []);
 
   /** النمطُ (مستند · ألوان) يُعاد على الصفحات كلّها من نسختها المقوَّمة */
@@ -309,6 +332,21 @@ export function Scanner({ token, label, recent, embedded = false }: { token: str
     setPages(redone);
     setStage({ kind: "pages" });
   }, [mode]);
+
+  /* صفحاتٌ كثيرة تجاوز حدَّ الإرسال: تُصغَّر معاً حتّى تسعه، بدل أن يُطلب من الباريستا حذفُ صفحة */
+  useEffect(() => {
+    const budget = MAX_SEND_BYTES - PDF_OVERHEAD_BYTES;
+    if (pages.length < 2 || pages.reduce((n, p) => n + p.jpeg.length, 0) <= budget) return;
+    let live = true;
+    void pagesWithin(pages.map((p) => p.url), budget).then((smaller) => {
+      if (!live || !smaller) return;
+      const next = pages.map((p, i): ScanPage => ({ ...p, ...smaller[i], url: URL.createObjectURL(new Blob([new Uint8Array(smaller[i].jpeg)], { type: "image/jpeg" })) }));
+      built.current = null;
+      setPages(next);
+      pages.forEach((p) => URL.revokeObjectURL(p.url));
+    }).catch(() => undefined);
+    return () => { live = false; };
+  }, [pages]);
 
   const removePage = useCallback((id: string) => {
     built.current = null;

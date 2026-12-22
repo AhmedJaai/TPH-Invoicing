@@ -26,8 +26,10 @@ export interface ZatcaQrFacts {
   sellerVatRaw: string;
   /** وقت الإصدار كما كُتب */
   timestampRaw: string;
-  /** يوم الإصدار بتوقيت الرياض `YYYY-MM-DD` — `null` إن لم يُفهَم الوقت */
+  /** يوم الإصدار `YYYY-MM-DD` — `null` إن لم يُفهَم الوقت أو احتمل ترتيبين */
   date: string | null;
+  /** كلُّ يومٍ يحتمله ما كُتب، وأوّلُها أرجحُها: ما وافق أحدَها لا يخالف الرمز */
+  dates: string[];
   /** الإجماليّ شاملاً الضريبة بالهللات — `null` إن لم يُقرأ */
   totalMinor: number | null;
   /** مبلغ الضريبة بالهللات — `null` إن لم يُقرأ (والصفر المكتوب صفرٌ حقيقيّ) */
@@ -60,24 +62,51 @@ export function decodeBase64Strict(text: string): Uint8Array | null {
 }
 
 /**
- * يوم الإصدار بتوقيت الرياض.
+ * الأيّام التي يحتملها وقتُ الإصدار، وأوّلُها أرجحُها. فارغةٌ إن لم يُفهَم.
  *
- * الوقت المكتوب بمنطقةٍ (`Z` أو `+03:00`) لحظةٌ تُحوَّل: «2026-09-30T21:30:00Z»
- * هو الأوّل من أكتوبر في الرياض — وهو شهرٌ ضريبيّ آخر. والمكتوب بلا منطقة
- * وقتٌ محلّيّ كتبه نظام المورّد في السعوديّة، فيُؤخَذ يومُه كما هو.
+ * **«Z» لا يُصدَّق دائماً.** معناه وقتٌ عالميّ يُحوَّل إلى الرياض (+٣)، ومتاجرُ كثيرة تكتبه على
+ * وقتها المحلّيّ: في الفواتير الستّ عندنا بعد التاسعة ليلاً بـ«Z» كان المطبوعُ على الورقة هو
+ * اليومَ المكتوب لا المحوَّل، ستّاً من ستّ — فكان الرمزُ «يخالف» فاتورةً صحيحة، ويمنعها آخرَ
+ * الشهر. فاليومان محتملان والورقةُ تحسم. و«Z» مع أجزاء الثانية يكتبه نظامٌ يحوّل حقّاً
+ * (`toISOString`)، فالمحوَّلُ فيه أرجح.
+ *
+ * والمكتوب بلا منطقة وقتٌ محلّيّ، فيُؤخَذ يومُه كما هو.
  */
-function riyadhDate(raw: string): string | null {
+function possibleDates(raw: string): string[] {
   const s = latinDigits(raw).trim();
-  const zoned = /^(\d{4})-(\d{2})-(\d{2})[T\s](\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?\s*(Z|[+-]\d{2}:?\d{2})$/i.exec(s);
+  const zoned = /^(\d{4})-(\d{2})-(\d{2})[T\s](\d{2}):(\d{2})(?::(\d{2})(\.\d+)?)?\s*(Z|[+-]\d{2}:?\d{2})$/i.exec(s);
   if (zoned) {
-    const [, y, mo, d, h, mi, sec = "00", zone] = zoned;
-    const offset = /^z$/i.test(zone) ? "Z" : `${zone.slice(0, 3)}:${zone.slice(-2)}`;
+    const [, y, mo, d, h, mi, sec = "00", fraction, zone] = zoned;
+    const utc = /^(?:z|[+-]00:?00)$/i.test(zone);
+    const offset = utc ? "Z" : `${zone.slice(0, 3)}:${zone.slice(-2)}`;
     const at = new Date(`${y}-${mo}-${d}T${h}:${mi}:${sec}${offset}`);
-    if (Number.isNaN(at.getTime())) return null;
+    if (Number.isNaN(at.getTime())) return [];
     /* الرياض +٣ بلا توقيتٍ صيفيّ */
-    return normalizeDocumentDate(isoDay(new Date(at.getTime() + 3 * 60 * 60 * 1000)));
+    const converted = normalizeDocumentDate(isoDay(new Date(at.getTime() + 3 * 60 * 60 * 1000)));
+    const written = normalizeDocumentDate(`${y}-${mo}-${d}`);
+    const order = !utc ? [converted] : fraction ? [converted, written] : [written, converted];
+    return [...new Set(order.filter((x): x is string => x !== null))];
   }
-  return normalizeDocumentDate(s);
+
+  /*
+    «٠٧/٢٥/٢٠٢٦, ٢١:٢٦:٥٧»: ما يكتبه المتصفّح بلغةٍ إنجليزيّة، والشهرُ فيه أوّلاً في الأمريكيّة
+    وثانياً في البريطانيّة. فما زاد على ١٢ يحسم، وما لا يحسم يحتمل الاثنين.
+  */
+  const locale = /^(\d{1,2})\/(\d{1,2})\/(\d{4})\s*[,،]\s*\d/.exec(s);
+  if (locale) {
+    const [, a, b, y] = locale;
+    const iso = (month: string, day: string) => normalizeDocumentDate(`${y}-${month.padStart(2, "0")}-${day.padStart(2, "0")}`);
+    return [...new Set([iso(a, b), iso(b, a)].filter((x): x is string => x !== null))];
+  }
+
+  const day = normalizeDocumentDate(s);
+  return day ? [day] : [];
+}
+
+/** اليومُ الذي يُعتمد من الرمز وحده: أرجحُها — إلّا أن يختلف شهرُها، فالشهرُ لا يُخمَّن. */
+function settledDate(dates: readonly string[]): string | null {
+  const months = new Set(dates.map((d) => d.slice(0, 7)));
+  return months.size === 1 ? dates[0] : null;
 }
 
 /**
@@ -118,6 +147,7 @@ export function parseZatcaTlvBytes(bytes: Uint8Array): ZatcaTlvResult {
   }
 
   const vatDigits = latinDigits(text[2]).replace(/\s+/g, "");
+  const dates = possibleDates(text[3]);
   return {
     ok: true,
     facts: {
@@ -125,7 +155,8 @@ export function parseZatcaTlvBytes(bytes: Uint8Array): ZatcaTlvResult {
       sellerVatNumber: VAT_RE.test(vatDigits) ? vatDigits : null,
       sellerVatRaw: text[2],
       timestampRaw: text[3],
-      date: riyadhDate(text[3]),
+      date: settledDate(dates),
+      dates,
       totalMinor: text[4] === "" ? null : parseRiyals(text[4]),
       vatMinor: text[5] === "" ? null : parseRiyals(text[5]),
       phase2: tags.some((t) => t >= 6),

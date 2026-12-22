@@ -4493,6 +4493,7 @@
 "تعذّر النسخ": "Copy failed",
 "تعذّر تجهيز الحزمة، ولم يُحفظ شيء. أعد المحاولة بعد لحظة.": "Couldn't prepare the pack, and nothing was saved. Try again in a moment.",
 "تعذّر تجهيز سجل الإقرار، ولم يُحفظ شيء. أعد المحاولة بعد لحظة.": "Couldn't prepare the return log, and nothing was saved. Try again in a moment.",
+"تعذّر فتح الصورة الأصلية. صوّرها مرة أخرى.": "Couldn't open the original photo. Take it again.",
 "تعذّر تحميل الإشعارات. أعد المحاولة بعد لحظة.": "Could not load notifications. Try again in a moment.",
 "تعذّر تحويل الحقول إلى نص": "Could not convert the fields to text",
 "تعذّر تحويل الصورة.": "Could not convert the image.",

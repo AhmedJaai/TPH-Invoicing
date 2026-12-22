@@ -30,6 +30,7 @@ describe("parseZatcaQrText — رمز المرحلة الأولى", () => {
         sellerVatRaw: "310122393500003",
         timestampRaw: "2026-09-13T15:13:00Z",
         date: "2026-09-13",
+        dates: ["2026-09-13"],
         totalMinor: 115000,
         vatMinor: 15000,
         phase2: false,
@@ -67,14 +68,35 @@ describe("parseZatcaQrText — رمز المرحلة الأولى", () => {
 });
 
 describe("parseZatcaQrText — الوقت واليوم بتوقيت الرياض", () => {
-  const at = (ts: string) => {
+  const facts = (ts: string) => {
     const r = parseZatcaTlvBytes(tlv([PHASE1[0], PHASE1[1], [3, ts], PHASE1[3], PHASE1[4]]));
-    return r.ok ? r.facts.date : "FAILED";
+    if (!r.ok) throw new Error(r.reason);
+    return r.facts;
   };
+  const at = (ts: string) => facts(ts).date;
 
-  it("آخر الليل بـUTC هو اليوم التالي في الرياض — وقد يكون شهراً ضريبيّاً آخر", () => {
-    expect(at("2026-09-30T21:30:00Z")).toBe("2026-10-01");
-    expect(at("2026-09-30T20:59:59Z")).toBe("2026-09-30");
+  it("آخر الليل بـ«Z» يحتمل يومين: متاجرُ كثيرة تكتبه على وقتها المحلّيّ", () => {
+    /* ستُّ فواتير حقيقيّة: المطبوعُ على الورقة هو اليومُ المكتوب لا المحوَّل */
+    expect(facts("2026-11-09T22:05:24Z")).toMatchObject({ date: "2026-11-09", dates: ["2026-11-09", "2026-11-10"] });
+    /* وأجزاءُ الثانية يكتبها نظامٌ يحوّل حقّاً */
+    expect(facts("2026-11-09T22:05:24.000Z")).toMatchObject({ date: "2026-11-10", dates: ["2026-11-10", "2026-11-09"] });
+    expect(facts("2026-11-09T20:59:59Z").dates).toEqual(["2026-11-09"]);
+  });
+
+  it("واليومان في شهرين لا يُختار بينهما: الشهرُ الضريبيّ لا يُخمَّن", () => {
+    expect(facts("2026-09-30T21:30:00Z")).toMatchObject({ date: null, dates: ["2026-09-30", "2026-10-01"] });
+  });
+
+  it("وما يكتبه المتصفّح بفاصلة: الشهرُ أوّلاً أو ثانياً، وما احتمل الاثنين لا يُحسَم", () => {
+    expect(at("٠٧/٢٥/٢٠٢٦, ٢١:٢٦:٥٧")).toBe("2026-07-25");
+    expect(at("25/07/2026, 21:26:57")).toBe("2026-07-25");
+    expect(facts("٠٧/٠٢/٢٠٢٦, ١٠:٠٠:٠٠")).toMatchObject({ date: null, dates: ["2026-07-02", "2026-02-07"] });
+    expect(at("05/05/2026, 10:00:00")).toBe("2026-05-05");
+  });
+
+  it("والشهرُ مكتوباً باسمه", () => {
+    expect(at("09 Nov 2026 12:38 AM")).toBe("2026-11-09");
+    expect(at("28 Sep 2026 11:40 PM")).toBe("2026-09-28");
   });
 
   it("الوقت بإزاحةٍ صريحة يُحوَّل، وبلا منطقةٍ يُؤخَذ يومُه كما كُتب", () => {

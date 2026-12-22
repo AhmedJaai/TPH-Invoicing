@@ -8,7 +8,7 @@
 import { describe, expect, it } from "vitest";
 import encodeQR from "qr";
 import sharp from "sharp";
-import { judgeDecoded, readZatcaQr } from "./zatca-qr";
+import { decodeQrText, judgeDecoded, readZatcaQr } from "./zatca-qr";
 
 function tlvBase64(pairs: [number, string][]): string {
   const chunks: Buffer[] = [];
@@ -112,6 +112,17 @@ describe("readZatcaQr — من الصورة إلى الحقول", () => {
     expect((await readZatcaQr(Buffer.from("%PDF-1.4 broken"), "application/pdf")).status).toBe("SKIPPED");
     expect((await readZatcaQr(Buffer.from("a,b"), "text/csv")).status).toBe("SKIPPED");
   });
+});
+
+describe("readZatcaQr — رمزٌ صغير في صورةٍ مصغَّرة", () => {
+  it("لا يُفكّ كما هو، ويُفكّ بعد تكبيره", async () => {
+    const full = await pageImage(INVOICE_QR, 6);
+    const { width = 0 } = await sharp(full).metadata();
+    const small = await sharp(full).resize({ width: Math.round(width * 0.21) }).jpeg({ quality: 80 }).toBuffer();
+    const { data, info } = await sharp(small).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+    expect(await decodeQrText({ width: info.width, height: info.height, data: new Uint8Array(data) })).toBeNull();
+    expect(await readZatcaQr(small, "image/jpeg")).toMatchObject({ status: "FOUND", facts: { totalMinor: 115000 } });
+  }, 20_000);
 });
 
 describe("readZatcaQr — من PDF نصّيّ رمزُه متّجه", () => {

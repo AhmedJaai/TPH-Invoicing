@@ -41,6 +41,8 @@ const qrFactsSchema = z.object({
   sellerVatRaw: z.string(),
   timestampRaw: z.string(),
   date: z.string().nullable(),
+  /** لم تُحفَظ في ما قُرئ قبل ٢٢ ديسمبر ٢٠٢٦ */
+  dates: z.array(z.string()).default([]),
   totalMinor: z.number().int().nullable(),
   vatMinor: z.number().int().nullable(),
   phase2: z.boolean(),
@@ -119,8 +121,8 @@ export interface QrReconciliation {
  *   **خلافٌ مانع**، وما بينهما تقريبُ مورّدٍ يُعرَض ولا يمنع.
  * - رقم البائع: إن قرأ النموذج رقمَنا نحن أو رقماً لا يصحّ شكلُه أُخذ رقم
  *   الرمز؛ وإن قرأ رقماً صحيح الشكل يخالفه فخلافٌ مانع (أيّهما المورّد؟).
- * - التاريخ: يومٌ وشهرٌ مقلوبان يحسمهما الرمز (وقتُه ISO لا لبس فيه)؛
- *   وخلافٌ يغيّر الشهر مانع، وداخل الشهر يُعرَض.
+ * - التاريخ: ما وافق يوماً يحتمله وقتُ الرمز اتّفاق؛ ويومٌ وشهرٌ مقلوبان يحسمهما
+ *   رمزٌ لا يحتمل إلّا يوماً؛ وخلافٌ يغيّر الشهر مانع، وداخل الشهر يُعرَض.
  */
 export function reconcileWithQr(
   value: ExtractionResult,
@@ -175,24 +177,24 @@ export function reconcileWithQr(
   }
 
   /* ── التاريخ ── */
-  if (facts.date) {
+  if (facts.dates.length > 0) {
     const read = normalizeDocumentDate(value.invoiceDate);
     if (value.invoiceDate.trim() === "" || read === null) {
       /* فارغٌ أو لا يُفهَم (هجريّ مثلاً): الرمز ميلاديٌّ بنظام المورّد */
-      if (value.invoiceDate.trim() === "") {
+      if (value.invoiceDate.trim() === "" && facts.date) {
         out.invoiceDate = facts.date;
         provenance.invoiceDate = "QR";
       }
-    } else if (read === facts.date) agreements.push("date");
-    else if (isDayMonthSwap(read, facts.date)) {
+    } else if (facts.dates.includes(read)) agreements.push("date");
+    else if (facts.date && facts.dates.length === 1 && isDayMonthSwap(read, facts.date)) {
       out.invoiceDate = facts.date;
       provenance.invoiceDate = "QR";
     } else {
       disagreements.push({
         field: "date",
         read,
-        qr: facts.date,
-        blocking: read.slice(0, 7) !== facts.date.slice(0, 7),
+        qr: facts.dates[0],
+        blocking: !facts.dates.some((d) => d.slice(0, 7) === read.slice(0, 7)),
       });
     }
   }

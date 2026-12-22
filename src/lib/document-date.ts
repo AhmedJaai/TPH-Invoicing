@@ -12,6 +12,13 @@
  */
 import { latinDigits } from "./digits";
 
+const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+const MONTH_NAME = "(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)";
+/** «09 Nov 2026 12:38 AM» · «20-May-2026» */
+const DAY_MONTH_NAME = new RegExp(`^(\\d{1,2})[-\\s/.]*${MONTH_NAME}[-\\s/.,]*(\\d{4})(?:$|[T\\s,])`, "i");
+/** «Nov 9, 2026» */
+const MONTH_NAME_DAY = new RegExp(`^${MONTH_NAME}[-\\s/.]*(\\d{1,2})[-\\s/.,]+(\\d{4})(?:$|[T\\s,])`, "i");
+const monthNumber = (name: string) => MONTHS.indexOf(name.slice(0, 3).toLowerCase()) + 1;
 
 function valid(y: number, m: number, d: number): string | null {
   if (y < 1900 || y > 2100 || m < 1 || m > 12 || d < 1 || d > 31) return null;
@@ -36,5 +43,11 @@ export function normalizeDocumentDate(raw: string | null | undefined): string | 
     if (b > 12 && a <= 12) return valid(y, a, b);
     return valid(y, b, a); // يومٌ ثمّ شهر — الترتيبُ السعوديّ
   }
+
+  /* الشهرُ مكتوبٌ باسمه: لا لبس في ترتيبه */
+  m = s.match(DAY_MONTH_NAME);
+  if (m) return valid(+m[3], monthNumber(m[2]), +m[1]);
+  m = s.match(MONTH_NAME_DAY);
+  if (m) return valid(+m[3], monthNumber(m[1]), +m[2]);
   return null;
 }

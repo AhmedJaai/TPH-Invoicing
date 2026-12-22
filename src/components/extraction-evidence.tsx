@@ -90,7 +90,11 @@ export function ExtractionEvidencePanel({
               <div className="min-w-0">
                 <dt className="text-muted">{QR_FIELD_LABEL.date}</dt>
                 <dd className="mt-0.5 flex flex-wrap items-center gap-x-2 font-bold">
-                  {qr.facts.date ? <bdi>{formatDay(qr.facts.date)}</bdi> : <span className="font-normal text-muted">غير معروف</span>}
+                  {qr.facts.date
+                    ? <bdi>{formatDay(qr.facts.date)}</bdi>
+                    : qr.facts.dates.length > 0
+                      ? <bdi>{qr.facts.dates.map((d) => formatDay(d)).join(" أو ")}</bdi>
+                      : <span className="font-normal text-muted">غير معروف</span>}
                   <Mark field="date" evidence={evidence} />
                 </dd>
               </div>

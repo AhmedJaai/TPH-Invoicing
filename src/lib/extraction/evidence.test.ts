@@ -25,6 +25,7 @@ function qr(over: Partial<ZatcaQrFacts> = {}): ZatcaQrFacts {
     sellerName: "مؤسسة أوراق الزيتون", sellerVatNumber: "310122393500003", sellerVatRaw: "310122393500003",
     timestampRaw: "2026-09-13T15:13:00Z", date: "2026-09-13", totalMinor: 115000, vatMinor: 15000,
     phase2: false, tags: [1, 2, 3, 4, 5],
+    dates: over.date ? [over.date] : ["2026-09-13"],
     ...over,
   };
 }
@@ -98,6 +99,25 @@ describe("reconcileWithQr — الرمز يسدّ فراغاً ولا يكتب �
     expect(r.value.invoiceDate).toBe("2026-03-04");
     expect(r.provenance.invoiceDate).toBe("QR");
     expect(r.disagreements).toEqual([]);
+  });
+
+  it("وقتُ الرمز يحتمل يومين: أيُّهما طُبع على الورقة وافقه، ولو كان آخرَ الشهر", () => {
+    const night = qr({ date: null, dates: ["2026-11-30", "2026-12-01"] });
+    for (const printed of ["2026-11-30", "2026-12-01"]) {
+      const r = reconcileWithQr(invoice({ invoiceDate: printed }), night, COMPANY_VAT);
+      expect(r.agreements).toContain("date");
+      expect(r.value.invoiceDate).toBe(printed);
+    }
+    /* والشهرُ لا يُخمَّن: ما لم يُقرأ من الورقة يبقى فارغاً */
+    expect(reconcileWithQr(invoice({ invoiceDate: "" }), night, COMPANY_VAT).value.invoiceDate).toBe("");
+    expect(reconcileWithQr(invoice({ invoiceDate: "2026-10-30" }), night, COMPANY_VAT).disagreements)
+      .toEqual([{ field: "date", read: "2026-10-30", qr: "2026-11-30", blocking: true }]);
+  });
+
+  it("تاريخٌ لم يُقرأ من الورقة يُسدّ من الرمز", () => {
+    const r = reconcileWithQr(invoice({ invoiceDate: "" }), qr({ date: "2026-07-25" }), COMPANY_VAT);
+    expect(r.value.invoiceDate).toBe("2026-07-25");
+    expect(r.provenance.invoiceDate).toBe("QR");
   });
 
   it("تاريخٌ في شهرٍ آخر خلافٌ مانع، وفي الشهر نفسه يُعرَض", () => {

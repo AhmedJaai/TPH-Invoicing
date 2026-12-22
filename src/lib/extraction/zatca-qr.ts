@@ -74,6 +74,43 @@ export async function decodeQrText(image: RgbaImage): Promise<string | null> {
   return texts.find((t) => parseZatcaQrText(t).ok) ?? texts[0] ?? null;
 }
 
+/** أكبرُ ما تُكبَّر إليه الصورة للمحاولة الثانية — فوقه تنفد ذاكرةُ القارئ */
+const MAX_ENLARGED_SIDE = 4600;
+
+/**
+ * الصورةُ مكبَّرةً — `null` إن كانت كبيرةً أصلاً فلا يُكسَب من تكبيرها.
+ *
+ * رمزُ المرحلة الثانية في صورةٍ عرضُها ١٥٠٠ يقع في ١٢٠ نقطة: نقطةٌ وثلثٌ للخانة، والقارئُ يريد
+ * اثنتين. والتكبيرُ الناعم يعيد له حوافَّها. والتنعيمُ بعده يسدّ ما فتّتته الطابعةُ الحراريّة.
+ */
+async function enlarged(image: RgbaImage, blur: number): Promise<RgbaImage | null> {
+  const factor = Math.min(2, MAX_ENLARGED_SIDE / Math.max(image.width, image.height));
+  if (factor < 1.2) return null;
+  const { default: sharp } = await import("sharp");
+  const big = sharp(image.data, { raw: { width: image.width, height: image.height, channels: 4 } })
+    .resize({ width: Math.round(image.width * factor), kernel: "cubic" });
+  const { data, info } = await (blur > 0 ? big.blur(blur) : big).raw().toBuffer({ resolveWithObject: true });
+  return { width: info.width, height: info.height, data: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) };
+}
+
+/**
+ * يفكّ الرمز كما هو، ثمّ مكبَّراً، ثمّ مكبَّراً منعَّماً — ويقف عند أوّل رمزِ فاتورة.
+ * على ١٩٩ فاتورةً مصوَّرة: ٣٤ كما هي، و٤٥ بالمحاولات الثلاث (ديسمبر ٢٠٢٦).
+ */
+async function decodeHarder(image: RgbaImage): Promise<string | null> {
+  const first = await decodeQrText(image);
+  if (first !== null && parseZatcaQrText(first).ok) return first;
+  let other = first;
+  for (const blur of [0, 1.2]) {
+    const big = await enlarged(image, blur);
+    if (!big) break;
+    const text = await decodeQrText(big);
+    if (text !== null && parseZatcaQrText(text).ok) return text;
+    other ??= text;
+  }
+  return other;
+}
+
 async function toRgba(data: Buffer, mimeType: string): Promise<RgbaImage> {
   const { default: sharp } = await import("sharp");
   let source = data;
@@ -135,7 +172,8 @@ export async function readZatcaQr(data: Buffer, mimeType: string): Promise<QrRea
 
     const decoded: { page: number; text: string | null }[] = [];
     for (const p of pages) {
-      const text = await decodeQrText(p.image);
+      /* صفحةُ PDF مرسومةٌ أربعةَ أضعافٍ أصلاً: التكبيرُ لا يزيدها رمزاً ويأخذ ثوانيَ */
+      const text = mimeType === PDF_TYPE ? await decodeQrText(p.image) : await decodeHarder(p.image);
       decoded.push({ page: p.page, text });
       /* رمزُ فاتورةٍ في الصفحة الأولى يكفي — لا تُفحص الأخيرة */
       if (text !== null && parseZatcaQrText(text).ok) break;

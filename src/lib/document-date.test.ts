@@ -29,6 +29,15 @@ describe("تاريخُ المستند كما كُتب", () => {
     expect(normalizeDocumentDate("09/13/2026")).toBe("2026-09-13");
   });
 
+  it("الشهرُ مكتوباً باسمه", () => {
+    for (const printed of ["20-May-2026", "20 May 2026 10:59 PM", "20 MAY, 2026", "May 20, 2026", "20/May/2026", "٢٠-May-٢٠٢٦"]) {
+      expect(normalizeDocumentDate(printed)).toBe("2026-05-20");
+    }
+    expect(normalizeDocumentDate("1 September 2026")).toBe("2026-09-01");
+    expect(normalizeDocumentDate("31 Feb 2026")).toBeNull();
+    expect(normalizeDocumentDate("12 Marketing 2026")).toBeNull();
+  });
+
   it("وما لا يُفهَم مجهولٌ لا مخمَّن", () => {
     expect(normalizeDocumentDate("")).toBeNull();
     expect(normalizeDocumentDate(null)).toBeNull();

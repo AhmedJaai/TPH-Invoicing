@@ -23,6 +23,9 @@ export interface JpegPage {
 /** أطولُ ضلعٍ في الصفحة بالنقاط — ارتفاعُ A4. والنسبةُ نسبةُ الصورة. */
 const LONG_SIDE_PT = 842;
 
+/** ما يزيده الملفُّ على صوره — كائناتُ الصفحات وجدولُها، نحو نصف كيلوبايت للصفحة */
+export const PDF_OVERHEAD_BYTES = 32 * 1024;
+
 export function imagesToPdf(pages: readonly JpegPage[]): Uint8Array<ArrayBuffer> {
   if (pages.length === 0) throw new Error("لا صور لتحويلها.");
   for (const p of pages) {
