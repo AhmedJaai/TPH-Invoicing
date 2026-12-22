@@ -677,8 +677,82 @@ html[data-amounts="hidden"] .icon-hidden { display: block; }
   z-index: 1;
 }
 
-/* بطاقاتُ الجدول على الجوّال: ما بعد العاشرة مطويٌّ حتى يُطلب أو يُبحث (`MoreCards` في `ui-client`). */
-[data-filter-root]:not([data-expanded], [data-searching]) > ul > li[data-more] { display: none; }
+/*
+ * ── الجدولُ يصير بطاقات (`DataTable`) ──
+ * صفٌّ واحد في الصفحة يتشكّل بمقاس وعائه: جدولٌ من ٣٦ ريماً فما فوق، وبطاقةٌ تحتها. وكانت أصنافُ كلّ خانةٍ
+ * (تسعون حرفاً) تُكتب معها في كلّ صفّ — فصارت هنا مرّة.
+ */
+.data-table { width: 100%; font-size: 0.8125rem; border-collapse: separate; border-spacing: 0; }
+.data-table > tbody > tr { transition: background-color var(--dur-1) var(--ease-standard), transform var(--dur-1) var(--ease-standard); }
+.data-table > tbody > tr:hover { background: var(--hover); }
+.data-table > tbody > tr[data-href] { cursor: pointer; }
+.dt-pick { width: 2.5rem; }
+
+@container (width >= 36rem) {
+  .dt-frame { position: relative; border: 1px solid var(--line); border-radius: var(--radius-xl); background: var(--raised); box-shadow: var(--shadow-raised); }
+  .dt-long { max-height: min(72vh, 60rem); overflow-y: auto; }
+  .dt-long > .data-table > thead { position: sticky; top: 0; z-index: 10; }
+  .data-table th {
+    padding: var(--dt-head, 0.625rem) 0.875rem; border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--sunken) 80%, transparent);
+    -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+    font-size: 0.6875rem; font-weight: 700; color: var(--muted); white-space: nowrap; text-align: start;
+  }
+  .data-table th.text-end { text-align: end; }
+  .data-table th:first-child { border-start-start-radius: var(--radius-xl); }
+  .data-table th:last-child { border-start-end-radius: var(--radius-xl); }
+  .data-table > tbody > tr > td { padding: var(--dt-pad, 0.75rem) 0.875rem; border-bottom: 1px solid var(--line-soft); vertical-align: middle; }
+  .data-table > tbody > tr:last-child > td { border-bottom: 0; }
+  .data-table > tbody > tr[data-href] > td { position: relative; }
+  .data-table .dt-pick { padding-inline-end: 0; }
+  .data-table .dt-toggle { display: none; }
+}
+@container (36rem <= width < 56rem) {
+  .data-table .dt-wide { display: none; }
+}
+/* التاريخُ لا يُكسر سطرين («21 / ديسمبر») من لوحةٍ صغيرة فما فوق */
+@container (width >= 43rem) {
+  .data-table .dt-tight { white-space: nowrap; }
+}
+
+@container (width < 36rem) {
+  .data-table, .data-table > tbody { display: flex; flex-direction: column; gap: 0.5rem; }
+  .data-table > thead, .data-table .dt-off { display: none; }
+  /* «كم؟» في سطر العنوان مقابل الاسم، ثمّ ما يُعرف بلا تسمية، ثمّ خاناتٌ بأسمائها — والكسران يفصلان الأسطر */
+  .data-table > tbody > tr:not([hidden]) {
+    position: relative; display: flex; flex-wrap: wrap; align-items: flex-start; column-gap: 0.75rem;
+    padding: var(--dt-card, 0.875rem) 1rem; border: 1px solid var(--line); border-radius: var(--radius-xl); background: var(--raised); box-shadow: var(--shadow-raised);
+  }
+  .data-table > tbody > tr[data-inspected="true"] { background: var(--accent-soft); }
+  .data-table > tbody > tr[data-href]:active { transform: scale(0.99); background: var(--hover); }
+  .data-table > tbody > tr::before, .data-table > tbody > tr::after { content: ""; flex: 0 0 100%; }
+  .data-table > tbody > tr::before { order: 3; }
+  .data-table > tbody > tr::after { order: 5; }
+  .data-table > tbody > tr > td { min-width: 0; direction: inherit; text-align: start; unicode-bidi: normal; }
+  .data-table > tbody > tr > td.nums-col .block { unicode-bidi: normal; }
+  .data-table .dt-pick { order: 0; width: auto; }
+  .data-table .dt-lead { order: 1; flex: 1 1 0; font-size: 0.875rem; font-weight: 700; line-height: 1.375; }
+  /* شارةٌ طويلة تلتفّ تحت الاسم، ولا تمتدّ فوق المبلغ */
+  .data-table .dt-lead .whitespace-nowrap { white-space: normal; }
+  .data-table .dt-amount { order: 2; flex: 0 0 auto; max-width: 60%; font-size: 0.9375rem; font-weight: 700; line-height: 1.375; text-align: end; }
+  .data-table .dt-meta { order: 4; flex: 0 1 auto; max-width: 100%; margin-top: 0.5rem; font-size: 0.75rem; }
+  .data-table .dt-meta.dt-tight { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .data-table .dt-main, .data-table .dt-extra {
+    order: 6; flex: 0 0 calc((100% - 0.75rem * (var(--dt-across) - 1)) / var(--dt-across)); margin-top: 0.625rem; font-size: 0.75rem; overflow-wrap: anywhere;
+  }
+  .data-table .dt-extra { order: 8; flex-basis: calc((100% - 0.75rem) / 2); }
+  .data-table tr:not([data-open]) > .dt-extra { display: none; }
+  .data-table .dt-toggle { order: 9; flex: 0 0 100%; }
+  /* التسميةُ من رأس العمود: ظاهرةً فوق ما يحتاجها، ولقارئ الشاشة فيما يُعرف من موضعه */
+  .data-table > tbody > tr > td[data-label]::before { content: attr(data-label); font-size: 0.6875rem; font-weight: 400; line-height: 1.375; color: var(--muted); }
+  .data-table .dt-named::before, .data-table .dt-main::before, .data-table .dt-extra::before { display: block; }
+  /* حقلٌ واحد سطرٌ واحد: «يكفي: 11 يوماً» — لا تسميةٌ في سطر وقيمةٌ في سطر */
+  .data-table[style*="across:1"] .dt-main::before { display: inline; margin-inline-end: 0.375rem; }
+  .data-table .dt-amount:not(.dt-named)::before, .data-table .dt-meta::before {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+  }
+  /* ما بعد العاشرة مطويٌّ حتى يُطلب أو يُبحث (`MoreCards` في `ui-client`) */
+  [data-filter-root]:not([data-expanded], [data-searching]) .data-table > tbody > tr[data-more] { display: none; }
+}
 [data-filter-root]:is([data-expanded], [data-searching]) [data-more-cards] { display: none; }
 
 /*
@@ -1008,7 +1082,8 @@ details[open]::details-content {
  * فعلُ الصفّ يظهر للصفّ الذي تحت الفأرة أو فيه التركيز — وما فُتح منه
  * (لوحُ «من أين دُفعت؟») يبقى ظاهراً. وللّمس ظاهرٌ دائماً.
  */
-@media (hover: hover) and (pointer: fine) {
+@container (width >= 36rem) {
+  @media (hover: hover) and (pointer: fine) {
   .row-reveal > * {
     opacity: 0;
     transition: opacity var(--dur-2) var(--ease-standard);
@@ -1019,6 +1094,7 @@ details[open]::details-content {
   .row-reveal > [data-active],
   .row-reveal > *:has(button[aria-expanded="true"], fieldset, [role="alert"]) {
     opacity: 1;
+  }
   }
 }
 

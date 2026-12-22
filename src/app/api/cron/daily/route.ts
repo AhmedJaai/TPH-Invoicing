@@ -15,7 +15,7 @@ import { workCount } from "@/lib/work";
 import { snapshotDay } from "@/lib/cron";
 import { withDeadline } from "@/lib/ai/deadline";
 import { runSealCheck } from "@/services/month-seal.service";
-import { checkUnitCosts } from "@/services/daily-checks.service";
+import { checkCountJumps, checkUnitCosts } from "@/services/daily-checks.service";
 import { refreshBudgetFindings } from "@/services/budget.service";
 import { checkAiBalance } from "@/services/daily-checks.service";
 import { sendMorningPush } from "@/services/push.service";
@@ -55,6 +55,7 @@ export async function POST(request: Request) {
     pushBrief: () => withDeadline(30_000, () => sendMorningPush()),
     /* يقرأ بنودَ الفواتير كلَّها — صباحاً لا مع كلّ صفحة */
     checkUnitCosts: () => withDeadline(60_000, () => checkUnitCosts()),
+    checkCountJumps: () => withDeadline(60_000, () => checkCountJumps()),
     checkBudgets: () => withDeadline(60_000, () => refreshBudgetFindings()),
     /* وصفاتُ فودكس كلَّ صباح (أحمد، ٢٤ نوفمبر ٢٠٢٦: «الوصفات المفروض يسحبها كل يوم») — تسري من اليوم، والماضي لا يُمسّ */
     refreshCatalog: foodicsConfigured()

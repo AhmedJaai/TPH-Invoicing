@@ -55,12 +55,18 @@ export interface BalanceItemInput {
   toDate: RangeFigures;
   toCount: RangeFigures | null;
   count: { day: string; milli: number; source: "OURS" | "FOODICS" } | null;
+  /** عدٌّ أحدثُ منه لا يُصدَّق (قفز عن دفتر الصنف بلا شراء) — استُبعد ويُسمّى. */
+  distrusted?: { day: string; milli: number } | null;
   /** آخرُ `COVER_WINDOW_DAYS` يوماً حتى آخر المدّة — معدّلُ الصرف اليوميّ. `null` لا يُحسب. */
   recent?: RangeFigures | null;
+  /** آخرُ `DORMANT_DAYS` منها — صنفٌ لم يُصرف منه شيءٌ فيها تُرك، ومتوسّطُ الشهر لا يُحييه. */
+  lately?: RangeFigures | null;
 }
 
 /** نافذةُ معدّل الصرف: أربعةُ أسابيع — تحمل أيّامَ الأسبوع كلَّها مرّاتٍ متساوية. */
 export const COVER_WINDOW_DAYS = 28;
+/** أسبوعان بلا صرفٍ من صنفٍ كان يُصرف: استُبدل غيرُه به (بنٌّ انتهى موسمُه) — لا يُطلب من جديد. */
+export const DORMANT_DAYS = 14;
 /** يُنبَّه على ما يكفي أقلَّ من هذا — أسبوعٌ يكفي لطلب البنّ ووصوله. */
 export const COVER_WARN_DAYS = 7;
 
@@ -99,6 +105,7 @@ export interface BalanceItem {
   expectedMilli: number | null;
   expectedMinor: number | null;
   count: BalanceItemInput["count"];
+  distrusted: { day: string; milli: number } | null;
   /** المتوقَّع يومَ العدّ ناقصاً المعدود. موجبٌ ضاع، سالبٌ وُجد أكثر ممّا سُجّل شراؤه. */
   lostMilli: number | null;
   lostMinor: number | null;
@@ -186,12 +193,13 @@ export function buildBalanceItem(i: BalanceItemInput): BalanceItem {
     const usedSince = i.toDate.soldMilli !== null && i.toCount.soldMilli !== null ? i.toDate.soldMilli - i.toCount.soldMilli : null;
     if (boughtSince !== null && usedSince !== null) {
       const onShelfMilli = Math.max(0, i.count.milli + boughtSince - usedSince - (i.toDate.wasteMilli - i.toCount.wasteMilli));
-      const dailyUseMilli = Math.round(i.recent.soldMilli / COVER_WINDOW_DAYS);
+      const dormant = i.lately?.soldMilli === 0;
+      const dailyUseMilli = dormant ? 0 : Math.round(i.recent.soldMilli / COVER_WINDOW_DAYS);
       cover = { onShelfMilli, dailyUseMilli, daysLeft: dailyUseMilli > 0 ? Math.floor(onShelfMilli / dailyUseMilli) : null };
     }
   }
   return {
-    cover,
+    cover, distrusted: i.distrusted ?? null,
     productId: i.productId, name: i.name, baseUnit: i.baseUnit, source,
     invoicesToDateMilli: i.toDate.invoicesMilli, foodicsToDateMilli: i.toDate.foodicsMilli,
     purchasedMilli: period.milli, purchasedMinor: period.minor,

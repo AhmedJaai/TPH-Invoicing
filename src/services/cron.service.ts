@@ -135,6 +135,8 @@ export interface FoodicsCronDeps {
   configured: () => boolean;
   run: (o: { actorId: string; budgetMs: number }) => Promise<{ busy: true } | { busy: false; result: SyncResult }>;
   now: () => number;
+  /** بعد مزامنةٍ اكتملت: فحصُ ما تغيّر (`checkCountJumps`). */
+  after?: () => Promise<unknown>;
 }
 
 /** ميزانيّةُ الجولة — عمرُ عقد المزامنة سبعون ثانية، فلا تطول جولةٌ عليه. */
@@ -163,6 +165,8 @@ export async function foodicsCronJob(actor: SystemActor, deps: FoodicsCronDeps):
       return { ok: true, record: true, result: `قُرئت طلبات جديدة (${written})، وبقي جزء يُكمَل في التشغيل القادم` };
     }
   }
+  /* عدٌّ صُحّح في فودكس يزول سؤالُه مع مزامنته — وتعذّرُ الفحص لا يُسقط مزامنةً نجحت */
+  await deps.after?.().catch(() => undefined);
   return {
     ok: true, record: true,
     /* «قُرئ 8 طلباً جديداً و0 سطراً تغيّر» — العددُ بمعدوده، والصفرُ لا يُذكر خبراً */
@@ -172,8 +176,8 @@ export async function foodicsCronJob(actor: SystemActor, deps: FoodicsCronDeps):
   };
 }
 
-export function defaultFoodicsDeps(run: FoodicsCronDeps["run"]): FoodicsCronDeps {
-  return { configured: foodicsConfigured, run, now: Date.now };
+export function defaultFoodicsDeps(run: FoodicsCronDeps["run"], after?: FoodicsCronDeps["after"]): FoodicsCronDeps {
+  return { configured: foodicsConfigured, run, now: Date.now, after };
 }
 
 /* ─────────────────────────── الدرايف والمراجعة ─────────────────────────── */
@@ -290,6 +294,8 @@ export interface DailyCronDeps {
   pushBrief?: () => Promise<MorningPushResult>;
   /** سعرُ وحدةٍ من الفواتير يخالف الكتالوج أضعافاً (`checkUnitCosts`، 108). */
   checkUnitCosts?: () => Promise<{ name: string }[]>;
+  /** عدٌّ قفز عن دفتر صنفه بلا شراء (`checkCountJumps`، 128). */
+  checkCountJumps?: () => Promise<{ name: string }[]>;
   /** بابٌ تجاوز ميزانيةَ الشهر الجاري (`refreshBudgetFindings`، 111). */
   checkBudgets?: () => Promise<{ label: string }[]>;
   /** وصفاتُ فودكس وأصنافُه تُقرأ كلَّ صباح — ما تغيّر فيه يسري من اليوم (`importParsedCatalog`). */
@@ -348,6 +354,16 @@ export async function dailyCronJob(deps: DailyCronDeps): Promise<CronOutcome> {
       parts.push(`تعذّر فحص أسعار الوحدات: ${found.message.split("\n")[0].slice(0, 160)}`);
     } else {
       parts.push(found.length === 0 ? "أسعار الوحدات من الفواتير توافق الكتالوج" : `سعر وحدة لا يُصدَّق: ${found.map((f) => f.name).join("، ")}`);
+    }
+  }
+
+  if (deps.checkCountJumps) {
+    const jumps = await deps.checkCountJumps().catch((e: unknown) => (e instanceof Error ? e : new Error(String(e))));
+    if (jumps instanceof Error) {
+      ok = false;
+      parts.push(`تعذّر فحص الجرد: ${jumps.message.split("\n")[0].slice(0, 160)}`);
+    } else if (jumps.length > 0) {
+      parts.push(`عدّ لا يُصدَّق: ${jumps.map((f) => f.name).join("، ")}`);
     }
   }
 

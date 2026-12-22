@@ -75,6 +75,8 @@
 | `src/lib/provenance.ts` | «من أين جاء هذا الرقم» — التغطية بالعدد لا بالمبلغ |
 | `src/lib/arabic.ts` | تمييز العدد — القاعدة تدور عند المئة فلا تُكتب بالحدس. **ثلاثة عشر جدولاً، وكلُّ عددٍ في الواجهة يمرّ بها** |
 | `src/components/ui.tsx` | **نظامُ التصميم الثاني**: بطاقة · قسم · زرّ · شارة · رقم · `Delta` · `Meter` · `Sparkline` · `BarList` · `Monogram` · `Callout` · `KeyValue` · `Timeline` · `Stepper` · `LinkTabs` · `DataTable` (بطاقاتٌ على الجوّال، رأسٌ ثابت فوق ١٥ صفّاً، بحثٌ داخله بـ`searchOf`، وJ/K). وأصنافُ الأزرار في `ui-tokens.ts` |
+| `src/components/shell-frame.tsx` · `src/lib/fold-param.ts` | الإطارُ الذي يسبق الجلسة · المطويُّ الذي تُرسَل صفوفُه حين يُفتح (`LazyFold`) |
+| `src/lib/invoice-lines-view.ts` | الأسطرُ المتطابقة في الورقة سطرٌ واحد بعددها («١٧ سطراً متطابقاً») |
 | `src/components/scroll-x.tsx` | يقيس الفيض ويرسم الحافّة على الجهة التي وراءها شيء — فالعلامة إن ظهرت صدقت |
 | `src/lib/bank/pending.ts` | سؤالان لا سؤال: **من الجهة؟** و**أيّ فاتورة؟** — والثاني لا يُطوى بجواب الأوّل |
 | `src/lib/bank/double-paid.ts` | مالٌ خرج مرّتين في اليوم لجهةٍ واحدة — يُطالَب به ولا يُصلَح في قيدنا |
@@ -84,6 +86,7 @@
 | `src/services/document-profile.service.ts` · `document-record.service.ts` · `/documents/file/[id]` | **ملفُّ المستند**: ما ينقصه وكيف قرّر النظام، و«أكمِل الناقص وقيّدها» بمعاينةٍ ثمّ قيد (`/api/document-record`) بالمسار نفسه — ويُعرف النسخةُ من فاتورةٍ مقيَّدة |
 | `src/components/live-money.tsx` | المبلغُ الذي تغيّر بعد فعلٍ ينتقل إليه ويومض — لا في أوّل رسم |
 | `src/lib/supplier-suggest.ts` · `src/components/supplier-picker.tsx` | «لعلّه هذا المورّد» من نصّ البنك: اقتراحٌ لا قرار، ومنتقٍ واحد لطابور البنك ومراجعة الحركات |
+| `scripts/lib/local-postgres.mjs` · `test-db-local.mjs` · `local-copy.mjs` · `page-weight.mjs` | Postgres على الجهاز: اختباراتُ القاعدة، ونسخةٌ من بيانات الإنتاج يُجرَّب عليها، ووزنُ كلّ صفحة |
 | `src/lib/preview-mode.ts` | وضع المعاينة — لا يعمل في الإنتاج مهما فُعِّل المتغيّر |
 | `src/lib/canonical-name.ts` | الاسم القياسيّ من المقيَّد — ولا يُمَسّ اسمٌ يُقرأ |
 | `src/lib/nav.ts` | **إحدى عشرة مساحةً في ثلاث مجموعات** (اليوم · المال · التشغيل)، ولكلٍّ أيقونتُها وحرفُ `G` وسؤالُها. `entryHref` يفتح أوّلَ لسانٍ يملكه الدور، و`chordsFor` اختصاراتُ لوحة المفاتيح. الإعدادات في `ACCOUNT_LINKS` |
@@ -189,6 +192,8 @@
 | `src/lib/finance/service-month.ts` · `components/utility-months.tsx` | **فواتيرُ المرافق بشهر استهلاكها**: `suggestServiceMonths` يقترح شهرَ كلّ دفعةٍ من تواريخ الدفع (والمكرَّرةُ للشهر التالي)، و`pendingUtilityAccounts` يسمّي الحسابَ الذي لم تُنسب فاتورتُه إلى الشهر (`UTILITY_PENDING` فـ«الربح قبل مرافق الشهر»)؛ والنسبُ إقرارٌ `SPREAD` من شهرٍ إلى شهر في `/finance/inputs#utilities` |
 | `src/lib/finance/stock-balance.ts` · `stock-balance.service.ts` · `/finance/stock` | **المشترى والمباع** بلا اشتراط جرد: اشتُري · بِيع منه · المتوقَّع متبقّياً منذ البداية، والضائعُ حيث عُدّ الرفّ؛ المشترى من فواتيرنا المربوطة أو ممّا أُدخل في فودكس |
 | `src/lib/finance/stock-window.ts` · `stock-flow.ts` · `stock-flow.service.ts` | المعادلةُ من عدٍّ إلى عدّ — لتكلفة المبيعات بالجرد وللفرق المتكرّر في الأصناف |
+| `src/lib/finance/shelf.ts` | **كم كان على الرفّ من هذا الصنف في ذلك اليوم**: معدودٌ أو مقدَّرٌ من آخر عدّ أو «لم يصل بعد» أو مجهول — لتكلفة المبيعات و«على الرف الآن» |
+| `src/lib/finance/item-kind.ts` · `item-kind.service.ts` · `/api/item-kind` · `item-kind-picker.tsx` | **ما هو صنفُ المورّد إن لم يكن مخزوناً** — فيذهب ثمنُه إلى بابه؛ `suggestItemKind` تلميحٌ لا يُكتب |
 | `src/lib/finance/link-evidence.ts` · `stock-link.service.ts` · `/finance/stock/links` | **ربطُ بنود الفواتير بأصناف المخزون** بدليل فودكس (المورّدُ والأيّامُ والمبلغُ نفسُها) — يُقترَح ويُقرّ بضغطة |
 | `sales-analysis.service.ts` · `/finance/sales` | **المبيعات**: يوماً وساعةً وصنفاً بهامشه، ما صعد وما هبط، وما خرج من الإيراد — بإيراد قائمة الدخل نفسِه |
 | `forecast.service.ts` · `/finance/forecast` · `forecast/` (Python) | **التوقّع**: منعزل، لا يقرؤه مال. المحرّكُ الليليّ يقرأ ويكتب عبر `/api/cron/forecast`، والتنبّؤُ الحيّ في `lib/forecast/nowcast.ts`، والأحداثُ بـ`/api/forecast-event` |

@@ -112,7 +112,11 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
       {view.stale && (
         <Callout tone="warn" icon={Snowflake} className="mt-4" title="تغيّرت البيانات منذ تجميد هذا التقرير"
           action={canClose ? <PostAction url="/api/finance/freeze" body={{ month }} done="أُعيد تجميد التقرير">أعد تجميده بأرقام اليوم</PostAction> : undefined}>
-          هذه الأرقام كما جُمّدت، لكن حسابها اليوم مختلف بسبب فاتورة وصلت متأخرة، أو إضافة أدخلتها، أو ربط تغيّر. يبقى التقرير المجمّد كما هو حتى تعيد تجميده.
+          {view.live && <T s="الربح المجمَّد {0}، وحسابه اليوم {1}. " a={[<strong key="0"><MaybeMoney minor={p.profitMinor} /></strong>, <strong key="1"><MaybeMoney minor={view.live.profitMinor} /></strong>]} />}
+          {view.live?.olderMethod
+            ? "أكثر الفرق من طريقة حساب المخزون: كان الصنف الذي فاته أحد الجردين يخرج من الحساب، فصار يُقدَّر من آخر عدّ له. "
+            : "السبب فاتورة وصلت متأخرة، أو إضافة أدخلتها، أو ربط تغيّر. "}
+          يبقى التقرير المجمّد كما هو حتى تعيد تجميده.
         </Callout>
       )}
       {/* سعرُ وحدةٍ لا يُصدَّق يدخل تكلفةَ المبيعات — يُقال فوق الرقم لا يُكتم (فحص الصباح، 108) */}
@@ -269,7 +273,7 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
             <p className="mt-2 text-lg font-semibold"><MaybeMoney minor={c.stock?.minor ?? null} why={c.stockMissing ?? undefined} /></p>
             <p className="mt-1 text-[11px] leading-relaxed text-muted">
               {c.stock
-                ? <><T s="المشتريات + مخزون {0} ({1}) − مخزون {2} ({3}). المعدود: {4}." a={[<bdi key="0">{formatDay(c.stock.openingDay)}</bdi>, <Money key="1" minor={c.stock.openingValueMinor} />, <bdi key="2">{formatDay(c.stock.closingDay)}</bdi>, <Money key="3" minor={c.stock.closingValueMinor} />, countNoun(c.stock.countedItems, PRODUCT)]} /></>
+                ? <><T s="المشتريات + مخزون {0} ({1}) − مخزون {2} ({3}). المعدود: {4}{5}." a={[<bdi key="0">{formatDay(c.stock.openingDay)}</bdi>, <Money key="1" minor={c.stock.openingValueMinor} />, <bdi key="2">{formatDay(c.stock.closingDay)}</bdi>, <Money key="3" minor={c.stock.closingValueMinor} />, countNoun(c.stock.countedItems, PRODUCT), (c.stock.estimatedItems ?? 0) > 0 && <T key="5" s="، والمقدَّر من عدّ أسبق: {0}" a={[countNoun(c.stock.estimatedItems!, PRODUCT)]} />]} /></>
                 : "ما خرج من الرف فعلاً، ويحتاج إلى جرد قرب بداية الشهر ونهايته."}
               {c.stock && c.stock.suspectItems.length > 0 && <> <T s=" استُبعدت للاشتباه في عدّها: {0}." a={[c.stock.suspectItems.join("، ")]} /></>}
             </p>

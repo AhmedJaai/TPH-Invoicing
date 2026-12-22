@@ -13,6 +13,9 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:db": "vitest run --config vitest.db.config.mts",
+    "test:db:local": "node scripts/test-db-local.mjs",
+    "local-copy": "node scripts/local-copy.mjs",
+    "measure:pages": "node scripts/local-copy.mjs node scripts/page-weight.mjs",
     "test:coverage": "vitest run --coverage",
     "test:mutation": "stryker run",
     "db:bootstrap": "tsx --env-file=.env scripts/bootstrap-schema.ts",
@@ -26,7 +29,7 @@
     "drive:auth": "tsx --env-file=.env scripts/drive-auth.ts",
     "drive:inventory": "tsx --env-file=.env scripts/drive-inventory.ts",
     "drive:migrate": "tsx --env-file=.env scripts/migrate-archive.ts",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "node node_modules/typescript7/bin/tsc --noEmit",
     "db:demo": "tsx --env-file=.env scripts/seed-demo.ts",
     "try": "tsx --env-file=.env scripts/try-extract.ts",
     "drive:diagnose": "tsx --env-file=.env scripts/diagnose-drive.ts",
@@ -115,6 +118,7 @@
     "tailwindcss": "^4",
     "tsx": "^4.23.13",
     "typescript": "^5",
+    "typescript7": "npm:typescript@^7.1.2",
     "vitest": "^4.1.12"
   },
   "overrides": {

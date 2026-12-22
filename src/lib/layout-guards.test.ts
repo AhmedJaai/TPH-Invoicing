@@ -256,13 +256,21 @@ describe("النسخُ إلى الحافظة يقول إن مُنع", () => {
 /**
  * رابطُ الصفّ في الجدول حاويتُه الخانةُ لا الصفّ (أحمد، ١٥ نوفمبر ٢٠٢٦): متصفّحٌ لا يجعل `<tr>` حاوياً
  * كان يمدّ طبقاتِ الصفوف كلِّها فوق الجدول، فيفتح كلُّ صفٍّ في «سجل الجرد» آخرَها — جردَ ٢٠–٢٦ سبتمبر.
+ * فالرابطُ يغطّي خانتَه وحدها، والنقرُ في بقيّة الصفّ يضغط رابطَ صفّه هو بـ`closest("tr")` لا بالموضع.
  */
 describe("رابطُ صفّ الجدول لا يعتمد على `position` الصفّ", () => {
   const ui = readFileSync("src/components/ui.tsx", "utf8");
   const css = readFileSync("src/app/globals.css", "utf8");
-  it("في كلّ خانةٍ طبقةٌ، والخانةُ حاويتُها", () => {
-    expect(ui).toContain('${href ? "relative" : ""}');
-    expect(ui).toMatch(/<RowLink href=\{href\} echo className="absolute inset-0" \/>/);
+  it("والخانةُ حاويةُ الرابط في الجدول — والصفُّ حاويتُه في البطاقة وحدها (وهو فيها `flex` لا صفُّ جدول)", () => {
+    const [wide, narrow] = [css.indexOf("@container (width >= 36rem) {\n  .dt-frame"), css.indexOf("@container (width < 36rem) {\n  .data-table")];
+    expect(wide).toBeGreaterThan(0);
+    expect(css.slice(wide, narrow)).toContain(".data-table > tbody > tr[data-href] > td { position: relative; }");
+    expect(css.slice(wide, narrow)).not.toMatch(/tr[^>{]*\{[^}]*position: relative/);
+    expect(css.slice(narrow)).toMatch(/^[\s\S]*?tr:not\(\[hidden\]\) \{\s*position: relative; display: flex;/);
+  });
+  it("والنقرُ في بقيّة الصفّ يفتح رابطَ صفّه هو — لا طبقةٌ في كلّ خانة", () => {
+    expect(ui.match(/data-row-link=""/g)).toHaveLength(1);
+    expect(readFileSync("src/components/ui-client.tsx", "utf8")).toContain('linkOf(at.closest("tr[data-href]"))?.dispatchEvent');
   });
   it("والطبقةُ فوق محتوى الخانة، والتفاعليُّ فوقها", () => {
     expect(css).toMatch(/\.card-rows \[data-row-link\] \{\s*z-index: 1;/);

@@ -10,7 +10,7 @@ import { can } from "@/lib/permissions";
 import { PageShell } from "@/components/page-shell";
 import { Money } from "@/components/money";
 import { formatRiyalsDisplay } from "@/lib/money";
-import { Badge, Callout, Card, DataTable, EmptyState, KeyFigure, LinkButton, LinkTabs, NoAccess, Section, type Column, Fold as UiFold } from "@/components/ui";
+import { Badge, Callout, Card, DataTable, EmptyState, KeyFigure, LazyFold, LinkButton, LinkTabs, NoAccess, Section, type Column } from "@/components/ui";
 import { VatBulk, VatCashField, VatFilePanel, VatTxToggle, VatVoidFiling } from "@/components/vat-choice";
 import { SalesWitnessPanel, SalesWitnessSkeleton } from "@/components/sales-witness";
 import { loadFoodicsCashByMonth } from "@/services/sales-witness.service";
@@ -46,7 +46,7 @@ const BULK_CATEGORIES: ReadonlySet<string> = new Set(["SUPPLIER", "RENT", "UTILI
  * المخرجاتُ من وارد البنك، والمدخلاتُ من الفواتير المستوفية وضريبة الرسوم وما يختاره صاحبُ
  * المقهى من صادر الكشف. والحسابُ في `lib/vat-return.ts`، والمتصفّحُ يرسل الاختيار وحده.
  */
-export default async function VatPage({ searchParams }: { searchParams: Promise<{ period?: string }> }) {
+export default async function VatPage({ searchParams }: { searchParams: Promise<{ period?: string; open?: string }> }) {
   const user = await currentUser();
   if (!user) redirect("/login?from=/close/vat");
   if (!can(user.role, "month:close")) {
@@ -63,6 +63,8 @@ export default async function VatPage({ searchParams }: { searchParams: Promise<
   const q = await searchParams;
   const period: VatPeriod = parseVatPeriod(q.period) ?? due;
   const quarter: VatQuarter = period.kind === "quarter" ? period : quarterOfMonth(period.month);
+  /* القوائمُ المرجعيّة: سطرٌ بعددها ومجموعها، وصفوفُها لا تُحسب ولا تُرسَل حتى تُفتح */
+  const fold = { open: q.open, path: "/close/vat", query: { period: q.period } };
 
   /* أوّلُ شهرٍ في البنك (لقائمة الأرباع) والإقرارُ نفسُه لا يعتمد أحدُهما على الآخر — يُطلَبان معاً */
   const [firstRes, view] = await Promise.all([
@@ -536,12 +538,12 @@ export default async function VatPage({ searchParams }: { searchParams: Promise<
             )}
             {/* بعد التقديم لا اختيارَ يُغيَّر، فالجدولُ مرجعٌ يُطوى؛ وقبله هو العملُ نفسُه فيبقى مفتوحاً */}
             {locked && debits.length > 0 ? (
-              <Fold
+              <Fold name="debits" {...fold}
                 /* العددُ والضريبةُ من الإقرار نفسه (`selected`) — السطرُ الذي في «كيف حُسب الرقم» حرفاً بحرف */
                 summary={<T s="{0} محسوبة في الاسترداد من أصل {1}" a={[countNoun(r.input.selected.count, TRANSACTION), debits.length]} />}
                 minor={r.input.selected.vatMinor}
               >
-                <DataTable columns={txColumns("debit", locked)} rows={debits} keyOf={(t) => t.id} searchOf={(t) => `${t.label} ${t.categoryLabel}`} searchLabel="ابحث في المبالغ الخارجة" />
+                {() => <DataTable columns={txColumns("debit", locked)} rows={debits} keyOf={(t) => t.id} searchOf={(t) => `${t.label} ${t.categoryLabel}`} searchLabel="ابحث في المبالغ الخارجة" />}
               </Fold>
             ) : (
               <DataTable
@@ -576,13 +578,13 @@ export default async function VatPage({ searchParams }: { searchParams: Promise<
                   />
                 )}
                 {autoSales.length > 0 && (
-                  <Fold
+                  <Fold name="sales" {...fold}
                     className={creditsToJudge.length > 0 ? "mt-3" : undefined}
                     /* المبلغُ لا الضريبة: ضريبةُ الإقرار تُحسب على المجموع، ومجموعُ ضرائب الحركات مقرَّبةً واحدةً واحدة يخالفها بهللات */
                     summary={<T s="تسويات الشبكة: {0} محسوبة مبيعاتٍ تلقائياً، بمبلغ" a={[countNoun(autoSales.length, TRANSACTION)]} />}
                     minor={autoSales.reduce((s, t) => s + t.amountMinor, 0)}
                   >
-                    <DataTable columns={txColumns("credit", locked)} rows={autoSales} keyOf={(t) => t.id} searchOf={(t) => `${t.label} ${t.categoryLabel}`} searchLabel="ابحث في تسويات الشبكة" />
+                    {() => <DataTable columns={txColumns("credit", locked)} rows={autoSales} keyOf={(t) => t.id} searchOf={(t) => `${t.label} ${t.categoryLabel}`} searchLabel="ابحث في تسويات الشبكة" />}
                   </Fold>
                 )}
               </>
@@ -598,15 +600,11 @@ export default async function VatPage({ searchParams }: { searchParams: Promise<
             {vatLines.length === 0 ? (
               <EmptyState compact title="لا توجد ضريبة رسوم في الفترة." />
             ) : (
-              <details className="group rounded-xl border border-line bg-raised shadow-raised">
-                <summary className="flex min-h-11 cursor-pointer items-center justify-between gap-3 px-4 py-3 text-sm font-bold sm:px-5">
-                  <span><T s="{0} محسوبة من أصل {1}" a={[countNoun(vatLines.filter((t) => t.included).length, TRANSACTION), vatLines.length]} /></span>
-                  <Money minor={r.input.bankVat.vatMinor} currency />
-                </summary>
-                <div className="border-t border-line-soft p-3">
-                  <DataTable columns={txColumns("vat", locked)} rows={vatLines} keyOf={(t) => t.id} />
-                </div>
-              </details>
+              <Fold name="fees" {...fold} minor={r.input.bankVat.vatMinor}
+                summary={<T s="{0} محسوبة من أصل {1}" a={[countNoun(vatLines.filter((t) => t.included).length, TRANSACTION), vatLines.length]} />}
+              >
+                {() => <DataTable columns={txColumns("vat", locked)} rows={vatLines} keyOf={(t) => t.id} />}
+              </Fold>
             )}
           </Section>
 
@@ -685,15 +683,17 @@ export default async function VatPage({ searchParams }: { searchParams: Promise<
               action={filing ? undefined : <VatBulk kind="invoice" ids={confirmed.map((i) => i.id)} included={null} variant="quiet">تراجع عنها كلها</VatBulk>}
             >
               {/* أقررتَها مرّةً فلا عملَ فيها — مرجعٌ يُطوى كـ«الفواتير المحسوبة» تحتها */}
-              <Fold summary={<T s="{0} أضفتها إلى الخصم" a={[countNoun(confirmed.length, INVOICE)]} />} minor={r.input.invoices.confirmed.vatMinor}>
-                <DataTable
-                  columns={confirmedColumns(Boolean(filing))}
-                  rows={confirmed}
-                  keyOf={(i) => i.id}
-                  hrefOf={(i) => `/purchases/invoices/${i.id}`}
-                  searchOf={(i) => `${i.supplier} ${i.number}`}
-                  searchLabel="ابحث في الفواتير"
-                />
+              <Fold name="added" {...fold} summary={<T s="{0} أضفتها إلى الخصم" a={[countNoun(confirmed.length, INVOICE)]} />} minor={r.input.invoices.confirmed.vatMinor}>
+                {() => (
+                  <DataTable
+                    columns={confirmedColumns(Boolean(filing))}
+                    rows={confirmed}
+                    keyOf={(i) => i.id}
+                    hrefOf={(i) => `/purchases/invoices/${i.id}`}
+                    searchOf={(i) => `${i.supplier} ${i.number}`}
+                    searchLabel="ابحث في الفواتير"
+                  />
+                )}
               </Fold>
             </Section>
           )}
@@ -706,12 +706,8 @@ export default async function VatPage({ searchParams }: { searchParams: Promise<
               count={machine.length}
               hint="الفواتير المستوفية التي اعتمدها النظام، مرتبة من الأعلى ضريبة. راجعها قبل التقديم، فالفاتورة المكررة أو الضريبة المقروءة خطأً تظهر في أعلى القائمة. واستخدم «أخرجها» لما لا يحق خصمه."
             >
-              <details className="group rounded-xl border border-line bg-raised shadow-raised">
-                <summary className="flex min-h-11 cursor-pointer items-center justify-between gap-3 px-4 py-3 text-sm font-bold sm:px-5">
-                  <span><T s="{0} مستوفية للشروط" a={[countNoun(machine.length, INVOICE)]} /></span>
-                  <Money minor={machine.reduce((s, i) => s + i.vatUsedMinor, 0)} currency />
-                </summary>
-                <div className="border-t border-line-soft p-3">
+              <Fold name="counted" {...fold} summary={<T s="{0} مستوفية للشروط" a={[countNoun(machine.length, INVOICE)]} />} minor={machine.reduce((s, i) => s + i.vatUsedMinor, 0)}>
+                {() => (
                   <DataTable
                     columns={machineColumns(Boolean(filing))}
                     rows={machine}
@@ -720,8 +716,8 @@ export default async function VatPage({ searchParams }: { searchParams: Promise<
                     searchOf={(i) => `${i.supplier} ${i.number}`}
                     searchLabel="ابحث في الفواتير"
                   />
-                </div>
-              </details>
+                )}
+              </Fold>
             </Section>
           )}
 
@@ -950,6 +946,6 @@ const reviewColumns = (filed: boolean): Column<VatInvoiceRow>[] => [
  * قائمةٌ مرجعيّة تُطوى في سطرٍ بعددها ومجموع ضريبتها — شكلُ «ضريبة الرسوم» و«الفواتير المحسوبة»
  * نفسُه، كي لا يطول الإقرارُ بما لا قرارَ فيه.
  */
-function Fold({ summary, minor, className, children }: { summary: React.ReactNode; minor: number; className?: string; children: React.ReactNode }) {
-  return <UiFold summary={summary} aside={<Money minor={minor} currency />} className={className}>{children}</UiFold>;
+function Fold({ minor, ...rest }: Omit<React.ComponentProps<typeof LazyFold>, "aside"> & { minor: number }) {
+  return <LazyFold {...rest} aside={<Money minor={minor} currency />} />;
 }

@@ -346,7 +346,7 @@ export const invoices = pgTable("invoices", {
   inputVatStatus: inputVatStatusEnum("input_vat_status").notNull().default("UNKNOWN"),
   /** معدّة فوق ٣٬٠٠٠ ريال — تُرسمل ولا تُصرف */
   isFixedAsset: boolean("is_fixed_asset").notNull().default(false),
-  /** مصروفُ تشغيلٍ لا بضاعة: `MARKETING` · `UPKEEP` · `SERVICE` · `OTHER` — `null` بضاعةٌ أو أصل (١٢٧، `lib/finance/invoice-kind.ts`) */
+  /** مصروفُ تشغيلٍ لا بضاعة: `SUPPLIES` · `TOOL` · `MARKETING` · `UPKEEP` · `SERVICE` · `OTHER` — `null` بضاعةٌ أو أصل (١٢٧، `lib/finance/invoice-kind.ts`) */
   operatingKind: text("operating_kind"),
 
   postedToAccounting: boolean("posted_to_accounting").notNull().default(false),
@@ -913,6 +913,8 @@ export const supplierProducts = pgTable("supplier_products", {
   contentQuantity: numeric("content_quantity", { precision: 12, scale: 3 }),
   confirmedById: text("confirmed_by_id").references(() => users.id),
   confirmedAt: timestamp("confirmed_at", { withTimezone: true }),
+  /** ما هو؟ لِما لا يُربط بصنف مخزون — `null` لم يُحكم عليه، و`GOODS` بضاعةٌ لا تُجرد (١٢٩، `lib/finance/item-kind.ts`) */
+  purchaseKind: text("purchase_kind"),
   createdAt: now(),
 }, (t) => [
   uniqueIndex("supplier_products_uniq").on(t.supplierId, t.normalizedDescription),
@@ -1872,7 +1874,7 @@ export const monthSeals = pgTable("month_seals", {
  */
 export const dailyChecks = pgTable("daily_checks", {
   id: id(),
-  kind: text("kind").$type<"SEAL_DRIFT" | "AI_BALANCE" | "UNIT_COST">().notNull(),
+  kind: text("kind").$type<"SEAL_DRIFT" | "AI_BALANCE" | "UNIT_COST" | "COUNT_JUMP">().notNull(),
   checkedAt: timestamp("checked_at", { withTimezone: true }).notNull().defaultNow(),
   payload: jsonb("payload").notNull(),
 }, (t) => [index("daily_checks_kind_idx").on(t.kind, t.checkedAt)]);

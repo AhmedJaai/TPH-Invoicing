@@ -8,22 +8,20 @@
  *   ٢. **الاسم**: أقربُ أصناف الجرد وعبوةٌ من نصّ البند (`purchase-link.ts`) — تلميح.
  * ولا يُكتب ربطٌ إلّا بضغطة: الكتابةُ بـ`savePurchaseLink` نفسِها.
  *
- * و«ليس مخزوناً» قرارٌ في `alert_resolutions` (`stock-link:sp-…`): معدّاتٌ وخدماتٌ تخرج
- * من مقام التغطية ولا تُسأل ثانيةً.
+ * وما ليس مخزوناً يُقال ما هو (`supplier_products.purchase_kind`، ١٢٩): منظّفاتٌ وأدواتٌ وتجهيز
+ * تخرج من مقام التغطية ولا تُسأل ثانيةً، ويذهب ثمنُها إلى بابه في الربح.
  */
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
 import { summariseEvidence, type EvidenceMatch, type LinkEvidence } from "@/lib/finance/link-evidence";
-import { guessPackSpec, suggestStockItem, type PackGuess } from "@/lib/inventory/purchase-link";
+import { guessPackSpec, type PackGuess } from "@/lib/inventory/purchase-link";
 import { decimalToMilli, sameUnitFamily } from "@/lib/inventory/units";
-import { silencedKeys } from "@/lib/signal-decisions";
+import { isItemKind, suggestItemKind, type ItemKind } from "@/lib/finance/item-kind";
 import { addDays, todayInRiyadh } from "@/lib/riyadh-time";
 import { isStoredUnit } from "@/lib/unit-conversion";
-import { loadStockItemOptions, PurchaseLinkRefused, savePurchaseLink, type PurchaseLinkRow, type StockItemOption } from "./inventory-purchase-link.service";
+import { loadItemSuggester, loadStockItemOptions, PurchaseLinkRefused, savePurchaseLink, type PurchaseLinkRow, type StockItemOption } from "./inventory-purchase-link.service";
 import { IS_GOODS } from "./non-stock.service";
 import type { Conn } from "./types";
-
-export const notStockKey = (supplierProductId: string) => `stock-link:sp-${supplierProductId}`;
 
 /** أيّامُ السماحة بين تاريخ فاتورتنا ويوم إدخالها في فودكس، وهللاتُ السماحة في المبلغ. */
 const EVIDENCE_DAYS = 3;
@@ -35,6 +33,10 @@ export interface StockLinkRow extends PurchaseLinkRow {
   lastDay: string | null;
   evidence: (LinkEvidence & { productName: string }) | null;
   notStock: boolean;
+  /** ما قيل إنّه هو — `null` لم يُحكم عليه. */
+  kind: ItemKind | null;
+  /** ما ترجّحه كلماتُ اسمه — تلميحٌ يُقدَّم زرُّه ولا يُكتب. */
+  suggestedKind: ItemKind | null;
 }
 
 export interface StockLinks {
@@ -107,15 +109,15 @@ export async function loadReadyLinks(conn: Conn = db): Promise<{ count: number; 
 }
 
 async function loadLinkRows(conn: Conn, onlyWithEvidence: boolean): Promise<{ rows: StockLinkRow[]; options: StockItemOption[] }> {
-  const [options, evidence, rows, decisions] = await Promise.all([
+  const [options, evidence, rows] = await Promise.all([
     loadStockItemOptions(conn),
     loadEvidence(conn),
     conn.execute<{
-      sp_id: string; supplier_name: string; display_name: string; product_id: string | null; product_name: string | null; is_stock: boolean | null;
+      sp_id: string; supplier_name: string; display_name: string; kind: string | null; product_id: string | null; product_name: string | null; is_stock: boolean | null; stopped: boolean;
       pack_size: string | null; content_quantity: string | null; content_unit: string | null;
       lines: number; value: string; last_day: string | null; invoice_numbers: string[] | null; qty: string | null; qty_unknown: number;
     }>(sql`
-      select sp.id as sp_id, su.name_ar as supplier_name, sp.display_name, sp.product_id, p.name_ar as product_name, p.is_stock_item as is_stock,
+      select sp.id as sp_id, su.name_ar as supplier_name, sp.display_name, sp.purchase_kind as kind, sp.product_id, p.name_ar as product_name, p.is_stock_item as is_stock, (p.is_stock_item and not p.is_active) is true as stopped,
              sp.pack_size::text, sp.content_quantity::text, sp.content_unit::text,
              count(il.id)::int as lines, coalesce(sum(il.line_total_minor), 0)::bigint as value,
              max(to_char(i.invoice_date at time zone 'Asia/Riyadh', 'YYYY-MM-DD')) as last_day,
@@ -127,13 +129,13 @@ async function loadLinkRows(conn: Conn, onlyWithEvidence: boolean): Promise<{ ro
         join invoices i on i.id = il.invoice_id and ${IS_GOODS}
         left join products p on p.id = sp.product_id
        ${onlyWithEvidence ? sql`where sp.id in (select il.supplier_product_id ${EVIDENCE_FROM})` : sql.empty()}
-       group by sp.id, su.name_ar, p.name_ar, p.is_stock_item
+       group by sp.id, su.name_ar, p.name_ar, p.is_stock_item, p.is_active
        order by value desc
     `),
-    conn.execute<{ key: string; decision: string }>(sql`select key, decision from alert_resolutions where key like 'stock-link:%'`),
   ]);
-  const silenced = silencedKeys(decisions.rows, todayInRiyadh());
   const byId = new Map(options.map((o) => [o.id, o]));
+  /* الجاهزُ يُحسم بدليل فودكس لا بالاسم — فلا يُهيّأ المقترِحُ له */
+  const suggest = onlyWithEvidence ? null : await loadItemSuggester(options, conn);
 
   const out: StockLinkRow[] = rows.rows.map((r) => {
     const contentUnit = r.content_unit && isStoredUnit(r.content_unit) ? r.content_unit : null;
@@ -141,20 +143,22 @@ async function loadLinkRows(conn: Conn, onlyWithEvidence: boolean): Promise<{ ro
       ? { packSize: plain(r.pack_size), contentQuantity: plain(r.content_quantity), contentUnit } : null;
     const product = r.product_id ? byId.get(r.product_id) : undefined;
     const packFits = Boolean(product && pack && sameUnitFamily(pack.contentUnit, product.baseUnit));
-    /* صنفٌ ليس مخزوناً (رُبط بصنفٍ خارج الجرد) أو أقرّ صاحبُه أنّه ليس مخزوناً */
-    const notStock = silenced.has(notStockKey(r.sp_id)) || (r.product_id !== null && r.is_stock === false);
+    /* صنفٌ ليس مخزوناً (رُبط بصنفٍ خارج الجرد) أو قال صاحبُه ما هو */
+    const kind = isItemKind(r.kind) ? r.kind : null;
+    const notStock = kind !== null || (r.product_id !== null && r.is_stock === false);
     const ev = evidence.get(r.sp_id) ?? null;
-    const evProduct = ev ? byId.get(ev.productId) : undefined;
-    const nameGuess = product ? null : suggestStockItem(r.display_name, options);
+    const evProduct = ev && !r.stopped ? byId.get(ev.productId) : undefined;
+    const nameGuess = product || r.stopped ? null : suggest?.(r.display_name) ?? null;
     const textPack = guessPackSpec(r.display_name);
     const target = product ?? evProduct ?? nameGuess ?? null;
     const evidencePack: PackGuess | null = ev && ev.contentQuantity !== null ? { packSize: "1", contentQuantity: ev.contentQuantity, contentUnit: ev.baseUnit } : null;
-    const status: StockLinkRow["status"] = !product ? "UNLINKED_PRODUCT" : !pack ? "NO_PACK_SPEC" : !packFits ? "UNIT_FAMILY_MISMATCH" : r.qty_unknown > 0 ? "MISSING_QUANTITY" : "LINKED";
+    const status: StockLinkRow["status"] = r.stopped ? "LINKED" : !product ? "UNLINKED_PRODUCT" : !pack ? "NO_PACK_SPEC" : !packFits ? "UNIT_FAMILY_MISMATCH" : r.qty_unknown > 0 ? "MISSING_QUANTITY" : "LINKED";
     return {
       supplierProductId: r.sp_id, supplierName: r.supplier_name, displayName: r.display_name,
       productId: product?.id ?? null, productName: product?.nameAr ?? r.product_name,
       pack,
       suggestedProductId: product ? null : (evProduct ?? nameGuess)?.id ?? null,
+      stopped: r.stopped,
       /* عبوةُ دليل فودكس تغلب تخمينَ النصّ؛ وتخمينُ النصّ لا يُعرَض إن خالف عائلةَ الصنف */
       guessedPack: pack ? null : evidencePack ?? (textPack && (!target || sameUnitFamily(textPack.contentUnit, target.baseUnit)) ? textPack : null),
       lines: r.lines, invoiceNumbers: r.invoice_numbers ?? [],
@@ -168,7 +172,7 @@ async function loadLinkRows(conn: Conn, onlyWithEvidence: boolean): Promise<{ ro
       countedText: null,
       valueMinor: Number(r.value), lastDay: r.last_day,
       evidence: ev && evProduct ? { ...ev, productName: evProduct.nameAr } : null,
-      notStock,
+      notStock, kind, suggestedKind: product || kind || r.stopped ? null : suggestItemKind(r.display_name),
     };
   });
 
@@ -188,7 +192,7 @@ export interface NewUnlinked {
 }
 
 /**
- * صنفٌ جديد من مورّدٍ نشتري منه أصنافَ جرد، ولم يُربَط ولم يُقَل «ليس مخزوناً».
+ * صنفٌ جديد من مورّدٍ نشتري منه أصنافَ جرد، ولم يُربَط ولم يُقَل ما هو.
  *
  * الصنفُ المعروف يُقرأ أحياناً بصيغةٍ أخرى («Coffee Lid… Natural» ثمّ «غطا… Black») فيصير
  * صنفَ مورّدٍ جديداً بلا ربط، وتدخل الفاتورةُ الدفترَ ولا تدخل الجرد — ولا يدري أحد حتى
@@ -197,8 +201,7 @@ export interface NewUnlinked {
  */
 export async function loadNewUnlinked(conn: Conn = db): Promise<NewUnlinked[]> {
   const since = addDays(todayInRiyadh(), -NEW_UNLINKED_DAYS);
-  const [rows, decisions] = await Promise.all([
-    conn.execute<{ sp_id: string; supplier_name: string; display_name: string; first_day: string; invoice_number: string; value: string }>(sql`
+  const rows = await conn.execute<{ sp_id: string; supplier_name: string; display_name: string; first_day: string; invoice_number: string; value: string }>(sql`
       with seen as (
         select il.supplier_product_id as sp,
                min(to_char(i.invoice_date at time zone 'Asia/Riyadh', 'YYYY-MM-DD')) as first_day,
@@ -213,7 +216,7 @@ export async function loadNewUnlinked(conn: Conn = db): Promise<NewUnlinked[]> {
         from seen s
         join supplier_products sp on sp.id = s.sp
         join suppliers su on su.id = sp.supplier_id
-       where sp.product_id is null
+       where sp.product_id is null and sp.purchase_kind is null
          and s.first_day >= ${since}
          and exists (
            select 1 from supplier_products other
@@ -221,16 +224,11 @@ export async function loadNewUnlinked(conn: Conn = db): Promise<NewUnlinked[]> {
             where other.supplier_id = sp.supplier_id
          )
        order by s.value desc
-    `),
-    conn.execute<{ key: string; decision: string }>(sql`select key, decision from alert_resolutions where key like 'stock-link:%'`),
-  ]);
-  const silenced = silencedKeys(decisions.rows, todayInRiyadh());
-  return rows.rows
-    .filter((r) => !silenced.has(notStockKey(r.sp_id)))
-    .map((r) => ({
-      supplierProductId: r.sp_id, supplierName: r.supplier_name, displayName: r.display_name,
-      firstDay: r.first_day, invoiceNumber: r.invoice_number, valueMinor: Number(r.value),
-    }));
+  `);
+  return rows.rows.map((r) => ({
+    supplierProductId: r.sp_id, supplierName: r.supplier_name, displayName: r.display_name,
+    firstDay: r.first_day, invoiceNumber: r.invoice_number, valueMinor: Number(r.value),
+  }));
 }
 
 /** يُقرّ بضغطة: لم يُربَط، ودليلُ فودكس اتّفق على صنفه وعبوته بشاهدَين فأكثر. */

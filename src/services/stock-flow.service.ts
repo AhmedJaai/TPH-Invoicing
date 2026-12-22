@@ -19,6 +19,7 @@ import { summarisePurchases, unitCostMilliMinor, type PurchaseGap } from "@/lib/
 import { indexRecipeVersions } from "@/lib/inventory/recipe";
 import { toCanonical } from "@/lib/inventory/units";
 import { buildFlowItem, ratioBp, totalFlow, type CostBasis, type FlowItem, type FlowTotals } from "@/lib/finance/stock-flow";
+import type { CountPoint } from "@/lib/finance/shelf";
 import { stockWindow, type StockWindow } from "@/lib/finance/stock-window";
 import { countedCanonical, ingredientCanonical } from "@/lib/foodics/stock";
 import { addDays, daysBetween } from "@/lib/riyadh-time";
@@ -71,18 +72,33 @@ export async function loadCountDays(conn: Conn = db): Promise<{ ours: string[]; 
 }
 
 /**
- * المعدودُ في يومٍ لكلّ صنف بالمِلّي المعياريّ، ومصدرُه. جردُنا المقفَل يغلب صنفاً صنفاً،
- * وما لم يكن في نطاقه يسدّه عدُّ فودكس لتلك الليلة.
+ * كلُّ عدٍّ لكلّ صنف بين يومين بالمِلّي المعياريّ، الأقدمُ أوّلاً. جردُنا المقفَل يغلب صنفاً صنفاً في
+ * يومه، وما لم يكن في نطاقه يسدّه عدُّ فودكس لتلك الليلة. وفيه العدُّ الجزئيُّ في وسط الأسبوع:
+ * ليس جرداً للمحلّ، وهو أصدقُ ما يُعرف عن صنفه يومَها.
  */
-export async function loadCountAt(day: string, stock: ReadonlyMap<string, { id: string; baseUnit: StoredUnit }>, conn: Conn): Promise<{ values: Map<string, number>; source: CountSource | null }> {
-  /* عدّان في الليلة نفسِها: الأحدثُ يغلب لكلّ صنف */
-  const rows = await conn.execute<{ sku: string | null; quantity_milli: string; factor_milli: string | null; ingredient_unit: string | null }>(sql`
-    select distinct on (i.item_id) i.sku, i.quantity_milli::text, i.factor_milli::text, i.ingredient_unit
-      from foodics_stock_count_items i join foodics_stock_counts c on c.id = i.count_id
-     where c.stock_day = ${day}
-     order by i.item_id, c.counted_at desc nulls last
-  `);
-  const values = new Map<string, number>();
+export async function loadCountHistory(
+  from: string, to: string, stock: ReadonlyMap<string, { id: string; baseUnit: StoredUnit }>, conn: Conn,
+): Promise<{ byProduct: Map<string, CountPoint[]>; ours: number; foodics: number; oursOn: (productId: string, day: string) => boolean }> {
+  const [rows, ours] = await Promise.all([
+    /* عدّان في الليلة نفسِها: الأحدثُ يغلب لكلّ صنف */
+    conn.execute<{ day: string; sku: string | null; quantity_milli: string; factor_milli: string | null; ingredient_unit: string | null }>(sql`
+      select distinct on (c.stock_day, i.item_id) c.stock_day as day, i.sku, i.quantity_milli::text, i.factor_milli::text, i.ingredient_unit
+        from foodics_stock_count_items i join foodics_stock_counts c on c.id = i.count_id
+       where c.stock_day >= ${from} and c.stock_day <= ${to}
+       order by c.stock_day, i.item_id, c.counted_at desc nulls last
+    `),
+    conn.execute<{ day: string; product_id: string; actual: string }>(sql`
+      select c.period_end::text as day, l.product_id, l.actual_milli::text as actual
+        from inventory_count_lines l join inventory_counts c on c.id = l.count_id
+       where c.status = 'FINALISED' and c.period_end >= ${from} and c.period_end <= ${to} and l.actual_milli is not null and l.in_scope
+    `),
+  ]);
+  const days = new Map<string, Map<string, number>>();
+  const put = (productId: string, day: string, milli: number) => {
+    const mine = days.get(productId) ?? new Map<string, number>();
+    mine.set(day, milli);
+    days.set(productId, mine);
+  };
   for (const r of rows.rows) {
     const product = r.sku ? stock.get(r.sku) : undefined;
     if (!product) continue;
@@ -91,15 +107,22 @@ export async function loadCountAt(day: string, stock: ReadonlyMap<string, { id: 
       quantityMilli: Number(r.quantity_milli), factorMilli: r.factor_milli === null ? null : Number(r.factor_milli),
       ingredientUnit: r.ingredient_unit,
     }, product.baseUnit);
-    if (counted !== null) values.set(product.id, counted);
+    if (counted !== null) put(product.id, r.day, counted);
   }
-  const ours = await conn.execute<{ product_id: string; actual: string | null }>(sql`
-    select l.product_id, l.actual_milli::text as actual
-      from inventory_count_lines l join inventory_counts c on c.id = l.count_id
-     where c.status = 'FINALISED' and c.period_end = ${day} and l.actual_milli is not null and l.in_scope
-  `);
-  for (const r of ours.rows) values.set(r.product_id, Number(r.actual));
-  return { values, source: ours.rows.length > 0 ? "OURS" : rows.rows.length > 0 ? "FOODICS" : null };
+  for (const r of ours.rows) put(r.product_id, r.day, Number(r.actual));
+  const byProduct = new Map([...days].map(([id, mine]) =>
+    [id, [...mine].map(([day, milli]) => ({ day, milli })).sort((x, y) => x.day.localeCompare(y.day))] as const));
+  const ourDays = new Set(ours.rows.map((r) => `${r.product_id}|${r.day}`));
+  return { byProduct, ours: ours.rows.length, foodics: rows.rows.length, oursOn: (productId, day) => ourDays.has(`${productId}|${day}`) };
+}
+
+/** المعدودُ في يومٍ لكلّ صنف، ومصدرُه. */
+export async function loadCountAt(day: string, stock: ReadonlyMap<string, { id: string; baseUnit: StoredUnit }>, conn: Conn): Promise<{ values: Map<string, number>; source: CountSource | null }> {
+  const h = await loadCountHistory(day, day, stock, conn);
+  return {
+    values: new Map([...h.byProduct].map(([id, points]) => [id, points[0].milli])),
+    source: h.ours > 0 ? "OURS" : h.foodics > 0 ? "FOODICS" : null,
+  };
 }
 
 export async function loadStockFlow(window: StockWindow, conn: Conn = db): Promise<StockFlow> {

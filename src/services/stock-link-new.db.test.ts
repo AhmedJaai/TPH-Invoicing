@@ -4,7 +4,8 @@ import { makeInvoice, withRollback } from "@/test/db";
 import { makeActor, makeInvoicePurchase, makeStockProduct } from "@/test/inventory";
 import { addDays, todayInRiyadh } from "@/lib/riyadh-time";
 import { savePurchaseLink } from "./inventory-purchase-link.service";
-import { loadNewUnlinked, NEW_UNLINKED_DAYS, notStockKey } from "./stock-link.service";
+import { setItemKind } from "./item-kind.service";
+import { loadNewUnlinked, NEW_UNLINKED_DAYS } from "./stock-link.service";
 import type { Tx } from "./types";
 
 /**
@@ -31,7 +32,7 @@ async function newVariant(tx: Tx, lineId: string, day: string, totalMinor: numbe
 }
 
 describe("صنفٌ جديد من مورّد المخزون لم يدخل الجرد", () => {
-  it("يُسأل عنه، ويسكت حين يُربط أو يُقال «ليس مخزوناً»", () =>
+  it("يُسأل عنه، ويسكت حين يُربط أو يُقال ما هو", () =>
     withRollback(async (tx) => {
       const actorId = await makeActor(tx);
       const cups = await makeStockProduct(tx, "كاسات", "PIECE", "OTHER");
@@ -54,7 +55,7 @@ describe("صنفٌ جديد من مورّد المخزون لم يدخل الج�
 
       const broom = await newVariant(tx, old, addDays(today, -2), 40_00);
       expect((await loadNewUnlinked(tx)).map((n) => n.supplierProductId)).toContain(broom);
-      await tx.execute(sql`insert into alert_resolutions (key, decision) values (${notStockKey(broom)}, 'DISMISSED')`);
+      await setItemKind(tx, { supplierProductId: broom, kind: "SUPPLIES" }, actorId);
       expect((await loadNewUnlinked(tx)).map((n) => n.supplierProductId)).not.toContain(broom);
     }));
 

@@ -13,7 +13,6 @@ import { formatRiyalsDisplay } from "@/lib/money";
 import { qtyOutlierKey, silencedKeys } from "@/lib/signal-decisions";
 import { todayInRiyadh } from "@/lib/riyadh-time";
 import { isStoredUnit, storedUnitLabel, type StoredUnit } from "@/lib/unit-conversion";
-import { notStockKey } from "./stock-link.service";
 import type { Conn } from "./types";
 
 /** صيغةُ اسمٍ لصنفٍ معروف — مفتاحُ «علمتُ، لا تُظهرها» بصنف المورّد. */
@@ -97,10 +96,10 @@ export async function loadLineReview(conn: Conn = db): Promise<LineReview> {
   const [items, lines, decisions, corrected] = await Promise.all([
     conn.execute<{
       id: string; supplier_id: string; supplier_name: string; key: string; name: string;
-      product_id: string | null; product_name: string | null; is_stock: boolean | null; prices: number[] | null; lines: number; value: string;
+      kind: string | null; product_id: string | null; product_name: string | null; is_stock: boolean | null; prices: number[] | null; lines: number; value: string;
     }>(sql`
       select sp.id, sp.supplier_id, su.name_ar as supplier_name, sp.normalized_description as key, sp.display_name as name,
-             sp.product_id, p.name_ar as product_name, p.is_stock_item as is_stock,
+             sp.purchase_kind as kind, sp.product_id, p.name_ar as product_name, p.is_stock_item as is_stock,
              array_agg(il.unit_price_minor) filter (where il.qty is not null and il.unit_price_minor > 0
                and coalesce(il.pricing_basis, '') not in ('QTY_UNREAD', 'INCONSISTENT')) as prices,
              count(il.id)::int as lines, coalesce(sum(il.line_total_minor), 0)::bigint as value
@@ -128,7 +127,7 @@ export async function loadLineReview(conn: Conn = db): Promise<LineReview> {
         join products p on p.id = sp.product_id and p.is_stock_item
        where sp.pack_size is not null and sp.content_quantity is not null and sp.content_unit is not null`),
     conn.execute<{ key: string; decision: string }>(sql`
-      select key, decision from alert_resolutions where key like 'stock-link:%' or key like 'item-misread:%' or key like 'qty-outlier:%'`),
+      select key, decision from alert_resolutions where key like 'item-misread:%' or key like 'qty-outlier:%'`),
     /* ما صحّحه إنسانٌ بالقلم لا يُسأل عنه ثانيةً */
     conn.execute<{ line_id: string }>(sql`
       select distinct a.after->>'lineId' as line_id from audit_logs a
@@ -141,7 +140,7 @@ export async function loadLineReview(conn: Conn = db): Promise<LineReview> {
   type Item = SupplierItem & { supplierName: string; productName: string | null; lines: number; valueMinor: number };
   const supplierItems: Item[] = items.rows.map((r) => ({
     id: r.id, supplierId: r.supplier_id, key: r.key, name: r.name,
-    state: silenced.has(notStockKey(r.id)) || (r.product_id !== null && r.is_stock === false) ? "NOT_STOCK"
+    state: r.kind !== null || (r.product_id !== null && r.is_stock === false) ? "NOT_STOCK"
       : r.product_id !== null ? "LINKED" : "OPEN",
     unitPricesMinor: (r.prices ?? []).map(Number),
     supplierName: r.supplier_name, productName: r.product_name, lines: r.lines, valueMinor: Number(r.value),

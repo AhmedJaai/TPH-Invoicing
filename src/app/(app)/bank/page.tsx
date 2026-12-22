@@ -307,7 +307,7 @@ export default async function BankPage({
                     <span className="flex min-w-0 items-start gap-2.5">
                       <DirectionIcon direction={t.direction} />
                       {/* نصُّ الكشف طويل: كان يمدّ العمود فيُقصّ عمودُ «الحالة» على شاشة ١٢٨٠ — والكاملُ في `title` */}
-                      <span className="min-w-0 max-w-[20rem] 2xl:max-w-[26rem]">
+                      <span className="min-w-0 max-w-[20rem] @min-[36rem]:max-w-[14rem] @min-[52rem]:max-w-[20rem] 2xl:max-w-[26rem]">
                         {/* المورّدُ باسمه عندنا: البنكُ يكتب «CUP AND HALF Account Offi cer» لمن نعرفه */}
                         <span className="block truncate font-bold" dir="auto" title={t.who || t.description || undefined}>{t.supplier || t.who || t.description?.trim().slice(0, 60) || "حركة بلا وصف"}</span>
                         {/* بلا اسم مستفيد صار الوصفُ هو السطرَ الأوّل — فلا يُكرَّر تحته */}

@@ -21,7 +21,7 @@
  * فلا تُستعلَم القاعدةُ ثلاثاً عن الشيء نفسه.
  */
 import { loadBackupVerdict } from "@/services/backup-status.service";
-import { loadUnitCostFindings } from "@/services/daily-checks.service";
+import { loadCountJumps, loadUnitCostFindings } from "@/services/daily-checks.service";
 import { lateWeeklyCount } from "@/lib/inventory/count-due";
 import { lowSalesDay } from "@/lib/pulse";
 import { loadPulseOnce } from "@/services/pulse.service";
@@ -55,13 +55,15 @@ import { OBLIGATION_KIND_LABEL } from "./obligations";
 import { loadSealDrift } from "@/services/month-seal.service";
 import { loadLowAiBalance } from "@/services/daily-checks.service";
 import { formatAiBalance } from "./ai/balance";
+import { readableQuantity } from "./finance/quantity";
+import { isStoredUnit } from "./unit-conversion";
 
 /** كلُّ البنود كما يبنيها `buildAttention` — قبل أن يُفرز المؤجَّل. */
 const builtAttention = cache(async (): Promise<AttentionItem[]> => {
   /* حارسُ الآيبان وقائعُه مستقلّة — تُطلَب مع البقيّة لا بعدها */
   /* تُبدأ الآن وتُنتظر مع البقيّة — لا رحلةٌ بعد رحلة */
   const watchPromise = loadOpenIbanWatch();
-  const [facts, iban, missingSettlements, recurringAnomalies, dueDocs, foodics, orphanProformas, finance, repeats, handDups, payroll, drift, aiLow, dueTasks, backup, unitCosts, budgets, countRows, pulse, growth, equipmentQuestions] = await Promise.all([
+  const [facts, iban, missingSettlements, recurringAnomalies, dueDocs, foodics, orphanProformas, finance, repeats, handDups, payroll, drift, aiLow, dueTasks, backup, unitCosts, budgets, countRows, pulse, growth, equipmentQuestions, countJumps] = await Promise.all([
     gatherAttentionFacts(), watchPromise.then((w) => w.alerts), loadMissingSettlementFacts(), loadRecurringAnomalies(), loadDueObligations(),
     loadFoodicsAttentionFacts(), loadOrphanProformas(), loadFinanceAttentionFacts(), loadRepeatDeliveries(), loadDuplicateHandPayments(),
     loadPayrollAttentionFacts(todayInRiyadh()),
@@ -84,6 +86,8 @@ const builtAttention = cache(async (): Promise<AttentionItem[]> => {
     loadGrowthAttention().catch(() => null),
     /* ثلاجةٌ ولوحةٌ في تكلفة المبيعات — يُسأل عنها مرّةً */
     loadEquipmentQuestions(),
+    /* عدٌّ قفز عن دفتر صنفه — آخرُ ما وجدته المزامنةُ أو الصباح (128) */
+    loadCountJumps().catch(() => []),
   ]);
   const { first } = await watchPromise;
   const misreadIds = new Set((facts.itemMisreads ?? []).map((m) => m.supplierProductId));
@@ -134,6 +138,10 @@ const builtAttention = cache(async (): Promise<AttentionItem[]> => {
       checkedAt: formatMoment(aiLow.checkedAt),
     } : null,
     unitCostSuspects: unitCosts ? unitCosts.findings.map((f) => ({ name: f.name, ratio: f.invoiceRate / f.catalogRate })) : [],
+    countJumps: countJumps.flatMap((j) => (isStoredUnit(j.baseUnit) ? [{
+      productId: j.productId, name: j.name, day: j.day, lastDay: j.lastDay,
+      counted: readableQuantity(j.countedMilli, j.baseUnit), last: readableQuantity(j.lastMilli, j.baseUnit),
+    }] : [])),
     lowSalesDay: lowSalesDay(pulse),
     salesSlide: growth?.slide ?? null,
     experimentsReady: growth?.ready ?? [],

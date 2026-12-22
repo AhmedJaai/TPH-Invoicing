@@ -12,7 +12,7 @@ import { formatRiyalsDisplay } from "@/lib/money";
 import { formatDay, formatMonth, monthEndDay } from "@/lib/riyadh-time";
 import { INVOICE, LINE, countNoun } from "@/lib/arabic";
 import { formatShare } from "@/lib/finance/format";
-import { loadPnl, loadPurchaseInvoices, visibleOpexRows, type ExpenseRowView, type PurchaseInvoiceRow } from "@/services/profit.service";
+import { loadPnl, loadPurchaseInvoices, visibleOpexRows, type ExpenseRowView, type PurchaseInvoiceRow, type StockCogsDetail } from "@/services/profit.service";
 import { T } from "@/components/i18n/t";
 
 export const dynamic = "force-dynamic";
@@ -86,7 +86,7 @@ export default async function FinanceRowsPage({ searchParams }: { searchParams: 
     const share = p.revenueMinor && p.revenueMinor > 0 ? formatShare(Math.round((total * 10_000) / p.revenueMinor)) : null;
     return (
       <PageShell user={user} width="wide" title={category ? `${opexLabel(category)} — ${formatMonth(month)}` : `${TITLE[line]} — ${formatMonth(month)}`} actions={back}
-        intro={line === "opex" ? "كل بند دخل في مصروفات الشهر ومصدره. سداد المورّدين ليس هنا، لأنه محسوب بفواتيرهم." : "مبالغ خرجت في الكشف وليست مصروفات تشغيلية."}>
+        intro={line === "opex" ? "كل بند دخل في مصروفات الشهر ومصدره. سداد المورّدين ليس هنا، لأنه محسوب بفواتيرهم." : "مبالغ دُفعت وليست مصروفات تشغيلية."}>
         {head}
         {line === "opex" ? (
           <>
@@ -110,7 +110,7 @@ export default async function FinanceRowsPage({ searchParams }: { searchParams: 
           </>
         ) : (
           <>
-          <Answer label="ما استُبعد من المصروفات" minor={excludedTotal} sub="مبالغ خرجت في الكشف وليست مصروفات تشغيلية: ضريبة تُخصم في الإقرار، أو مال محسوب في المشتريات." />
+          <Answer label="ما استُبعد من المصروفات" minor={excludedTotal} sub="مبالغ دُفعت وليست مصروفات تشغيلية: ضريبة تُخصم في الإقرار، أو مال محسوب في المشتريات، أو تجهيزات تبقى سنوات." />
           <DataTable
             columns={[
               { key: "label", header: "الوصف", primary: true, cell: (r) => r.label },
@@ -140,11 +140,11 @@ export default async function FinanceRowsPage({ searchParams }: { searchParams: 
         stock ? (
           <>
             <Callout tone="info" icon={Info} title="المعادلة بالأرقام">
-              <T s="مشتريات الشهر {0} + مخزون عُدّ في {1} {2} − مخزون عُدّ في {3} {4}{5} = {6}. يُقيَّم المخزون بآخر تكلفة معروفة لكل صنف في نهاية الشهر، وبسعر واحد للطرفين، فلا يتحول تغيّر السعر إلى تكلفة. وما لا يُعدّ (كالحلويات اليومية والحليب) يُحسب مستهلكاً عند شرائه." a={[<strong key="0"><Money minor={stock.purchasesMonthMinor} /></strong>, <bdi key="1">{formatDay(stock.openingDay)}</bdi>, <strong key="2"><Money minor={stock.openingValueMinor} /></strong>, <bdi key="3">{formatDay(stock.closingDay)}</bdi>, <strong key="4"><Money minor={stock.closingValueMinor} /></strong>, stock.adjustedDays > 0 && <Fragment key="5"><T s="، ثم عُدّلت الأيام ({0}) بين يوم العدّ ونهاية الشهر بما اشتُري وما يُفترض أنه صُرف فيها" a={[stock.adjustedDays]} /></Fragment>, <strong key="6"><Money minor={stock.minor} currency /></strong>]} /></Callout>
-            <Section title="المخزون المعدود في البداية والنهاية" count={stock.items.length} hint="الأصناف التي عُدّت في الجردين ولها تكلفة معروفة، وهي وحدها التي تدخل في فرق المخزون.">
+              <T s="مشتريات الشهر {0} + مخزون عُدّ في {1} {2} − مخزون عُدّ في {3} {4}{5} = {6}. يُقيَّم المخزون بآخر تكلفة معروفة لكل صنف في نهاية الشهر، وبسعر واحد للطرفين، فلا يتحول تغيّر السعر إلى تكلفة. وما فاته أحد الجردين يُقدَّر من آخر عدّ له، وما لا يُعدّ أصلاً (كالحلويات اليومية) يُحسب مستهلكاً عند شرائه." a={[<strong key="0"><Money minor={stock.purchasesMonthMinor} /></strong>, <bdi key="1">{formatDay(stock.openingDay)}</bdi>, <strong key="2"><Money minor={stock.openingValueMinor} /></strong>, <bdi key="3">{formatDay(stock.closingDay)}</bdi>, <strong key="4"><Money minor={stock.closingValueMinor} /></strong>, stock.adjustedDays > 0 && <Fragment key="5"><T s="، ثم عُدّلت الأيام ({0}) بين يوم العدّ ونهاية الشهر بما اشتُري وما يُفترض أنه صُرف فيها" a={[stock.adjustedDays]} /></Fragment>, <strong key="6"><Money minor={stock.minor} currency /></strong>]} /></Callout>
+            <Section title="المخزون المعدود في البداية والنهاية" count={stock.items.length} hint="كل صنف عُدّ وله تكلفة معروفة. وما فاته أحد الجردين كُتب تحته من أي عدّ قُدّر.">
               <DataTable
                 columns={[
-                  { key: "name", header: "الصنف", primary: true, cell: (r) => r.name },
+                  { key: "name", header: "الصنف", primary: true, cell: (r) => <ShelfName row={r} /> },
                   { key: "open", header: "أول الشهر", numeric: true, cell: (r) => <Money minor={r.openingMinor} />, sortBy: (r) => r.openingMinor },
                   { key: "close", header: "آخر الشهر", numeric: true, cell: (r) => <Money minor={r.closingMinor} />, sortBy: (r) => r.closingMinor },
                   { key: "delta", header: "نقص المخزون (يرفع التكلفة)", numeric: true, cell: (r) => <Money minor={r.openingMinor - r.closingMinor} signed />, sortBy: (r) => r.openingMinor - r.closingMinor },
@@ -153,7 +153,7 @@ export default async function FinanceRowsPage({ searchParams }: { searchParams: 
                 hrefOf={(r) => `/finance/stock/item?id=${r.productId}&month=${month}`}
               />
               {stock.suspectItems.length > 0 && (
-                <p className="mt-3 text-xs text-warn"><T s="استُبعدت من الفرق للاشتباه في عدّها (قفزة بأكثر من عشرين ضعفاً): {0}. صحّح العدّ في فودكس أو في الجرد لتدخل في الحساب." a={[stock.suspectItems.join("، ")]} /></p>
+                <p className="mt-3 text-xs text-warn"><T s="فيها عدّ لا يُصدَّق، قفز بأكثر من عشرين ضعفاً بلا شراء: {0}. استُبعد ذلك العدّ واعتُمد ما قبله. صحّحه في فودكس أو في الجرد." a={[stock.suspectItems.join("، ")]} /></p>
               )}
             </Section>
           </>
@@ -172,6 +172,16 @@ export default async function FinanceRowsPage({ searchParams }: { searchParams: 
       </Section>
     </PageShell>
   );
+}
+
+/** اسمُ الصنف، وتحته من أين جاء طرفُه الذي فاته العدّ — تقديرٌ يُقال إنّه تقدير. */
+function ShelfName({ row }: { row: StockCogsDetail["items"][number] }) {
+  const notes = [
+    row.openingBasis === "NOT_YET" ? "دخل المقهى بعد جرد أول الشهر" : null,
+    row.openingBasis === "ROLLED" && row.openingCountDay ? `أوله مقدَّر من عدّ ${formatDay(row.openingCountDay)}` : null,
+    row.closingBasis === "ROLLED" && row.closingCountDay ? `آخره مقدَّر من عدّ ${formatDay(row.closingCountDay)}` : null,
+  ].filter((n): n is string => n !== null);
+  return <span className="block">{row.name}{notes.length > 0 && <span className="block text-[10px] font-normal text-muted">{notes.join(" · ")}</span>}</span>;
 }
 
 /** جوابُ الصفحة: الرقمُ الذي فُتحت لأجله باسمه، فوق صفوفه — ومجهولُه «غير معروف». */

@@ -125,5 +125,7 @@
   "124_declaration_paid_month_lock.sql": "fc568853958489aaf295b848937bcc796ffbc3b5bec34c65a12a731d0e66dfc2",
   "125_receipt_lock_allows_supplier_merge.sql": "ace6be07909b0a0497095e7493da2f1eb6f48baeb18b7f1bd5d451475638cced",
   "126_experiments.sql": "9d11feeef32321effd1ee25345aa8f241d6b956596598d55b48d826429ae791e",
-  "127_invoice_operating_kind.sql": "ec7de2f71c8642e17c6e6ac9eed0faa81ca55513a5d9e83d3869b632a4c5d4ad"
+  "127_invoice_operating_kind.sql": "ec7de2f71c8642e17c6e6ac9eed0faa81ca55513a5d9e83d3869b632a4c5d4ad",
+  "128_daily_check_count_jump.sql": "b54e20ab7f1d4e2bce1f849862238d0d77dc17c8fed14e43c694450f7367bc17",
+  "129_item_purchase_kind.sql": "163faeace359b88fc842b7b7f4f02958e0626ecfa5f393fcc0e5d089c56f8bc2"
 }

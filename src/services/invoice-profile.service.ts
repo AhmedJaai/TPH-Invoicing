@@ -10,6 +10,7 @@
  * دُفع لها ومن أين · من أين جاءت ومن قرأها · أين ظهرت في كشف المورّد ·
  * وما الذي وقع عليها. وكلُّ رقمٍ فيه من القاعدة لا من المتصفّح.
  */
+import { isItemKind, suggestItemKind, type ItemKind } from "@/lib/finance/item-kind";
 import { invoiceKindOf, type InvoiceKind } from "@/lib/finance/invoice-kind";
 import { and, asc, desc, eq, lt, ne, or, sql } from "drizzle-orm";
 import { db } from "@/db";
@@ -88,6 +89,8 @@ export interface InvoiceProfile {
     discountMinor: number;
     pricingBasis: string | null;
     move: PriceMove | null;
+    /** ما هو: صنفُ مخزونٍ باسمه، أو نوعٌ قيل عنه، أو لا هذا ولا ذاك (`suggestedKind` تلميحٌ من اسمه). */
+    item: { id: string; productName: string | null; kind: ItemKind | null; suggestedKind: ItemKind | null } | null;
   }[];
   allocations: {
     paymentId: string;
@@ -165,10 +168,14 @@ export async function loadInvoiceProfile(id: string): Promise<InvoiceProfile | n
     db.execute<{
       id: string; description: string; normalized: string; qty: string | null; unit_price_minor: number;
       line_total_minor: number; discount_minor: number; pricing_basis: string | null;
+      sp_id: string | null; sp_name: string | null; kind: string | null; product_name: string | null;
     }>(sql`
       select l.id, l.description, l.normalized_description as normalized, l.qty::text as qty, l.unit_price_minor,
-             l.line_total_minor, l.discount_minor, l.pricing_basis
+             l.line_total_minor, l.discount_minor, l.pricing_basis,
+             sp.id as sp_id, sp.display_name as sp_name, sp.purchase_kind as kind, p.name_ar as product_name
         from invoice_lines l
+        left join supplier_products sp on sp.id = l.supplier_product_id
+        left join products p on p.id = sp.product_id
        where l.invoice_id = ${inv.id}
        order by l.line_total_minor desc
     `),
@@ -306,6 +313,11 @@ export async function loadInvoiceProfile(id: string): Promise<InvoiceProfile | n
           invoiceId: u.invoiceId || undefined,
         });
       })(),
+      item: l.sp_id === null ? null : {
+        id: l.sp_id, productName: l.product_name,
+        kind: isItemKind(l.kind) ? l.kind : null,
+        suggestedKind: l.product_name || l.kind ? null : suggestItemKind(l.sp_name ?? l.description),
+      },
     })),
     allocations,
     paidMinor,

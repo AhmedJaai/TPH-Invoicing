@@ -25,11 +25,12 @@ import {
 import { MarkInvoicePaid } from "@/components/mark-invoice-paid";
 import { InvoiceFix } from "@/components/invoice-fix";
 import { InvoiceLineQty } from "@/components/invoice-line-qty";
+import { groupSameLines, trimQty } from "@/lib/invoice-lines-view";
 import { InvoiceLinesFix } from "@/components/invoice-lines-fix";
 import { DocumentReread } from "@/components/document-reread";
 import { DocumentPaper } from "@/components/document-paper";
 import { RejectDocument } from "@/components/reject-document";
-import { loadInvoiceProfile, neighbours } from "@/services/invoice-profile.service";
+import { loadInvoiceProfile, neighbours, type InvoiceProfile } from "@/services/invoice-profile.service";
 import { evaluateInvoice, missingPillars } from "@/lib/invoice-findings";
 import { InvoiceRejudge } from "@/components/invoice-rejudge";
 import { InvoiceMerge } from "@/components/invoice-merge";
@@ -45,11 +46,13 @@ import { formatRiyals, formatRiyalsDisplay, TOTAL_ROUNDING_TOLERANCE_MINOR } fro
 import { formatDay, formatMonth } from "@/lib/riyadh-time";
 import { METHOD_LABEL, paymentStatusLabel } from "@/lib/payment-state";
 import { actionLabel } from "@/lib/audit-labels";
-import { ITEM, PAYMENT_RECORD, REASON, countNoun, countNounGen } from "@/lib/arabic";
+import { ITEM, LINE, PAYMENT_RECORD, REASON, countNoun, countNounGen } from "@/lib/arabic";
 import { txHref } from "@/lib/inspector";
 import { monthOf } from "@/lib/filing";
 import { T } from "@/components/i18n/t";
 import { InvoiceKindChoice } from "@/components/invoice-kind-choice";
+import { ITEM_KIND_LABEL } from "@/lib/finance/item-kind";
+import { ItemKindPicker } from "@/components/item-kind-picker";
 import { INVOICE_KIND_LABEL, kindEffect } from "@/lib/finance/invoice-kind";
 
 
@@ -182,8 +185,10 @@ export async function InvoiceView({
     : amountsAddUp(inv.subtotalMinor, inv.vatMinor, inv.totalMinor, TOTAL_ROUNDING_TOLERANCE_MINOR, inv.discountMinor, inv.chargesMinor);
   const weak = weakFields(doc.fieldConfidence);
   /* ما ارتفع عن سعره المعتاد فعلاً — وما فرقُه الضريبةُ أو الوحدة بندٌ يُراجَع لا ارتفاع */
-  const risen = p.lines.filter((l) => l.move?.direction === "up" && l.move.reason === null);
-  const misread = p.lines.filter((l) => l.move && l.move.direction !== "same" && l.move.reason !== null);
+  /* الصنفُ الواحد في سبعةَ عشر سطراً ارتفاعٌ واحد لا سبعةَ عشر */
+  const items = [...new Map(p.lines.map((l) => [l.item?.id ?? l.description, l])).values()];
+  const risen = items.filter((l) => l.move?.direction === "up" && l.move.reason === null);
+  const misread = items.filter((l) => l.move && l.move.direction !== "same" && l.move.reason !== null);
   /* ما هو للعلم (تقريبُ مورّد، بنودٌ معفاة) لا يُرفع إلى «ما يستحقّ الانتباه» */
   const problems = reasons.filter((r) => r.severity !== "INFO");
   /* الإلغاء يرفضه الخادمُ على فاتورةٍ عليها سدادٌ أو طوبقت بكشف — فلا يُعرَض زرٌّ يُرفَض */
@@ -433,21 +438,29 @@ export async function InvoiceView({
               />
             ) : (
               <DataTable
-                rows={p.lines}
+                rows={groupSameLines(p.lines).map((g) => ({ ...g.line, count: g.count, totalMinor: g.totalMinor }))}
                 keyOf={(l) => l.id}
                 columns={[
                   {
                     key: "desc",
                     header: "الصنف",
                     primary: true,
-                    cell: (l) => <span className="font-bold" dir="auto">{l.description}</span>,
+                    cell: (l) => (
+                      <span className="block min-w-0">
+                        <span className="block font-bold" dir="auto">{l.description}</span>
+                        {l.count > 1 && <span className="mt-0.5 block text-[11px] text-muted"><T s="{0} متطابقاً في الورقة" a={[countNoun(l.count, LINE)]} /></span>}
+                        {l.item && <LineItem item={l.item} name={l.description} asks={canEditMoney && kind === "GOODS"} />}
+                      </span>
+                    ),
                   },
                   {
                     key: "qty", header: "الكمية", numeric: true,
-                    cell: (l) => <InvoiceLineQty lineId={l.id} qty={l.qty} lineTotalMinor={l.lineTotalMinor} canEdit={canEdit && !monthClosed} />,
+                    cell: (l) => l.count > 1
+                      ? <span className="nums">{l.qty === null ? "غير معروفة" : `${l.count} × ${trimQty(l.qty)}`}</span>
+                      : <InvoiceLineQty lineId={l.id} qty={l.qty} lineTotalMinor={l.lineTotalMinor} canEdit={canEdit && !monthClosed} />,
                   },
                   { key: "unit", header: "سعر الوحدة", numeric: true, cell: (l) => <Money minor={l.unitPriceMinor} /> },
-                  { key: "total", header: "المجموع", numeric: true, cell: (l) => <span className="font-bold"><Money minor={l.lineTotalMinor} /></span> },
+                  { key: "total", header: "المجموع", numeric: true, cell: (l) => <span className="font-bold"><Money minor={l.totalMinor} /></span> },
                   {
                     key: "move",
                     header: "عن السعر المعتاد",
@@ -778,4 +791,11 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
 /** المجهولُ ليس صفراً — يُقال بنصّه. */
 function Unknown({ text = "غير معروف" }: { text?: string }) {
   return <span className="text-muted">{text}</span>;
+}
+
+/** ما هو هذا البند عندنا — صنفُ مخزونٍ باسمه أو نوعٌ، وما لم يُعرف يُقال بجانبه «ما هو؟». */
+function LineItem({ item, name, asks }: { item: NonNullable<InvoiceProfile["lines"][number]["item"]>; name: string; asks: boolean }) {
+  if (item.productName) return <span className="mt-0.5 block text-[11px] text-muted">← {item.productName}</span>;
+  if (!asks) return item.kind ? <span className="mt-0.5 block text-[11px] text-muted">{ITEM_KIND_LABEL[item.kind]}</span> : null;
+  return <span className="mt-1.5 flex flex-wrap items-center gap-1.5"><ItemKindPicker supplierProductId={item.id} name={name} current={item.kind} suggested={item.suggestedKind} /></span>;
 }

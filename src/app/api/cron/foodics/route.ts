@@ -5,6 +5,8 @@
  * إن كانت مزامنةٌ تجري ردّ هذا `200` بلا عمل. وجولاتٌ متتالية حتى يكتمل ما تغيّر أو يضيق العمر.
  */
 import { cronGuard, cronRefused, defaultFoodicsDeps, foodicsCronJob, runCron } from "@/services/cron.service";
+import { withDeadline } from "@/lib/ai/deadline";
+import { checkCountJumps } from "@/services/daily-checks.service";
 import { runLeasedFoodicsSync } from "@/services/foodics-sync.service";
 
 export const runtime = "nodejs";
@@ -20,5 +22,5 @@ export async function POST(request: Request) {
     if (refused) return refused;
     throw e;
   }
-  return runCron("foodics", () => foodicsCronJob(actor, defaultFoodicsDeps((o) => runLeasedFoodicsSync(o))));
+  return runCron("foodics", () => foodicsCronJob(actor, defaultFoodicsDeps((o) => runLeasedFoodicsSync(o), () => withDeadline(45_000, () => checkCountJumps()))));
 }

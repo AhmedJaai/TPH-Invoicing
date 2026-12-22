@@ -19,37 +19,38 @@
  * قراءةٌ وحدها: لا يُنشئ قيداً ولا يمسّ مالاً مقيَّداً. والتجميدُ (`freezePnl`) يحفظ
  * التقريرَ نفسَه لا رقماً في دفتر.
  */
-import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
 import { vatInsideGross } from "@/lib/vat";
 import { financeDeclarations, financeSnapshots, monthCloses, products } from "@/db/schema";
 import { isTxCategory, type TxCategory } from "@/lib/bank/rules";
 import { computeConsumption, type SoldLineInput } from "@/lib/inventory/consumption";
-import { varianceCostMinor } from "@/lib/inventory/purchases";
+import { summarisePurchases, varianceCostMinor } from "@/lib/inventory/purchases";
 import { indexRecipeVersions, type RecipeVersionInput } from "@/lib/inventory/recipe";
+import { toCanonical } from "@/lib/inventory/units";
 import { assertMonthsOpen, closedMonthsAmong } from "./month-guard";
 import {
   buildPnl, isRecoverableVat, isTaxSettlement, monthsBetween, ownerPaidDeduction, spreadShare,
   type ExcludedRow, type OpexRow, type Pnl, type PnlInput, type StockCogs, type PnlMemo,
 } from "@/lib/finance/pnl";
 import { isOperatingKind } from "@/lib/finance/invoice-kind";
-import { suspectCountJump } from "@/lib/finance/stock-flow";
+import { DayMoves, SHELF_REACH_DAYS, shelfAt, type Shelf, type ShelfBasis, type ShelfHistory } from "@/lib/finance/shelf";
 import { billAccount, pendingUtilityAccounts, suggestServiceMonths, type CoveredBill } from "@/lib/finance/service-month";
 import { previousMonth, runningWindow, stockWindow, type StockWindow } from "@/lib/finance/stock-window";
 import { addDays, currentMonthRiyadh, daysBetween, daysInMonth, monthEndDay, todayInRiyadh } from "@/lib/riyadh-time";
 import type { StoredUnit } from "@/lib/unit-conversion";
 import { recordAudit } from "@/lib/audit";
 import { untilCommit } from "@/lib/until-commit";
-import { INVOICE, ITEM, TRANSACTION, countNoun } from "@/lib/arabic";
+import { INVOICE, ITEM, PRODUCT, TRANSACTION, countNoun } from "@/lib/arabic";
 import { collapseSalaryRows, HIDDEN_SALARY_LABEL } from "@/lib/payroll/visibility";
 import type { Role } from "@/lib/permissions";
 import { formatRiyalsDisplay } from "@/lib/money";
 import { microToMinor } from "@/lib/sales/values";
-import { catalogCosts, latestInvoiceUnitCosts, loadSoldForReport, loadWaste } from "./inventory.service";
+import { catalogCosts, latestInvoiceUnitCosts, loadPurchaseLines, loadSoldForReport, loadWaste } from "./inventory.service";
 import { loadRecipeVersions } from "./recipe.service";
 import { payrollReclass } from "./payroll.service";
-import { IS_GOODS, loadNonStockMinor } from "./non-stock.service";
-import { loadCountAt, loadCountDays } from "./stock-flow.service";
+import { goodsOf, INVOICE_DAY, INVOICE_NET, IS_GOODS, kindShareOf, loadNonStockMinor, OTHER_KINDS } from "./non-stock.service";
+import { loadCountDays, loadCountHistory } from "./stock-flow.service";
 import { coverageOf } from "./vat-return.service";
 import type { Conn, Tx } from "./types";
 
@@ -152,9 +153,8 @@ async function loadReadDays(conn: Conn): Promise<(from: string, to: string) => n
 
 /* ─────────────────────────── المشتريات ─────────────────────────── */
 
-const EFFECTIVE_DAY = sql`coalesce(i.received_on, to_char(i.invoice_date at time zone 'Asia/Riyadh', 'YYYY-MM-DD'))`;
-/** صافي الفاتورة: المقروء، وإلّا الإجماليّ ناقصاً ضريبتَه، وإلّا الإجماليّ (ويُعَدّ). */
-const INVOICE_NET = sql`(case when i.subtotal_minor is not null then i.subtotal_minor when i.vat_minor is not null then i.total_minor - i.vat_minor else i.total_minor end)`;
+/** نصيبُ البضاعة من صافي الفاتورة — وما فيها من منظّفاتٍ وأدواتٍ وتجهيز في بابه (`non-stock.service.ts`). */
+const GOODS_NET = goodsOf(INVOICE_NET);
 
 interface PurchaseDay { day: string; netMinor: number; invoices: number; grossOnly: number }
 
@@ -200,14 +200,15 @@ const NO_INVOICE_PAY_FROM = sql`payments p join suppliers su on su.id = p.suppli
 async function loadPurchaseDays(from: string, to: string, conn: Conn): Promise<PurchaseDay[]> {
   const [rows, notes, noInvoice, openNotes] = await Promise.all([
     conn.execute<{ day: string; net: string; n: number; gross_only: number }>(sql`
-      select ${EFFECTIVE_DAY} as day, sum(${INVOICE_NET})::bigint as net, count(*)::int as n,
-             count(*) filter (where i.subtotal_minor is null and i.vat_minor is null)::int as gross_only
-        from invoices i
-       where ${IS_GOODS} and ${EFFECTIVE_DAY} >= ${from} and ${EFFECTIVE_DAY} <= ${to}
+      select day, sum(net)::bigint as net, count(*)::int as n, count(*) filter (where gross_only)::int as gross_only
+        from (select ${INVOICE_DAY} as day, ${GOODS_NET} as net, (i.subtotal_minor is null and i.vat_minor is null) as gross_only
+                from invoices i
+               where ${IS_GOODS} and ${INVOICE_DAY} >= ${from} and ${INVOICE_DAY} <= ${to}) g
+       where net <> 0
        group by 1
     `),
     conn.execute<{ day: string; net: string }>(sql`
-      select ${CREDIT_NOTE_DAY} as day, sum(${CREDIT_NOTE_NET})::bigint as net
+      select ${CREDIT_NOTE_DAY} as day, sum(${goodsOf(CREDIT_NOTE_NET)})::bigint as net
         from ${CREDIT_NOTE_FROM}
        where ${IS_GOODS} and ${CREDIT_NOTE_DAY} >= ${from} and ${CREDIT_NOTE_DAY} <= ${to}
        group by 1
@@ -254,15 +255,17 @@ export interface PurchaseInvoiceRow {
 /** فواتيرُ المدى التي كوّنت رقمَ المشتريات — بتاريخ دخول بضاعتها. */
 export async function loadPurchaseInvoices(from: string, to: string, conn: Conn = db): Promise<PurchaseInvoiceRow[]> {
   const rows = await conn.execute<{ id: string; invoice_number: string; supplier_name: string; day: string; net: string; gross_only: boolean }>(sql`
-    select i.id, i.invoice_number, su.name_ar as supplier_name, ${EFFECTIVE_DAY} as day, ${INVOICE_NET}::bigint as net,
-           (i.subtotal_minor is null and i.vat_minor is null) as gross_only
-      from invoices i join suppliers su on su.id = i.supplier_id
-     where ${IS_GOODS} and ${EFFECTIVE_DAY} >= ${from} and ${EFFECTIVE_DAY} <= ${to}
-     order by ${INVOICE_NET} desc
+    select * from (
+      select i.id, i.invoice_number, su.name_ar as supplier_name, ${INVOICE_DAY} as day, ${GOODS_NET} as net,
+             (i.subtotal_minor is null and i.vat_minor is null) as gross_only
+        from invoices i join suppliers su on su.id = i.supplier_id
+       where ${IS_GOODS} and ${INVOICE_DAY} >= ${from} and ${INVOICE_DAY} <= ${to}) g
+     where net <> 0
+     order by net desc
   `);
   /* والإشعاراتُ الدائنة بسالبها — فيساوي مجموعُ القائمة رقمَ المشتريات في القائمة */
   const notes = await conn.execute<{ id: string; invoice_number: string; supplier_name: string; day: string; net: string }>(sql`
-    select p.id || ':' || i.id as id, i.invoice_number, su.name_ar as supplier_name, ${CREDIT_NOTE_DAY} as day, ${CREDIT_NOTE_NET}::bigint as net
+    select p.id || ':' || i.id as id, i.invoice_number, su.name_ar as supplier_name, ${CREDIT_NOTE_DAY} as day, ${goodsOf(CREDIT_NOTE_NET)} as net
       from ${CREDIT_NOTE_FROM} join suppliers su on su.id = i.supplier_id
      where ${IS_GOODS} and ${CREDIT_NOTE_DAY} >= ${from} and ${CREDIT_NOTE_DAY} <= ${to}
   `);
@@ -379,7 +382,11 @@ export async function loadRates(asOf: string, baseUnitOf: ReadonlyMap<string, St
   return out;
 }
 
-interface DayCost { minor: number; staffMinor: number; returnedMinor: number; unpricedMilli: number }
+interface DayCost {
+  minor: number; staffMinor: number; returnedMinor: number; unpricedMilli: number;
+  /** ما صُرف من كلّ صنفٍ يومَها — `null` وصفتان بوحدتين لا تتحوّلان. لدفتر الصنف (`shelf.ts`). */
+  used: Map<string, number | null>;
+}
 
 function dailyTheoretical(
   lines: readonly SoldLineInput[],
@@ -395,8 +402,9 @@ function dailyTheoretical(
   const out = new Map<string, DayCost>();
   for (const [day, dayLines] of byDay) {
     const used = computeConsumption(dayLines, versions);
-    const acc: DayCost = { minor: 0, staffMinor: 0, returnedMinor: 0, unpricedMilli: 0 };
+    const acc: DayCost = { minor: 0, staffMinor: 0, returnedMinor: 0, unpricedMilli: 0, used: new Map() };
     for (const ing of used.byIngredient.values()) {
+      acc.used.set(ing.productId, ing.unitConflict !== null ? null : ing.canonicalMilli);
       const base = baseUnitOf.get(ing.productId);
       const rate = rates.get(ing.productId) ?? null;
       if (!base || ing.unitConflict !== null) continue;
@@ -420,9 +428,63 @@ function sumDays<T>(map: ReadonlyMap<string, T>, from: string, to: string, pick:
 /* ─────────────────────────── تكلفةُ المبيعات بالجرد ─────────────────────────── */
 
 export interface StockCogsDetail extends StockCogs {
-  /** الأصنافُ التي كوّنت فرقَ المخزون — للنقر. */
-  items: { productId: string; name: string; openingMinor: number; closingMinor: number }[];
+  /** الأصنافُ التي كوّنت فرقَ المخزون — للنقر. وأساسُ كلّ طرفٍ غائبٌ في لقطةٍ أقدم (كانا عدّاً). */
+  items: {
+    productId: string; name: string; openingMinor: number; closingMinor: number;
+    openingBasis?: ShelfBasis; closingBasis?: ShelfBasis; openingCountDay?: string | null; closingCountDay?: string | null;
+  }[];
   purchasesMonthMinor: number;
+}
+
+/** ما يحتاجه دفترُ كلّ صنف في النافذة: عدّاتُه ومشترياتُه وصرفُه وهدرُه يوماً بيوم. */
+async function loadShelves(
+  window: StockWindow, basics: StockBasics, theoretical: ReadonlyMap<string, DayCost>, conn: Conn,
+): Promise<Map<string, ShelfHistory>> {
+  const from = addDays(window.openingCountDay!, -SHELF_REACH_DAYS);
+  const to = window.closingCountDay!;
+  const [counts, bought, waste, earlier] = await Promise.all([
+    loadCountHistory(from, to, basics.bySku, conn),
+    loadPurchaseLines(from, to, conn),
+    conn.execute<{ product_id: string; day: string; milli: string; unit: StoredUnit }>(sql`
+      select product_id, occurred_on::text as day, quantity_milli::text as milli, unit::text as unit
+        from waste_records where voided_at is null and occurred_on >= ${from} and occurred_on <= ${to}
+    `),
+    /* عُرف الصنفُ قبل المدّة؟ شراءً أو عدّاً — وبلا أثرٍ قبلها فبدايتُه صفرٌ بدليل */
+    conn.execute<{ id: string }>(sql`
+      select p.id from products p where p.is_stock_item and (
+        exists (select 1 from inventory_count_lines l join inventory_counts c on c.id = l.count_id
+                 where l.product_id = p.id and c.status = 'FINALISED' and l.actual_milli is not null and c.period_end < ${from})
+        or exists (select 1 from foodics_stock_count_items i join foodics_stock_counts c on c.id = i.count_id
+                    where i.sku = p.foodics_item_sku and c.stock_day < ${from})
+        or exists (select 1 from supplier_products s join invoice_lines l on l.supplier_product_id = s.id join invoices i on i.id = l.invoice_id
+                    where s.product_id = p.id and coalesce(i.received_on, to_char(i.invoice_date at time zone 'Asia/Riyadh', 'YYYY-MM-DD')) < ${from})
+      )
+    `),
+  ]);
+  const seen = new Set(earlier.rows.map((r) => r.id));
+  /* الحركةُ بيومها لكلّ صنف: شراءٌ داخل، وصرفٌ وهدرٌ خارجان */
+  const moves = new DayMoves();
+  const firstPurchase = new Map<string, string>();
+  const byDay = new Map<string, typeof bought.inPeriod>();
+  for (const line of bought.inPeriod) {
+    const list = byDay.get(line.invoiceDate);
+    if (list) list.push(line); else byDay.set(line.invoiceDate, [line]);
+    if (line.productId && (firstPurchase.get(line.productId) ?? "9") > line.invoiceDate) firstPurchase.set(line.productId, line.invoiceDate);
+  }
+  for (const [day, lines] of byDay) {
+    const sum = summarisePurchases(lines, (id) => basics.baseUnitOf.get(id) ?? null);
+    for (const [id, p] of sum.byProduct) moves.add(id, day, p.canonicalMilli);
+    for (const g of sum.gaps) if (g.productId) moves.add(g.productId, day, null);
+  }
+  for (const [day, cost] of theoretical) for (const [id, milli] of cost.used) moves.add(id, day, milli === null ? null : -milli);
+  for (const w of waste.rows) moves.add(w.product_id, w.day, -toCanonical(Number(w.milli), w.unit));
+
+  return new Map([...basics.baseUnitOf.keys()].map((id): [string, ShelfHistory] => [id, {
+    counts: counts.byProduct.get(id) ?? [],
+    seenBefore: seen.has(id),
+    firstPurchase: firstPurchase.get(id) ?? null,
+    netMove: (a, b) => moves.net(id, a, b),
+  }]));
 }
 
 async function stockCogs(
@@ -433,28 +495,29 @@ async function stockCogs(
   /* `asOf` آخرُ الشهر لما انتهى، واليومُ للجاري — وآخرُ عدٍّ فيه يُمدّ إليه بما اشتُري وما صُرف */
   const running = asOf < monthEndDay(month);
   if (!window.closingCountDay) return { cogs: null, missing: running ? "لا جرد حديث في هذا الشهر" : "لا جرد قريب من آخر الشهر" };
-  /* قارئُ العدّ واحدٌ لتكلفة المبيعات و«المشترى والمباع» — كانا نسختين فتخطئان معاً */
-  const [{ values: open }, { values: close }] = await Promise.all([
-    loadCountAt(window.openingCountDay, basics.bySku, conn),
-    loadCountAt(window.closingCountDay, basics.bySku, conn),
-  ]);
+  const { openingCountDay, closingCountDay } = window;
+  const shelves = await loadShelves(window, basics, theoretical, conn);
   const items: StockCogsDetail["items"] = [];
   const suspectItems: string[] = [];
-  for (const [productId, openMilli] of open) {
-    const closeMilli = close.get(productId);
-    const base = basics.baseUnitOf.get(productId);
+  for (const [productId, base] of basics.baseUnitOf) {
     const rate = rates.get(productId) ?? null;
-    if (closeMilli === undefined || !base) continue;
-    const openingMinor = varianceCostMinor(openMilli, rate, base);
-    const closingMinor = varianceCostMinor(closeMilli, rate, base);
-    if (openingMinor === null || closingMinor === null) continue;
+    const history = shelves.get(productId);
+    if (rate === null || !history) continue;
+    const valueOf = (milli: number) => varianceCostMinor(milli, rate, base);
     const name = basics.nameOf.get(productId) ?? productId;
-    /* قفزةٌ لا تُصدَّق خطأُ إدخالٍ على الأرجح — يُخرَج الصنفُ ويُسمّى (`suspectCountJump`) */
-    if (suspectCountJump(openMilli, closeMilli, openingMinor, closingMinor)) {
-      suspectItems.push(name);
-      continue;
-    }
-    items.push({ productId, name, openingMinor, closingMinor });
+    const [opening, closing]: [Shelf | null, Shelf | null] = [shelfAt(openingCountDay, history, valueOf), shelfAt(closingCountDay, history, valueOf)];
+    /* عدٌّ لا يُصدَّق وقع في هذه النافذة: يُستعاض عنه بدفتر الصنف ويُسمّى ليُصحَّح */
+    if ([opening, closing].some((s) => s?.distrusted && s.distrusted.day >= openingCountDay)) suspectItems.push(name);
+    if (!opening || !closing) continue;
+    const openingMinor = valueOf(opening.milli);
+    const closingMinor = valueOf(closing.milli);
+    if (openingMinor === null || closingMinor === null) continue;
+    /* لم يكن هنا في الطرفين — لا فرقَ له ولا سطر */
+    if (opening.basis === "NOT_YET" && closing.basis === "NOT_YET") continue;
+    items.push({
+      productId, name, openingMinor, closingMinor,
+      openingBasis: opening.basis, closingBasis: closing.basis, openingCountDay: opening.countDay, closingCountDay: closing.countDay,
+    });
   }
   if (items.length === 0) return { cogs: null, missing: "لا صنف مجرود في أول الشهر وآخره وله تكلفة معروفة" };
 
@@ -480,7 +543,9 @@ async function stockCogs(
       minor,
       openingDay: window.openingCountDay, closingDay: window.closingCountDay,
       adjustedDays: Math.abs(daysBetween(eve, window.openingCountDay)) + Math.abs(daysBetween(monthEnd, window.closingCountDay)),
-      countedItems: items.length, openingValueMinor, closingValueMinor, suspectItems,
+      countedItems: items.filter((x) => x.openingBasis !== "ROLLED" && x.closingBasis !== "ROLLED").length,
+      estimatedItems: items.filter((x) => x.openingBasis === "ROLLED" || x.closingBasis === "ROLLED").length,
+      openingValueMinor, closingValueMinor, suspectItems,
       items: items.sort((a, b) => Math.abs(b.openingMinor - b.closingMinor) - Math.abs(a.openingMinor - a.closingMinor)),
       purchasesMonthMinor,
     },
@@ -523,6 +588,46 @@ export interface ExpenseRowView extends OpexRow {
   invoiceId?: string;
 }
 
+/** «منظف زجاج، موب شعر، نابكن و٥ أصناف أخرى» — لا قائمةٌ من عشرين اسماً في سطر. */
+function shortNames(what: string): string {
+  const names = what.split("، ");
+  return names.length <= 3 ? names.join("، ") : `${names.slice(0, 3).join("، ")} و${countNoun(names.length - 3, PRODUCT)} غيرها`;
+}
+
+interface KindShareRow { id: string; invoiceId: string; number: string; supplier: string; kind: string; what: string | null; day: string; netMinor: number; note: boolean }
+
+/**
+ * ما ليس بضاعةً من فواتير شهر وإشعاراتِها الدائنة: فاتورةٌ حُكم عليها كاملةً، أو أصنافٌ منها حُكم عليها
+ * (`supplier_products.purchase_kind`) بنصيبها. وما نقص من المشتريات هنا هو ما زاد فيه، هللةً بهللة.
+ */
+async function loadKindShares(month: string, conn: Conn): Promise<KindShareRow[]> {
+  const wholeKind = sql`(case when i.is_fixed_asset then 'ASSET' else i.operating_kind end)`;
+  const bills = sql`invoices i join suppliers su on su.id = i.supplier_id`;
+  const notes = sql`${CREDIT_NOTE_FROM} join suppliers su on su.id = i.supplier_id`;
+  const billRow = (kind: SQL, what: SQL, net: SQL) => sql`i.id, i.id as invoice_id, i.invoice_number as number, su.name_ar as supplier, ${kind} as kind, ${what} as what, ${INVOICE_DAY} as day, ${net}::bigint::text as net, false as note`;
+  const noteRow = (kind: SQL, what: SQL, net: SQL) => sql`p.id || ':' || i.id as id, i.id as invoice_id, i.invoice_number as number, su.name_ar as supplier, ${kind} as kind, ${what} as what, ${CREDIT_NOTE_DAY} as day, ${net}::bigint::text as net, true as note`;
+  const rows = await conn.execute<{ id: string; invoice_id: string; number: string; supplier: string; kind: string; what: string | null; day: string; net: string; note: boolean }>(sql`
+    select ${billRow(wholeKind, sql`null::text`, INVOICE_NET)} from ${bills}
+     where not ${IS_GOODS} and left(${INVOICE_DAY}, 7) = ${month}
+    union all
+    select ${billRow(sql`k.kind`, sql`k.what`, kindShareOf(INVOICE_NET))} from ${bills} cross join ${OTHER_KINDS}
+     where ${IS_GOODS} and left(${INVOICE_DAY}, 7) = ${month}
+    union all
+    select ${noteRow(wholeKind, sql`null::text`, CREDIT_NOTE_NET)} from ${notes}
+     where not ${IS_GOODS} and left(${CREDIT_NOTE_DAY}, 7) = ${month}
+    union all
+    select ${noteRow(sql`k.kind`, sql`k.what`, kindShareOf(CREDIT_NOTE_NET))} from ${notes} cross join ${OTHER_KINDS}
+     where ${IS_GOODS} and left(${CREDIT_NOTE_DAY}, 7) = ${month}
+  `);
+  return rows.rows
+    .map((r) => ({ id: r.what === null ? r.id : `${r.id}-${r.kind}`, invoiceId: r.invoice_id, number: r.number, supplier: r.supplier, kind: r.kind, what: r.what, day: r.day, netMinor: r.note ? -Number(r.net) : Number(r.net), note: r.note }))
+    .filter((r) => r.netMinor !== 0)
+    .sort((a, b) => b.netMinor - a.netMinor);
+}
+
+const kindShareLabel = (r: KindShareRow) => (r.note ? `${r.supplier} — إشعار دائن على فاتورة ${r.number}`
+  : r.what === null ? `${r.supplier} — فاتورة ${r.number}` : `${r.supplier} — ${shortNames(r.what)} (فاتورة ${r.number})`);
+
 /**
  * فواتيرُ مصروف التشغيل في شهر — بصافيها ويوم وصولها، وإشعاراتُها الدائنة بسالبها.
  *
@@ -530,27 +635,20 @@ export interface ExpenseRowView extends OpexRow {
  * لا تُعدّ مصروفاً ثانية.
  */
 export async function loadOperatingInvoices(month: string, conn: Conn = db): Promise<ExpenseRowView[]> {
-  const [bills, notes] = await Promise.all([
-    conn.execute<{ id: string; number: string; supplier: string; kind: string; day: string; net: string }>(sql`
-      select i.id, i.invoice_number as number, su.name_ar as supplier, i.operating_kind as kind, ${EFFECTIVE_DAY} as day, ${INVOICE_NET}::bigint::text as net
-        from invoices i join suppliers su on su.id = i.supplier_id
-       where i.operating_kind is not null and left(${EFFECTIVE_DAY}, 7) = ${month}
-       order by ${INVOICE_NET} desc
-    `),
-    conn.execute<{ id: string; invoice_id: string; number: string; supplier: string; kind: string; day: string; net: string }>(sql`
-      select p.id || ':' || i.id as id, i.id as invoice_id, i.invoice_number as number, su.name_ar as supplier, i.operating_kind as kind,
-             ${CREDIT_NOTE_DAY} as day, ${CREDIT_NOTE_NET}::bigint::text as net
-        from ${CREDIT_NOTE_FROM} join suppliers su on su.id = i.supplier_id
-       where i.operating_kind is not null and left(${CREDIT_NOTE_DAY}, 7) = ${month}
-    `),
-  ]);
-  const row = (id: string, invoiceId: string, kind: string, label: string, amountMinor: number, day: string): ExpenseRowView[] => (isOperatingKind(kind)
-    ? [{ id: `invoice-${id}`, category: kind, label, amountMinor, source: "INVOICE", occurredOn: day, bankTransactionId: null, declarationId: null, invoiceId }]
-    : []);
-  return [
-    ...bills.rows.flatMap((r) => row(r.id, r.id, r.kind, `${r.supplier} — فاتورة ${r.number}`, Number(r.net), r.day)),
-    ...notes.rows.flatMap((r) => row(r.id, r.invoice_id, r.kind, `${r.supplier} — إشعار دائن على فاتورة ${r.number}`, -Number(r.net), r.day)),
-  ];
+  return operatingRows(await loadKindShares(month, conn));
+}
+
+function operatingRows(shares: readonly KindShareRow[]): ExpenseRowView[] {
+  return shares.flatMap((r): ExpenseRowView[] => (isOperatingKind(r.kind)
+    ? [{ id: `invoice-${r.id}`, category: r.kind, label: kindShareLabel(r), amountMinor: r.netMinor, source: "INVOICE", occurredOn: r.day, bankTransactionId: null, declarationId: null, invoiceId: r.invoiceId }]
+    : []));
+}
+
+/** التجهيزاتُ خارج الربح — تُقال بمبلغها وسببها، فلا يُسأل أين ذهب ثمنُ الثلاجة. */
+function assetRows(shares: readonly KindShareRow[]): (ExcludedRow & { id: string })[] {
+  return shares.filter((r) => r.kind === "ASSET").map((r) => ({
+    id: `asset-${r.id}`, label: kindShareLabel(r), amountMinor: r.netMinor, reason: "تجهيز يبقى سنوات أو من رأس مال الافتتاح، فلا يُطرح من ربح شهره", kind: "ASSETS",
+  }));
 }
 
 /**
@@ -565,7 +663,7 @@ export function visibleOpexRows(rows: readonly ExpenseRowView[], role: Role | nu
 }
 
 async function loadOpex(month: string, declarations: readonly Declaration[], conn: Conn): Promise<{ opex: ExpenseRowView[]; excluded: (ExcludedRow & { id: string })[]; declaredNone: TxCategory[]; memos: PnlMemo[] }> {
-  const [rows, draws, ownerPaid, toPayroll, operating] = await Promise.all([
+  const [rows, draws, ownerPaid, toPayroll, shares] = await Promise.all([
     conn.execute<{ id: string; category: string; label: string; amount_minor: number; source: string; occurred_on: string; bank_transaction_id: string | null; description: string | null; beneficiary: string | null; transaction_type: string | null }>(sql`
       select e.id, e.category::text as category, e.label, e.amount_minor, e.source::text as source, e.occurred_on,
              e.bank_transaction_id, bt.description, bt.beneficiary_raw as beneficiary, bt.transaction_type
@@ -599,11 +697,11 @@ async function loadOpex(month: string, declarations: readonly Declaration[], con
     `),
     /* ما وُزّع من حوالات الرواتب وتحويلات المالك على موظّفين بغرضه — «الموظفون» (084) */
     payrollReclass(month, conn),
-    loadOperatingInvoices(month, conn),
+    loadKindShares(month, conn),
   ]);
   const spreadTx = new Map(declarations.filter((d) => d.kind === "SPREAD" && d.bankTransactionId).map((d) => [d.bankTransactionId, d]));
-  const opex: ExpenseRowView[] = [...operating];
-  const excluded: (ExcludedRow & { id: string })[] = [];
+  const opex: ExpenseRowView[] = operatingRows(shares);
+  const excluded: (ExcludedRow & { id: string })[] = assetRows(shares);
   for (const r of rows.rows) {
     if (!isTxCategory(r.category)) continue;
     const source = r.source === "INVOICE" ? "INVOICE" as const : r.source === "MANUAL" ? "MANUAL" as const : "BANK" as const;
@@ -688,6 +786,8 @@ export interface PnlView {
   /** مجمَّدٌ؟ ومتى — و`stale` إن خالف الحيُّ المجمَّدَ في الربح أو الإيراد. */
   frozenAt: Date | null;
   stale: boolean;
+  /** حسابُ اليوم حين يخالف المجمَّد — يُقال الفرقُ قبل أن يُعاد التجميد. `null` لم يختلف أو لم يُقارَن. */
+  live?: { profitMinor: number | null; revenueMinor: number | null; /** جُمّد قبل دفتر الصنف (`shelf.ts`) */ olderMethod: boolean } | null;
 }
 
 interface Shared {
@@ -723,7 +823,7 @@ async function loadShared(conn: Conn): Promise<Shared> {
   };
 }
 
-async function computePnl(month: string, shared: Shared, conn: Conn): Promise<Omit<PnlView, "frozenAt" | "stale">> {
+async function computePnl(month: string, shared: Shared, conn: Conn): Promise<Frozen> {
   const today = todayInRiyadh();
   const monthStart = `${month}-01`;
   const monthEnd = monthEndDay(month);
@@ -732,10 +832,12 @@ async function computePnl(month: string, shared: Shared, conn: Conn): Promise<Om
   /* المدى الأوسع بين التقويم ونافذة العدّ — منه تُسدّ أيّامُ الفرق */
   const from = window.from < monthStart ? window.from : monthStart;
   const to = window.to > monthEnd ? window.to : monthEnd;
+  /* دفترُ الصنف الذي فاته عدُّ أوّل الشهر يُبنى على عدٍّ أسبقَ منه — فتُقرأ مبيعاتُ ما بينهما */
+  const soldFrom = window.openingCountDay && window.closingCountDay ? addDays(window.openingCountDay, -SHELF_REACH_DAYS) : from;
 
   const rates = await loadRates(monthEnd < today ? monthEnd : today, shared.basics.baseUnitOf, conn);
   const [soldLines, purchases, waste, coverage, opexData, foodics, otherSales, nonStockMinor] = await Promise.all([
-    loadSoldForReport(from, to, shared.rawVersions, conn),
+    loadSoldForReport(soldFrom < from ? soldFrom : from, to, shared.rawVersions, conn),
     loadPurchaseDays(from, to, conn),
     loadWaste(monthStart, monthEnd, null, conn),
     coverageOf([month], conn),
@@ -795,7 +897,7 @@ async function computePnl(month: string, shared: Shared, conn: Conn): Promise<Om
   };
 }
 
-type Frozen = Omit<PnlView, "frozenAt" | "stale">;
+type Frozen = Omit<PnlView, "frozenAt" | "stale" | "live">;
 
 /** لقطةُ الشهر المقفل إن جُمِّدت — وتواريخُها نصوصٌ في JSON فتُردّ كما هي. */
 async function readSnapshot(month: string, conn: Conn): Promise<{ view: Frozen; frozenAt: Date } | null> {
@@ -834,7 +936,13 @@ async function readPnl(month: string, conn: Conn, shared?: Shared, checkStale = 
   if (!snap) return { ...live, frozenAt: null, stale: false };
   const stale = snap.view.pnl.profitMinor !== live.pnl.profitMinor || snap.view.pnl.revenueMinor !== live.pnl.revenueMinor
     || snap.view.pnl.profitLabel !== live.pnl.profitLabel;
-  return { ...snap.view, closed: true, frozenAt: snap.frozenAt, stale };
+  return {
+    ...snap.view, closed: true, frozenAt: snap.frozenAt, stale,
+    live: stale ? {
+      profitMinor: live.pnl.profitMinor, revenueMinor: live.pnl.revenueMinor,
+      olderMethod: (snap.view.stock?.items ?? []).some((x) => x.openingBasis === undefined),
+    } : null,
+  };
 }
 
 /** الحسابُ الحيّ للشهر مهما كان مجمَّداً — ليُعرَض بجانب المجمَّد قبل إعادة التجميد. */

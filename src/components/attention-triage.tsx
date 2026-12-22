@@ -101,6 +101,7 @@ const GLYPH: Record<AttentionId, LucideIcon> = {
   "statement-payment-missing": FileQuestion,
   "backup-stale": FileQuestion,
   "unit-cost-suspect": FileQuestion,
+  "count-jump": FileQuestion,
   "inventory-count-late": FileQuestion,
   "sales-day-low": FileQuestion,
   "sales-slide": TrendingDown,

@@ -9,7 +9,7 @@ import { Money } from "@/components/money";
 import { FoodicsStatusBar } from "@/components/foodics-status";
 import { FoodicsSupplierLink } from "@/components/foodics-supplier-link";
 import { SignalControls } from "@/components/signal-controls";
-import { Badge, Callout, DataTable, EmptyState, KeyFigure, LinkButton, NoAccess, Section } from "@/components/ui";
+import { Badge, Callout, DataTable, EmptyState, KeyFigure, LazyFold, LinkButton, NoAccess, Section } from "@/components/ui";
 import { DAY, INVOICE, SUPPLIER, TRANSACTION, countNoun, countNounGen } from "@/lib/arabic";
 import { formatDay } from "@/lib/riyadh-time";
 import { invoiceHref } from "@/lib/invoice-profile";
@@ -429,9 +429,8 @@ export default async function FoodicsPurchasesPage({ searchParams }: { searchPar
 
       {/* ── المتّفقة ── */}
       <Section id="agreed" title="متفقان" icon={CircleCheck} count={agreed.length} hint="فاتورة مؤكدة من الجهتين: المورّد نفسه واليوم نفسه والمبلغ نفسه. لا يُشترط تطابق رقم الفاتورة لأنه يُكتب في فودكس يدوياً، وإن تطابق فهو تأكيد إضافي.">
-        <details className="rounded-xl border border-line bg-raised px-4 py-3 text-xs shadow-raised">
-          <summary className="cursor-pointer font-bold text-ink-soft"><T s="اعرض {0}" a={[countNoun(agreed.length, INVOICE)]} /></summary>
-          <div className="mt-3">
+        <LazyFold name="agreed" open={params.open} path="/purchases/foodics" summary={<T s="اعرض {0}" a={[countNoun(agreed.length, INVOICE)]} />}>
+          {() => (
             <DataTable<MatchedPair>
               rows={agreed}
               keyOf={(m) => m.purchase.id}
@@ -443,8 +442,8 @@ export default async function FoodicsPurchasesPage({ searchParams }: { searchPar
                 { key: "total", header: "الإجمالي", numeric: true, cell: (m) => <Money minor={m.invoice.totalMinor} /> },
               ]}
             />
-          </div>
-        </details>
+          )}
+        </LazyFold>
       </Section>
 
       {(w.returns.length > 0 || silencedCount > 0) && (

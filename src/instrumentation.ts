@@ -16,6 +16,7 @@ import { checkEnv } from "@/lib/env-check";
  * **ولا يُمنَع الإقلاع أبداً**. أسماءٌ بلا قيم. انظر `lib/env-check.ts`.
  */
 export function register(): void {
+  wakeDatabase();
   try {
     const problems = checkEnv(process.env);
     if (problems.length === 0) return;
@@ -26,6 +27,15 @@ export function register(): void {
   } catch {
     /* الفحصُ لا يُسقط الإقلاع */
   }
+}
+
+/**
+ * القاعدةُ تُوقَظ مع الخادم لا بعده: Neon تنام بعد خمس دقائق بلا طلب، وكان أوّلُ استعلامٍ لا يخرج حتى تُحمَّل
+ * الصفحةُ كلُّها — فتُدفع المهلتان واحدةً بعد أخرى. في الإنتاج وحده، ولا يُنتظَر ولا يُسقط الإقلاع.
+ */
+function wakeDatabase(): void {
+  if (process.env.NEXT_RUNTIME !== "nodejs" || process.env.VERCEL_ENV !== "production") return;
+  void import("@/db").then(({ db }) => db.execute("select 1")).catch(() => undefined);
 }
 
 export const onRequestError: Instrumentation.onRequestError = async (err, request, context) => {

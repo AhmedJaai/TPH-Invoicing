@@ -109,35 +109,53 @@ export interface StockOption {
 }
 
 /**
- * أقربُ أصناف الجرد إلى نصّ البند — بالكلمات المشتركة، والأطولُ أثقل.
- * اقتراحٌ يُعرض أوّلاً في القائمة، لا ربطٌ يقع.
+ * أقربُ أصناف الجرد إلى نصّ البند — اقتراحٌ يُعرض أوّلاً في القائمة، لا ربطٌ يقع.
  *
- * ويُقارَن باسم الصنف **وبأسماء ما رُبط به من قبل**: «Ethiopia Guji 1 KG» عند
- * مورّدٍ رُبط بـ«بن اثيوبي» فيُقترح «بن اثيوبي» لـ«إثيوبيا قوجي» عند مورّدٍ آخر.
+ * يُقارَن باسم الصنف **وبأسماء ما رُبط به من قبل** («Ethiopia Guji 1 KG» عند مورّدٍ رُبط بـ«بن اثيوبي»، فيُقترح
+ * لـ«إثيوبيا قوجي» عند غيره)، **وبما قال صاحبُه إنّه ليس مخزوناً** (`others`): إن كان الأقربُ منها فلا اقتراح.
  *
- * **وكلمةٌ عابرة لا تكفي**: «حافظة قهوة وشاي» اقتُرح لها «شراب بنكهة شاي الليمون»، و«شاي الكبوس» كذلك —
- * ثلاثةُ أحرفٍ مشتركة من تسعةٍ وعشرين. فالمشتركُ إمّا نصفُ البند وإمّا ثلثُ اسم الصنف، وإلّا لا اقتراح:
- * اقتراحٌ خاطئ يُربط بضغطةٍ فيدخل الجردَ ما ليس منه، وخانةٌ فارغة تُملأ.
+ * وكان يعدّ الحروفَ المشتركة، فتغلب الكلمةُ الشائعة: «كريمة الخفق المراعي» اقتُرح لها «حليب فري لاكتوز» لكلمة
+ * «المراعي». فصار يزن كلَّ مقطعٍ بندرته بين الأصناف، ويلزم أن يكون الأقربُ أقربَ من التالي بفارق. وقيس على ٢٤٦
+ * صنفاً حُسم أمرُها، كلٌّ منها محجوبٌ عن نفسه (٢٢ ديسمبر ٢٠٢٦): الاقتراحُ الخاطئ ٨٥ ← ١٩، والصحيحُ ٧٠ ← ٦٨.
  */
-const MIN_SHARE_OF_LINE = 0.5;
-const MIN_SHARE_OF_ITEM = 0.3;
-const letters = (ws: Iterable<string>) => [...ws].reduce((s, w) => s + w.length, 0);
+const MIN_LIKENESS = 0.4;
+const MIN_LEAD = 0.1;
 
-export function suggestStockItem<T extends StockOption>(description: string, options: readonly T[]): T | null {
-  const words = new Set(tokensOf(description));
-  if (words.size === 0) return null;
-  const lineLetters = letters(words);
-  let best: { o: T; score: number } | null = null;
-  for (const o of options) {
-    /* العربيُّ والإنجليزيّ اسمان لا اسمٌ واحد طويل: يُقاس المشتركُ إلى ما كُتب بلغته */
-    const score = [o.nameAr, o.nameEn ?? "", ...(o.aliases ?? [])]
-      .map((name) => {
-        const own = new Set(tokensOf(name));
-        const shared = letters([...own].filter((w) => words.has(w)));
-        return shared >= lineLetters * MIN_SHARE_OF_LINE || shared >= letters(own) * MIN_SHARE_OF_ITEM ? shared : 0;
-      })
-      .reduce((a, b) => Math.max(a, b), 0);
-    if (score >= 3 && (!best || score > best.score)) best = { o, score };
-  }
-  return best?.o ?? null;
+/** مقاطعُ ثلاثيّة تحتمل اختلافَ الكتابة («موهيتو · ماجيتو»)، ومقاسُ الأونصة وسمٌ وحده: «١٢ اونص» ليست «٩ اونص». */
+function featuresOf(name: string): Set<string> {
+  const sizes = [...toAsciiDigits(name).toLowerCase().matchAll(/(\d+(?:\.\d+)?)\s*(?:oz|اونز|اونص|أونز|أونص|انش|inch)/g)].map((m) => `#${m[1]}`);
+  const grams = tokensOf(name).flatMap((w) => Array.from({ length: w.length }, (_, i) => ` ${w} `.slice(i, i + 3)));
+  return new Set([...sizes, ...grams]);
+}
+const sizesOf = (f: ReadonlySet<string>) => [...f].filter((x) => x.startsWith("#"));
+
+/** يُهيّأ مرّةً لقائمةٍ كاملة ثمّ يُسأل عن كلّ بند. */
+export function stockItemSuggester<T extends StockOption>(options: readonly T[], others: readonly string[] = []): (description: string) => T | null {
+  const entries = [
+    ...options.flatMap((o, i) => [o.nameAr, o.nameEn ?? "", ...(o.aliases ?? [])].map((name) => ({ owner: i, features: featuresOf(name) }))),
+    ...others.map((name, i) => ({ owner: options.length + i, features: featuresOf(name) })),
+  ].filter((e) => e.features.size > 0);
+  const owners = new Map<string, Set<number>>();
+  for (const e of entries) for (const x of e.features) owners.set(x, (owners.get(x) ?? new Set()).add(e.owner));
+  const total = options.length + others.length;
+  const weight = (x: string) => Math.log(1 + total / (owners.get(x)?.size ?? 0.5)) ** 2;
+  const mass = (f: ReadonlySet<string>) => [...f].reduce((s, x) => s + weight(x), 0);
+  const known = entries.map((e) => ({ ...e, mass: mass(e.features), sizes: sizesOf(e.features) }));
+
+  return (description) => {
+    const own = featuresOf(description);
+    if (own.size === 0) return null;
+    const ownMass = mass(own);
+    const sized = sizesOf(own).length > 0;
+    const best = new Map<number, number>();
+    for (const e of known) {
+      if (sized && e.sizes.length > 0 && !e.sizes.some((x) => own.has(x))) continue;
+      let shared = 0;
+      for (const x of e.features) if (own.has(x)) shared += weight(x);
+      best.set(e.owner, Math.max(best.get(e.owner) ?? 0, shared / Math.sqrt(ownMass * e.mass)));
+    }
+    const [first, second] = [...best].sort((a, b) => b[1] - a[1]);
+    if (!first || first[0] >= options.length || first[1] < MIN_LIKENESS || first[1] - (second?.[1] ?? 0) < MIN_LEAD) return null;
+    return options[first[0]];
+  };
 }

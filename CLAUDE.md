@@ -111,7 +111,7 @@ Vitest 4.1.12 · zod 4.6.7 · googleapis 178 (الدرايف وحده) · `@anth
 
 ## الأوامر
 
-`npm test` · `npm run test:db` · `npm run typecheck` · `npm run lint` · `npm run db:migrate` · `npm run db:verify`
+`npm test` · `npm run test:db:local` (القاعدةُ على الجهاز، ثوانٍ) · `npm run test:db` · `npm run local-copy` (نسخةٌ من بيانات الإنتاج على الجهاز — جرّب عليها كلَّ نصّ إصلاح) · `npm run measure:pages` · `npm run typecheck` · `npm run lint` · `npm run db:migrate` · `npm run db:verify`
 **بوّابة الإنتاج** `npm run ops:gate`: `PASS` أو `FAIL` أو `?` — **وغير المفحوص يمنع كما يمنع الفشل**. و`ops:certify` سيناريوهاتٌ ماليّة تُلغى آثارُها. القائمة الكاملة ومعناها: `docs/decisions/engineering-ops.md`.
 
 ## مبنيٌّ ولا يصل إليه أحد

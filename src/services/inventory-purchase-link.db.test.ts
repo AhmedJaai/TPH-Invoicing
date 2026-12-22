@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
+import { products } from "@/db/schema";
 import { caught, makeInvoice, makeSupplier, withRollback } from "@/test/db";
 import { InvoiceLinesRefused, replaceLines } from "./invoice.service";
 import { isolateProducts, makeActor, makeBranch, makeInvoicePurchase, makeStockProduct } from "@/test/inventory";
@@ -8,6 +9,7 @@ import { createReceipt } from "./inventory-receipt.service";
 import {
   PurchaseLinkRefused, loadPurchaseLinks, loadStockItemOptions, savePurchaseLink,
 } from "./inventory-purchase-link.service";
+import { loadStockLinks } from "./stock-link.service";
 import { toCanonical } from "@/lib/inventory/units";
 import type { Tx } from "./types";
 
@@ -106,10 +108,22 @@ describe("ربط بنود الفواتير من الجرد", () => {
       expect(e).toBeInstanceOf(PurchaseLinkRefused);
     }));
 
+  it("المربوطُ بصنفٍ أُوقف في فودكس مربوطٌ — لا يُسأل عنه ولا يُقترَح له غيرُه", () =>
+    withRollback(async (tx) => {
+      const { actorId, coffee, sp } = await setup(tx);
+      await savePurchaseLink({ supplierProductId: sp, productId: coffee, packSize: "1", contentQuantity: "1", contentUnit: "KG" }, actorId, tx);
+      await tx.update(products).set({ isActive: false }).where(eq(products.id, coffee));
+      const options = await loadStockItemOptions(tx);
+      const row = (await loadPurchaseLinks(WEEK.start, WEEK.end, options, tx)).find((r) => r.supplierProductId === sp)!;
+      expect(row).toMatchObject({ status: "LINKED", stopped: true, suggestedProductId: null });
+      const all = (await loadStockLinks(tx)).rows.find((r) => r.supplierProductId === sp)!;
+      expect(all).toMatchObject({ status: "LINKED", stopped: true, suggestedProductId: null, suggestedKind: null });
+    }));
+
   it("كما في الإنتاج: فاتورة تحفظ فيبنى صنف مورّدها، ويربط مرّةً فتدخل التالية مربوطةً وحدها", () =>
     withRollback(async (tx) => {
       const actorId = await makeActor(tx);
-      const coffee = await makeStockProduct(tx, "بنّ أوغندا", "G", "COFFEE");
+      const coffee = await makeStockProduct(tx, "بنّ أوغندا أميولو", "G", "COFFEE");
       await isolateProducts(tx, [coffee]);
       const supplierId = await makeSupplier(tx);
       const item = { description: "1 كيلو اوغندا اميولو مقطرة اكياس بيضاء", quantity: "5", unitPrice: "88", lineTotal: "440" };

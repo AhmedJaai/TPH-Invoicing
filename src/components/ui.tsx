@@ -4,7 +4,8 @@ import { ArrowDown, ArrowUp, Check, ChevronDown, Inbox, Minus, TriangleAlert, ty
 import { Money, Prose } from "./money";
 import { LiveMoney } from "./live-money";
 import { ScrollStrip, ScrollX } from "./scroll-x";
-import { HintBody, HintButton, HintScope, LinkPending, MoreCards, RowLink, SelectAll, SelectBox, SortHeader, SortSelect, TableFilter } from "./ui-client";
+import { HintBody, HintButton, HintScope, LinkPending, CardExtras, MoreCards, RowNav, SelectAll, SelectBox, SortHeader, SortSelect, TableFilter } from "./ui-client";
+import { foldHref, isFoldOpen } from "@/lib/fold-param";
 import { parseSort, sortRows, type SortValue } from "@/lib/table-sort";
 
 /**
@@ -653,6 +654,42 @@ export function Fold({
 }
 
 /**
+ * مطويٌّ ثقيل: صفوفُه لا تُحسب ولا تُرسَل حتى يُفتح — وفتحُه رابطٌ يكتب اسمَه في العنوان (`?open=`)
+ * فيبقى مفتوحاً مع التحديث. الإقرارُ وحده كان يرسل ألفي صفٍّ مطويّ في كلّ فتحة.
+ */
+export function LazyFold({ name, open, path, query, summary, aside, className = "", children }: {
+  name: string;
+  /** ما في `?open=` من عنوان الصفحة كما وصل. */
+  open: string | undefined;
+  path: string;
+  /** بقيّةُ وسائط العنوان التي يجب أن تبقى. */
+  query?: Record<string, string | undefined>;
+  summary: React.ReactNode;
+  aside?: React.ReactNode;
+  className?: string;
+  children: () => React.ReactNode;
+}) {
+  const on = isFoldOpen(open, name);
+  return (
+    <div id={`fold-${name}`} className={`scroll-mt-20 rounded-xl border border-line bg-raised shadow-raised ${className}`}>
+      <Link
+        href={foldHref(path, query ?? {}, open, name)}
+        scroll={false}
+        prefetch={false}
+        aria-expanded={on}
+        className="flex min-h-11 items-center gap-3 rounded-xl px-4 py-3 text-sm font-bold hover:bg-hover sm:px-5"
+      >
+        <ChevronDown className={`h-4 w-4 shrink-0 text-muted transition-transform duration-200 motion-reduce:transition-none ${on ? "rotate-180" : ""}`} strokeWidth={2} aria-hidden />
+        <span className="min-w-0 flex-1">{summary}</span>
+        <LinkPending />
+        {aside !== undefined && <span className="shrink-0">{aside}</span>}
+      </Link>
+      {on && <div className="border-t border-line-soft p-3 sm:p-4">{children()}</div>}
+    </div>
+  );
+}
+
+/**
  * صفحةٌ خارج الصلاحية — ولمن يُطلَب الإذن.
  */
 export function NoAccess({ what }: { what?: string }) {
@@ -898,7 +935,7 @@ const PHONE_CARDS = 10;
  *
  * - رأسٌ ثابت وبحثٌ داخل الجدول حين تطول الصفوف (`searchOf`).
  * - عمودُ المال يصطفّ على آخر خانة.
- * - الصفُّ كلُّه يفتح سجلَّه، والرابطُ طبقةٌ تحت المحتوى لا غلاف.
+ * - الصفُّ كلُّه يفتح سجلَّه، ورابطُه واحد في عموده الأساسيّ (`RowNav`).
  * - `j`/`k` تتنقّل بين الصفوف و`Enter` تفتح (`data-nav-item`)، وTab يبلغ رابطَ
  *   الصفّ باسم عموده الأساسيّ.
  * - الترتيبُ بالعمود: `sortBy` على العمود و`sort` من عنوان الصفحة
@@ -966,8 +1003,9 @@ export function DataTable<T>({
   const primary = columns.find((c) => c.primary) ?? columns[0];
   const rest = columns.filter((c) => c !== primary);
   /* بطاقةُ الجوّال: أوّلُ عمودِ مالٍ (لا فعلٍ ولا لوح) يُرفع إلى سطر العنوان */
-  const amount = rest.find((c) => c.headline) ?? rest.find((c) => c.numeric && !c.reveal && !c.wrap && c.header);
-  const meta = rest.filter((c) => c !== amount && c.meta && !c.secondary);
+  const heads = rest.filter((c) => c.numeric && !c.reveal && !c.wrap && c.header);
+  /* والثانويُّ آخراً: «البنود 3» كانت تسبق الإجماليَّ في الترتيب فتأخذ موضعَ «كم؟» في كلّ بطاقة فاتورة */
+  const amount = rest.find((c) => c.headline) ?? heads.find((c) => !c.secondary) ?? heads[0];
   const secondary = rest.filter((c) => c !== amount && c.secondary);
   /* بطاقةٌ تفتح سجلَّها لا تطوي بقيّةَ أعمدتها فيها: السجلُّ يقولها كلَّها، والزرُّ كان ستّين بكسلاً في كلّ بطاقة.
      وبطاقةٌ لا تُفتح: عمودٌ أو اثنان يُعرضان مع إخوتهما، ولا يُطوى إلّا ما زاد */
@@ -977,7 +1015,22 @@ export function DataTable<T>({
   /* «17 كيلو» وحدها لا تقول أهي ما اشتُري أم ما بقي — تُسمّى حين في البطاقة رقمٌ غيرها */
   const nameAmount = main.some((c) => c.numeric);
   /* ثلاثةُ أرقامٍ في سطرٍ واحد — لا ثالثٌ يتيمٌ في سطرٍ وحده */
-  const cardGrid = main.length === 3 && main.filter((c) => c.numeric).length >= 2 ? "grid-cols-3" : "grid-cols-2";
+  const across = main.length === 1 ? 1 : main.length === 3 && main.filter((c) => c.numeric).length >= 2 ? 3 : 2;
+  /** موضعُ العمود في البطاقة — وما لا موضعَ له فيها يقوله السجلُّ الذي تفتحه. */
+  const cardSpot = (c: Column<T>): string =>
+    c === primary ? "dt-lead"
+    : c === amount ? (nameAmount ? "dt-amount dt-named" : "dt-amount")
+    : extra.includes(c) ? "dt-extra"
+    : main.includes(c) ? "dt-main"
+    : c.meta && !c.secondary ? "dt-meta"
+    : "dt-off";
+  const spots = columns.map((c) => [
+    cardSpot(c),
+    c.numeric ? "nums-col" : c.align === "end" ? "text-end" : "",
+    c.meta && !c.wrap ? "dt-tight" : "",
+    c.secondary ? "dt-wide" : "",
+    c.reveal ? "row-reveal" : "",
+  ].filter(Boolean).join(" "));
   const long = rows.length > LONG_TABLE;
   const searchable = !!searchOf && rows.length > 8;
   const foldCards = rows.length > PHONE_CARDS + 2;
@@ -987,6 +1040,7 @@ export function DataTable<T>({
        أبٍ موضوعٍ يفلت إلى الصفحة فيطيلها بطول الجدول كلّه (٨٤٥٢ بكسلاً في /bank). */
     /* `@container`: جدولٌ أو بطاقاتٌ بمقاس الوعاء لا الشاشة — يصحّ في الصفحة وفي لوح الفحص */
     <div data-filter-root="" className="@container relative">
+      {hrefOf && <RowNav />}
       {searchable && <TableFilter label={searchLabel} total={rows.length} />}
       {/* الجوّال بلا رؤوس أعمدة — الترتيبُ نفسُه بقائمةٍ فوق البطاقات */}
       {sortable.length > 0 && (
@@ -1001,18 +1055,16 @@ export function DataTable<T>({
         </div>
       )}
 
-      {/* الحاسوب: جدول */}
-      <ScrollX
-        className={`relative hidden rounded-xl border border-line bg-raised shadow-raised @xl:block ${long ? "max-h-[min(72vh,60rem)] overflow-y-auto" : ""}`}
-      >
-        <table className="data-table w-full border-separate border-spacing-0 text-[13px]">
-          <thead className={long ? "sticky top-0 z-10" : ""}>
+      {/*
+        صفٌّ واحد في الصفحة لا اثنان: كان كلُّ صفٍّ يُرسم جدولاً للحاسوب وبطاقةً للجوّال ثمّ تُخفى إحداهما —
+        فيحمل الجوّالُ ضعفَ ما يعرضه، ولكلّ زرٍّ وحقلٍ نسختان بحالين. والآن يتشكّل الصفُّ نفسُه بطاقةً في الوعاء
+        الضيّق (`.data-table` في globals.css)، وموضعُ كلّ خانةٍ فيها يقوله صنفُها (`dt-*`).
+      */}
+      <ScrollX className={`dt-frame ${long ? "dt-long" : ""}`}>
+        <table className="data-table" style={{ "--dt-across": across } as React.CSSProperties}>
+          <thead>
             <tr>
-              {selectable && (
-                <th scope="col" className="w-10 border-b border-line bg-sunken ps-3.5 text-start">
-                  <SelectAll />
-                </th>
-              )}
+              {selectable && <th scope="col" className="dt-pick"><SelectAll /></th>}
               {columns.map((c) => {
                 const canSort = sort !== undefined && !!c.sortBy && !!c.header;
                 const dir = active?.key === c.key ? active.dir : null;
@@ -1021,9 +1073,7 @@ export function DataTable<T>({
                     key={c.key}
                     scope="col"
                     aria-sort={canSort ? (dir === "asc" ? "ascending" : dir === "desc" ? "descending" : "none") : undefined}
-                    className={`whitespace-nowrap border-b border-line bg-sunken/80 px-3.5 py-2.5 text-[11px] font-bold text-muted backdrop-blur first:rounded-ss-xl last:rounded-se-xl ${
-                      c.numeric ? "text-start" : c.align === "end" ? "text-end" : "text-start"
-                    } ${c.secondary ? "hidden @4xl:table-cell" : ""}`}
+                    className={`${!c.numeric && c.align === "end" ? "text-end" : ""} ${c.secondary ? "dt-wide" : ""}`.trim() || undefined}
                   >
                     {canSort ? (
                       /* الرأسُ يقرأ العنوانَ في المتصفّح — وريثما يُركَّب يُرى نصُّه كما كان */
@@ -1045,124 +1095,39 @@ export function DataTable<T>({
                 <tr
                   key={keyOf(row)}
                   data-filter={searchOf ? searchOf(row) : undefined}
+                  data-more={foldCards && r >= PHONE_CARDS ? "" : undefined}
                   data-nav-item={href ? "" : undefined}
                   data-href={href}
-                  className={`group transition-colors duration-(--dur-1) hover:bg-hover ${href ? "card-rows relative cursor-pointer" : ""}`}
+                  className={href ? "group card-rows" : "group"}
                 >
                   {selectable && (
-                    <td className="w-10 border-b border-line-soft ps-3.5 align-middle group-last:border-b-0">
+                    <td className="dt-pick">
                       {(selectable.when?.(row) ?? true) && <SelectBox id={keyOf(row)} label={selectable.label(row)} />}
                     </td>
                   )}
                   {columns.map((c, i) => (
+                    /* ما يُقرأ بلا تسمية (تاريخٌ، شارة — `meta`) لا يلتفّ: «3 ديسمبر» فوق «2026» كان يضاعف ارتفاعَ كلّ
+                       صفّ والجدولُ نصفُه فراغ. والمبلغُ لا مسافة فيه فلا يلتفّ أصلاً، وتحته ملاحظةٌ تلتفّ؛ والنصُّ
+                       يلتفّ كما كان — منعُه كلَّه فاض بجداول الحاسوب الصغير (١٠٢٤). */
                     <td
                       key={c.key}
                       id={href && c === primary ? `${uid}-r${r}` : undefined}
-                      /* ما يُقرأ بلا تسمية (تاريخٌ، شارة — `meta`) لا يلتفّ: «3 ديسمبر» فوق «2026» كان يضاعف ارتفاعَ كلّ
-                         صفّ والجدولُ نصفُه فراغ. والمبلغُ لا مسافة فيه فلا يلتفّ أصلاً، وتحته ملاحظةٌ تلتفّ؛ والنصُّ
-                         يلتفّ كما كان — منعُه كلَّه فاض بجداول الحاسوب الصغير (١٠٢٤). */
-                      className={`border-b border-line-soft px-3.5 py-3 align-middle group-last:border-b-0 ${
-                        c.numeric ? "nums-col" : c.align === "end" ? "text-end" : "text-start"
-                      } ${c.meta && !c.wrap ? "@4xl:whitespace-nowrap" : ""} ${c.secondary ? "hidden @4xl:table-cell" : ""} ${c.reveal ? "row-reveal" : ""} ${href ? "relative" : ""}`}
+                      data-label={c === primary ? undefined : c.header || undefined}
+                      className={spots[i]}
                     >
-                      {/*
-                        رابطُ الصفّ طبقةٌ في **كلّ خانة**، والخانةُ حاويتُها — لا طبقةٌ واحدةٌ حاويتُها الصفّ.
-                        متصفّحٌ لا يجعل `<tr>` حاوياً (`position: relative` على صفّ الجدول) كان يمدّ طبقاتِ
-                        الصفوف كلِّها فوق الجدول فيعلوها آخرُها: كلُّ صفٍّ في «سجل الجرد» فتح جردَ ٢٠–٢٦ سبتمبر
-                        (أحمد، ١٥ نوفمبر ٢٠٢٦). والأولى وحدها تُبلَغ بـTab وتُسمّى بعموده الأساسيّ.
-                      */}
-                      {href && (
-                        i === 0
-                          ? <RowLink href={href} labelledBy={`${uid}-r${r}`} className="absolute inset-0" />
-                          : <RowLink href={href} echo className="absolute inset-0" />
-                      )}
+                      {/* رابطُ الصفّ واحد: هنا يغطّي خانتَه (وفي البطاقة كلَّها)، وبقيّةُ الصفّ يضغطها `RowNav` */}
+                      {href && c === primary && <a href={href} data-row-link="" aria-labelledby={`${uid}-r${r}`} className="absolute inset-0" />}
                       {c.cell(row)}
                     </td>
                   ))}
+                  {/* الثانويُّ (ما يُخفى في الجدول الضيّق) يُطوى في البطاقة — لا يزاحم ما يُقرأ أوّلاً */}
+                  {extra.length > 0 && <td className="dt-toggle"><CardExtras /></td>}
                 </tr>
               );
             })}
           </tbody>
         </table>
       </ScrollX>
-
-      {/* الجوّال: بطاقات، ورابطُ البطاقة طبقةٌ لا غلاف — لا `<a>` داخل `<a>` */}
-      <ul className="space-y-2 @xl:hidden">
-        {rows.map((row, r) => {
-          const href = hrefOf?.(row);
-          return (
-            <li key={keyOf(row)} data-filter={searchOf ? searchOf(row) : undefined} data-more={foldCards && r >= PHONE_CARDS ? "" : undefined}>
-              <div
-                data-href={href}
-                className={`data-card rounded-xl border border-line bg-raised px-4 py-3.5 shadow-raised transition-[background-color,transform] ${href ? "card-rows relative active:scale-[0.99] active:bg-hover" : ""}`}
-              >
-                {href && (
-                  <RowLink href={href} className="absolute inset-0 rounded-xl" />
-                )}
-                <div>
-                  {/* «كم؟» في سطر العنوان مقابل الاسم — كان المبلغُ خانةً بين الخانات بخطّ ١٢ */}
-                  <div className="flex items-start justify-between gap-3">
-                    {selectable && (selectable.when?.(row) ?? true) && <SelectBox id={keyOf(row)} label={selectable.label(row)} />}
-                    <p className="min-w-0 flex-1 text-sm font-bold leading-snug">{primary.cell(row)}</p>
-                    {amount && (
-                      <p className="shrink-0 text-end">
-                        {/* المبلغُ الوحيد في موضعه يُعرف بلا تسمية — والتسميةُ لقارئ الشاشة */}
-                        {nameAmount
-                          ? <span className="block text-[11px] text-muted">{amount.header}</span>
-                          : <span className="sr-only">{amount.header}: </span>}
-                        <span className="block text-[15px] font-bold leading-snug">{amount.cell(row)}</span>
-                      </p>
-                    )}
-                  </div>
-                  {meta.length > 0 && (
-                    <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs">
-                      {meta.map((c) => (
-                        <span key={c.key} className={c.wrap ? "min-w-0" : "min-w-0 truncate"}>
-                          <span className="sr-only">{c.header}: </span>
-                          {c.cell(row)}
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                  {/* حقلٌ واحد سطرٌ واحد: «يكفي: 11 يوماً» — لا تسميةٌ في سطر وقيمةٌ في سطر */}
-                  {main.length === 1 && (
-                    <div className="mt-1 flex flex-wrap items-baseline gap-x-1.5 text-xs [overflow-wrap:anywhere]">
-                      {main[0].header && <span className="text-[11px] text-muted">{main[0].header}</span>}
-                      <div className="min-w-0">{main[0].cell(row)}</div>
-                    </div>
-                  )}
-                  {main.length > 1 && (
-                    <dl className={`mt-3 grid ${cardGrid} gap-x-3 gap-y-2`}>
-                      {main.map((c) => (
-                        <div key={c.key} className="min-w-0">
-                          <dt className="text-[11px] text-muted">{c.header}</dt>
-                          <dd className="text-xs [overflow-wrap:anywhere]">{c.cell(row)}</dd>
-                        </div>
-                      ))}
-                    </dl>
-                  )}
-                  {/* الثانويُّ (ما يُخفى في الجدول الضيّق) يُطوى هنا — لا يزاحم ما يُقرأ أوّلاً */}
-                  {extra.length > 0 && (
-                    <details className="mt-2">
-                      <summary className="inline-flex min-h-11 sm:min-h-9 cursor-pointer list-none items-center text-[11px] font-bold text-ink-soft [&::-webkit-details-marker]:hidden">
-                        المزيد
-                      </summary>
-                      <dl className="mt-1 grid grid-cols-2 gap-x-3 gap-y-2">
-                        {extra.map((c) => (
-                          <div key={c.key} className="min-w-0">
-                            <dt className="text-[11px] text-muted">{c.header}</dt>
-                            <dd className="text-xs [overflow-wrap:anywhere]">{c.cell(row)}</dd>
-                          </div>
-                        ))}
-                      </dl>
-                    </details>
-                  )}
-                </div>
-              </div>
-            </li>
-          );
-        })}
-      </ul>
       {foldCards && <div className="mt-2 @xl:hidden"><MoreCards rest={rows.length - PHONE_CARDS} /></div>}
       {bulk}
     </div>

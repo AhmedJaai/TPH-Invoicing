@@ -1,5 +1,6 @@
 "use client";
 
+import { trimQty } from "@/lib/invoice-lines-view";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { PenLine } from "lucide-react";
@@ -23,7 +24,7 @@ export function InvoiceLineQty({ lineId, qty, lineTotalMinor, canEdit }: {
   canEdit: boolean;
 }) {
   const router = useRouter();
-  const shown = qty === null ? null : trim(qty);
+  const shown = qty === null ? null : trimQty(qty);
   const [open, setOpen] = useState(false);
   const [value, setValue] = useState(shown ?? "");
   const [busy, setBusy] = useState(false);
@@ -69,7 +70,7 @@ export function InvoiceLineQty({ lineId, qty, lineTotalMinor, canEdit }: {
       title: "صُحّحت الكمية",
       body: r.data.qty === null
         ? "صارت «غير معروفة»، فلا يدخل البند في مقارنة الأسعار."
-        : `من ${shown ?? "غير مقروءة"} إلى ${trim(r.data.qty)}، وصار سعر الوحدة ${formatRiyalsDisplay(r.data.unitPriceMinor)}. مجموع البند لم يتغيّر.`,
+        : `من ${shown ?? "غير مقروءة"} إلى ${trimQty(r.data.qty)}، وصار سعر الوحدة ${formatRiyalsDisplay(r.data.unitPriceMinor)}. مجموع البند لم يتغيّر.`,
       duration: 10_000,
       undo: {
         run: async () => {
@@ -117,6 +118,3 @@ export function InvoiceLineQty({ lineId, qty, lineTotalMinor, canEdit }: {
   );
 }
 
-function trim(qty: string): string {
-  return qty.includes(".") ? qty.replace(/\.?0+$/, "") : qty;
-}

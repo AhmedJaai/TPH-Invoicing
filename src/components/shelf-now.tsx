@@ -14,7 +14,7 @@ const SHOWN = 12;
 /**
  * «ماذا على الرف الآن؟» — بين جردين لا ينتظر المقهى عملاً بل جواباً. كانت الصفحةُ تعرض بعد الإقفال زرَّ
  * «ابدأ جرد هذا الأسبوع» لأسبوعٍ جُرد. والتقديرُ من `loadStockBalance` نفسِه (لا معادلةَ ثانية):
- * المعدودُ + ما اشتُري بعده − ما صرفته الوصفات، والأقربُ نفاداً أوّلاً.
+ * آخرُ عدٍّ يُصدَّق للصنف + ما اشتُري بعده − ما صرفته الوصفات، والأقربُ نفاداً أوّلاً.
  */
 export async function ShelfNow({ showAmounts }: { showAmounts: boolean }) {
   const b = await loadStockBalance(null);
@@ -35,7 +35,7 @@ export async function ShelfNow({ showAmounts }: { showAmounts: boolean }) {
   return (
     <Section
       title="على الرف الآن (تقدير)" icon={Package}
-      hint={`من آخر جرد (${formatDay(b.countDay)}): المعدود، وما اشتُري بعده، ناقصاً ما صرفته الوصفات. والأيام بمتوسط صرف آخر أربعة أسابيع. فاتورة لم تُربط بصنفها تجعل الصنف يبدو أقل مما على الرف.`}
+      hint={`من آخر عدّ لكل صنف (آخر جرد ${formatDay(b.countDay)}): المعدود، وما اشتُري بعده، ناقصاً ما صرفته الوصفات. والأيام بمتوسط صرف آخر أربعة أسابيع. فاتورة لم تُربط بصنفها تجعل الصنف يبدو أقل مما على الرف.`}
       action={<LinkButton href="/inventory/order" size="sm" variant="secondary">قائمة الطلب</LinkButton>}
     >
       <DataTable columns={columns} rows={rows.slice(0, SHOWN)} keyOf={(x) => x.productId} hrefOf={(x) => `/inventory/items/${x.productId}`} />

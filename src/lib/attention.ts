@@ -300,6 +300,8 @@ export interface AttentionFacts {
   monthsLeftOpen?: string[];
   /** سعرُ وحدةٍ من الفواتير يخالف كلفةَ الكتالوج أضعافاً — `ratio` الفواتيرُ ÷ الكتالوج (فحص الصباح، 108). */
   unitCostSuspects?: { name: string; ratio: number }[];
+  /** آخرُ عدٍّ لصنفٍ قفز عن دفتره بلا شراء — نصوصُه جاهزةٌ للعرض (فحص الصباح والمزامنة، 128). */
+  countJumps?: { productId: string; name: string; counted: string; day: string; last: string; lastDay: string }[];
   /** يومُ عملٍ مكتملٌ بيعُه دون معتاد يومه بكثير (`lowSalesDay`). */
   lowSalesDay?: { day: string; paidMinor: number; vsBp: number } | null;
   /** مبيعاتُ آخر أربعة أسابيع أقلُّ ولا تجربةَ قائمة (`growth.service.ts`). */
@@ -1151,6 +1153,25 @@ export function buildAttention(f: AttentionFacts): AttentionItem[] {
     });
   }
 
+  /* عدٌّ قفز عن دفتر صنفه بلا شراء: «٩٬٠٠٠» وكان ٨٨. الحسابُ استبعده، وتصحيحُه في فودكس يعيده */
+  const cj = f.countJumps ?? [];
+  if (cj.length > 0) {
+    out.push({
+      id: "count-jump",
+      area: "DATA",
+      severity: "MEDIUM",
+      title: cj.length === 1 ? `عدّ «${cj[0].name}» لا يُصدَّق: ${cj[0].counted}` : `${countNoun(cj.length, PRODUCT)} عدّها الأخير لا يُصدَّق`,
+      detail: "قفز العدّ عن آخر عدّ قبله قفزة لا يفسّرها شراء، والأرجح خطأ في كتابة الرقم أو وحدته. لم يدخل هذا العدّ في الربح ولا في «كم بقي»، واعتُمد العدّ الذي قبله.",
+      action: "صحّح الرقم في جرد فودكس، ويزول هذا السؤال بعد المزامنة التالية. وإن كان العدّ صحيحاً فالناقص فاتورة شراء لم تُسجَّل.",
+      actionLabel: "افتح الصنف",
+      href: cj.length === 1 ? `/inventory/items/${cj[0].productId}` : "/finance/stock",
+      count: cj.length,
+      impact: { kind: "UNATTRIBUTED", amountMinor: null },
+      evidence: cj.slice(0, 8).map((x) => ({ label: x.name, sub: `عُدّ ${x.counted} في ${formatDay(x.day)}، وكان ${x.last} في ${formatDay(x.lastDay)}`, href: `/inventory/items/${x.productId}` })),
+      needs: "inventory:count",
+    });
+  }
+
   /*
     يومٌ بيعُه دون معتاد يومه بكثير — جهازُ فودكس لم يُزامن، أو طلباتٌ لم تُسجَّل، أو ركودٌ حقيقيّ:
     كلُّها تُسأل في يومها لا آخرَ الشهر. خمسةُ أيّامٍ من مئةٍ وستّين في التاريخ.
@@ -1467,7 +1488,7 @@ export function buildAttention(f: AttentionFacts): AttentionItem[] {
         ? `«${fresh[0].displayName.slice(0, 40)}» من ${fresh[0].supplierName} لم يدخل الجرد`
         : `${countNoun(fresh.length, PRODUCT)} اشتريتها حديثاً من موردي المخزون لم تدخل الجرد`,
       detail: "ظهرت في فاتورة حديثة ولم تُربط بصنف من أصناف الجرد، فبقيت مشترياتها خارج «المتوقّع». وكثيراً ما يكون صنفاً تعرفه قُرئ اسمه هذه المرة بصيغة أخرى.",
-      action: "اربط كل بند بصنفه وعبوته، أو اختر «ليس مخزوناً» إن كان معدات أو مستهلكات لا تُعدّ.",
+      action: "اربط كل بند بصنفه وعبوته، أو قل ما هو إن لم يكن مخزوناً (منظفات أو أداة أو تجهيز) ليُحسب ثمنه في بابه.",
       actionLabel: "اربط البنود",
       href: "/finance/stock/links?view=new",
       count: fresh.length,

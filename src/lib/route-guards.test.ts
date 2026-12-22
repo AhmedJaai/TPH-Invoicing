@@ -234,8 +234,10 @@ describe("كلّ مسار يبدأ بحارس، والكتابة بغير صلا
 });
 
 describe("ما يغيّر رقماً ماليّاً يُحرس بصلاحيّة المال", () => {
-  it("نوعُ الفاتورة يُخرجها من تكلفة المبيعات — invoice:edit لا document:upload (دورُ المشتريات يملك الرفع)", () => {
-    const source = readFileSync(path.join(API, "invoice-kind", "route.ts"), "utf8");
-    expect(handlerGuards(source).find((h) => h.method === "POST")?.capabilities).toEqual(["invoice:edit"]);
+  it("نوعُ الفاتورة (أو صنفٍ فيها) يُخرجها من تكلفة المبيعات — invoice:edit لا document:upload (دورُ المشتريات يملك الرفع)", () => {
+    for (const route of ["invoice-kind", "item-kind"]) {
+      const source = readFileSync(path.join(API, route, "route.ts"), "utf8");
+      expect(handlerGuards(source).find((h) => h.method === "POST")?.capabilities).toEqual(["invoice:edit"]);
+    }
   });
 });

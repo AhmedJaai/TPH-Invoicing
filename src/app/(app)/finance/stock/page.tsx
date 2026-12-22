@@ -122,7 +122,13 @@ export default async function FinanceStockPage({ searchParams }: { searchParams:
     },
     {
       key: "counted", header: "المعدود", numeric: true, secondary: true,
-      cell: (x) => (x.count === null ? <span className="text-[11px] text-muted">لم يُعدّ</span> : <span className="nums">{qty(x, x.count.milli)}</span>),
+      cell: (x) => (x.count === null ? <span className="text-[11px] text-muted">لم يُعدّ</span> : (
+        <span className="block">
+          <span className="nums">{qty(x, x.count.milli)}</span>
+          {x.count.day !== b.countDay && <span className="block whitespace-nowrap text-[10px] text-muted"><T s="آخر عدّ {0}" a={[<bdi key="0">{formatDay(x.count.day)}</bdi>]} /></span>}
+          {x.distrusted && x.distrusted.day > x.count.day && <span className="block text-[10px] font-bold text-warn"><T s="عُدّ {0} في {1} ولا يُصدَّق" a={[<span key="0" className="nums">{qty(x, x.distrusted.milli)}</span>, <bdi key="1">{formatDay(x.distrusted.day)}</bdi>]} /></span>}
+        </span>
+      )),
     },
     {
       key: "lost", header: "المفقود", numeric: true,
@@ -142,7 +148,7 @@ export default async function FinanceStockPage({ searchParams }: { searchParams:
       cell: (x) => (x.cover === null
         ? <span className="text-[11px] text-muted">{x.count === null ? "لم يُعدّ" : "غير معروف"}</span>
         : x.cover.daysLeft === null
-          ? <span className="text-[11px] text-muted">لم يُصرف منه في 4 أسابيع</span>
+          ? <span className="text-[11px] text-muted">لم يعد يُصرف منه</span>
           : <span className={`block ${x.cover.daysLeft < COVER_WARN_DAYS ? "font-bold text-warn" : ""}`}>
               {x.cover.daysLeft === 0 ? "نفد أو يكاد" : countNoun(x.cover.daysLeft, DAY)}
               <span className="nums block text-[10px] font-normal text-muted">{qty(x, x.cover.onShelfMilli)}</span>
@@ -208,7 +214,7 @@ export default async function FinanceStockPage({ searchParams }: { searchParams:
           tone={(t.lostMinor ?? 0) > 0 ? "warn" : undefined}
           value={t.lostMinor === null ? <span className="text-xl text-muted">لا يوجد جرد يقيسه</span> : <Money minor={t.lostMinor} currency />}
           sub={b.countDay
-            ? <><T s="المتوقع يوم العدّ {0} مطروحاً منه ما عُدّ فعلاً، في {1}.{2}" a={[<bdi key="0">{formatDay(b.countDay)}</bdi>, countNounGen(t.counted, PRODUCT), t.foundMinor !== null && t.foundMinor < 0 && <Fragment key="2"> <T s=" ووُجد في أصناف أخرى أكثر مما سُجّل شراؤه بقيمة {0}." a={[<Money key="0" minor={-t.foundMinor} />]} /></Fragment>]} /></>
+            ? <><T s="المتوقع يوم آخر عدّ لكل صنف، مطروحاً منه ما عُدّ فعلاً، في {0}.{1}" a={[countNounGen(t.counted, PRODUCT), t.foundMinor !== null && t.foundMinor < 0 && <Fragment key="1"> <T s=" ووُجد في أصناف أخرى أكثر مما سُجّل شراؤه بقيمة {0}." a={[<Money key="0" minor={-t.foundMinor} />]} /></Fragment>]} /></>
             : "لم يُعدّ الرف بعد، وقد يكون «المتوقع» كله موجوداً عليه."}
           href="/inventory"
         />
@@ -255,7 +261,7 @@ export default async function FinanceStockPage({ searchParams }: { searchParams:
               </li>
             ))}
           </ul>
-          <p className="mt-2 text-xs text-ink-soft">تقدير من آخر جرد: المعدود، وما اشتُري بعده، وما صرفته الوصفات بعده، ومتوسط صرف آخر أربعة أسابيع. فاتورة لم تُربط بصنفها تجعله يبدو أقل مما على الرف.</p>
+          <p className="mt-2 text-xs text-ink-soft">تقدير من آخر عدّ لكل صنف: المعدود، وما اشتُري بعده، وما صرفته الوصفات بعده، ومتوسط صرف آخر أربعة أسابيع. فاتورة لم تُربط بصنفها تجعله يبدو أقل مما على الرف.</p>
         </Callout>
       )}
 

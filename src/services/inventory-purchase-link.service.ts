@@ -17,7 +17,7 @@ import { products, supplierProducts } from "@/db/schema";
 import { recordAudit } from "@/lib/audit";
 import { decimalToMilli, formatQuantity, milliToDecimal, sameUnitFamily } from "@/lib/inventory/units";
 import { purchaseQuantity, PURCHASE_GAP_LABEL, type PurchaseGapReason } from "@/lib/inventory/purchases";
-import { guessPackSpec, suggestStockItem, type PackGuess } from "@/lib/inventory/purchase-link";
+import { guessPackSpec, stockItemSuggester, type PackGuess } from "@/lib/inventory/purchase-link";
 import { isStoredUnit, storedUnitLabel, type StoredUnit } from "@/lib/unit-conversion";
 import type { Conn } from "./types";
 
@@ -40,6 +40,8 @@ export interface PurchaseLinkRow {
   pack: PackGuess | null;
   /** ما يُقترح إن لم يُكتب — من نصّ البند واسم الصنف. */
   suggestedProductId: string | null;
+  /** مربوطٌ بصنفٍ أُوقف في فودكس: ربطُه صحيح ولا يدخل الجرد — فلا يُسأل عنه ولا يُقترَح له غيرُه. */
+  stopped?: boolean;
   guessedPack: PackGuess | null;
   lines: number;
   invoiceNumbers: string[];
@@ -66,6 +68,14 @@ export async function loadStockItemOptions(conn: Conn = db): Promise<StockItemOp
   return rows.flatMap((r) => (isStoredUnit(r.baseUnit) ? [{ ...r, baseUnit: r.baseUnit, aliases: aliases.get(r.id) ?? [] }] : []));
 }
 
+/** المقترِحُ بما تعلّمه: ما رُبط بكلّ صنف، وما قال صاحبُه إنّه ليس مخزوناً. */
+export async function loadItemSuggester(options: readonly StockItemOption[], conn: Conn = db) {
+  const others = await conn.select({ name: supplierProducts.displayName }).from(supplierProducts)
+    .leftJoin(products, eq(products.id, supplierProducts.productId))
+    .where(sql`${supplierProducts.purchaseKind} is not null or ${products.isStockItem} is false`);
+  return stockItemSuggester(options, others.map((o) => o.name));
+}
+
 /** كلُّ صنفِ مورّدٍ اشتُري في الفترة — بحاله وما يُحسَب منه. */
 export async function loadPurchaseLinks(
   periodStart: string,
@@ -74,11 +84,11 @@ export async function loadPurchaseLinks(
   conn: Conn = db,
 ): Promise<PurchaseLinkRow[]> {
   const rows = (await conn.execute<{
-    sp_id: string; supplier_name: string; display_name: string; product_id: string | null; product_name: string | null;
+    sp_id: string; supplier_name: string; display_name: string; product_id: string | null; product_name: string | null; stopped: boolean;
     pack_size: string | null; content_quantity: string | null; content_unit: string | null;
     qty: string | null; invoice_number: string; line_total_minor: number;
   }>(sql`
-    select sp.id as sp_id, su.name_ar as supplier_name, sp.display_name, sp.product_id, p.name_ar as product_name,
+    select sp.id as sp_id, su.name_ar as supplier_name, sp.display_name, sp.product_id, p.name_ar as product_name, (p.is_stock_item and not p.is_active) is true as stopped,
            sp.pack_size::text, sp.content_quantity::text, sp.content_unit::text,
            il.qty::text, i.invoice_number, il.line_total_minor
       from invoice_lines il
@@ -93,6 +103,7 @@ export async function loadPurchaseLinks(
   `)).rows;
 
   const byId = new Map(options.map((o) => [o.id, o]));
+  const suggest = await loadItemSuggester(options, conn);
   const groups = new Map<string, typeof rows>();
   for (const r of rows) groups.set(r.sp_id, [...(groups.get(r.sp_id) ?? []), r]);
 
@@ -105,7 +116,7 @@ export async function loadPurchaseLinks(
     const product = r.product_id ? byId.get(r.product_id) : undefined;
 
     let counted = 0;
-    let reason: PurchaseGapReason | null = product ? null : "UNLINKED_PRODUCT";
+    let reason: PurchaseGapReason | null = product || r.stopped ? null : "UNLINKED_PRODUCT";
     if (product) {
       for (const line of g) {
         const q = purchaseQuantity({
@@ -127,7 +138,8 @@ export async function loadPurchaseLinks(
       productId: product?.id ?? null,
       productName: product?.nameAr ?? r.product_name,
       pack,
-      suggestedProductId: product ? null : suggestStockItem(r.display_name, options)?.id ?? null,
+      suggestedProductId: product || r.stopped ? null : suggest(r.display_name)?.id ?? null,
+      stopped: r.stopped,
       guessedPack: pack ? null : guessPackSpec(r.display_name),
       lines: g.length,
       invoiceNumbers: [...new Set(g.map((l) => l.invoice_number))].slice(0, 4),

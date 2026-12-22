@@ -186,9 +186,7 @@
   }
 
   /* ── الكثافة المدمجة: صفوفٌ أكثر في الشاشة، والمسُّ على الجوّال لا يصغر ── */
-  :root[data-density="compact"] .data-table td { padding-block: 0.4375rem; }
-  :root[data-density="compact"] .data-table th { padding-block: 0.375rem; }
-  :root[data-density="compact"] .data-card { padding-block: 0.625rem; }
+  :root[data-density="compact"] .data-table { --dt-pad: 0.4375rem; --dt-head: 0.375rem; --dt-card: 0.625rem; }
 
   /*
    * ── الحركة الهادئة: لمن تزعجه الحركة ولم يضبطها في جهازه ──

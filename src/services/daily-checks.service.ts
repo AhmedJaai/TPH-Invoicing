@@ -11,7 +11,7 @@ import { balanceIsLow, type AiBalance } from "@/lib/ai/balance";
 import { fetchDeepseekBalance } from "@/lib/ai/deepseek";
 import type { Conn } from "./types";
 
-export type DailyCheckKind = "SEAL_DRIFT" | "AI_BALANCE" | "UNIT_COST";
+export type DailyCheckKind = "SEAL_DRIFT" | "AI_BALANCE" | "UNIT_COST" | "COUNT_JUMP";
 
 export async function recordDailyCheck(kind: DailyCheckKind, payload: unknown, conn: Conn = db): Promise<void> {
   await conn.insert(dailyChecks).values({ kind, payload, checkedAt: new Date() });
@@ -87,3 +87,34 @@ export async function loadUnitCostFindings(now: Date = new Date(), conn: Conn = 
   return findings.length > 0 ? { findings, checkedAt: last.checkedAt } : null;
 }
 
+/* ── عدٌّ لا يُصدَّق (128) ── */
+
+export interface CountJumpFinding {
+  productId: string; name: string; baseUnit: string;
+  /** العدُّ المشكوك ويومُه، وما يقوله دفترُ الصنف في ذلك اليوم تقريباً (آخرُ عدٍّ يُصدَّق). */
+  day: string; countedMilli: number; lastDay: string; lastMilli: number;
+}
+
+/**
+ * أصنافٌ **آخرُ عدٍّ لها** قفز عن دفترها بلا شراء. وما عُدّ بعده صواباً لا يُسأل عنه: لم يعد في
+ * رقمٍ واحد. يجري صباحاً وبعد كلّ مزامنةٍ لفودكس، فيزول السؤالُ في ساعته إن صُحّح هناك.
+ */
+export async function checkCountJumps(conn: Conn = db): Promise<CountJumpFinding[]> {
+  const { loadStockBalance } = await import("./stock-balance.service");
+  const { items } = await loadStockBalance(null, {}, conn);
+  const found = items.flatMap((x): CountJumpFinding[] => (x.distrusted && x.count && x.distrusted.day > x.count.day
+    ? [{ productId: x.productId, name: x.name, baseUnit: x.baseUnit, day: x.distrusted.day, countedMilli: x.distrusted.milli, lastDay: x.count.day, lastMilli: x.count.milli }]
+    : []));
+  await recordDailyCheck("COUNT_JUMP", { findings: found }, conn);
+  return found;
+}
+
+export async function loadCountJumps(now: Date = new Date(), conn: Conn = db): Promise<CountJumpFinding[]> {
+  const last = await latestDailyCheck("COUNT_JUMP", conn);
+  if (!last || now.getTime() - last.checkedAt.getTime() > AI_CHECK_FRESH_MS) return [];
+  const raw = get(last.payload, "findings");
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((f): f is CountJumpFinding =>
+    ["productId", "name", "baseUnit", "day", "lastDay"].every((k) => typeof get(f, k) === "string")
+    && ["countedMilli", "lastMilli"].every((k) => typeof get(f, k) === "number"));
+}

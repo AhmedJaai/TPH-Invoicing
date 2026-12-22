@@ -528,14 +528,14 @@ export function TableFilter({ label, total }: { label: string; total: number }) 
     root.toggleAttribute("data-searching", words.length > 0);
     function apply() {
       const rows = root!.querySelectorAll<HTMLElement>("[data-filter]");
-      let visibleDesktop = 0;
+      let visible = 0;
       rows.forEach((el) => {
         const text = foldedText(el);
         const hit = words.every((w) => text.includes(w));
         if (el.hidden === hit) el.hidden = !hit;
-        if (hit && el.tagName === "TR") visibleDesktop++;
+        if (hit) visible++;
       });
-      setShown(words.length === 0 ? total : visibleDesktop);
+      setShown(words.length === 0 ? total : visible);
     }
     apply();
     /*
@@ -635,47 +635,83 @@ export function MoreCards({ rest }: { rest: number }) {
   );
 }
 
-/* ─────────────────────────── رابطُ الصفّ ─────────────────────────── */
+/** «المزيد» في بطاقةٍ لا تفتح سجلّاً: يُظهر أعمدتَها الثانويّة. الصفةُ على الصفّ كما في `MoreCards`. */
+export function CardExtras() {
+  const [open, setOpen] = useState(false);
+  return (
+    <button
+      type="button"
+      aria-expanded={open}
+      onClick={(e) => { e.currentTarget.closest("tr")?.toggleAttribute("data-open", !open); setOpen(!open); }}
+      className="inline-flex min-h-11 items-center text-[11px] font-bold text-ink-soft sm:min-h-9"
+    >
+      {open ? "إخفاء" : "المزيد"}
+    </button>
+  );
+}
+
+/* ─────────────────────────── فتحُ الصفّ ─────────────────────────── */
+
+const ROW_CONTROL = "a, button, input, select, textarea, label, summary, dialog, [role='button']";
 
 /**
- * رابطُ صفٍّ في جدول — يُجلَب مسبقاً عند القصد لا عند الظهور.
+ * صفُّ الجدول يفتح سجلَّه — بمستمعٍ واحد للجدول كلّه.
  *
- * `<Link>` يجلب مسبقاً كلَّ رابطٍ يدخل الشاشة؛ وقائمةٌ من ستّين فاتورةً ستّون
- * طلباً إلى الخادم (كلٌّ يمرّ بالحارس وبقراءة الجلسة) لملفّاتٍ لن يُفتح منها إلّا
- * واحد. فلا يُجلَب شيءٌ حتى يمرّ المؤشّر على الصفّ أو يُلمَس أو يبلغه Tab — ثمّ
- * يعود الجلبُ المسبق الافتراضيّ لذلك الصفّ وحده، فيصل هيكلُ اللوح قبل النقر.
+ * كان في كلّ خانةٍ رابطٌ مستقلّ بحاله ومستمعيه: قائمةُ مئتي فاتورةٍ ألفُ رابطٍ تُرسَل وتُشغَّل. والآن رابطٌ
+ * حقيقيّ واحد في خانة العمود الأساسيّ (يُبلَغ بـTab ويُنسخ ويُفتح في لسانٍ جديد)، والنقرُ في بقيّة الصفّ يضغط
+ * رابطَ **صفّه هو** (`closest("tr")`) — فلا يعتمد على موضع الصفّ في المتصفّح، ويمرّ بالمستمعات نفسها (لوحُ
+ * الفحص، واتّجاهُ الحركة). والجلبُ المسبق عند القصد لا عند الظهور: قائمةٌ من ستّين صفّاً ستّون طلباً لملفّاتٍ
+ * لن يُفتح منها إلّا واحد.
  */
-export function RowLink({
-  href,
-  className,
-  labelledBy,
-  echo = false,
-}: {
-  href: string;
-  className: string;
-  /** معرّفُ خليّة العمود الأساسيّ — يُسمّى بها الرابط لقارئ الشاشة. */
-  labelledBy?: string;
-  /** نسخةٌ لبقيّة خانات الصفّ: تُنقر ولا تُبلَغ بـTab ولا يقرؤها قارئُ الشاشة — فالصفُّ رابطٌ واحدٌ له. */
-  echo?: boolean;
-}) {
-  const [intent, setIntent] = useState(false);
-  const show = () => setIntent(true);
-  return (
-    <Link
-      href={href}
-      scroll={false}
-      prefetch={intent ? null : false}
-      onMouseEnter={show}
-      onTouchStart={show}
-      onFocus={show}
-      data-row-link=""
-      aria-label={echo ? undefined : "افتح التفاصيل"}
-      aria-labelledby={echo ? undefined : labelledBy}
-      aria-hidden={echo || undefined}
-      tabIndex={echo ? -1 : undefined}
-      className={className}
-    />
-  );
+export function RowNav() {
+  const ref = useRef<HTMLSpanElement>(null);
+  const router = useRouter();
+  useEffect(() => {
+    const root = ref.current?.closest<HTMLElement>("[data-filter-root]");
+    if (!root) return;
+    const linkOf = (row: Element | null | undefined) => row?.querySelector<HTMLAnchorElement>("a[data-row-link]") ?? null;
+    const elementOf = (e: Event) => (e.target instanceof Element ? e.target : null);
+
+    function onClick(e: MouseEvent) {
+      const at = elementOf(e);
+      if (!at || e.defaultPrevented || e.button !== 0) return;
+      const link = at.closest<HTMLAnchorElement>("a[data-row-link]");
+      if (link) {
+        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+        e.preventDefault();
+        router.push(link.getAttribute("href") ?? "", { scroll: false });
+        return;
+      }
+      /* زرٌّ أو حقلٌ في الصفّ يفعل فعلَه وحده، ومن ظلّل نصّاً لينسخه لم يطلب الفتح */
+      if (at.closest(ROW_CONTROL) || window.getSelection()?.toString()) return;
+      linkOf(at.closest("tr[data-href]"))?.dispatchEvent(new MouseEvent("click", {
+        bubbles: true, cancelable: true, view: window, metaKey: e.metaKey, ctrlKey: e.ctrlKey, shiftKey: e.shiftKey, altKey: e.altKey,
+      }));
+    }
+    /* زرُّ الفأرة الأوسط على بقيّة الصفّ: لسانٌ جديد كما على الرابط */
+    function onAux(e: MouseEvent) {
+      const at = elementOf(e);
+      if (e.button !== 1 || !at || at.closest(ROW_CONTROL)) return;
+      const link = linkOf(at.closest("tr[data-href]"));
+      if (link) window.open(link.href, "_blank", "noopener");
+    }
+    const fetched = new Set<string>();
+    function onIntent(e: Event) {
+      const href = linkOf(elementOf(e)?.closest("tr[data-href]"))?.getAttribute("href");
+      if (!href || fetched.has(href)) return;
+      fetched.add(href);
+      router.prefetch(href);
+    }
+    root.addEventListener("click", onClick);
+    root.addEventListener("auxclick", onAux);
+    for (const t of ["pointerover", "touchstart", "focusin"]) root.addEventListener(t, onIntent, { passive: true });
+    return () => {
+      root.removeEventListener("click", onClick);
+      root.removeEventListener("auxclick", onAux);
+      for (const t of ["pointerover", "touchstart", "focusin"]) root.removeEventListener(t, onIntent);
+    };
+  }, [router]);
+  return <span ref={ref} hidden />;
 }
 
 /* ─────────────────────────── حدُّ خطأ القسم ─────────────────────────── */
@@ -1154,6 +1190,9 @@ export function Sheet({
 }) {
   const { ref, handle } = useDragToDismiss<HTMLDialogElement>(onClose);
   const titleId = useId();
+  /* محتوى الورقة يُبنى عند أوّل فتح ثمّ يبقى (فلا يضيع ما كُتب فيه) — وما لم تُفتح لا يُرسَل مع الصفحة */
+  const [built, setBuilt] = useState(open);
+  if (open && !built) setBuilt(true);
 
   useEffect(() => {
     const d = ref.current;
@@ -1190,8 +1229,8 @@ export function Sheet({
           </button>
         </div>
         {/* بلا تذييل: آخرُ صفٍّ فوق شريط المنزل وشريطِ سفاري الطافي لا تحتهما */}
-        <div className={`min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pt-4 ${footer ? "pb-4" : "pb-[calc(1.5rem+var(--safe-bottom))]"}`}>{children}</div>
-        {footer && (
+        <div className={`min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pt-4 ${footer ? "pb-4" : "pb-[calc(1.5rem+var(--safe-bottom))]"}`}>{built && children}</div>
+        {built && footer && (
           <div className="flex flex-wrap justify-end gap-2 border-t border-line bg-sunken/50 px-5 py-3 pb-[calc(0.75rem+var(--safe-bottom))]">
             {footer}
           </div>
@@ -1206,8 +1245,7 @@ export function Sheet({
 /*
   الجدولُ يرسمه الخادم، والتحديدُ حالٌ في المتصفّح: مربّعاتٌ تحمل مفتاحَ صفّها
   (`data-select`)، وشريطٌ (`BulkBar`) يقرؤها من DOM الجدول نفسه — كما يقرأ
-  `TableFilter` صفوفَه. الصفُّ مرسومٌ مرّتين (جدولٌ وبطاقات) فالمربّعان يتبع أحدُهما
-  الآخر. وحدثُ `tph:select` يُعلِم الشريطَ ومربّعَ «الكلّ» بما تغيّر.
+  `TableFilter` صفوفَه. وحدثُ `tph:select` يُعلِم الشريطَ ومربّعَ «الكلّ» بما تغيّر.
 */
 const SELECT_EVENT = "tph:select";
 
@@ -1219,7 +1257,7 @@ function boxes(root: HTMLElement): HTMLInputElement[] {
   return Array.from(root.querySelectorAll<HTMLInputElement>("input[data-select]"));
 }
 
-/** المربّعاتُ الظاهرة في العرض القائم (جدولاً أو بطاقات) — بترتيبها، وما أخفاه البحثُ خارجها. */
+/** المربّعاتُ الظاهرة بترتيبها — وما أخفاه البحثُ أو طُوي من البطاقات خارجها. */
 function visibleBoxes(root: HTMLElement): HTMLInputElement[] {
   return boxes(root).filter((b) => b.offsetParent !== null && !b.closest("[hidden]"));
 }

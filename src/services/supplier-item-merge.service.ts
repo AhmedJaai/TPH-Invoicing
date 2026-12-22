@@ -7,7 +7,7 @@
  *
  * - تُحفظ الصيغة (`supplier_item_aliases`) فيُكتب بها كلُّ بندٍ بعدها (`replaceLines`).
  * - تُنقل بنودُها القائمة إلى الأصل (الوصفُ المطبوع كما هو، والمفتاحُ وحده يتغيّر).
- * - يرث الأصلُ ربطَ الجرد إن لم يكن له، ويُردّ الدمجُ إن كانا مربوطين بصنفين مختلفين.
+ * - يرث الأصلُ ربطَ الجرد (أو نوعَه) إن لم يكن له، ويُردّ الدمجُ إن كانا مربوطين بصنفين مختلفين.
  * - يُحذف صنفُ الصيغة (فهرسٌ لا مال)، ويُكتب الدمجُ في السجلّ بالمعاملة نفسها.
  */
 import { and, eq, inArray, sql } from "drizzle-orm";
@@ -42,7 +42,7 @@ export async function mergeSupplierItems(
       id: supplierProducts.id, normalized: supplierProducts.normalizedDescription, displayName: supplierProducts.displayName,
       productId: supplierProducts.productId, productName: products.nameAr,
       packSize: supplierProducts.packSize, contentUnit: supplierProducts.contentUnit, contentQuantity: supplierProducts.contentQuantity,
-      confirmedById: supplierProducts.confirmedById, confirmedAt: supplierProducts.confirmedAt,
+      confirmedById: supplierProducts.confirmedById, confirmedAt: supplierProducts.confirmedAt, purchaseKind: supplierProducts.purchaseKind,
     })
     .from(supplierProducts)
     .leftJoin(products, eq(products.id, supplierProducts.productId))
@@ -64,6 +64,8 @@ export async function mergeSupplierItems(
       productId: fromSp.productId, packSize: fromSp.packSize, contentUnit: fromSp.contentUnit,
       contentQuantity: fromSp.contentQuantity, confirmedById: fromSp.confirmedById, confirmedAt: fromSp.confirmedAt,
     }).where(eq(supplierProducts.id, intoSp.id));
+  } else if (!intoSp.productId && !intoSp.purchaseKind && fromSp.purchaseKind) {
+    await tx.update(supplierProducts).set({ purchaseKind: fromSp.purchaseKind }).where(eq(supplierProducts.id, intoSp.id));
   }
 
   await tx.insert(supplierItemAliases)
@@ -148,4 +150,84 @@ export async function unmergeSupplierItem(
   }, tx);
 
   return { linesMoved: mine.length, displayName };
+}
+
+/**
+ * تصحيحُ اسم صنفٍ على ورقته — «لاتيه 02» في سبعة عشر بنداً وعلى الورقة «فلاتر 02 cafec».
+ *
+ * الاسمُ الخاطئ لا يقف عند الشاشة: قائمةُ أسماء المورّد تُعطى لمن يقرأ فاتورتَه القادمة
+ * (`supplier-memory.ts`)، فيُعيد الخطأ. فيُكتب الاسمُ الصحيح، وإن كان للمورّد صنفٌ به دُمج فيه.
+ *
+ * `misread`: الاسمُ القديم لم يُطبع على ورقة — فلا يُحفظ صيغةً (وإلّا صار «كوب بلاستيك» الحقيقيّ غداً
+ * بنّاً)، ويُصحَّح به وصفُ البنود نفسِها، وما كان مكتوباً يبقى في السجلّ. ولا يتغيّر مبلغٌ ولا كمّيّة.
+ */
+export async function renameSupplierItem(
+  tx: Tx,
+  input: { supplierProductId: string; name: string; misread: boolean; reason?: string | null },
+  actorId: string,
+): Promise<{ changed: boolean; supplierProductId: string; linesTouched: number }> {
+  const name = input.name.trim();
+  const key = normalizeItem(name);
+  if (!key) throw new ItemMergeRefused("اكتب اسم الصنف كما هو على الورقة.", 400);
+  const [sp] = await tx.select({ id: supplierProducts.id, supplierId: supplierProducts.supplierId, key: supplierProducts.normalizedDescription, name: supplierProducts.displayName })
+    .from(supplierProducts).where(eq(supplierProducts.id, input.supplierProductId)).for("update");
+  if (!sp) throw new ItemMergeRefused("الصنف غير موجود. حدّث الصفحة.", 404);
+  if (sp.name === name && sp.key === key) return { changed: false, supplierProductId: sp.id, linesTouched: 0 };
+
+  const lines = await tx.select({ id: invoiceLines.id }).from(invoiceLines).where(eq(invoiceLines.supplierProductId, sp.id));
+  const [twin] = sp.key === key ? [] : await tx.select({ id: supplierProducts.id }).from(supplierProducts)
+    .where(and(eq(supplierProducts.supplierId, sp.supplierId), eq(supplierProducts.normalizedDescription, key)));
+  if (twin) {
+    await mergeSupplierItems(tx, { supplierId: sp.supplierId, from: sp.key, into: key }, actorId);
+  } else {
+    await tx.update(supplierProducts).set({ displayName: name, normalizedDescription: key }).where(eq(supplierProducts.id, sp.id));
+    if (sp.key !== key) {
+      await tx.update(invoiceLines).set({ normalizedDescription: key }).where(eq(invoiceLines.supplierProductId, sp.id));
+      await tx.update(supplierItemAliases).set({ canonicalNormalized: key })
+        .where(and(eq(supplierItemAliases.supplierId, sp.supplierId), eq(supplierItemAliases.canonicalNormalized, sp.key)));
+      /* الاسمُ الصحيح كان صيغةً لغيره؟ صار أصلاً بنفسه */
+      await tx.delete(supplierItemAliases).where(and(eq(supplierItemAliases.supplierId, sp.supplierId), eq(supplierItemAliases.aliasNormalized, key)));
+      if (!input.misread) {
+        await tx.insert(supplierItemAliases).values({ supplierId: sp.supplierId, aliasNormalized: sp.key, canonicalNormalized: key, createdById: actorId })
+          .onConflictDoUpdate({ target: [supplierItemAliases.supplierId, supplierItemAliases.aliasNormalized], set: { canonicalNormalized: key, createdById: actorId } });
+      }
+    }
+  }
+  if (input.misread) {
+    if (sp.key !== key) await tx.delete(supplierItemAliases).where(and(eq(supplierItemAliases.supplierId, sp.supplierId), eq(supplierItemAliases.aliasNormalized, sp.key)));
+    if (lines.length > 0) await tx.update(invoiceLines).set({ description: name }).where(inArray(invoiceLines.id, lines.map((l) => l.id)));
+  }
+  await recordAudit({
+    actorId,
+    action: "SUPPLIER_ITEM_RENAMED",
+    entityType: "supplier_product",
+    entityId: twin?.id ?? sp.id,
+    before: { الاسم: sp.name, lineIds: lines.map((l) => l.id) },
+    after: { الاسم: name, البنود: lines.length, ...(input.misread ? { السبب: "قُرئ خطأً، وهذا هو المكتوب على الورقة" } : {}), ...(input.reason ? { ملاحظة: input.reason } : {}) },
+  }, tx);
+  return { changed: true, supplierProductId: twin?.id ?? sp.id, linesTouched: lines.length };
+}
+
+/** بندٌ واحد نُسب إلى غير صنفه (اسمان قُرئا اسماً واحداً) — يُنقل إلى صنفه، ومبلغُه وكمّيّتُه كما هما. */
+export async function moveInvoiceLineToItem(
+  tx: Tx,
+  input: { lineId: string; supplierProductId: string; reason?: string | null },
+  actorId: string,
+): Promise<{ changed: boolean }> {
+  const [line] = await tx.select({ id: invoiceLines.id, supplierId: invoiceLines.supplierId, spId: invoiceLines.supplierProductId, description: invoiceLines.description, invoiceId: invoiceLines.invoiceId })
+    .from(invoiceLines).where(eq(invoiceLines.id, input.lineId)).for("update");
+  const [target] = await tx.select({ id: supplierProducts.id, supplierId: supplierProducts.supplierId, key: supplierProducts.normalizedDescription, name: supplierProducts.displayName })
+    .from(supplierProducts).where(eq(supplierProducts.id, input.supplierProductId));
+  if (!line || !target || line.supplierId !== target.supplierId) throw new ItemMergeRefused("البند أو الصنف غير موجود عند هذا المورّد. حدّث الصفحة.", 404);
+  if (line.spId === target.id) return { changed: false };
+  await tx.update(invoiceLines).set({ supplierProductId: target.id, normalizedDescription: target.key, description: target.name }).where(eq(invoiceLines.id, line.id));
+  await recordAudit({
+    actorId,
+    action: "SUPPLIER_ITEM_RENAMED",
+    entityType: "invoice",
+    entityId: line.invoiceId,
+    before: { البند: line.description, lineId: line.id, supplierProductId: line.spId },
+    after: { البند: target.name, ...(input.reason ? { السبب: input.reason } : {}) },
+  }, tx);
+  return { changed: true };
 }

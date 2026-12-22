@@ -11,7 +11,7 @@ import { Callout, KeyFigure, LinkButton, LinkTabs, NoAccess, Section } from "@/c
 import { ITEM, PRODUCT, countNoun } from "@/lib/arabic";
 import { formatShare } from "@/lib/finance/format";
 import { storedUnitLabel } from "@/lib/unit-conversion";
-import { coverageAfterReady, isReady, loadNewUnlinked, loadStockLinks, NEW_UNLINKED_DAYS, notStockKey, READY_MIN_MATCHES } from "@/services/stock-link.service";
+import { coverageAfterReady, isReady, loadNewUnlinked, loadStockLinks, NEW_UNLINKED_DAYS, READY_MIN_MATCHES } from "@/services/stock-link.service";
 import { T } from "@/components/i18n/t";
 
 export const dynamic = "force-dynamic";
@@ -46,7 +46,6 @@ export default async function StockLinksPage({ searchParams }: { searchParams: P
   const view: View = VIEWS.find((v) => v === q.view) ?? (recent.length > 0 ? "new" : ready.length > 0 ? "ready" : "open");
   const list = view === "new" ? recent : view === "ready" ? ready : view === "linked" ? linked : view === "out" ? out : open;
   const coverage = coverageAfterReady(links);
-  const keys = Object.fromEntries(links.rows.map((r) => [r.supplierProductId, notStockKey(r.supplierProductId)]));
 
   return (
     <PageShell
@@ -77,7 +76,7 @@ export default async function StockLinksPage({ searchParams }: { searchParams: P
           icon={CircleCheck}
           label="بقي بلا ربط"
           value={<span className="nums">{open.length}</span>}
-          sub={<><T s="{0} بقيمة {1}. أخرج من القائمة ما ليس مخزوناً (معدات أو خدمات) حتى لا تُسأل عنه." a={[countNoun(open.length, PRODUCT), <Money key="1" minor={open.reduce((s, r) => s + r.valueMinor, 0)} />]} /></>}
+          sub={<><T s="{0} بقيمة {1}. وما ليس مخزوناً فقل ما هو (منظفات أو أداة أو تجهيز) ليُحسب ثمنه في بابه." a={[countNoun(open.length, PRODUCT), <Money key="1" minor={open.reduce((s, r) => s + r.valueMinor, 0)} />]} /></>}
         />
       </div>
 
@@ -110,12 +109,13 @@ export default async function StockLinksPage({ searchParams }: { searchParams: P
       ) : (
       <Section title={view === "new" ? "جديد لم يدخل الجرد" : view === "ready" ? "جاهز للاعتماد" : view === "linked" ? "المربوط" : view === "out" ? "ليس مخزوناً" : "بلا ربط"} count={list.length}
         hint={view === "new"
-          ? `أصناف ظهرت أول مرة في آخر ${NEW_UNLINKED_DAYS} يوماً عند مورّد تشتري منه أصناف الجرد. اربطها، أو اختر «ليس مخزوناً».`
+          ? `أصناف ظهرت أول مرة في آخر ${NEW_UNLINKED_DAYS} يوماً عند مورّد تشتري منه أصناف الجرد. اربطها، أو قل ما هي إن لم تكن مخزوناً.`
+          : view === "out" ? "ما قلت إنه ليس مخزوناً. ثمن كل صنف محسوب في بابه: المنظفات والأدوات مصروف تشغيل، والتجهيز خارج الربح."
           : list.length > SHOWN ? `أعلى ${countNoun(SHOWN, ITEM)} قيمةً. اربطها لتظهر البقية.` : "مرتبة حسب قيمة المشتريات."}>
         {list.length === 0 ? (
           <p className="rounded-xl border border-line bg-raised px-4 py-3 text-xs text-muted shadow-raised">لا توجد بنود في هذه القائمة.</p>
         ) : (
-          <StockLinkList rows={list.slice(0, SHOWN)} options={links.options} canEdit={canEdit} notStockKeys={keys} />
+          <StockLinkList rows={list.slice(0, SHOWN)} options={links.options} canEdit={canEdit} canSetKind={can(user.role, "invoice:edit")} />
         )}
         {view === "ready" && list.length > 0 && (
           <p className="mt-2 text-[11px] text-muted">

@@ -1,26 +1,30 @@
 /**
  * المشترى والمباع والمتوقَّع متبقّياً — يجمع لكلّ صنف مخزونٍ ما يحتاجه `stock-balance.ts`.
  *
- * يُحمَّل كلُّ شيءٍ **منذ البداية حتى آخر المدّة** مرّةً واحدة ثمّ يُقطَع في الذاكرة ثلاثَ
- * قطع: المدّةُ المعروضة، ومنذ البداية حتى آخرها (للمتوقَّع)، ومنذ البداية حتى يوم آخر
- * عدٍّ (للضائع). الاستهلاكُ من `computeConsumption` والمشترياتُ من `summarisePurchases` —
- * لا معادلةَ ثانية. ووحدةُ كلّ صنفٍ وعبوتُه من كتالوج فودكس المستورَد (`catalog_pack_milli`).
+ * يُحمَّل كلُّ شيءٍ **منذ البداية حتى آخر المدّة** مرّةً واحدة ويُكتب دفترُ أيّامٍ لكلّ صنف
+ * (`dayBook`)، ثمّ يُجمَع منه أيُّ مدًى: المدّةُ المعروضة، ومنذ البداية حتى آخرها (للمتوقَّع)،
+ * وحتى يوم عدّ الصنف (للضائع). الاستهلاكُ من `computeConsumption` والمشترياتُ من
+ * `summarisePurchases` — لا معادلةَ ثانية. ووحدةُ كلّ صنفٍ وعبوتُه من كتالوج فودكس المستورَد.
+ *
+ * والمعدودُ **آخرُ عدٍّ يُصدَّق لكلّ صنف** (`shelf.ts`) لا عدُّ آخر ليلةٍ وحده: صنفٌ فاته الجردُ
+ * الأخير كان «لم يُعدّ»، وكيسٌ كُتب «٩٬٠٠٠» وهو تسعون كان مخزوناً بأربعة آلاف ريال.
  */
 import { and, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { INVENTORY_TX_POSTED } from "@/lib/foodics/types";
 import { products } from "@/db/schema";
 import { computeConsumption, type SoldLineInput } from "@/lib/inventory/consumption";
-import { summarisePurchases, type PurchaseLineInput } from "@/lib/inventory/purchases";
+import { summarisePurchases, varianceCostMinor, type PurchaseLineInput } from "@/lib/inventory/purchases";
 import { indexRecipeVersions } from "@/lib/inventory/recipe";
-import { toCanonical } from "@/lib/inventory/units";
-import { buildBalanceItem, COVER_WINDOW_DAYS, totalBalance, unitCostSuspect, type BalanceItem, type BalanceTotals, type RangeFigures } from "@/lib/finance/stock-balance";
+import { sameUnitFamily, toCanonical } from "@/lib/inventory/units";
+import { DayMoves, SHELF_REACH_DAYS, shelfAt, type CountPoint, type Shelf } from "@/lib/finance/shelf";
+import { buildBalanceItem, COVER_WINDOW_DAYS, DORMANT_DAYS, totalBalance, unitCostSuspect, type BalanceItem, type BalanceTotals, type RangeFigures } from "@/lib/finance/stock-balance";
 import { addDays, monthEndDay, todayInRiyadh } from "@/lib/riyadh-time";
 import type { StoredUnit } from "@/lib/unit-conversion";
 import { catalogCosts, latestInvoiceUnitCosts, loadPurchaseLines, loadSoldForReport } from "./inventory.service";
 import { loadRates } from "./profit.service";
 import { loadRecipeVersions } from "./recipe.service";
-import { loadCountAt, loadCountDays, type CountSource } from "./stock-flow.service";
+import { loadCountDays, loadCountHistory, type CountSource } from "./stock-flow.service";
 import type { Conn } from "./types";
 import { untilCommit } from "@/lib/until-commit";
 
@@ -55,32 +59,94 @@ interface Loaded {
   everLinked: Set<string>;
 }
 
-function figures(data: Loaded, from: string, to: string): Map<string, RangeFigures> {
-  const inRange = (day: string) => day >= from && day <= to;
-  const sold = data.sold.filter((l) => inRange(l.businessDate));
-  const used = computeConsumption(sold, data.versions).byIngredient;
+/** ما جرى لصنفٍ في يوم — وحداتُه مِلّي معياريّ، ومجموعُ أيّامه مجموعُ المدّة بالضبط. */
+interface DayEntry {
+  invoicesMilli: number; invoicesMinor: number; unmeasured: boolean;
+  foodicsMilli: number; foodicsMinor: number;
+  soldMilli: number; staffMilli: number; soldUnit: StoredUnit | null; conflict: boolean;
+  wasteMilli: number;
+}
+type DayBook = Map<string, Map<string, DayEntry>>;
+
+function dayBook(data: Loaded): DayBook {
+  const book: DayBook = new Map(data.stock.map((p) => [p.id, new Map<string, DayEntry>()]));
+  const at = (productId: string, day: string): DayEntry | null => {
+    const mine = book.get(productId);
+    if (!mine) return null;
+    let entry = mine.get(day);
+    if (!entry) {
+      entry = { invoicesMilli: 0, invoicesMinor: 0, unmeasured: false, foodicsMilli: 0, foodicsMinor: 0, soldMilli: 0, staffMilli: 0, soldUnit: null, conflict: false, wasteMilli: 0 };
+      mine.set(day, entry);
+    }
+    return entry;
+  };
+  const groupByDay = <T>(rows: readonly T[], dayOf: (row: T) => string): Map<string, T[]> => {
+    const out = new Map<string, T[]>();
+    for (const row of rows) { const list = out.get(dayOf(row)); if (list) list.push(row); else out.set(dayOf(row), [row]); }
+    return out;
+  };
+  for (const [day, lines] of groupByDay(data.sold, (l) => l.businessDate)) {
+    for (const used of computeConsumption(lines, data.versions).byIngredient.values()) {
+      const e = at(used.productId, day);
+      if (!e) continue;
+      e.soldMilli += used.canonicalMilli; e.staffMilli += used.fromComplimentaryMilli; e.soldUnit = used.unit; e.conflict = used.unitConflict !== null;
+    }
+  }
   const baseUnitOf = new Map(data.stock.map((p) => [p.id, p.baseUnit] as const));
-  const ours = summarisePurchases(data.bought.filter((l) => inRange(l.invoiceDate)), (id) => baseUnitOf.get(id) ?? null);
-  const unmeasured = new Set(ours.gaps.flatMap((g) => (g.productId && g.reason !== "UNLINKED_PRODUCT" ? [g.productId] : [])));
-  const out = new Map<string, RangeFigures>();
+  for (const [day, lines] of groupByDay(data.bought, (l) => l.invoiceDate)) {
+    const ours = summarisePurchases(lines, (id) => baseUnitOf.get(id) ?? null);
+    for (const [id, p] of ours.byProduct) { const e = at(id, day); if (e) { e.invoicesMilli += p.canonicalMilli; e.invoicesMinor += p.knownCostMinor; } }
+    for (const g of ours.gaps) if (g.productId && g.reason !== "UNLINKED_PRODUCT") { const e = at(g.productId, day); if (e) e.unmeasured = true; }
+  }
+  const idBySku = new Map(data.stock.flatMap((p) => (p.sku ? [[p.sku, p.id] as const] : [])));
+  for (const f of data.foodics) { const id = idBySku.get(f.sku); const e = id ? at(id, f.day) : null; if (e) { e.foodicsMilli += f.milli; e.foodicsMinor += f.minor; } }
+  for (const w of data.waste) { const e = at(w.productId, w.day); if (e) e.wasteMilli += w.canonical; }
+  return book;
+}
+
+function figuresOf(data: Loaded, book: DayBook, p: Loaded["stock"][number], from: string, to: string): RangeFigures {
+  let invoicesMilli = 0, invoicesMinor = 0, foodicsMilli = 0, foodicsMinor = 0, soldMilli = 0, staffMilli = 0, wasteMilli = 0;
+  let unmeasured = false, conflict = false;
+  let unit: StoredUnit | null = null;
+  for (const [day, e] of book.get(p.id) ?? []) {
+    if (day < from || day > to) continue;
+    invoicesMilli += e.invoicesMilli; invoicesMinor += e.invoicesMinor; unmeasured ||= e.unmeasured;
+    foodicsMilli += e.foodicsMilli; foodicsMinor += e.foodicsMinor;
+    soldMilli += e.soldMilli; staffMilli += e.staffMilli; wasteMilli += e.wasteMilli;
+    if (e.soldUnit !== null) { conflict ||= e.conflict || (unit !== null && !sameUnitFamily(unit, e.soldUnit)); unit = e.soldUnit; }
+  }
+  return {
+    invoicesMilli: data.everLinked.has(p.id) && !unmeasured ? invoicesMilli : null,
+    invoicesMinor,
+    /* مِلّي‑وحدةِ‑تخزين × عبوةُ الكتالوج ÷ ألف = مِلّي وحدةِ الأساس */
+    foodicsMilli: p.sku && p.packMilli !== null ? toCanonical(Math.round((foodicsMilli * p.packMilli) / 1000), p.baseUnit) : null,
+    foodicsMinor,
+    soldMilli: unit !== null ? (conflict ? null : soldMilli) : data.reached.has(p.id) ? 0 : null,
+    staffMilli, wasteMilli,
+  };
+}
+
+/**
+ * آخرُ عدٍّ يُصدَّق لكلّ صنف. والشراءُ هنا **أكملُ المصدرين** (الفواتير أو فودكس) كسائر الصفحة: كرتونٌ
+ * أُدخل في فودكس ولم تُربط فاتورتُه يفسّر قفزةَ العدّ، فلا يُتّهم عدٌّ صحيح.
+ */
+function lastShelves(data: Loaded, book: DayBook, counts: ReadonlyMap<string, CountPoint[]>, rates: ReadonlyMap<string, number>, to: string): Map<string, Shelf> {
+  const out = new Map<string, Shelf>();
   for (const p of data.stock) {
-    const mine = ours.byProduct.get(p.id);
-    const consumed = used.get(p.id);
-    let foodicsMilli = 0;
-    let foodicsMinor = 0;
-    if (p.sku) for (const f of data.foodics) if (f.sku === p.sku && inRange(f.day)) { foodicsMilli += f.milli; foodicsMinor += f.minor; }
-    let wasteMilli = 0;
-    for (const w of data.waste) if (w.productId === p.id && inRange(w.day)) wasteMilli += w.canonical;
-    out.set(p.id, {
-      invoicesMilli: data.everLinked.has(p.id) && !unmeasured.has(p.id) ? mine?.canonicalMilli ?? 0 : null,
-      invoicesMinor: mine?.knownCostMinor ?? 0,
-      /* مِلّي‑وحدةِ‑تخزين × عبوةُ الكتالوج ÷ ألف = مِلّي وحدةِ الأساس */
-      foodicsMilli: p.sku && p.packMilli !== null ? toCanonical(Math.round((foodicsMilli * p.packMilli) / 1000), p.baseUnit) : null,
-      foodicsMinor,
-      soldMilli: consumed ? (consumed.unitConflict !== null ? null : consumed.canonicalMilli) : data.reached.has(p.id) ? 0 : null,
-      staffMilli: consumed?.fromComplimentaryMilli ?? 0,
-      wasteMilli,
-    });
+    const mine = counts.get(p.id);
+    if (!mine) continue;
+    const [ours, theirs] = [new DayMoves(), new DayMoves()];
+    for (const [day, e] of book.get(p.id) ?? []) {
+      const out = e.conflict ? 0 : e.soldMilli + e.wasteMilli;
+      ours.add(p.id, day, e.invoicesMilli - out);
+      theirs.add(p.id, day, (p.packMilli === null ? 0 : toCanonical(Math.round((e.foodicsMilli * p.packMilli) / 1000), p.baseUnit)) - out);
+    }
+    const rate = rates.get(p.id) ?? null;
+    const shelf = shelfAt(to, {
+      counts: mine, seenBefore: true, firstPurchase: null,
+      netMove: (a, b) => Math.max(ours.net(p.id, a, b) ?? 0, theirs.net(p.id, a, b) ?? 0),
+    }, (milli) => varianceCostMinor(milli, rate, p.baseUnit));
+    if (shelf) out.set(p.id, shelf);
   }
   return out;
 }
@@ -143,27 +209,29 @@ async function readStockBalance(month: string | null, opts: BalanceOptions, conn
   const days = await loadCountDays(conn);
   const countDay = [...new Set([...days.ours, ...days.foodics])].filter((d) => d <= to).sort().pop() ?? null;
   const bySku = new Map(data.stock.flatMap((p) => (p.sku ? [[p.sku, { id: p.id, baseUnit: p.baseUnit }] as const] : [])));
-  const [count, rates] = await Promise.all([
-    countDay ? loadCountAt(countDay, bySku, conn) : Promise.resolve({ values: new Map<string, number>(), source: null }),
+  const reach = countDay ? addDays(countDay, -SHELF_REACH_DAYS) : null;
+  const [counts, rates] = await Promise.all([
+    /* حتى آخر المدّة: تصحيحُ صنفٍ أو اثنين بعد الجرد أحدثُ منه */
+    reach ? loadCountHistory(reach, to, bySku, conn) : null,
     loadRates(to, new Map(data.stock.map((p) => [p.id, p.baseUnit] as const)), conn),
   ]);
 
-  const period = figures(data, from ?? BEGINNING, to);
-  const toDate = from === null ? period : figures(data, BEGINNING, to);
-  const toCount = countDay ? figures(data, BEGINNING, countDay) : null;
-  const before = from === null ? null : figures(data, BEGINNING, addDays(from, -1));
-  /* صرفُ آخر أربعة أسابيع حتى آخر المدّة — لـ«كم يكفي» */
-  const recent = figures(data, addDays(to, -(COVER_WINDOW_DAYS - 1)), to);
-  const empty: RangeFigures = { invoicesMilli: null, invoicesMinor: 0, foodicsMilli: null, foodicsMinor: 0, soldMilli: null, staffMilli: 0, wasteMilli: 0 };
-
+  const book = dayBook(data);
+  const shelves = lastShelves(data, book, counts?.byProduct ?? new Map(), rates, to);
   const items = data.stock.map((p) => {
-    const counted = count.values.get(p.id);
+    const f = (start: string, end: string) => figuresOf(data, book, p, start, end);
+    const shelf = shelves.get(p.id) ?? null;
+    const count = shelf?.countDay && shelf.countedMilli !== null
+      ? { day: shelf.countDay, milli: shelf.countedMilli, source: counts!.oursOn(p.id, shelf.countDay) ? "OURS" as const : "FOODICS" as const } : null;
     return buildBalanceItem({
       productId: p.id, name: p.name, baseUnit: p.baseUnit, rateMilliMinor: rates.get(p.id) ?? null,
-      period: period.get(p.id) ?? empty, before: before === null ? null : before.get(p.id) ?? empty, toDate: toDate.get(p.id) ?? empty,
-      toCount: counted === undefined ? null : toCount?.get(p.id) ?? null,
-      count: counted === undefined || countDay === null || count.source === null ? null : { day: countDay, milli: counted, source: count.source },
-      recent: recent.get(p.id) ?? null,
+      period: f(from ?? BEGINNING, to), before: from === null ? null : f(BEGINNING, addDays(from, -1)), toDate: f(BEGINNING, to),
+      toCount: count === null ? null : f(BEGINNING, count.day),
+      count,
+      distrusted: shelf?.distrusted ?? null,
+      /* صرفُ آخر أربعة أسابيع حتى آخر المدّة — لـ«كم يكفي» */
+      recent: f(addDays(to, -(COVER_WINDOW_DAYS - 1)), to),
+      lately: f(addDays(to, -(DORMANT_DAYS - 1)), to),
     });
   });
 
@@ -179,9 +247,9 @@ async function readStockBalance(month: string | null, opts: BalanceOptions, conn
     for (const m of opts.months ?? []) {
       const end = monthEndDay(m) < to ? monthEndDay(m) : to;
       if (`${m}-01` > to) continue;
-      const inMonth = figures(data, `${m}-01`, end).get(product.id) ?? empty;
-      const through = figures(data, BEGINNING, end).get(product.id) ?? empty;
-      const earlier = figures(data, BEGINNING, addDays(`${m}-01`, -1)).get(product.id) ?? empty;
+      const inMonth = figuresOf(data, book, product, `${m}-01`, end);
+      const through = figuresOf(data, book, product, BEGINNING, end);
+      const earlier = figuresOf(data, book, product, BEGINNING, addDays(`${m}-01`, -1));
       const b = bestOf(through);
       trend.push({
         month: m, purchasedMilli: b === null ? null : b - (bestOf(earlier) ?? 0), soldMilli: inMonth.soldMilli,
@@ -191,7 +259,7 @@ async function readStockBalance(month: string | null, opts: BalanceOptions, conn
   }
 
   return {
-    from, to, firstDay, countDay, countSource: count.source,
+    from, to, firstDay, countDay, countSource: counts === null ? null : counts.ours > 0 ? "OURS" : counts.foodics > 0 ? "FOODICS" : null,
     items, totals: totalBalance(items),
     salesWithoutRecipeMinor: soldPeriod.excluded.filter((e) => e.reason !== "VOID").reduce((s, e) => s + e.lineTotalMinor, 0),
     unlinkedInvoiceMinor: data.bought.filter((l) => inPeriod(l.invoiceDate) && !l.productId).reduce((s, l) => s + l.lineTotalMinor, 0),

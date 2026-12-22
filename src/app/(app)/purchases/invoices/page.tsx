@@ -477,7 +477,7 @@ export default async function InvoicesPage({
                       ? <span className="nums">{r.lineCount}</span>
                       : <span className="text-[11px] text-warn">لم تُقرأ</span>,
                 },
-                { key: "total", header: "الإجمالي", numeric: true, cell: (r) => <Money minor={r.total} /> },
+                { key: "total", header: "الإجمالي", numeric: true, headline: true, cell: (r) => <Money minor={r.total} /> },
                 {
                   key: "remaining",
                   header: "المتبقي",

@@ -41,6 +41,20 @@ jobs:
       - name: اختبارات منطق الأعمال وتغطيةُ وحدات المال
         run: npm run test:coverage
 
+  # وحدَه: كان ينتظر الاختبارات دقيقتين ونصفاً ولا حاجة له بها
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+
+      - run: npm ci
+
       # البناء يحتاج متغيرات وهمية فقط — لا يتصل بقاعدة بيانات حقيقية
       - name: البناء
         run: npm run build
@@ -58,7 +72,8 @@ jobs:
     timeout-minutes: 15
     services:
       postgres:
-        image: postgres:16
+        # إصدارُ الإنتاج نفسُه على Neon — كان ١٦ فتُختبَر القيودُ على قاعدةٍ غير التي تعمل
+        image: postgres:18
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres

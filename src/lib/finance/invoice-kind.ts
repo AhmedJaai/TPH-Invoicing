@@ -9,7 +9,7 @@
  */
 
 /** أبوابُ مصروف التشغيل الذي يأتي بفاتورة — كما يقيّدها `invoices_operating_kind_known`. */
-export const OPERATING_KINDS = ["MARKETING", "UPKEEP", "SERVICE", "OTHER"] as const;
+export const OPERATING_KINDS = ["SUPPLIES", "TOOL", "MARKETING", "UPKEEP", "SERVICE", "OTHER"] as const;
 export type OperatingKind = (typeof OPERATING_KINDS)[number];
 
 export const INVOICE_KINDS = ["GOODS", "ASSET", ...OPERATING_KINDS] as const;
@@ -18,6 +18,8 @@ export type InvoiceKind = (typeof INVOICE_KINDS)[number];
 export const INVOICE_KIND_LABEL: Record<InvoiceKind, string> = {
   GOODS: "بضاعة",
   ASSET: "تجهيز يبقى سنوات",
+  SUPPLIES: "منظفات ومستلزمات",
+  TOOL: "أدوات صغيرة",
   MARKETING: "تسويق وإعلان",
   UPKEEP: "ديكور وصيانة",
   SERVICE: "خدمة أو اشتراك",

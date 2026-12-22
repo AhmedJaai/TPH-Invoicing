@@ -168,6 +168,7 @@ export function LinkRow({ row, options, canEdit, onSaved, foldOnPhone = false, f
       {isLinked ? (
         <p className="mt-1 text-xs text-ink-soft">
           ← <span className="font-medium text-ink">{row.productName}</span>
+          {row.stopped && " · موقوف في فودكس، فلا يدخل الجرد"}
           {row.pack && <> <T s=" · في الوحدة الواحدة {0} {1}" a={[<span key="0" className="nums">{row.pack.packSize} × {row.pack.contentQuantity}</span>, storedUnitLabel(row.pack.contentUnit)]} /></>}
           {row.countedText && <> <T s=" · دخل في الجرد {0}" a={[<span key="0" className="nums font-medium text-ink">{row.countedText}</span>]} /></>}
           {canEdit && !editing && (

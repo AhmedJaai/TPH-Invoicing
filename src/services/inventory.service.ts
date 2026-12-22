@@ -348,7 +348,7 @@ export async function loadPurchaseLines(
            (i.is_fixed_asset or i.operating_kind is not null
              or (sp.product_id is not null and p.is_stock_item is false)
              or (sp.product_id is null and (
-               exists (select 1 from alert_resolutions ar where ar.key = 'stock-link:' || sp.id and ar.decision = 'DISMISSED')
+               sp.purchase_kind is not null
                or (su.category in ('OTHER', 'EQUIPMENT') and not exists (
                  select 1 from supplier_products sp2 join products p2 on p2.id = sp2.product_id
                   where sp2.supplier_id = su.id and p2.is_stock_item))

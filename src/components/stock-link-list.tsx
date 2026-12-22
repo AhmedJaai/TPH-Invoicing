@@ -5,7 +5,8 @@ import { useState } from "react";
 import { Scale } from "lucide-react";
 import { LinkRow } from "./inventory-purchase-links";
 import { PostAction } from "./post-action";
-import { SignalControls } from "./signal-controls";
+import { ItemKindPicker } from "./item-kind-picker";
+import { ITEM_KIND_LABEL } from "@/lib/finance/item-kind";
 import { Badge } from "./ui";
 import type { StockItemOption } from "@/services/inventory-purchase-link.service";
 import type { StockLinkRow } from "@/services/stock-link.service";
@@ -14,17 +15,17 @@ import { T } from "@/components/i18n/t";
 /**
  * بنودُ الفواتير صفّاً صفّاً مرتَّبةً بقيمتها — بجانب كلٍّ دليلُه وفعلُه.
  * نموذجُ الربط هو نموذجُ الجرد نفسُه (`LinkRow`): يُقترَح فيه الصنفُ والعبوة، ولا يُكتب إلّا بضغطة.
+ * وما ليس مخزوناً يُقال ما هو، فيذهب ثمنُه إلى بابه في الربح (`ItemKindPicker`).
  */
-export function StockLinkList({ rows, options, canEdit, notStockKeys }: {
+export function StockLinkList({ rows, options, canEdit, canSetKind }: {
   rows: readonly StockLinkRow[];
   options: StockItemOption[];
   canEdit: boolean;
-  notStockKeys: Readonly<Record<string, string>>;
+  /** النوعُ يغيّر رقمَ الربح — بصلاحيةِ تصحيح الفاتورة لا بصلاحية الجرد. */
+  canSetKind: boolean;
 }) {
   const [saved, setSaved] = useState<string | null>(null);
-  const controls = (r: StockLinkRow) => (
-    <SignalControls signalKey={notStockKeys[r.supplierProductId]} silenced={r.notStock} dismissLabel="ليس مخزوناً" snoozeDays={30} compact />
-  );
+  const picker = (r: StockLinkRow) => <ItemKindPicker supplierProductId={r.supplierProductId} name={r.displayName} current={r.kind} suggested={r.suggestedKind} />;
   return (
     <>
       {saved && <p role="status" className="mb-2 text-xs font-medium text-ok">{saved}</p>}
@@ -36,7 +37,7 @@ export function StockLinkList({ rows, options, canEdit, notStockKeys }: {
                 <Badge tone="accent">
                   <T s="{0}فودكس: «{1}» في {2} بالمبلغ نفسه" a={[<Scale key="0" className="h-3 w-3" strokeWidth={2} aria-hidden />, r.evidence.productName, countNounGen(r.evidence.matches, LINE)]} /></Badge>
               )}
-              {r.notStock && <Badge tone="muted">ليس مخزوناً</Badge>}
+              {r.notStock && <Badge tone="muted">{r.kind ? ITEM_KIND_LABEL[r.kind] : "ليس مخزوناً"}</Badge>}
             </div>
             <LinkRow
               row={r}
@@ -45,9 +46,9 @@ export function StockLinkList({ rows, options, canEdit, notStockKeys }: {
               onSaved={setSaved}
               fold
               valueMinor={r.valueMinor}
-              actions={canEdit && r.status !== "LINKED" ? controls(r) : undefined}
+              actions={canSetKind && r.status !== "LINKED" ? picker(r) : undefined}
             />
-            {canEdit && r.notStock && r.status !== "LINKED" && <div className="mt-1">{controls(r)}</div>}
+            {canSetKind && r.notStock && r.status !== "LINKED" && <div className="mt-2">{picker(r)}</div>}
           </li>
         ))}
       </ul>

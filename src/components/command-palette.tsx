@@ -124,12 +124,15 @@ export function CommandPalette({ role, canSearch }: { role: Role; canSearch: boo
   const [answer, setAnswer] = useState<{ q: string; value: PaletteAnswer } | null>(null);
   const canAsk = can(role, "amounts:view");
   const [recent, setRecent] = useState<Recent[]>([]);
+  /* اللوحةُ في كلّ صفحة، وصفوفُها الستّون بأيقوناتها كانت تُرسَل معها ولو لم تُفتح — فلا تُبنى إلّا عند أوّل فتح */
+  const [opened, setOpened] = useState(false);
 
   const commands = useMemo(() => commandsFor(role), [role]);
 
   const open = useCallback((viaKeyboard = false) => {
     const d = dialogRef.current;
     if (!d || d.open) return;
+    setOpened(true);
     setRecent(readRecent());
     /* المفتوحُ بالمفاتيح يظهر فوراً بلا حركة (`globals.css`) */
     if (viaKeyboard) d.setAttribute("data-keyboard", "");
@@ -376,6 +379,7 @@ export function CommandPalette({ role, canSearch }: { role: Role; canSearch: boo
         )}
       </div>
 
+      {opened && <>
       {canAsk && q === "" && (
         <div className="flex flex-wrap items-center gap-1.5 border-b border-line-soft px-4 py-2.5" role="group" aria-label="اسأل بالكلمات">
           <span className="me-1 text-[11px] font-bold text-muted">اسأل</span>
@@ -483,6 +487,7 @@ export function CommandPalette({ role, canSearch }: { role: Role; canSearch: boo
         <span className="flex items-center gap-1"><T s="{0} للفتح" a={[<Kbd key="0">↵</Kbd>]} /></span>
         <span className="ms-auto flex items-center gap-1"><T s="{0} كل الاختصارات" a={[<Kbd key="0">?</Kbd>]} /></span>
       </div>
+      </>}
     </dialog>
   );
 }

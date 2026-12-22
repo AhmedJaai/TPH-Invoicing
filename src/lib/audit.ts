@@ -54,9 +54,13 @@ export type AuditAction =
   | "SUPPLIER_ALIAS_LEARNED"
   | "STATEMENT_RECONCILED"
   | "PRODUCT_LINKED"
+  /* ما هو صنفُ المورّد: منظّفٌ أو أداةٌ أو تجهيزٌ أو بضاعةٌ لا تُجرد (١٢٩) */
+  | "ITEM_KIND_SET"
   /* صيغةٌ أخرى لصنف المورّد نفسه — بنودُها نُقلت إليه (056) */
   | "SUPPLIER_ITEM_MERGED"
   | "SUPPLIER_ITEM_UNMERGED"
+  /* اسمُ صنفٍ (أو بندٍ) قُرئ خطأً فصُحّح على ورقته — ولا يتغيّر مبلغ */
+  | "SUPPLIER_ITEM_RENAMED"
   /* حوالةٌ أُعيد توزيعُها بالأقدم أوّلاً — بتخصيصها قبلُ وبعد */
   | "PAYMENT_REALLOCATED"
   /* فواتيرُ قُيِّدت من سطور كشف المورّد بلا ملفّ (057) */
