@@ -1,7 +1,7 @@
 "use client";
 
 import { ViewTransition, createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { isDesk, type DesignVersion } from "@/lib/design-version";
+import type { DesignVersion } from "@/lib/design-version";
 import { useShellPath } from "@/components/use-shell-path";
 
 const DesignContext = createContext<DesignVersion | null>(null);
@@ -32,7 +32,7 @@ export function PageStage({ children }: { children: React.ReactNode }) {
 /** لوحٌ يفتح صفحةً — ينمو حتى يصيرها ويعود إلى مكانه. `to` مسارُ الصفحة بلا سؤالٍ ولا مرساة. */
 export function Stage({ to, children }: { to: string; children: React.ReactNode }) {
   const design = useDesign();
-  if (!isDesk(design) && design !== "c") return <>{children}</>;
+  if (design === null || design === "a") return <>{children}</>;
   return (
     <ViewTransition name={stageName(to)} share="stage-grow" enter="page-in" exit="page-out" default="none">
       {children}

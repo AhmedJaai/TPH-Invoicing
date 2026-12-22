@@ -99,9 +99,11 @@ export function buildStream({ answer, today, hrefFor, incoming, back = STREAM_BA
   for (let at = from; at <= to; at++) {
     const day = addDays(today, at);
     const m = day.slice(0, 7);
-    const first = Number(day.slice(8, 10)) === 1;
-    if (at % 7 !== 0 && !first) continue;
-    ticks.push({ at, label: at === 0 ? "اليوم" : String(Number(day.slice(8, 10))), month: m === month ? null : formatMonth(m).replace(/\s*\d{4}$/, "") });
+    const date = Number(day.slice(8, 10));
+    /* أوّلُ الشهر يُكتب دائماً، وما جاوره من علامات الأسابيع يُترَك له مكانَه */
+    const crowds = at !== 0 && (date <= 3 || addDays(day, 3).slice(0, 7) !== m);
+    if (date !== 1 && (at % 7 !== 0 || crowds)) continue;
+    ticks.push({ at, label: at === 0 ? "اليوم" : String(date), month: m === month ? null : formatMonth(m).replace(/\s*\d{4}$/, "") });
     month = m;
   }
 

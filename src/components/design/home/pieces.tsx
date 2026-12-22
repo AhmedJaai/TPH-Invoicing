@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { ArrowLeft, CircleCheck } from "lucide-react";
 import { T } from "@/components/i18n/t";
-import { Money } from "@/components/money";
+import { Money, SignedDiff } from "@/components/money";
 import { Delta, buttonClass } from "@/components/ui";
 import { OTHER_ITEM, ORDER, countNoun, timeAgo } from "@/lib/arabic";
 import { IMPACT_LABEL, SEVERITY_LABEL, type AttentionItem, type AttentionSeverity } from "@/lib/attention";
@@ -48,6 +48,7 @@ export function SalesToday({ pulse, size }: { pulse: PulseView | null; size: "he
         {compared ? (
           <>
             <Delta pct={pulse.vsLastWeekBp! / 100} favourable={pulse.vsLastWeekBp! >= 0} />
+            <SignedDiff minor={pulse.paidMinor - pulse.lastWeekToNowMinor!} />
             <T s="عن {0} الماضي حتى {1}، وكان {2}" a={[formatWeekday(pulse.businessDay).split(" ")[0], formatClock(pulse.readUntil ?? new Date()), <strong key="2" className="text-ink"><Money minor={pulse.lastWeekToNowMinor!} /></strong>]} />
           </>
         ) : pulse.orders === 0 ? "لم يُسجَّل طلب بعد في يوم العمل هذا." : "لا نظير قبل أسبوع للمقارنة."}
@@ -94,11 +95,28 @@ export function WeekScale({ cash, week, note }: { cash: HomeCash; week: WeekDue 
         parts={week.lines.map((l, i) => ({ id: `${l.label}-${i}`, label: l.label, amountMinor: l.amountMinor }))}
       />
       {note && <p className="mt-1 text-xs leading-relaxed text-muted">{note}</p>}
-      {(cash.stale || week.vatUnknown > 0) && (
-        <p className="mt-1 text-xs font-bold text-warn">
-          {week.vatUnknown > 0 ? "ومعها ضريبة مستحقة لا يُعرف مبلغها بعد." : cash.asOfDay ? <T s="على رصيد {0}، وما بعده غير محسوب." a={[formatDay(cash.asOfDay)]} /> : null}
-        </p>
-      )}
+      <WeekWarning cash={cash} week={week} />
+    </div>
+  );
+}
+
+function WeekWarning({ cash, week }: { cash: HomeCash; week: WeekDue }) {
+  if (!cash.stale && week.vatUnknown === 0) return null;
+  return (
+    <p className="mt-1 text-xs font-bold text-warn">
+      {week.vatUnknown > 0 ? "ومعها ضريبة مستحقة لا يُعرف مبلغها بعد." : cash.asOfDay ? <T s="على رصيد {0}، وما بعده غير محسوب." a={[formatDay(cash.asOfDay)]} /> : null}
+    </p>
+  );
+}
+
+/** ما يخرج هذا الأسبوع وما يتبقّى بعده، جملةً — لخطّ الزمن الذي يعرض أيّامَه لا مجموعَه. */
+export function WeekLine({ cash, week }: { cash: HomeCash | null; week: WeekDue | null }) {
+  if (!cash || cash.balanceMinor === null || !week) return null;
+  if (week.lines.length === 0) return <p className="mt-2 text-xs text-muted">لا مدفوعات مستحقة هذا الأسبوع.</p>;
+  return (
+    <div className="mt-2 text-xs text-muted">
+      <p>يخرج هذا الأسبوع <strong className="text-ink-soft"><Money minor={week.totalMinor} /></strong>، ويتبقى <strong className="text-ink-soft"><Money minor={cash.balanceMinor - week.totalMinor} /></strong></p>
+      <WeekWarning cash={cash} week={week} />
     </div>
   );
 }

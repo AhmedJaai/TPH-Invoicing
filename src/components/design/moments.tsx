@@ -14,7 +14,7 @@ const STAY = { match: 1500, close: 3000, vat: 3000 } as const;
  * لحظاتُ الإنجاز الثلاث، وكلٌّ يُري ما حدث: طرفان يلتقيان في خطٍّ واحد، وأيّامُ الشهر تُغلق يوماً بعد
  * يومٍ ثمّ تُختم، وثلاثةُ أشهرٍ تصير ربعاً واحداً. لا تحجب شيئاً ولا تنتظر ضغطة، والإشعارُ يقولها لقارئ الشاشة.
  */
-export function MomentHost() {
+export function useMoment(): { m: Moment; n: number; leaving: boolean } | null {
   const [now, setNow] = useState<{ m: Moment; n: number; leaving: boolean } | null>(null);
   const seq = useRef(0);
   useEffect(() => {
@@ -32,12 +32,20 @@ export function MomentHost() {
     window.addEventListener(MOMENT_EVENT, show);
     return () => { window.removeEventListener(MOMENT_EVENT, show); window.clearTimeout(out); window.clearTimeout(gone); };
   }, []);
+  return now;
+}
+
+export function MomentView({ m }: { m: Moment }) {
+  return m.kind === "match" ? <Match m={m} /> : m.kind === "close" ? <Close month={m.month} /> : <Vat period={m.period} />;
+}
+
+/** في النسخ الأربع لوحٌ يطفو وسطَ الشاشة؛ وفي «الجزيرة» تعرضها الجزيرةُ نفسها. */
+export function MomentHost() {
+  const now = useMoment();
   if (!now) return null;
   return (
     <div aria-hidden key={now.n} data-leaving={now.leaving || undefined} className="moment no-print pointer-events-none fixed inset-x-4 top-[30%] z-[72] flex justify-center">
-      <div className="moment-card min-w-0 max-w-full rounded-[22px] bg-overlay px-7 py-6 text-ink shadow-overlay">
-        {now.m.kind === "match" ? <Match m={now.m} /> : now.m.kind === "close" ? <Close month={now.m.month} /> : <Vat period={now.m.period} />}
-      </div>
+      <div className="moment-card min-w-0 max-w-full rounded-[22px] bg-overlay px-7 py-6 text-ink shadow-overlay"><MomentView m={now.m} /></div>
     </div>
   );
 }

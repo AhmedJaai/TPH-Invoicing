@@ -1,3 +1,5 @@
+import Link from "next/link";
+import { ArrowLeft } from "lucide-react";
 import type { AttentionItem } from "@/lib/attention";
 import type { CashAnswer } from "@/lib/cash-answer";
 import type { WeekDue } from "@/lib/cash-outlook";
@@ -8,12 +10,16 @@ import type { SinceYesterday } from "@/lib/since-yesterday";
 import { SinceYesterdayLine } from "@/components/since-yesterday";
 import { CashVerdict } from "../cash-verdict";
 import { Stage } from "../context";
+import { DecisionCard } from "../island/decision-card";
+import { Hero } from "../island/hero";
+import { LooseDeck, MorphCard } from "../island/lazy";
 import { TimeStream } from "../time-stream";
-import { Decisions, PanelHead, SalesCurve, SalesFoot, SalesToday, WeekScale, type HomeCash } from "./pieces";
+import { Decisions, PanelHead, SalesCurve, SalesFoot, SalesToday, WeekLine, WeekScale, type HomeCash } from "./pieces";
 
 /**
- * «اليوم» في النسخ الأربع — القطعُ نفسُها بأرقامها، والترتيبُ والحجمُ لكلّ نسخة:
- *   أ صفحةُ تقريرٍ تُقرأ من أعلى · ب لوحٌ رئيسيّ وثلاثةٌ تسانده · ج خطُّ الزمن أوّلاً · د لوحُ ب هو خطُّ ج.
+ * «اليوم» في النسخ الخمس — القطعُ نفسُها بأرقامها، والترتيبُ والحجمُ لكلّ نسخة:
+ *   أ صفحةُ تقريرٍ تُقرأ من أعلى · ب لوحٌ رئيسيّ وثلاثةٌ تسانده · ج خطُّ الزمن أوّلاً · د لوحُ ب هو خطُّ ج
+ *   هـ الجوابُ في الوسط تحت الجزيرة، ورزمةُ القرارات، وبطاقاتٌ تكبر.
  */
 export interface HomeProps {
   design: DesignVersion;
@@ -39,6 +45,7 @@ export function HomeDesign(p: HomeProps) {
   if (p.knowsNothing) return <Decisions items={p.items} total={p.total} roomy />;
   if (p.design === "a") return <Ledger {...p} />;
   if (p.design === "c") return <Stream {...p} />;
+  if (p.design === "e") return <Isle {...p} />;
   return <Desk {...p} />;
 }
 
@@ -95,7 +102,7 @@ function Desk(p: HomeProps) {
         <div className="min-w-0 lg:col-span-12">
           <Stage to="/cash">
             <section className="bench-panel" aria-label="النقد القادم">
-              <TimeStream view={stream.view} answer={<CashVerdict a={stream.answer} />} href="/cash" />
+              <TimeStream view={stream.view} answer={<><CashVerdict a={stream.answer} /><WeekLine cash={p.cash} week={p.week} /></>} href="/cash" />
             </section>
           </Stage>
         </div>
@@ -119,6 +126,7 @@ function Desk(p: HomeProps) {
               <PanelHead title="مبيعات اليوم" href="/finance/sales" link="بالتفصيل" />
               <div className="mt-3"><SalesToday pulse={p.pulse} size="panel" /></div>
               {p.pulse && <div className="mt-5"><SalesCurve pulse={p.pulse} className="h-32" /></div>}
+              {p.pulse && <SalesFoot pulse={p.pulse} className="mt-auto pt-4" />}
             </section>
           </Stage>
         )}
@@ -165,7 +173,7 @@ function Stream(p: HomeProps) {
       {p.stream && (
         <Stage to="/cash">
           <section aria-label="النقد القادم" className="rounded-[26px] bg-(--field) p-5 sm:p-8">
-            <TimeStream view={p.stream.view} answer={<CashVerdict a={p.stream.answer} />} href="/cash" tall />
+            <TimeStream view={p.stream.view} answer={<><CashVerdict a={p.stream.answer} /><WeekLine cash={p.cash} week={p.week} /></>} href="/cash" tall />
           </section>
         </Stage>
       )}
@@ -196,3 +204,54 @@ function Stream(p: HomeProps) {
     </div>
   );
 }
+
+/* ── هـ: مبيعاتُ اليوم في وسط الصفحة تحت الجزيرة، ثمّ رزمةُ القرارات وبطاقاتٌ تكبر إلى تفصيلها ── */
+function Isle(p: HomeProps) {
+  const cards = p.items.map((i) => ({ id: i.id, node: <DecisionCard item={i} href={`/attention?item=${encodeURIComponent(i.id)}`} /> }));
+  const count = <span className="nums nums-count ms-2 text-muted">{p.total > 0 ? p.total : ""}</span>;
+  return (
+    <div className="settle">
+      <section aria-label="مبيعات اليوم" className="isle-open">
+        <Hero label="مبيعات اليوم" minor={p.pulse && p.pulse.orders > 0 ? p.pulse.paidMinor : null}>
+          <Link href="/finance/sales" className="relative inline-flex items-center gap-1.5 text-[13px] font-bold text-muted after:absolute after:-inset-3 hover:text-accent">مبيعات اليوم<ArrowLeft className="h-3.5 w-3.5" strokeWidth={2} aria-hidden /></Link>
+          <div className="mt-2.5"><SalesToday pulse={p.pulse} size="hero" /></div>
+        </Hero>
+        {p.pulse && <div className="mt-7"><SalesCurve pulse={p.pulse} className="h-44 sm:h-52" /></div>}
+        {p.pulse && <SalesFoot pulse={p.pulse} className="mt-5 justify-center" />}
+      </section>
+
+      <div className="isle-grid mt-14">
+        <section aria-label="يحتاج قرارك" className="flex min-w-0 flex-col lg:col-span-5">
+          <PanelHead title="يحتاج قرارك" href="/attention" link="القائمة كاملة">{count}</PanelHead>
+          {since(p)}
+          <div className="mt-4">{cards.length > 0 ? <LooseDeck cards={cards} label="أهم ما ينتظر قرارك" className="h-68" /> : <Decisions items={p.items} total={p.total} />}</div>
+          {p.close && <div className="mt-auto pt-8 *:mt-0!">{p.close}</div>}
+        </section>
+        <div className="grid min-w-0 lg:col-span-7">
+          {p.stream ? (
+            <MorphCard title="النقد القادم" link={<GoLink href="/cash" label="يوماً بيوم" />} detail={<TimeStream view={p.stream.view} answer={<><CashVerdict a={p.stream.answer} /><WeekLine cash={p.cash} week={p.week} /></>} href="/cash" tall />}>
+              <TimeStream view={p.stream.view} answer={<><CashVerdict a={p.stream.answer} /><WeekLine cash={p.cash} week={p.week} /></>} href="/cash" list={false} />
+            </MorphCard>
+          ) : p.cash && (
+            <MorphCard title="البنك وهذا الأسبوع" link={<GoLink href="/cash" label="يوماً بيوم" />}><WeekScale cash={p.cash} week={p.week} note={p.weekNote} /></MorphCard>
+          )}
+        </div>
+      </div>
+
+      <div className="mt-5">{p.course}</div>
+      <div className="isle-grid mt-5">
+        <div className="grid min-w-0 lg:col-span-6">{p.owed}</div>
+        <div className="grid min-w-0 lg:col-span-6">{p.purchases}</div>
+      </div>
+      {p.trend && <div className="*:mt-5!">{p.trend}</div>}
+      <div className="isle-grid mt-12">
+        <div className="min-w-0 lg:col-span-6">{p.attendance}</div>
+        <section className="min-w-0 lg:col-span-6"><h2 className="mb-3 text-sm font-bold">ما تغيّر هذا الأسبوع</h2>{p.changes}</section>
+      </div>
+    </div>
+  );
+}
+
+const GoLink = ({ href, label }: { href: string; label: string }) => (
+  <Link href={href} className="relative inline-flex shrink-0 items-center gap-1 text-xs font-bold text-accent after:absolute after:-inset-3 hover:underline hover:underline-offset-4">{label}<ArrowLeft className="h-3.5 w-3.5" strokeWidth={2} aria-hidden /></Link>
+);

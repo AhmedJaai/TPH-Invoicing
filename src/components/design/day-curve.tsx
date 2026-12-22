@@ -83,9 +83,9 @@ export function DayCurve({ hours, lastLabel, className = "h-52" }: { hours: read
           {scale.ticks.map((t) => <span key={t} className="nums absolute end-0 -translate-y-1/2 whitespace-nowrap" style={{ top: `${topPct(scale, t)}%` }}>{axisLabel("money", t, scale.hi)}</span>)}
         </div>
       </div>
-      <div className="relative me-11 mt-2 h-4 text-[11px] text-muted" aria-hidden>
+      <div className="@container relative me-11 mt-2 h-4 text-[11px] text-muted" aria-hidden>
         {hours.map((r, i) => i % every !== 0 ? null : (
-          <span key={r.hour} className="absolute whitespace-nowrap" style={{ insetInlineStart: `${x(i) / 10}%`, transform: `translateX(calc(var(--flow, -1) * ${i === 0 ? "0%" : i === count - 1 ? "-100%" : "-50%"}))` }}><bdi>{hourLabel(r.hour)}</bdi></span>
+          <span key={r.hour} className={`absolute whitespace-nowrap ${(i / every) % 2 === 1 ? "hidden @sm:block" : ""}`} style={{ insetInlineStart: `${x(i) / 10}%`, transform: `translateX(calc(var(--flow, -1) * ${i === 0 ? "0%" : i === count - 1 ? "-100%" : "-50%"}))` }}><bdi>{hourLabel(r.hour)}</bdi></span>
         ))}
       </div>
       <table className="sr-only">

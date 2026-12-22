@@ -49,6 +49,16 @@ export function Money({
   );
 }
 
+/** الفرقُ ريالاتٍ بإشارته — النسبةُ وحدها لا تقول كم. الإشارةُ داخل `.nums` فتُخفى مع المبلغ. */
+export function SignedDiff({ minor }: { minor: number }) {
+  return (
+    <bdi dir="ltr" className={`whitespace-nowrap font-bold ${minor > 0 ? "text-ok" : minor < 0 ? "text-warn" : "text-ink-soft"}`}>
+      {minor > 0 && <span className="nums">+</span>}
+      <Money minor={minor} />
+    </bdi>
+  );
+}
+
 /**
  * نصٌّ فيه مبلغ — يُلفّ المبلغُ وحده كي يُخفى مع ما يُخفى.
  *

@@ -2,6 +2,8 @@ import { AgeingBar } from "@/components/supplier-intel";
 import type { DesignVersion } from "@/lib/design-version";
 import { AgeAxis, type AgePoint } from "../age-axis";
 import { OwedBars } from "../owed-bars";
+import { Hero } from "../island/hero";
+import { Swap } from "../island/lazy";
 import { RollingMoney } from "../rolling-money";
 import { FactCell, FactRow, type Fact } from "./facts";
 
@@ -59,16 +61,31 @@ export function SuppliersDesign(p: SuppliersProps) {
       </div>
     );
   }
+  if (p.design === "e") {
+    return (
+      <div>
+        <div className="isle-open"><Hero label="عليك للمورّدين" minor={p.owed.totalMinor}>{total(true)}</Hero></div>
+        <Swap
+          label="كيف توزّع ما عليك"
+          className="mt-9"
+          panes={[
+            { id: "age", label: "منذ متى", node: <><AgeAxis points={p.points} className="h-56 sm:h-64" /><div className="mt-7">{ages}</div></> },
+            { id: "who", label: "لمن بأكثر", node: <div className="mx-auto max-w-4xl"><OwedBars points={p.points} /></div> },
+          ]}
+        />
+        {p.facts.length > 0 && <div className="isle-facts mt-10">{p.facts.map((f) => <dl key={f.label} className="isle-card isle-plain"><FactCell f={f} /></dl>)}</div>}
+        {p.calm}{p.leverage}{p.notices}{p.list}{p.analysis}
+      </div>
+    );
+  }
   const axis = p.design === "d";
+  const byAge = { id: "age", label: "منذ متى", node: <AgeAxis points={p.points} className="h-56" /> };
+  const byWho = { id: "who", label: "لمن بأكثر", node: <OwedBars points={p.points} /> };
   return (
     <div>
       <div className="bench">
         <section className="bench-panel lg:col-span-8">
-          {axis ? (
-            <><h2 className="mb-4 text-sm font-bold">ما عليك بحسب عمر أقدم فاتورة</h2><AgeAxis points={p.points} className="h-56" /></>
-          ) : (
-            <><h2 className="mb-3 text-sm font-bold">لمن تدين بأكثر</h2><OwedBars points={p.points} /></>
-          )}
+          <Swap label="كيف توزّع ما عليك" panes={axis ? [byAge, byWho] : [byWho, byAge]} />
         </section>
         <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-3.5 lg:col-span-4">
           <section className="bench-panel">{total(false)}<div className="mt-5">{ages}</div></section>

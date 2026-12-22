@@ -27,6 +27,8 @@ import { DeskBar } from "./design/shell-desk";
 import { MomentHost } from "./design/moments";
 import { RowMotion } from "./design/row-motion";
 import { StreamBar } from "./design/shell-stream";
+import { IslandShell } from "./design/island/lazy";
+import { PanelGlow } from "./design/glow";
 
 /**
  * القشرة — الإصدار الثاني.
@@ -73,7 +75,7 @@ export function AppShell({
   ]).then(([pending, documents, areas, tabs]) => ({ pending, documents, areas, tabs })));
 
   return (
-    <div className={design === null ? "min-h-screen lg:grid lg:grid-cols-[256px_minmax(0,1fr)]" : design === "a" ? "min-h-screen lg:grid lg:grid-cols-[216px_minmax(0,1fr)]" : "min-h-screen"}>
+    <div className={design === null ? "min-h-screen lg:grid lg:grid-cols-[256px_minmax(0,1fr)]" : design === "a" ? "min-h-screen lg:grid lg:grid-cols-[216px_minmax(0,1fr)]" : "min-h-screen overflow-x-clip"}>
       <a href="#main" className="skip-link">
         انتقل إلى المحتوى
       </a>
@@ -100,6 +102,7 @@ export function AppShell({
         {design === null && <Topbar role={user.role} controls={<ViewControls />} />}
         {design === "a" && <LedgerTopline role={user.role} controls={<ViewControls />} />}
         {isDesk(design) && <DeskBar role={user.role} counts={counts} controls={<ViewControls />} account={<UserMenu name={user.name} role={user.role} />} />}
+        {design === "e" && <IslandShell role={user.role} counts={counts} controls={<ViewControls />} account={<UserMenu name={user.name} role={user.role} />} />}
         {design === "c" && <StreamBar role={user.role} counts={counts} controls={<ViewControls />} />}
         {/* الهيكلُ (`loading.tsx`) يقرأ الدورَ والاسمَ من هنا — ألسنتُه وتحيّتُه كالتي ستصل */}
         <ShellUserProvider
@@ -112,7 +115,7 @@ export function AppShell({
         </ShellUserProvider>
       </div>
 
-      {design !== null && <><RowMotion /><MomentHost /></>}
+      {design !== null && <><RowMotion /><PanelGlow />{design !== "e" && <MomentHost />}</>}
       <InspectorLauncher />
       <Tooltips />
       {drawer}

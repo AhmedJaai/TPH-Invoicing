@@ -430,7 +430,7 @@ export function ItemDetail({
 
   return (
     <article aria-labelledby="item-title" className="animate-rise space-y-5">
-      <div className="flex items-center justify-between gap-3 lg:hidden">
+      <div data-triage-bar="" className="flex items-center justify-between gap-3 lg:hidden">
         <Link
           href={lensHref(lens)}
           className="inline-flex min-h-11 items-center gap-1 text-xs font-bold text-ink-soft hover:text-accent"

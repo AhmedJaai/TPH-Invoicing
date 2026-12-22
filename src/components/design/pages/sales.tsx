@@ -62,6 +62,20 @@ export function SalesDesign(p: SalesProps) {
       </div>
     );
   }
+  if (p.design === "e") {
+    return (
+      <div>
+        {p.monthTabs}
+        <section className="isle-open mt-8">
+          <MonthScrub days={p.days} totalMinor={p.totalMinor} totalLabel={p.totalLabel} big center className="h-52 sm:h-60">{under}</MonthScrub>
+        </section>
+        <div className="isle-facts mt-10">{p.facts.map((f) => <dl key={f.label} className="isle-card isle-plain"><FactCell f={f} /></dl>)}</div>
+        {p.whenSold}
+        <div className="mt-10">{movers}</div>
+        {p.methods}{p.leaks}{p.items}
+      </div>
+    );
+  }
   return (
     <div>
       {p.monthTabs}
@@ -69,9 +83,9 @@ export function SalesDesign(p: SalesProps) {
         <section className="bench-panel lg:col-span-9">
           <MonthScrub days={p.days} totalMinor={p.totalMinor} totalLabel={p.totalLabel} big className="h-56 xl:h-64">{under}</MonthScrub>
         </section>
-        <dl className="grid min-w-0 grid-cols-2 gap-3.5 lg:col-span-3 lg:grid-cols-1">
-          {p.facts.map((f, i) => <div key={f.label} className={`bench-panel justify-center p-5! ${i === 2 ? "max-lg:col-span-2" : ""} [&>div]:border-0 [&>div]:ps-0`}><FactCell f={f} /></div>)}
-        </dl>
+        <div className="grid min-w-0 grid-cols-2 gap-3.5 lg:col-span-3 lg:grid-cols-1">
+          {p.facts.map((f, i) => <dl key={f.label} className={`bench-panel justify-center p-5! ${i === 2 ? "max-lg:col-span-2" : ""} [&>div]:border-0 [&>div]:ps-0`}><FactCell f={f} /></dl>)}
+        </div>
         <div className="min-w-0 lg:col-span-12">{p.whenSold}</div>
         <div className="mt-6 min-w-0 lg:col-span-12">{movers}</div>
         <div className="min-w-0 lg:col-span-12">{p.methods}{p.leaks}{p.items}</div>

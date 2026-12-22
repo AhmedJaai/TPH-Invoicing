@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { hasStream, type DesignVersion } from "@/lib/design-version";
 import { DayRiver, type RiverDay, type RiverEntry } from "../day-river";
+import { Hero } from "../island/hero";
 import { RollingMoney } from "../rolling-money";
 
 export interface BankLink { href: string; label: string; count?: number; active: boolean }
@@ -76,6 +77,17 @@ export function BankDesign(p: BankProps) {
           <div>{balance(false)}{p.stale}</div>{river}
         </section>
         {p.alerts}{p.queue}
+        <div className="mt-10">{record(true)}</div>
+        {p.importer}
+      </div>
+    );
+  }
+  if (p.design === "e") {
+    return (
+      <div>
+        <div className="isle-open"><Hero label="الرصيد في آخر الكشف" minor={p.balanceMinor}>{balance(true)}</Hero>{p.stale}</div>
+        {river && <section className="mt-9">{river}</section>}
+        <div className="mt-9">{p.alerts}{p.queue}</div>
         <div className="mt-10">{record(true)}</div>
         {p.importer}
       </div>

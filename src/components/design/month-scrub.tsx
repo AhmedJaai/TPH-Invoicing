@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Money } from "@/components/money";
 import { axisLabel, niceScale, topPct } from "@/lib/chart-scale";
 import { formatRiyalsDisplay } from "@/lib/money";
+import { Hero } from "./island/hero";
 import { RollingMoney } from "./rolling-money";
 import { useScrub } from "./scrub";
 
@@ -13,13 +14,15 @@ export interface ScrubDay { day: string; short: string; title: string; paidMinor
  * أيّامُ الشهر أعمدةً، والرقمُ الكبير فوقها لها كلِّها — فإذا وقف الإصبعُ على يومٍ صار الرقمُ رقمَه، وعاد
  * إلى مجموع الشهر حين يُرفع. فالمجموعُ وأجزاؤه في موضعٍ واحد.
  */
-export function MonthScrub({ days, totalMinor, totalLabel, children, big = false, className = "h-52" }: {
+export function MonthScrub({ days, totalMinor, totalLabel, children, big = false, center = false, className = "h-52" }: {
   days: readonly ScrubDay[];
   totalMinor: number | null;
   totalLabel: string;
   /** ما يُقال تحت المجموع حين لا يومَ مختاراً. */
   children?: React.ReactNode;
   big?: boolean;
+  /** الرقمُ في وسط الصفحة تحت الجزيرة، وتحمله معها حين يغيب. */
+  center?: boolean;
   className?: string;
 }) {
   const [at, setAt] = useState<number | null>(null);
@@ -35,8 +38,7 @@ export function MonthScrub({ days, totalMinor, totalLabel, children, big = false
   });
   if (count === 0) return null;
 
-  return (
-    <div className="min-w-0">
+  const answer = (
       <div className="min-h-24">
         <p className="text-xs font-bold text-muted">{day ? <bdi>{day.title}</bdi> : totalLabel}</p>
         <p className={`mt-1 font-bold leading-none tracking-tight ${big ? "text-(length:--fs-hero)" : "text-[2.25rem] sm:text-[2.75rem]"}`}>
@@ -46,6 +48,10 @@ export function MonthScrub({ days, totalMinor, totalLabel, children, big = false
           {day ? <span>{day.orders}{day.avgMinor !== null && <> · متوسط الطلب <strong className="text-ink"><Money minor={day.avgMinor} /></strong></>}</span> : children}
         </div>
       </div>
+  );
+  return (
+    <div className="min-w-0">
+      {center ? <Hero label={totalLabel} minor={totalMinor}>{answer}</Hero> : answer}
       <div className="mt-4 flex gap-2">
         <div
           ref={ref}
@@ -78,7 +84,7 @@ export function MonthScrub({ days, totalMinor, totalLabel, children, big = false
       <div className="me-14 mt-1.5 flex gap-[2px] text-[11px] text-muted sm:gap-1" aria-hidden>
         {days.map((d, i) => <span key={d.day} className={`nums min-w-0 flex-1 text-center ${i === at ? "font-bold text-ink" : ""} ${count > 16 && i % 3 !== 0 && i !== at ? "max-md:invisible" : ""}`}>{d.short}</span>)}
       </div>
-      <p className="mt-1.5 text-[11px] text-muted">الأغمق يوما الخميس والجمعة، وأعلاها أكثر يوم مبيعاً. اسحب على الأيام لتقرأ كل يوم.</p>
+      <p className="mt-1.5 text-[11px] text-muted">الخميس والجمعة أوضح لوناً، وأوضحها أكثر يوم مبيعاً. اسحب على الأيام لتقرأ كل يوم.</p>
       <table className="sr-only">
         <caption>مبيعات أيام الشهر</caption>
         <thead><tr><th>اليوم</th><th>المبيعات</th><th>الطلبات</th></tr></thead>

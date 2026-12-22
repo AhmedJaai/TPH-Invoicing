@@ -6,6 +6,8 @@ import { buttonClass } from "@/components/ui";
 import { IMPACT_LABEL, SEVERITY_LABEL, type AttentionItem } from "@/lib/attention";
 import { groupBySeverity, itemHref, lensHref, neighbours, resolvesInPlace, type Lens } from "@/lib/attention-triage";
 import type { DesignVersion } from "@/lib/design-version";
+import { DecisionCard } from "../island/decision-card";
+import { DecisionDeck } from "../island/lazy";
 import { RailScroll } from "../rail-scroll";
 
 export interface AttentionProps {
@@ -22,7 +24,7 @@ export interface AttentionProps {
   outside: React.ReactNode;
 }
 
-/** «يحتاج قرارك»: دفترٌ يتمدّد سطرُه في أ، وقائمةٌ وتفصيلُها في ب، وصفُّ قراراتٍ تُحسم واحداً واحداً في ج ود. */
+/** «يحتاج قرارك»: دفترٌ يتمدّد سطرُه في أ، وقائمةٌ وتفصيلُها في ب، وصفُّ قراراتٍ تُحسم واحداً واحداً في ج ود، وقرارٌ واحد في كلّ مرّة في هـ. */
 export function AttentionDesign(p: AttentionProps) {
   const top = <><TriageSummary items={p.items} /><div className="mt-5"><TriageTabs items={p.items} lens={p.lens} /></div></>;
   if (!p.selected) return <>{top}<div className="mt-5">{p.empty}</div>{p.outside}</>;
@@ -35,6 +37,28 @@ export function AttentionDesign(p: AttentionProps) {
           <nav aria-label="البنود" className={`min-w-0 lg:col-span-4 lg:block ${p.picked ? "hidden" : ""}`}><TriageList items={p.list} lens={p.lens} selectedId={p.selected.id} /></nav>
           <div className={`min-w-0 lg:col-span-8 lg:block ${p.picked ? "" : "hidden"}`}>{p.notes}{p.detail}</div>
         </div>
+        {p.outside}
+      </>
+    );
+  }
+  if (p.design === "e") {
+    const order = groupBySeverity(p.list).flatMap((g) => g.items);
+    return (
+      <>
+        {top}
+        <DecisionDeck
+          selectedId={p.selected.id}
+          cards={order.map((i) => ({ id: i.id, href: itemHref(i.id, p.lens, neighbours(p.list, i.id).next?.id), strip: <Strip item={i} />, preview: <DecisionCard item={i} /> }))}
+          detail={<>{p.notes}{p.detail}</>}
+          all={order.length > 4 && (
+            <nav aria-label="كل البنود" className="mt-10">
+              <h2 className="mb-2 text-sm font-bold">كل البنود<span className="nums nums-count ms-2 text-muted">{order.length}</span></h2>
+              <ol className="grid grid-cols-[minmax(0,1fr)] gap-x-8 md:grid-cols-2">
+                {order.map((i) => <li key={i.id}><Link href={itemHref(i.id, p.lens, neighbours(p.list, i.id).next?.id)} scroll={false} aria-current={i.id === p.selected?.id ? "true" : undefined} className={`flex min-h-11 items-center rounded-xl px-3 text-[13px] transition-colors hover:bg-hover ${i.id === p.selected?.id ? "bg-hover font-bold" : ""}`}><Strip item={i} /></Link></li>)}
+              </ol>
+            </nav>
+          )}
+        />
         {p.outside}
       </>
     );
@@ -86,6 +110,19 @@ function Pages({ list, lens, selected, picked, notes, detail }: AttentionProps &
   );
 }
 
+/** سطرُ بندٍ ينتظر دورَه: خطورتُه وعنوانُه ومبلغُه. */
+function Strip({ item: i }: { item: AttentionItem }) {
+  const amount = i.impact.amountMinor;
+  return (
+    <span className="flex w-full min-w-0 items-center gap-2.5">
+      <ItemGlyph id={i.id} className={`h-4 w-4 shrink-0 ${SEVERITY[i.severity].text}`} />
+      <span className="sr-only">{SEVERITY_LABEL[i.severity]}: </span>
+      <span className="min-w-0 flex-1 truncate">{i.title}</span>
+      {amount !== null && amount > 0 && <span className="font-bold"><Money minor={amount} /></span>}
+    </span>
+  );
+}
+
 /* ── ج ود: صفُّ القرارات — المختارُ أكبرُها وتحته تفصيلُه، والبقيّةُ تنتظر دورها ── */
 function Rail({ items, lens, selectedId }: { items: readonly AttentionItem[]; lens: Lens; selectedId: string }) {
   const order = groupBySeverity(items).flatMap((g) => g.items);
@@ -97,7 +134,7 @@ function Rail({ items, lens, selectedId }: { items: readonly AttentionItem[]; le
         const s = SEVERITY[i.severity];
         const href = itemHref(i.id, lens, neighbours(items, i.id).next?.id);
         return (
-          <li key={i.id} data-rail={i.id} data-nav-item="" data-href={href} className={`relative flex shrink-0 snap-start flex-col rounded-[18px] p-4 transition-[background-color,opacity] duration-200 ${on ? "w-80 bg-raised shadow-raised" : "w-56 bg-(--field,var(--raised)) opacity-75 hover:opacity-100"}`}>
+          <li key={i.id} data-rail={i.id} data-nav-item="" data-href={href} className={`relative flex shrink-0 snap-start flex-col rounded-[18px] p-4 transition-[background-color,opacity] duration-200 ${on ? "w-80 bg-raised shadow-raised" : "w-56 bg-(--field,var(--raised)) opacity-90 hover:opacity-100"}`}>
             <span className={`flex items-center gap-1.5 text-[11px] font-bold ${s.text}`}><ItemGlyph id={i.id} className="h-3.5 w-3.5" />{SEVERITY_LABEL[i.severity]}<span className="nums ms-auto text-muted">{n + 1}</span></span>
             <Link href={href} scroll={false} aria-current={on ? "true" : undefined} className="mt-2 line-clamp-3 text-[13px] font-bold leading-snug after:absolute after:inset-0">{i.title}</Link>
             {amount !== null && amount > 0 && <span className="mt-auto pt-3 text-sm font-bold"><Money minor={amount} /> <span className="text-[11px] font-normal text-muted">{IMPACT_LABEL[i.impact.kind]}</span></span>}

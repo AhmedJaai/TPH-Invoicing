@@ -9,6 +9,7 @@ import { axisLabel, niceScale, topPct } from "@/lib/chart-scale";
 import type { StreamStop, StreamView } from "@/lib/design-stream";
 import { formatRiyalsDisplay } from "@/lib/money";
 import { Head } from "./day-curve";
+import { Hero } from "./island/hero";
 import { RollingMoney } from "./rolling-money";
 import { useScrub } from "./scrub";
 
@@ -18,7 +19,7 @@ import { useScrub } from "./scrub";
  * اسحب الزمن فيتحرّك الرصيدُ والقائمةُ معاً. وكلُّ رقمٍ يُقرأ من الحساب القائم (`design-stream.ts`)؛
  * والداخلُ من المبيعات غير محسوبٍ في القادم، فيُقال «على الأقل».
  */
-export function TimeStream({ view, answer, href, tall = false, list: withList = true, headingLevel: H = "h2" }: {
+export function TimeStream({ view, answer, href, tall = false, list: withList = true, center = false, headingLevel: H = "h2" }: {
   view: StreamView;
   /** جوابُ «هل يكفي؟» جملةً — من الحساب نفسه. */
   answer: React.ReactNode;
@@ -27,6 +28,8 @@ export function TimeStream({ view, answer, href, tall = false, list: withList = 
   tall?: boolean;
   /** القائمةُ بجانب الرسم — تُترك حين تعرضها الصفحةُ كاملةً تحته. */
   list?: boolean;
+  /** الرصيدُ في وسط الصفحة تحت الجزيرة، وتحمله معها حين يغيب. */
+  center?: boolean;
   headingLevel?: "h1" | "h2";
 }) {
   const { from, to, stops, past } = view;
@@ -85,8 +88,7 @@ export function TimeStream({ view, answer, href, tall = false, list: withList = 
   }
   const zero = topPct(scale, 0);
 
-  return (
-    <div className="@container min-w-0">
+  const top = (
       <div className="flex flex-wrap items-start justify-between gap-x-8 gap-y-3">
         <div className="min-w-0">
           <H className="text-xs font-bold text-muted">
@@ -105,6 +107,10 @@ export function TimeStream({ view, answer, href, tall = false, list: withList = 
         </div>
         <div className="max-w-md text-sm leading-relaxed text-ink-soft">{answer}</div>
       </div>
+  );
+  return (
+    <div className="@container min-w-0">
+      {center ? <Hero label="في البنك الآن" minor={view.balanceMinor}>{top}</Hero> : top}
 
       <div className={`mt-5 grid grid-cols-[minmax(0,1fr)] gap-x-8 gap-y-5 ${withList ? "@min-[52rem]:grid-cols-[minmax(0,1fr)_19rem]" : ""}`}>
         <div className="min-w-0">

@@ -7,6 +7,7 @@ import type { CashAnswer } from "@/lib/cash-answer";
 import type { StreamView } from "@/lib/design-stream";
 import { formatDay, formatMonth } from "@/lib/riyadh-time";
 import { CashVerdict } from "../cash-verdict";
+import { Hero } from "../island/hero";
 import { RollingMoney } from "../rolling-money";
 import { TimeStream } from "../time-stream";
 import { FactCell, FactRow, type Fact } from "./facts";
@@ -74,7 +75,20 @@ export function CashDesign(p: CashProps) {
           <div className="space-y-4 pt-1 text-base leading-relaxed"><CashVerdict a={a} />{trust}{p.runway}</div>
         </div>
         <FactRow facts={facts} className="mt-9 border-t border-(--rule) pt-6" />
-        <div className="mt-11">{list}</div>
+        <div className="trace mt-11">{list}</div>
+        {p.notices}{p.ahead}{p.whatIf}{p.floor}
+      </div>
+    );
+  }
+  if (p.design === "e") {
+    return (
+      <div>
+        <section className="isle-open">
+          {stream ? <TimeStream view={stream} answer={<CashVerdict a={a} />} href={null} tall list={false} center /> : <Hero label="في البنك" minor={a.balanceMinor}>{known(true)}<div className="mt-4 text-sm"><CashVerdict a={a} /></div></Hero>}
+        </section>
+        <div className="isle-facts mt-10">{facts.map((f) => <dl key={f.label} className="isle-card isle-plain"><FactCell f={f} /></dl>)}</div>
+        <div className="mx-auto mt-6 max-w-3xl space-y-2">{trust}{p.runway}</div>
+        <div className="mx-auto mt-10 max-w-4xl"><div className="trace">{list}</div></div>
         {p.notices}{p.ahead}{p.whatIf}{p.floor}
       </div>
     );
@@ -85,7 +99,7 @@ export function CashDesign(p: CashProps) {
         <section className="rounded-[26px] bg-(--field) p-5 sm:p-8"><TimeStream view={stream} answer={<CashVerdict a={a} />} href={null} tall list={false} /></section>
         <FactRow facts={facts} className="mt-8" />
         <div className="mt-6 space-y-2">{trust}{p.runway}</div>
-        <div className="mt-10">{list}</div>
+        <div className="trace mt-10">{list}</div>
         {p.notices}{p.ahead}{p.whatIf}{p.floor}
       </div>
     );

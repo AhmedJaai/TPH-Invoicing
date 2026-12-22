@@ -3,8 +3,8 @@ import { DESIGNS, designsAllowed, parseDesign } from "./design-version";
 
 describe("نسخ التصميم", () => {
   it("لا يُقبل إلّا ما نعرفه، وبلا اختيارٍ الشكلُ الحاليّ", () => {
-    expect(DESIGNS.map((d) => parseDesign(d.id))).toEqual(["a", "b", "c", "d"]);
-    for (const bad of [undefined, null, "", "e", "A", "<script>"]) expect(parseDesign(bad)).toBeNull();
+    expect(DESIGNS.map((d) => parseDesign(d.id))).toEqual(["a", "b", "c", "d", "e"]);
+    for (const bad of [undefined, null, "", "f", "A", "<script>"]) expect(parseDesign(bad)).toBeNull();
   });
 
   it("لا تُعرض في الإنتاج مهما كُتب في الكعكة", () => {

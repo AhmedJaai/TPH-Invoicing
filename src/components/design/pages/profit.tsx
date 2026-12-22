@@ -2,6 +2,8 @@ import type { PnlLine } from "@/lib/finance/pnl";
 import { hasStream, type DesignVersion } from "@/lib/design-version";
 import { ProfitFall } from "../profit-fall";
 import { ProfitFlow, type FlowPart } from "../profit-flow";
+import { Hero } from "../island/hero";
+import { Swap } from "../island/lazy";
 import { RollingMoney } from "../rolling-money";
 
 export interface ProfitProps {
@@ -93,6 +95,25 @@ export function ProfitDesign(p: ProfitProps) {
       </div>
     );
   }
+  if (p.design === "e") {
+    return (
+      <div>
+        {p.monthTabs}{p.notices}
+        <div className="isle-open mt-8"><Hero label={p.label} minor={p.profitMinor}><Answer p={p} hero /></Hero>{p.spark && <div className="mx-auto mt-7 max-w-xl">{p.spark}</div>}</div>
+        <Swap
+          label="أين ذهب كل ريال"
+          className="mt-10"
+          panes={[
+            ...(flow ? [{ id: "flow", label: "أين ذهب كل ريال", node: flow }] : []),
+            { id: "fall", label: "قائمة الدخل", node: <div className="isle-card isle-plain">{fall}</div> },
+          ]}
+        />
+        {p.course && <div className="mt-10">{p.course}</div>}
+        <div className="mx-auto mt-10 max-w-4xl space-y-5">{p.gaps && <section className="isle-card isle-plain">{p.gaps}</section>}{p.bridge}</div>
+        {p.below}
+      </div>
+    );
+  }
   return (
     <div>
       {p.monthTabs}{p.notices}
@@ -100,7 +121,7 @@ export function ProfitDesign(p: ProfitProps) {
         <section className="bench-panel lg:col-span-8">
           {flow ? <><h2 className="mb-5 text-sm font-bold">أين ذهب كل ريال من الإيراد</h2>{flow}</> : <><h2 className="mb-2 text-sm font-bold">قائمة الدخل</h2>{fall}</>}
         </section>
-        <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-3.5 lg:col-span-4">
+        <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-3.5 max-lg:order-first lg:col-span-4">
           <section className="bench-panel"><Answer p={p} hero={false} /><div className="mt-4">{p.spark}</div></section>
           {p.gaps && <section className="bench-panel">{p.gaps}</section>}
           {p.after}
