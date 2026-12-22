@@ -343,6 +343,26 @@ export function packQuantity(
       const r = tryPrice(u);
       if (r) return r;
     }
+    /*
+      الفاتورةُ تطبع «الخصم 0.00» والمجموعُ عددٌ صحيح من سعر الوحدة: لا خصمَ في البند يفسّر نقصَه،
+      فالكمّيّةُ المقروءة رقمٌ من اسم الصنف. زاكوباك ٣٩٣٩: «كاسات عصير 12 1000» قُرئت «1000 × 170 = 170»
+      و«أكياس نفايات مقاس 30 10كيلو» «10 × 47 = 141» — فقيّدنا خصماً ٩٩٫٩٪ وسعرَ كأسٍ ١٧ هللة.
+      وقبل «الحبّة» أدناه: بلا سعرٍ معتاد كانت تقسم ٤٧ على ١٠ فتحفظ ثلاثين بـ٤٫٧٠ (F13).
+    */
+    /*
+      والسعرُ المعتاد إن عُرف يحكم أيَّ القراءتين يصدّق: «6 × 78.26 = 78.26» عند مختبرات القهوة ستُّ عبواتٍ
+      والسعرُ للكرتون، ومعتادُها ١٣٫٠٤ للعبوة — فلا يصير كرتوناً واحداً.
+    */
+    const nearerUsual = usualMinor === null || Math.abs(u - usualMinor) < Math.abs(totalMinor / quantity - usualMinor);
+    /*
+      ولا إن كان المقسومُ نفسُه سعراً قُيِّد به الصنف: «6 × 78.26 = 78.26» عند مختبرات القهوة ستُّ عبواتٍ
+      بـ١٣٫٠٤ — وقد اشتُريت «3 × 13.91» — والصنفُ يُباع بالعبوة وبالكرتون، فتحسم الأخرى المعتادَ كرتوناً.
+    */
+    const pieceSeen = seenMinor.some((p) => Math.abs(p * quantity - totalMinor) * 10 <= totalMinor);
+    if (noDiscount && totalMinor < u * quantity && nearerUsual && !pieceSeen) {
+      const r = tryPrice(u);
+      if (r) return r;
+    }
     if (quantity >= 2 && u % quantity === 0) {
       const piece = u / quantity;
       const vouched = usualMinor !== null ? isUsual(piece) : farAbove(u);
@@ -359,22 +379,6 @@ export function packQuantity(
       const r = tryPrice(u, false, true);
       if (r) return r;
     }
-    /*
-      الفاتورةُ تطبع «الخصم 0.00» والمجموعُ عددٌ صحيح من سعر الوحدة: لا خصمَ في البند يفسّر نقصَه،
-      فالكمّيّةُ المقروءة رقمٌ من اسم الصنف. زاكوباك ٣٩٣٩: «كاسات عصير 12 1000» قُرئت «1000 × 170 = 170»
-      و«أكياس نفايات مقاس 30 10كيلو» «10 × 47 = 141» — فقيّدنا خصماً ٩٩٫٩٪ وسعرَ كأسٍ ١٧ هللة.
-    */
-    /*
-      والسعرُ المعتاد إن عُرف يحكم أيَّ القراءتين يصدّق: «6 × 78.26 = 78.26» عند مختبرات القهوة ستُّ عبواتٍ
-      والسعرُ للكرتون، ومعتادُها ١٣٫٠٤ للعبوة — فلا يصير كرتوناً واحداً.
-    */
-    const nearerUsual = usualMinor === null || Math.abs(u - usualMinor) < Math.abs(totalMinor / quantity - usualMinor);
-    /*
-      ولا إن كان المقسومُ نفسُه سعراً قُيِّد به الصنف: «6 × 78.26 = 78.26» عند مختبرات القهوة ستُّ عبواتٍ
-      بـ١٣٫٠٤ — وقد اشتُريت «3 × 13.91» — والصنفُ يُباع بالعبوة وبالكرتون، فتحسم الأخرى المعتادَ كرتوناً.
-    */
-    const pieceSeen = seenMinor.some((p) => Math.abs(p * quantity - totalMinor) * 10 <= totalMinor);
-    if (noDiscount && totalMinor < u * quantity && nearerUsual && !pieceSeen) return tryPrice(u);
     return null;
   }
   /* لا سعرَ مقروءاً: المعتادُ يُعطي الكمّيّة — أو يحسم أنّ المجموعَ شاملٌ الضريبة بالكمّيّة نفسها */

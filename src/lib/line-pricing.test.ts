@@ -250,6 +250,20 @@ describe("خصمٌ مطبوعٌ صفراً: نقصُ البند كمّيّةٌ �
     expect(lines.reduce((s, l) => s + l.netTotalMinor, 0)).toBe(57_200);
   });
 
+  it("صنفٌ يُشترى أوّلَ مرّة: «10 × 47 = 141» ثلاثةُ كراتين بالسعر المطبوع، لا ثلاثون بـ٤٫٧٠ (F13)", () => {
+    const lines = resolveReadLines(zakopak, 57_200, () => null, 0);
+    expect(lines.map((l) => [l.qtyText, l.effectiveUnitMinor, l.discountMinor, l.basis])).toEqual([
+      ["1", 9_600, 0, "PACK_QTY"],
+      ["3", 4_700, 0, "PACK_QTY"],
+      ["1", 17_000, 0, "PACK_QTY"],
+      ["1", 16_500, 0, "PACK_QTY"],
+    ]);
+  });
+
+  it("والمعتادُ للحبّة يبقى حاكماً مع «الخصم 0.00»: «4 × 100 = 200» ثماني حبّاتٍ بـ٢٥", () => {
+    expect(packQuantity(4, [10_000], 20_000, 2_500, true)).toEqual({ quantity: 8, unitMinor: 2_500 });
+  });
+
   it("خصمٌ لم يُقرأ لا يُستدلّ به: يبقى كما كان", () => {
     const lines = resolveReadLines(zakopak, 57_200, usual, null);
     expect(lines[1]).toMatchObject({ qtyText: "10", effectiveUnitMinor: 1_410, basis: "DISCOUNTED" });
