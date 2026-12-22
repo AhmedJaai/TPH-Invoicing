@@ -6,9 +6,11 @@ import { HYDRATED_EVENT } from "./hydration-signal";
 
 /** ما لا يُمسّ نصُّه: ما يكتبه المستخدم، والشيفرة. */
 const SKIP = new Set(["SCRIPT", "STYLE", "TEXTAREA", "NOSCRIPT", "CODE", "PRE"]);
-const ATTRS = ["placeholder", "title", "aria-label", "alt"] as const;
-/** حرفٌ عربيّ، أو رقمٌ هنديّ، أو علامةُ ترقيمٍ عربيّة — ما يحتاج ترجمة. */
-const NEEDS = /[؀-ۿ«»]/;
+/* `data-label` اسمُ العمود في بطاقات الجوّال (`globals.css` يرسمه بـ`attr`) — بلاه يبقى عربيّاً فوق رقمه */
+const ATTRS = ["placeholder", "title", "aria-label", "alt", "data-label"] as const;
+/** حرفٌ عربيّ، أو رقمٌ هنديّ، أو علامةُ ترقيمٍ عربيّة، أو سهمُ «إلى الأمام» وحده في عقدته — ما يحتاج ترجمة. */
+const NEEDS = /[؀-ۿ«»←]/;
+const MONTH = /^(January|February|March|April|June|July|August|September|October|November|December)$/;
 
 /**
  * الواجهةُ بالإنجليزيّة: يترجم كلَّ نصٍّ يُرسم في الصفحة، ثمّ يراقب ما يتغيّر
@@ -55,7 +57,9 @@ export function EnglishRuntime() {
         const text = (n: Text) => {
           const v = n.nodeValue;
           if (!v || mine.get(n) === v || !NEEDS.test(v) || skipped(n.parentElement)) return;
-          const out = tr.translate(v);
+          let out = tr.translate(v);
+          /* اسمُ الشهر تحت عمود الرسم: «September» أعرضُ من عموده على الجوّال فيركب جاره */
+          if (MONTH.test(out) && n.parentElement?.closest("[data-axis]")) out = out.slice(0, 3);
           mine.set(n, out);
           if (out !== v) n.nodeValue = out;
         };

@@ -215,7 +215,7 @@ export function ColumnChart({
           </div>
 
           {/* التسميةُ تفيض على جارتيها الفارغتين ولا تُقصّ («…2» لا تُقرأ)، وعلى الجوّال تُرقّق مرّةً أخرى */}
-          <div className="mt-1.5 flex">
+          <div className="mt-1.5 flex" data-axis>
             {points.map((p, i) => (
               <span key={p.key} className={`flex min-w-0 flex-1 justify-center whitespace-nowrap text-[10px] leading-4 ${i === activeIdx ? "font-bold text-ink" : "text-muted"} ${
                 n > 12 && i !== activeIdx && (n - 1 - i) % (every * 2) !== 0 ? "max-sm:invisible" : ""

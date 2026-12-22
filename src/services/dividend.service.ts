@@ -6,8 +6,9 @@ import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { bankTransactions, decisionHistory, profitDistributions } from "@/db/schema";
 import { recordAudit } from "@/lib/audit";
+import { formatDay, todayInRiyadh } from "@/lib/riyadh-time";
 import { Conflict, NotFound, Refused } from "@/lib/domain-error";
-import { dividendSummary, looksLikeDividend, type DividendSummary, type DividendTransfer } from "@/lib/dividends";
+import { announcedTransfers, dividendSummary, looksLikeDividend, type DividendSummary, type DividendTransfer } from "@/lib/dividends";
 import { pgErrorCode } from "@/lib/pg-error";
 import { resyncBankExpenses } from "./expense.service";
 import { assertMonthsOpen } from "./month-guard";
@@ -18,9 +19,11 @@ export interface DividendView extends DividendSummary {
   transfers: DividendTransfer[];
   /** حوالاتٌ «شخصي» تشبه ما بقي من التوزيع — يُسأل عنها. */
   suspects: DividendTransfer[];
+  /** حوالاتُ ما قال إنّه حوّله — يربطها `linkAnnouncedDividends`. */
+  announced: string[];
 }
 
-const EMPTY: DividendView = { distributions: [], paidMinor: 0, beyondMinor: 0, leftMinor: 0, transfers: [], suspects: [] };
+const EMPTY: DividendView = { distributions: [], paidMinor: 0, beyondMinor: 0, leftMinor: 0, transfers: [], suspects: [], announced: [] };
 
 /** جدولٌ أو قيمةٌ لم تُطبَّق هجرتُها بعد: لا توزيعَ مسجَّلاً — والنقدُ القادم والرئيسيّةُ يمرّان ولا يسقطان. */
 export async function loadDividends(conn: Conn = db): Promise<DividendView> {
@@ -37,10 +40,11 @@ export async function loadDividends(conn: Conn = db): Promise<DividendView> {
     const pick = (category: string): DividendTransfer[] =>
       moved.rows.filter((r) => r.category === category).map((r) => ({ id: r.id, day: r.day, amountMinor: Number(r.amount_minor) }));
     const transfers = pick("DIVIDEND");
-    const summary = dividendSummary(declared.map((d) => ({ id: d.id, amountMinor: d.amountMinor, declaredOn: d.declaredOn, dueOn: d.dueOn, note: d.note })), transfers);
-    return { ...summary, transfers, suspects: pick("PERSONAL").filter((t) => looksLikeDividend(t, summary)) };
+    const summary = dividendSummary(declared.map((d) => ({ id: d.id, amountMinor: d.amountMinor, declaredOn: d.declaredOn, dueOn: d.dueOn, sentOn: d.sentOn, note: d.note })), transfers);
+    const personal = pick("PERSONAL");
+    return { ...summary, transfers, suspects: personal.filter((t) => looksLikeDividend(t, summary)), announced: announcedTransfers(personal, summary) };
   } catch (e) {
-    if (pgErrorCode(e) === "42P01") return EMPTY;
+    if (pgErrorCode(e) === "42P01" || pgErrorCode(e) === "42703") return EMPTY;
     throw e;
   }
 }
@@ -63,10 +67,35 @@ export async function saveDistribution(id: string | null, input: DistributionInp
     }
     const [before] = await t.select().from(profitDistributions).where(eq(profitDistributions.id, id)).for("update");
     if (!before || before.voidedAt) throw new NotFound("لم يعد هذا التوزيع قائماً. حدّث الصفحة.");
+    if (before.sentOn && before.sentOn < input.declaredOn) throw new Refused(`حوّلت الباقي في ${formatDay(before.sentOn)}، فلا يبدأ التوزيع بعده.`);
     await t.update(profitDistributions).set(input).where(eq(profitDistributions.id, id));
     await recordAudit({ actorId, action: "PROFIT_DISTRIBUTION_SAVED", entityType: "profit_distribution", entityId: id, before: shape(before), after: shape(input) }, t);
     return id;
   });
+}
+
+/**
+ * «حوّلتُ الباقي» — قولُ صاحبه قبل أن يصل الكشف، و`null` يردّه. لا حركةَ تُنشأ: يُطرح من آخر رصيدٍ معروف،
+ * وتُربط به حوالتُه حين تصل. وإن كانت في الكشف أصلاً رُبطت الآن. يُرجع هل رُبطت.
+ */
+export async function markDistributionSent(id: string, sentOn: string | null, actorId: string, conn: Conn = db): Promise<{ linked: number }> {
+  await conn.transaction(async (t) => {
+    const [row] = await t.select().from(profitDistributions).where(eq(profitDistributions.id, id)).for("update");
+    if (!row || row.voidedAt) throw new NotFound("لم يعد هذا التوزيع قائماً. حدّث الصفحة.");
+    if (row.sentOn === sentOn) return;
+    if (sentOn !== null && sentOn > todayInRiyadh()) throw new Refused("هذا اليوم لم يأتِ بعد. إن كان موعداً فاكتبه في «متى يخرج الباقي؟».");
+    if (sentOn !== null && sentOn < row.declaredOn) throw new Refused(`التوزيع يبدأ في ${formatDay(row.declaredOn)}، فاختر يوماً منه أو بعده.`);
+    await t.update(profitDistributions).set({ sentOn }).where(eq(profitDistributions.id, id));
+    await recordAudit({ actorId, action: "PROFIT_DISTRIBUTION_SAVED", entityType: "profit_distribution", entityId: id, before: { حُوّل_في: row.sentOn }, after: { حُوّل_في: sentOn } }, t);
+  });
+  return { linked: sentOn === null ? 0 : await linkAnnouncedDividends(actorId, conn) };
+}
+
+/** يربط ما قال المالكُ إنّه حوّله بحوالته في الكشف (`announcedTransfers`). ومرّتان كمرّة. */
+export async function linkAnnouncedDividends(actorId: string, conn: Conn = db): Promise<number> {
+  const { announced } = await loadDividends(conn);
+  for (const id of announced) await setTransferDividend(id, true, actorId, conn);
+  return announced.length;
 }
 
 /** يُلغى الإعلانُ ولا يُحذف، والحوالاتُ التي خرجت تبقى «توزيع أرباح». */

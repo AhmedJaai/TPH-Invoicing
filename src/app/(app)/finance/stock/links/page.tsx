@@ -86,7 +86,7 @@ export default async function StockLinksPage({ searchParams }: { searchParams: P
 
       <div className="mt-5">
         <LinkTabs
-          label="القائمة"
+          label="حال البنود"
           items={[
             { href: "/finance/stock/links?view=new", label: "جديد", count: recent.length, active: view === "new" },
             { href: "/finance/stock/links?view=ready", label: "جاهز بدليل", count: ready.length, active: view === "ready" },

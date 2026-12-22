@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { eq, sql } from "drizzle-orm";
 import { bankImports, bankTransactions, monthCloses, profitDistributions, users } from "@/db/schema";
 import { HEAVY_TEST_TIMEOUT, caught, day, pgErrorOf, withRollback } from "@/test/db";
-import { loadDividends, saveDistribution, setTransferDividend, voidDistribution } from "./dividend.service";
+import { linkAnnouncedDividends, loadDividends, markDistributionSent, saveDistribution, setTransferDividend, voidDistribution } from "./dividend.service";
+import { addDays, todayInRiyadh } from "@/lib/riyadh-time";
 import { loadPnl } from "./profit.service";
 import { MonthClosedError } from "./validation.service";
 import type { Tx } from "./types";
@@ -73,4 +74,35 @@ describe("توزيع الأرباح في القاعدة", () => {
       expect(pgErrorOf(await insert({ amountMinor: 0 }))?.code).toBe("23514");
       expect(pgErrorOf(await insert({ dueOn: "2099-01-01" }))?.code).toBe("23514");
     }));
+
+  it("«حوّلته اليوم» لا يُنشئ حركة، ويُربط بحوالته حين تصل، ومرّتان كمرّة", () =>
+    withRollback(async (tx) => {
+      const today = todayInRiyadh();
+      const { me } = await setup(tx, today, 1_00);
+      const dist = await saveDistribution(null, { amountMinor: 91_234_56, declaredOn: today, dueOn: null, note: null }, me, tx);
+      const count = async () => (await tx.execute<{ n: number }>(sql`select count(*)::int as n from bank_transactions`)).rows[0].n;
+      const before = await count();
+      expect(await markDistributionSent(dist, today, me, tx)).toEqual({ linked: 0 });
+      expect(await count()).toBe(before);
+      expect((await tx.select().from(profitDistributions).where(eq(profitDistributions.id, dist)))[0].sentOn).toBe(today);
+
+      const { tx: id } = await setup(tx, today, 91_234_56);
+      expect(await linkAnnouncedDividends(me, tx)).toBe(1);
+      expect((await tx.select().from(bankTransactions).where(eq(bankTransactions.id, id)))[0].category).toBe("DIVIDEND");
+      expect(await linkAnnouncedDividends(me, tx)).toBe(0);
+    }), HEAVY_TEST_TIMEOUT);
+
+  it("ويومٌ لم يأتِ أو قبل الإعلان يُرفَض، والردُّ يعيده كما كان", () =>
+    withRollback(async (tx) => {
+      const today = todayInRiyadh();
+      const { me } = await setup(tx, today, 1_00);
+      const dist = await saveDistribution(null, { amountMinor: 50_000_00, declaredOn: today, dueOn: null, note: null }, me, tx);
+      expect(String(await caught(tx.transaction((sp) => markDistributionSent(dist, addDays(today, 1), me, sp))))).toContain("لم يأتِ بعد");
+      expect(String(await caught(tx.transaction((sp) => markDistributionSent(dist, addDays(today, -1), me, sp))))).toContain("التوزيع يبدأ في");
+      await markDistributionSent(dist, today, me, tx);
+      await markDistributionSent(dist, null, me, tx);
+      expect((await tx.select().from(profitDistributions).where(eq(profitDistributions.id, dist)))[0].sentOn).toBeNull();
+      const early = await caught(tx.transaction(async (sp) => { await sp.update(profitDistributions).set({ sentOn: "2000-01-01" }).where(eq(profitDistributions.id, dist)); }));
+      expect(pgErrorOf(early)?.code).toBe("23514");
+    }), HEAVY_TEST_TIMEOUT);
 });

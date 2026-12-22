@@ -2980,6 +2980,8 @@ export const profitDistributions = pgTable("profit_distributions", {
   declaredOn: text("declared_on").notNull(),
   /** متى يُحوَّل ما بقي — `null` لم يُحدَّد. */
   dueOn: text("due_on"),
+  /** قال المالكُ إنّه حوّل الباقي في هذا اليوم ولم يصل كشفُه — `null` لم يُحوَّل بعد (133). */
+  sentOn: text("sent_on"),
   note: text("note"),
   createdById: text("created_by_id").references(() => users.id),
   createdAt: now(),

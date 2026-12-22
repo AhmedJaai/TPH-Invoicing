@@ -184,3 +184,11 @@ describe("withoutOneOffs — ضريبةُ الربع والموزَّعُ لا �
     expect(after).toBe(400_00);
   });
 });
+
+describe("توزيعٌ حُوّل ولم يصل كشفُه", () => {
+  it("في الشهر الجاري ولو كان موعدُه في غيره، ويُقال إنّه حُوّل", () => {
+    const row = buildCashNeed({ ...base, dividends: [{ id: "d1", amountMinor: 85_000_00, dueOn: "2099-01-01", sentOn: base.today }] }).rows.find((r) => r.key === "DIVIDEND");
+    expect(row?.cells.map((c) => c.minor)).toEqual([85_000_00, 0, 0]);
+    expect(row?.cells[0].note).toBe("حُوّل ولم يصل كشفه");
+  });
+});

@@ -12,7 +12,7 @@
  *
  * دالّةٌ خالصة.
  */
-import { DIVIDEND_LINE, occursIn, PAYDAY, withoutPayrollDuplicates, type PayrollDue, type RecurringInput, type SupplierDue, type VatDue } from "./cash-outlook";
+import { DIVIDEND_LINE, sentNote, occursIn, PAYDAY, withoutPayrollDuplicates, type PayrollDue, type RecurringInput, type SupplierDue, type VatDue } from "./cash-outlook";
 import { daysInMonth, formatMonth } from "@/lib/riyadh-time";
 import type { DividendDue } from "./dividends";
 import { countNoun, EMPLOYEE, SUPPLIER } from "./arabic";
@@ -82,6 +82,8 @@ export interface Commitments {
   undated: { month: string; items: Commitment[] }[];
   /** موعدُه قبل أوّل شهرٍ معروض وما زال قائماً — ضريبةٌ فات موعدُها، وثيقةٌ انتهت. */
   overdue: Commitment[];
+  /** خرج من الحساب بقول صاحبه ولم يصل كشفُه — يُطرح من آخر رصيدٍ معروف، ولا يُعرض قادماً. */
+  sent: Commitment[];
   totalMinor: number;
 }
 
@@ -96,6 +98,7 @@ export function buildCommitments(input: CommitmentsInput): Commitments {
   const byDay = new Map<string, Commitment[]>();
   const undated = new Map<string, Commitment[]>();
   const overdue: Commitment[] = [];
+  const sent: Commitment[] = [];
   const put = (day: string, c: Commitment) => {
     if (day < firstDay) overdue.push(c);
     else if (day.slice(0, 7) <= lastMonth) byDay.set(day, [...(byDay.get(day) ?? []), c]);
@@ -130,7 +133,8 @@ export function buildCommitments(input: CommitmentsInput): Commitments {
   for (const d of input.dividends ?? []) {
     if (d.amountMinor <= 0) continue;
     const c: Commitment = { id: `div:${d.id}`, kind: "DIVIDEND", ...DIVIDEND_LINE, amountMinor: d.amountMinor };
-    if (d.dueOn === null) undated.set(thisMonth, [...(undated.get(thisMonth) ?? []), c]);
+    if (d.sentOn !== null) sent.push({ ...c, sub: sentNote(d.sentOn) });
+    else if (d.dueOn === null) undated.set(thisMonth, [...(undated.get(thisMonth) ?? []), c]);
     else put(d.dueOn, c);
   }
 
@@ -184,6 +188,7 @@ export function buildCommitments(input: CommitmentsInput): Commitments {
     days,
     undated: months.flatMap((month) => (undated.has(month) ? [{ month, items: undated.get(month) ?? [] }] : [])),
     overdue,
+    sent,
     totalMinor: days.reduce((s, d) => s + d.totalMinor, 0),
   };
 }

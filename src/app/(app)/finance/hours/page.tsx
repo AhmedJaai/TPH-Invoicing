@@ -49,7 +49,7 @@ export default async function HoursPage() {
   const quietest = w.quiet[0];
 
   const columns: Column<Row>[] = [
-    { key: "day", header: "اليوم", primary: true, cell: (r) => WEEKDAY_LABEL[r.weekday] },
+    { key: "day", header: "يوم الأسبوع", primary: true, cell: (r) => WEEKDAY_LABEL[r.weekday] },
     { key: "kept", header: "يبقى من مبيعاته", numeric: true, cell: (r) => <Money minor={r.keptMinor} /> },
     { key: "wage", header: "أجور من يعمل", numeric: true, cell: (r) => <Money minor={r.wageMinor} /> },
     { key: "late", header: "منها بعد 12 ليلاً", numeric: true, cell: (r) => <Money minor={sum(late(r), (c) => c.leftMinor)} signed /> },

@@ -315,6 +315,8 @@ export interface AttentionFacts {
   monthWarning?: MonthWarning | null;
   /** حوالاتٌ إلى المالك تشبه ما بقي من توزيع أرباحٍ أعلنه، وهي الآن مطروحةٌ من الربح (`dividends.ts`). */
   dividendSuspects?: { day: string; amountMinor: number }[];
+  /** قال إنّه حوّله ومضى الكشفُ بعده ولم تظهر حوالتُه (`sentButMissing`). */
+  dividendMissing?: { sentOn: string; leftMinor: number }[];
   /** تجاربُ اكتمل قياسُها ولم يُقل أتُبقى أم تُوقَف. */
   experimentsReady?: { id: string; title: string; measured: Measured }[];
   /** فواتيرُ كبيرةٌ لا صنفَ مخزونٍ فيها ولم يُحكم عليها (`non-stock.service.ts`). */
@@ -1305,6 +1307,24 @@ export function buildAttention(f: AttentionFacts): AttentionItem[] {
       count: suspects.length,
       impact: { kind: "UNATTRIBUTED", amountMinor: total },
       evidence: suspects.map((x) => ({ label: formatDay(x.day), amountMinor: x.amountMinor })),
+      needs: "payment:approve",
+    });
+  }
+  const missingSent = suspects.length > 0 ? [] : f.dividendMissing ?? [];
+  if (missingSent.length > 0) {
+    const total = missingSent.reduce((s, x) => s + x.leftMinor, 0);
+    out.push({
+      id: "dividend-missing",
+      area: "BANK",
+      severity: "MEDIUM",
+      title: `قلت إنك حوّلت ${formatRiyalsDisplay(total)} ريال من توزيع الأرباح، ولم تظهر في الكشف`,
+      detail: `سجّلت تحويلها في ${formatDay(missingSent[0].sentOn)}، والكشف المستورد يغطي ما بعده بأيام. وما دامت غير مربوطة فهي مطروحة من رصيدك المعروف.`,
+      action: "إن خرجت من حساب آخر أو بمبلغ مختلف فصنّف حوالتها. وإن لم تحوّلها فاضغط «لم أحوّله».",
+      actionLabel: "احسمها",
+      href: "/money/owner#dividends",
+      count: missingSent.length,
+      impact: { kind: "UNATTRIBUTED", amountMinor: total },
+      evidence: [],
       needs: "payment:approve",
     });
   }

@@ -713,6 +713,10 @@ describe("ملاحظات الشبكة والمتكرّر", () => {
     expect(items.find((i) => i.id === "dividend-question")).toMatchObject({ href: "/money/owner#dividends", needs: "payment:approve", count: 1 });
     expect(buildAttention({ ...base(), monthWarning: { ...w, kind: "RISK" } }).find((i) => i.id === "month-loss")?.severity).toBe("MEDIUM");
     expect(buildAttention(base()).some((i) => i.id === "month-loss" || i.id === "dividend-question")).toBe(false);
+    const missing = [{ sentOn: "2026-12-22", leftMinor: 85_000_00 }];
+    expect(buildAttention({ ...base(), dividendMissing: missing }).find((i) => i.id === "dividend-missing")).toMatchObject({ href: "/money/owner#dividends", impact: { amountMinor: 85_000_00 } });
+    /* حوالةٌ تشبهه تنتظر جوابه: سؤالٌ واحد لا اثنان */
+    expect(buildAttention({ ...base(), dividendMissing: missing, dividendSuspects: [{ day: "2026-12-28", amountMinor: 80_000_00 }] }).some((i) => i.id === "dividend-missing")).toBe(false);
   });
 
   it("المتكرّر: ما خصم مرّتين يستردّ بمبلغه، والارتفاع وحده بلا مبلغ يستردّ", () => {

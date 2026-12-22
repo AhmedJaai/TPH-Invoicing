@@ -1,5 +1,5 @@
 import { HandCoins } from "lucide-react";
-import { DistributionForm, DividendToggle } from "@/components/dividend-actions";
+import { DistributionForm, DistributionSent, DividendToggle } from "@/components/dividend-actions";
 import { T } from "@/components/i18n/t";
 import { Money } from "@/components/money";
 import { Callout, Card, LinkButton, Meter, Section } from "@/components/ui";
@@ -45,11 +45,16 @@ export function DividendSection({ view: v, canEdit }: { view: DividendView; canE
               <div className="mt-3"><Meter value={d.paidMinor} max={d.amountMinor} tone={d.leftMinor === 0 ? "ok" : "accent"} label="ما خرج من التوزيع" /></div>
               <p className="mt-2 text-xs leading-relaxed text-ink-soft">
                 <T s="خرج {0} منذ {1}." a={[<Money key="0" minor={d.paidMinor} />, <bdi key="1">{formatDay(d.declaredOn)}</bdi>]} />{" "}
-                {d.leftMinor > 0 && (d.dueOn
+                {d.leftMinor > 0 && (d.sentOn
+                  ? <T s="وحوّلت الباقي في {0}، ولم يصل كشف البنك بعد. حين يصل يُربط به وحده." a={[<bdi key="0">{formatDay(d.sentOn)}</bdi>]} />
+                  : d.dueOn
                   ? <T s="والباقي في {0}." a={[<bdi key="0">{formatDay(d.dueOn)}</bdi>]} />
-                  : "ولم تحدّد موعد الباقي، فيحسبه «النقد القادم» كأنه يخرج اليوم.")}
+                  : "ولم تحدّد موعد الباقي، فيطرحه «النقد القادم» قبل غيره.")}
               </p>
-              {d.leftMinor > 0 && <div className="mt-3"><LinkButton href="/cash" size="sm" variant="quiet">هل يكفي البنك بعده؟</LinkButton></div>}
+              {d.leftMinor > 0 && <div className="mt-3 flex flex-wrap items-center gap-2">
+                {canEdit && <DistributionSent id={d.id} sent={d.sentOn !== null} today={today} />}
+                <LinkButton href="/cash" size="sm" variant="quiet">هل يكفي البنك بعده؟</LinkButton>
+              </div>}
             </Card>
           ))}
           {v.transfers.length > 0 && (

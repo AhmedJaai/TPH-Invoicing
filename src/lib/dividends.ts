@@ -7,6 +7,12 @@
  *
  * دالّةٌ خالصة — أعدادٌ صحيحة بالهللات.
  */
+import { addDays } from "./riyadh-time";
+
+/** الكشفُ يؤرّخ الحوالةَ بيومها أو بعده بأيّام (عطلةُ البنك)، ومن سجّلها بعد منتصف الليل كتب اليومَ التالي. */
+const SENT_WINDOW_DAYS = 5;
+const nearSent = (t: { day: string }, d: { sentOn: string | null; declaredOn: string }): boolean =>
+  d.sentOn !== null && t.day >= d.declaredOn && t.day >= addDays(d.sentOn, -1) && t.day <= addDays(d.sentOn, SENT_WINDOW_DAYS);
 
 export interface Distribution {
   id: string;
@@ -14,6 +20,8 @@ export interface Distribution {
   /** YYYY-MM-DD */
   declaredOn: string;
   dueOn: string | null;
+  /** يومَ قال إنّه حوّل الباقي، ولم يظهر في الكشف بعد (هجرة 133). */
+  sentOn: string | null;
   note: string | null;
 }
 
@@ -70,15 +78,38 @@ export interface DividendDue {
   amountMinor: number;
   /** `null`: لم يُحدَّد موعدُه — لا يُخترع له يوم. */
   dueOn: string | null;
+  /** خرج من الحساب بقول صاحبه، ورصيدُ آخر كشفٍ لا يعرفه: يُطرح منه، ولا يُقال «فات موعده». */
+  sentOn: string | null;
 }
 
 export const dividendDues = (s: DividendSummary): DividendDue[] =>
-  s.distributions.filter((d) => d.leftMinor > 0).map((d) => ({ id: d.id, amountMinor: d.leftMinor, dueOn: d.dueOn }));
+  s.distributions.filter((d) => d.leftMinor > 0).map((d) => ({ id: d.id, amountMinor: d.leftMinor, dueOn: d.dueOn, sentOn: d.sentOn }));
+
+/**
+ * حوالاتُ ما قال المالكُ إنّه حوّله — تُربط به وحدها حين يصل الكشف: واحدةٌ بالمبلغ الباقي بالهللة، أو
+ * حوالاتُ تلك الأيّام كلُّها ومجموعُها هو (حدُّ التحويل اليوميّ يقسمها). وما خالف ذلك يُسأل عنه ولا يُربط:
+ * حوالتان بالمبلغ نفسه لا يُختار بينهما.
+ */
+export function announcedTransfers(candidates: readonly DividendTransfer[], s: DividendSummary): string[] {
+  const linked: string[] = [];
+  for (const d of s.distributions) {
+    if (d.leftMinor === 0 || d.sentOn === null) continue;
+    const near = candidates.filter((t) => !linked.includes(t.id) && nearSent(t, d));
+    const exact = near.filter((t) => t.amountMinor === d.leftMinor);
+    if (exact.length === 1) linked.push(exact[0].id);
+    else if (exact.length === 0 && near.length > 1 && near.reduce((sum, t) => sum + t.amountMinor, 0) === d.leftMinor) linked.push(...near.map((t) => t.id));
+  }
+  return linked;
+}
+
+/** قيل «حُوّل» ومضى الكشفُ بعده بأيّامٍ ولم تظهر حوالتُه. */
+export const sentButMissing = (s: DividendSummary, bankLastDay: string | null): DistributionStatus[] =>
+  bankLastDay === null ? [] : s.distributions.filter((d) => d.leftMinor > 0 && d.sentOn !== null && bankLastDay > addDays(d.sentOn, SENT_WINDOW_DAYS));
 
 /**
  * حوالةٌ إلى المالك تشبه ما بقي من التوزيع — يُسأل عنها ولا تُصنَّف من نفسها: مبلغُها ما بقي كلُّه، أو
- * نصفُه فأكثر. والحوالاتُ الصغيرة المعتادة إليه تبقى كما هي.
+ * نصفُه فأكثر — أو عُشرُه في الأيّام التي قال إنّه حوّله فيها. والحوالاتُ الصغيرة المعتادة إليه تبقى كما هي.
  */
 export function looksLikeDividend(t: DividendTransfer, s: DividendSummary): boolean {
-  return s.distributions.some((d) => d.leftMinor > 0 && t.day >= d.declaredOn && t.amountMinor <= d.leftMinor && t.amountMinor * 2 >= d.leftMinor);
+  return s.distributions.some((d) => d.leftMinor > 0 && t.day >= d.declaredOn && t.amountMinor <= d.leftMinor && t.amountMinor * (nearSent(t, d) ? 10 : 2) >= d.leftMinor);
 }

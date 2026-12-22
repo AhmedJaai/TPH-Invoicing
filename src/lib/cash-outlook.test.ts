@@ -497,3 +497,18 @@ describe("الدفعةُ الموزّعة بالأيّام", () => {
     expect(s).toHaveLength(1);
   });
 });
+
+describe("توزيعٌ قال المالكُ إنّه حوّله ولم يصل كشفُه", () => {
+  const sent = [{ id: "d1", amountMinor: 85_000_00, dueOn: "2026-09-20", sentOn: "2026-09-22" }];
+  it("يُطرح من الرصيد بيوم تحويله، ولا يُعدّ متأخّراً ولو فات موعدُه", () => {
+    const o = buildCashOutlook({ ...base, balanceMinor: 300_000_00, balanceAsOf: "2026-09-20", dividends: sent });
+    expect(o.buckets.map((b) => [b.id, b.totalMinor, b.afterMinor])).toEqual([["rest", 85_000_00, 215_000_00]]);
+    expect(o.buckets[0].lines[0].sub).toContain("حوّلته في");
+  });
+  it("وفي الأسبوع يُحسب بلا يوم، وما بلا موعدٍ يُقال بمبلغه ولا يُحسب", () => {
+    const w = dueThisWeek({ ...base, dividends: sent });
+    expect(w).toMatchObject({ totalMinor: 85_000_00, dividendUndatedMinor: 0, undated: 0 });
+    expect(w.lines[0].date).toBeNull();
+    expect(dueThisWeek({ ...base, dividends: [{ ...sent[0], dueOn: null, sentOn: null }] })).toMatchObject({ totalMinor: 0, dividendUndatedMinor: 85_000_00, undated: 0 });
+  });
+});

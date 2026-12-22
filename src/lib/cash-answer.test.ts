@@ -86,3 +86,15 @@ describe("buildCashAnswer", () => {
     expect(a.firstBelowFloor).toEqual({ day: "2026-11-20", afterMinor: 2_000_000 });
   });
 });
+
+describe("ما حُوّل ولم يصل كشفُه", () => {
+  it("أوّلُ ما يُطرح، قبل المتأخّر، وليس منه", () => {
+    const a = answer({
+      overdueRun: [{ supplierId: "a", supplierName: "أ", amountMinor: 1_000_000 }],
+      dividends: [{ id: "d1", amountMinor: 2_000_000, dueOn: null, sentOn: "2026-10-12" }],
+    });
+    expect(a.days.map((d) => [d.day, d.afterMinor])).toEqual([["sent", 3_000_000], ["now", 2_000_000]]);
+    expect(a.monthEnd.afterMinor).toBe(2_000_000);
+    expect(buildCommitments({ ...base, dividends: [{ id: "d1", amountMinor: 1, dueOn: "2026-10-01", sentOn: "2026-10-12" }] })).toMatchObject({ days: [], undated: [], overdue: [] });
+  });
+});

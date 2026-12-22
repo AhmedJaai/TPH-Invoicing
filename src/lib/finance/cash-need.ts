@@ -204,8 +204,8 @@ export function buildCashNeed(input: CashNeedInput): CashNeedPlan {
   /* ── توزيعُ الأرباح: ما بقي منه في شهر موعده، وما لا موعدَ له في الشهر الجاري كي لا يُنسى ── */
   const dividends = (input.dividends ?? []).filter((d) => d.amountMinor > 0);
   const dividendCells: CashNeedCell[] = months.map((m, i) => {
-    const hits = dividends.filter((d) => (d.dueOn === null ? i === 0 : d.dueOn.slice(0, 7) < first ? i === 0 : d.dueOn.slice(0, 7) === m));
-    return { minor: hits.reduce((s, d) => s + d.amountMinor, 0), estimate: false, note: hits.some((d) => d.dueOn === null) ? "لم يُحدَّد موعده" : undefined };
+    const hits = dividends.filter((d) => (d.sentOn !== null || d.dueOn === null ? i === 0 : d.dueOn.slice(0, 7) < first ? i === 0 : d.dueOn.slice(0, 7) === m));
+    return { minor: hits.reduce((s, d) => s + d.amountMinor, 0), estimate: false, note: hits.some((d) => d.sentOn !== null) ? "حُوّل ولم يصل كشفه" : hits.some((d) => d.dueOn === null) ? "لم يُحدَّد موعده" : undefined };
   });
 
   const mk = (key: CashNeedRowKey, label: string, hint: string, cells: CashNeedCell[]): CashNeedRow => ({ key, label, hint, cells, totalMinor: sumKnown(cells) });

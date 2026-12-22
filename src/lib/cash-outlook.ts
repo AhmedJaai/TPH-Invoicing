@@ -79,6 +79,8 @@ export interface OutlookInput {
 }
 
 /** سطرُ التوزيع في كلّ شاشة — تسميةٌ ووجهةٌ واحدة. */
+/** ما خرج من الحساب بقول صاحبه، ورصيدُ آخر كشفٍ لا يعرفه. */
+export const sentNote = (day: string): string => `حوّلته في ${formatDay(day)}، ولم يصل كشفه بعد`;
 export const DIVIDEND_LINE = { label: "ما بقي من توزيع الأرباح", href: "/money/owner#dividends" } as const;
 
 /**
@@ -258,8 +260,8 @@ export function buildCashOutlook(input: OutlookInput): CashOutlook {
     (input.payroll ?? []).filter((p) => p.amountMinor > 0 && pick(p.month)).map(payrollLine);
 
   const dividendsIn = (pick: (day: string | null) => boolean): OutflowLine[] =>
-    (input.dividends ?? []).filter((d) => d.amountMinor > 0 && pick(d.dueOn)).map((d) => ({
-      id: `div:${d.id}`, ...DIVIDEND_LINE, sub: d.dueOn ? `يوم ${formatDay(d.dueOn)}` : "لم يُحدَّد موعده", amountMinor: d.amountMinor, kind: "DIVIDEND" as const,
+    (input.dividends ?? []).filter((d) => d.amountMinor > 0 && pick(d.sentOn ? null : d.dueOn)).map((d) => ({
+      id: `div:${d.id}`, ...DIVIDEND_LINE, sub: d.sentOn ? sentNote(d.sentOn) : d.dueOn ? `يوم ${formatDay(d.dueOn)}` : "لم يُحدَّد موعده", amountMinor: d.amountMinor, kind: "DIVIDEND" as const,
     }));
 
   const vatIncluded = vatKnown.filter((v) => v.deadline.slice(0, 7) <= nextMonth);
@@ -412,6 +414,8 @@ export interface WeekDue {
   undated: number;
   /** إقرارُ ضريبةٍ موعدُه فات أو يقع في النافذة ومبلغُه **غير معروف** — يُقال ولا يُحسب صفراً. */
   vatUnknown: number;
+  /** ما بقي من توزيع أرباحٍ بلا موعد — يُقال ولا يُحسب في الأسبوع. */
+  dividendUndatedMinor: number;
 }
 
 /**
@@ -499,15 +503,21 @@ export function dueThisWeek(
     });
   }
 
-  /* التوزيعُ المؤرَّخ يومَه، وما فات يومُه مستحقٌّ الآن، وبلا موعدٍ يُعدّ ولا يُوضع في يومٍ مخترَع */
+  /* التوزيعُ المؤرَّخ يومَه، وما فات يومُه مستحقٌّ الآن، وما حُوّل ولم يصل كشفُه يُطرح الآن، وبلا موعدٍ يُقال ولا يُوضع في يومٍ مخترَع */
+  let dividendUndatedMinor = 0;
   for (const d of input.dividends ?? []) {
-    if (d.amountMinor <= 0 || (d.dueOn !== null && d.dueOn > to)) continue;
-    if (d.dueOn === null) { undated++; continue; }
+    if (d.amountMinor <= 0) continue;
+    if (d.sentOn !== null) {
+      lines.push({ id: `div:${d.id}`, ...DIVIDEND_LINE, label: "توزيع أرباح حوّلته ولم يصل كشفه", amountMinor: d.amountMinor, kind: "DIVIDEND", date: null });
+      continue;
+    }
+    if (d.dueOn === null) { dividendUndatedMinor += d.amountMinor; continue; }
+    if (d.dueOn > to) continue;
     lines.push({ id: `div:${d.id}`, ...DIVIDEND_LINE, amountMinor: d.amountMinor, kind: "DIVIDEND", date: d.dueOn < input.today ? null : d.dueOn });
   }
 
   lines.sort((a, b) => (a.date ?? "").localeCompare(b.date ?? "") || b.amountMinor - a.amountMinor);
-  return { from: input.today, to, lines, totalMinor: lines.reduce((s, l) => s + l.amountMinor, 0), undated, vatUnknown };
+  return { from: input.today, to, lines, totalMinor: lines.reduce((s, l) => s + l.amountMinor, 0), undated, vatUnknown, dividendUndatedMinor };
 }
 
 /* ─────────────────────────── حدُّ الرصيد الأدنى ─────────────────────────── */

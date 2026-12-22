@@ -17,13 +17,15 @@ import { countNoun, countNounGen, DAY_AGO, EXPENSE, ITEM } from "./arabic";
 /** ما فات موعدُه · وما لم يُحدَّد موعدُه هذا الشهر (يُطرح مبكّراً احتياطاً ولا يُقال «فات»). */
 export const NOW = "now";
 export const UNDATED = "undated";
-const isDate = (day: string) => day !== NOW && day !== UNDATED;
+/** خرج من الحساب بقول صاحبه ولم يصل كشفُه — أوّلُ ما يُطرح، وليس متأخّراً. */
+export const SENT = "sent";
+const isDate = (day: string) => day !== NOW && day !== UNDATED && day !== SENT;
 /** أيخرج في هذا الشهر أو قبله؟ — وما لا تاريخَ له من هذا الشهر. */
 export const withinMonth = (day: string, month: string): boolean => !isDate(day) || day.slice(0, 7) <= month;
 
 /** يومٌ يخرج فيه مال — أو «الآن» لما فات موعدُه، أو «بلا موعد». */
 export interface AnswerDay {
-  /** `YYYY-MM-DD`، أو `NOW`، أو `UNDATED`. */
+  /** `YYYY-MM-DD`، أو `SENT`، أو `NOW`، أو `UNDATED`. */
   day: string;
   items: Commitment[];
   /** ما يخرج بمبلغه المعلوم. */
@@ -58,7 +60,7 @@ export interface CashAnswer {
 }
 
 export interface CashAnswerInput {
-  commitments: Pick<Commitments, "days" | "undated" | "overdue">;
+  commitments: Pick<Commitments, "days" | "undated" | "overdue" | "sent">;
   today: string;
   balanceMinor: number | null;
   balanceAsOf: string | null;
@@ -106,6 +108,7 @@ export function buildCashAnswer(input: CashAnswerInput): CashAnswer {
   }
 
   const ordered: { day: string; items: Commitment[] }[] = [
+    ...(input.commitments.sent.length > 0 ? [{ day: SENT, items: input.commitments.sent }] : []),
     ...(now.length > 0 ? [{ day: NOW, items: now }] : []),
     ...(undated.length > 0 ? [{ day: UNDATED, items: undated }] : []),
     ...[...byDay.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([day, items]) => ({ day, items })),

@@ -110,6 +110,7 @@ const GLYPH: Record<AttentionId, LucideIcon> = {
   "sales-slide": TrendingDown,
   "month-loss": TrendingDown,
   "dividend-question": HandCoins,
+  "dividend-missing": HandCoins,
   "experiment-ready": FlaskConical,
   "equipment-question": Armchair,
   "budget-over": PiggyBank,
@@ -735,7 +736,7 @@ function StartSteps({ start }: { start: StartState }) {
 
 /** عدسةٌ فرغت (حُسم آخرُ ما فيها) والطابورُ غيرُ فارغ. */
 export function LensEmpty({ lens }: { lens: Lens }) {
-  const label = lens === "signals" ? "الإشارات" : lens === "all" ? "القائمة" : AREA_LABEL[lens];
+  const label = lens === "signals" ? "الإشارات" : lens === "all" ? "القائمة كاملة" : AREA_LABEL[lens];
   return (
     <div className="rounded-2xl border border-dashed border-line bg-raised/60 px-6 py-12 text-center">
       <span className="mx-auto grid h-11 w-11 place-items-center rounded-full bg-ok-bg text-ok">

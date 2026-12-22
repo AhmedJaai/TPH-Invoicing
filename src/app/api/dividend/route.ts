@@ -10,7 +10,7 @@ import { parseRiyals } from "@/lib/money";
 import { isRealDay } from "@/lib/tasks";
 import { guard, respondTo } from "@/services/guard";
 import { MonthClosedError } from "@/services/validation.service";
-import { saveDistribution, setTransferDividend, voidDistribution } from "@/services/dividend.service";
+import { markDistributionSent, saveDistribution, setTransferDividend, voidDistribution } from "@/services/dividend.service";
 
 export const runtime = "nodejs";
 
@@ -19,6 +19,7 @@ const Day = z.string().refine(isRealDay, "التاريخ غير صالح");
 const Body = z.discriminatedUnion("action", [
   z.object({ action: z.literal("save"), id: Id.optional(), amount: z.string().max(30), declaredOn: Day, dueOn: Day.nullable(), note: z.string().max(300).nullish() }),
   z.object({ action: z.literal("void"), id: Id }),
+  z.object({ action: z.literal("sent"), id: Id, sentOn: Day.nullable() }),
   z.object({ action: z.literal("transfer"), transactionId: Id, dividend: z.boolean() }),
 ]);
 
@@ -31,6 +32,10 @@ export async function POST(request: Request) {
     if (body.action === "transfer") {
       await setTransferDividend(body.transactionId, body.dividend, user.id);
       return NextResponse.json({ ok: true, message: body.dividend ? "حُسبت توزيع أرباح، ولا تُطرح من الربح" : "عادت تحويلاً شخصياً" });
+    }
+    if (body.action === "sent") {
+      const { linked } = await markDistributionSent(body.id, body.sentOn, user.id);
+      return NextResponse.json({ ok: true, message: body.sentOn === null ? "عاد الباقي كما كان، لم يُحوَّل" : linked > 0 ? "حوالته في الكشف، وحُسبت من التوزيع" : "سُجّل، ويربطه كشف البنك حين يصل" });
     }
     if (body.action === "void") {
       await voidDistribution(body.id, user.id);

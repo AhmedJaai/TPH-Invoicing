@@ -5,7 +5,7 @@ import { buildBrief } from "@/lib/morning-brief";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
-import { TOTAL_ROUNDING_TOLERANCE_MINOR } from "@/lib/money";
+import { TOTAL_ROUNDING_TOLERANCE_MINOR, formatRiyalsDisplay } from "@/lib/money";
 import {
   ArrowLeft, CalendarCheck, CircleCheck, Inbox, ShoppingBasket, Sparkles, Store,
 } from "lucide-react";
@@ -499,6 +499,8 @@ function weekSummary(week: WeekDue, runMonth: string): string {
   for (const p of week.lines.filter((l) => l.kind === "PAYROLL")) parts.push(`${p.label} ${!p.date ? "مستحقة الآن" : p.date === todayInRiyadh() ? "اليوم" : formatWeekday(p.date)}`);
   for (const v of week.lines.filter((l) => l.kind === "VAT")) parts.push(`${v.label} ${!v.date ? "متأخرة" : v.date === todayInRiyadh() ? "اليوم" : formatWeekday(v.date)}`);
   if (week.vatUnknown > 0) parts.push(`وضريبة ${week.vatUnknown === 1 ? "إقرار" : countNoun(week.vatUnknown, ITEM)} مستحقة لا يُعرف مبلغها بعد`);
+  for (const d of week.lines.filter((l) => l.kind === "DIVIDEND")) parts.push(d.label);
+  if (week.dividendUndatedMinor > 0) parts.push(`وما بقي من توزيع الأرباح ${formatRiyalsDisplay(week.dividendUndatedMinor)} بلا موعد، ولم يُحسب`);
   if (week.undated > 0) parts.push(`و${countNoun(week.undated, ITEM)} مصروف متكرر بلا يوم محدد`);
   return parts.length > 0 ? parts.join(" · ") : "لا دفعات متأخرة ولا رواتب ولا ضريبة ولا مصروفات متكررة مستحقة خلال الأيام السبعة القادمة.";
 }

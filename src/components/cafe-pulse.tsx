@@ -78,7 +78,7 @@ export function CafePulse({ pulse }: { pulse: PulseView }) {
           <figcaption className="mt-3 flex flex-wrap items-center justify-between gap-3 text-[11px] text-muted">
             <span className="flex items-center gap-3">
               <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-accent" aria-hidden /> اليوم</span>
-              <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-line" aria-hidden /> {lastWeekDay} الماضي</span>
+              <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-line" aria-hidden /> {`${lastWeekDay} الماضي`}</span>
               {pulse.syncedAt && <span>· من فودكس، آخر مزامنة {timeAgo(pulse.syncedAt)}</span>}
             </span>
             <Link href="/finance/sales" className="inline-flex min-h-11 items-center gap-1 font-bold text-accent hover:underline hover:underline-offset-4 sm:min-h-0">

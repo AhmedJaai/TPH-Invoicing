@@ -105,3 +105,25 @@ describe("السهم في الواجهة الإنجليزيّة", () => {
     expect(tr.template("افتحها في البنك ←")).toBe("Open it in Bank →");
   });
 });
+
+describe("القالبُ الأدقُّ قبل الأعمّ", () => {
+  it("«رواتب {0}» لا تبتلع بقيّة الجملة في خانتها، أيّاً كان ترتيبُ القاموس", () => {
+    const tr = new Translator({ "رواتب {0}": "{0} salaries", "رواتب {0}، لم تُحوَّل كاملة": "{0} salaries, not fully transferred", "نوفمبر": "November" });
+    expect(tr.translate("رواتب نوفمبر")).toBe("November salaries");
+    expect(tr.translate("رواتب نوفمبر، لم تُحوَّل كاملة")).toBe("November salaries, not fully transferred");
+  });
+});
+
+describe("فقرةٌ من جملٍ متتابعة", () => {
+  const t5 = new Translator({
+    "آخر {0} مقابل {1}": "Last {0} vs {1}", "آخر شهر مقابل الذي قبله.": "Last month vs the one before.", "السبب عدد الطلبات.": "it is the number of orders.",
+    "الخميس": "Thursday", "الجمعة": "Friday", "بعد منتصف الليل": "after midnight",
+  });
+  it("الجملُ تُترجَم واحدةً واحدة، ولا يبتلع قالبٌ عامّ ما بعد نقطته", () => {
+    expect(t5.translate("آخر شهر مقابل الذي قبله. السبب عدد الطلبات.")).toBe("Last month vs the one before. It is the number of orders.");
+  });
+  it("واليومان المعطوفان، و«ثم» بين الأوقات", () => {
+    expect(t5.translate("الخميس والجمعة")).toBe("Thursday and Friday");
+    expect(t5.translate("ثم بعد منتصف الليل")).toBe("then after midnight");
+  });
+});

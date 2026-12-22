@@ -59,6 +59,7 @@ import { loadRepeatDeliveries } from "@/services/repeat-delivery.service";
 import { loadDuplicateHandPayments } from "@/services/hand-duplicate.service";
 import { loadMonthWarning } from "@/services/month-course.service";
 import { loadDividends } from "@/services/dividend.service";
+import { sentButMissing } from "./dividends";
 import { loadPayrollAttentionFacts } from "@/services/payroll.service";
 import { OBLIGATION_KIND_LABEL } from "./obligations";
 import { loadSealDrift } from "@/services/month-seal.service";
@@ -187,6 +188,7 @@ const builtAttention = cache(async (): Promise<{ items: AttentionItem[]; desk: P
     lowSalesDay: lowSalesDay(pulse),
     salesSlide: growth?.slide ?? null,
     monthWarning,
+    dividendMissing: dividends ? sentButMissing(dividends, facts.bankLastDay ?? null).flatMap((d) => (d.sentOn ? [{ sentOn: d.sentOn, leftMinor: d.leftMinor }] : [])) : [],
     dividendSuspects: (dividends?.suspects ?? []).map((t) => ({ day: t.day, amountMinor: t.amountMinor })),
     experimentsReady: growth?.ready ?? [],
     equipmentQuestions,

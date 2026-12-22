@@ -34,6 +34,25 @@ export function DividendToggle({ transactionId, dividend }: { transactionId: str
   );
 }
 
+/** «حوّلتُ الباقي اليوم» قبل أن يصل الكشف — وضغطةٌ تردّه. */
+export function DistributionSent({ id, sent, today }: { id: string; sent: boolean; today: string }) {
+  const router = useRouter();
+  return (
+    <ActionButton
+      size="sm"
+      variant={sent ? "quiet" : "secondary"}
+      onAction={async () => {
+        const error = await send({ action: "sent", id, sentOn: sent ? null : today });
+        if (error) { toast({ tone: "danger", title: "لم يُحفظ", body: error }); return false; }
+        router.refresh();
+        return true;
+      }}
+    >
+      {sent ? "لم أحوّله" : "حوّلت الباقي اليوم"}
+    </ActionButton>
+  );
+}
+
 export interface DistributionFields { id: string; amountMinor: number; declaredOn: string; dueOn: string | null; note: string | null }
 
 /** يُعلن توزيعاً أو يعدّله: كم الكلّ، ومن أيّ يوم تُحسب حوالاتُه، ومتى الباقي. */

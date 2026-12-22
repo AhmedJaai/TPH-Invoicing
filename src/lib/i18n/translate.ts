@@ -57,7 +57,14 @@ interface Template {
   en: string;
   /** ترتيبُ الخانات في النصّ العربيّ — `{1}` قد تسبق `{0}`. */
   order: number[];
+  /** كم حرفاً ثابتاً فيه — الأدقُّ يُجرَّب قبل الأعمّ. */
+  letters: number;
 }
+
+/** نهايةُ جملةٍ تتبعها أخرى — «… قبلها. السبب …». */
+const SENTENCE_END = /[.؟!] (?=\S)/;
+const SENTENCE_SPLIT = /(?<=[.؟!]) (?=\S)/;
+const arabicLetters = (s: string) => s.match(/[\u0621-\u064A]/g)?.length ?? 0;
 
 function escapeRe(s: string) {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -101,13 +108,15 @@ export class Translator {
           src += "(.+?)";
         }
       });
-      const t: Template = { re: new RegExp(src + "$"), en, order };
+      const t: Template = { re: new RegExp(src + "$"), en, order, letters };
       const head = parts[0];
       const tail = parts[parts.length - 1];
       if (head.length >= 2) push(this.byHead, head.slice(0, 2), t);
       else if (tail.length >= 2) push(this.byTail, tail.slice(-2), t);
       else this.loose.push(t);
     }
+    /* «رواتب {0}، لم تُحوَّل كاملة» قبل «رواتب {0}»: الأعمُّ يبتلع بقيّة الجملة في خانته */
+    for (const list of [...this.byHead.values(), ...this.byTail.values(), this.loose]) list.sort((a, b) => b.letters - a.letters);
   }
 
   /** يترجم نصّاً كما رُسم، ويُبقي مسافاته في طرفيه. */
@@ -144,21 +153,42 @@ export class Translator {
     if (!hasArabic(s)) return latinize(s);
     const hit = this.exact.get(s) ?? this.folded.get(fold(s));
     if (hit !== undefined) return hit;
-    if (depth > 3) return latinize(s);
+    if (depth > 5) return latinize(s);
 
-    const cands = [...(this.byHead.get(s.slice(0, 2)) ?? []), ...(this.byTail.get(s.slice(-2)) ?? []), ...this.loose];
-    for (const t of cands) {
-      const m = t.re.exec(s);
-      if (!m) continue;
+    const cands = [...(this.byHead.get(s.slice(0, 2)) ?? []), ...(this.byTail.get(s.slice(-2)) ?? []), ...this.loose].sort((a, b) => b.letters - a.letters);
+    const fill = (t: Template, m: RegExpExecArray) => {
       const values: string[] = [];
       t.order.forEach((slot, i) => (values[slot] = this.core(m[i + 1].trim(), depth + 1)));
       return t.en.replace(SLOT, (_, n) => values[Number(n)] ?? "");
+    };
+    /* قالبٌ تبتلع خانتُه جملةً كاملة بعدها («آخر {0} مقابل {1}» على فقرةٍ من جملتين) يُؤجَّل: تُجرَّب الجملُ واحدةً واحدة أوّلاً */
+    let greedy: string | null = null;
+    for (const t of cands) {
+      const m = t.re.exec(s);
+      if (!m) continue;
+      if (m.slice(1).every((v) => !SENTENCE_END.test(v))) return fill(t, m);
+      greedy ??= fill(t, m);
+    }
+    if (SENTENCE_END.test(s)) {
+      const done = s.split(SENTENCE_SPLIT).map((p) => this.core(p.trim(), depth + 1));
+      const whole = done.map((d) => d.charAt(0).toUpperCase() + d.slice(1)).join(" ");
+      if (greedy === null ? done.some((d) => !hasArabic(d)) : arabicLetters(whole) < arabicLetters(greedy)) return whole;
+    }
+    if (greedy !== null) return greedy;
+
+    if (s.startsWith("ثم ")) {
+      const rest = this.core(s.slice(3), depth + 1);
+      if (rest !== s.slice(3)) return `then ${/^(After|Before|Early|Late|Rest|Night|Morning|Noon)\b/.test(rest) ? rest.charAt(0).toLowerCase() + rest.slice(1) : rest}`;
     }
 
     /* واو العطف في أوّل الكلمة: «وقواعد التصنيف» ← «and» + المعروف */
+    let joined: string | null = null;
     if (s.length > 2 && s.startsWith("و")) {
       const rest = this.core(s.slice(1), depth + 1);
-      if (rest !== s.slice(1)) return `and ${rest}`;
+      if (rest !== s.slice(1)) {
+        if (!hasArabic(rest)) return `and ${rest}`;
+        joined = `and ${rest}`;
+      }
     }
 
     /* تقسيمٌ على الفواصل — كلُّ جزءٍ يُترجَم وحده إن عُرف */
@@ -173,7 +203,9 @@ export class Translator {
     /* نصٌّ قصير كلُّ كلمةٍ عربيّة فيه معروفة: «٤–١٠ أكتوبر ٢٠٢٦» */
     const words = s.split(" ");
     if (words.length <= 5) {
-      const done = words.map((w) => (hasArabic(w) ? this.exact.get(w) : latinize(w)));
+      /* «الخميس والجمعة» — المعطوفُ المعرَّف كلمةٌ معروفة وقبلها واو */
+      const word = (w: string) => this.exact.get(w) ?? (w.startsWith("وال") && this.exact.has(w.slice(1)) ? `and ${this.exact.get(w.slice(1))}` : undefined);
+      const done = words.map((w) => (hasArabic(w) ? word(w) : latinize(w)));
       if (done.every((w) => w !== undefined)) return done.join(" ");
     }
     /* لاحقةٌ أو سابقةٌ رمزيّة: «… (٣)» أو «٣ …» */
@@ -182,7 +214,7 @@ export class Translator {
       const mid = this.exact.get(normalize(wrapped[2]));
       if (mid !== undefined) return latinize(wrapped[1]) + mid + latinize(wrapped[3]);
     }
-    return s;
+    return joined ?? s;
   }
 }
 

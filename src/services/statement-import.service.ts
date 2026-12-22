@@ -21,7 +21,7 @@ import { fileFingerprint } from "@/lib/bank/identity";
 import { resolveBankAccount } from "./bank-account.service";
 import { planStatementSync, rowKey, writeStatementImport } from "./bank-import.service";
 import { CATEGORY_LABEL, suggestCategory, type TxCategory } from "@/lib/bank/rules";
-import { TRANSACTION, countNoun } from "@/lib/arabic";
+import { TRANSACTION, TRANSFER, countNoun } from "@/lib/arabic";
 import { applyAdjudication, runReconciliation } from "./reconcile.service";
 import { adjudicate } from "./adjudicator.service";
 import { selectedAdjudicator } from "@/lib/bank/adjudicator-provider";
@@ -32,7 +32,8 @@ import type { SupplierIdentity } from "@/lib/bank/entities";
 import { linkExactHandPayments, reserveForHandPayments } from "./account-review.service";
 import { isoDay, isoDayOrNull } from "@/lib/riyadh-time";
 import { monthOf } from "@/lib/filing";
-import { Refused, Unreadable } from "@/lib/domain-error";
+import { DomainError, Refused, Unreadable } from "@/lib/domain-error";
+import { linkAnnouncedDividends } from "./dividend.service";
 
 export interface StatementFile {
   name: string;
@@ -491,6 +492,15 @@ export async function runStatementImport(userId: string, file: StatementFile, ap
     ? await deriveOpenMonths(freshRows.map((f) => monthOf(f.row.raw.valueDate)), userId)
     : { created: 0, notes: [] };
   linkNotes.push(...derived.notes);
+  /* ما قال المالكُ إنّه حوّله من توزيع الأرباح يُربط بحوالته هنا — وإلّا طُرحت من ربح شهرها */
+  if (newRows > 0) {
+    try {
+      const linked = await linkAnnouncedDividends(userId);
+      if (linked > 0) linkNotes.push(linked === 1 ? "وصلت حوالة توزيع الأرباح التي قلت إنك حوّلتها، وحُسبت منه" : `وصلت ${countNoun(linked, TRANSFER)} من توزيع الأرباح الذي قلت إنك حوّلته، وحُسبت منه`);
+    } catch (e) {
+      linkNotes.push(`لم تُربط حوالة توزيع الأرباح: ${e instanceof DomainError ? e.message : "حدث خطأ"}. اربطها من «بينك وبين المقهى».`);
+    }
+  }
   return {
     ok: true,
     applied: true,
