@@ -15,7 +15,7 @@
  */
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { auditLogs, bankTransactions, invoiceLines, payments, supplierProducts } from "@/db/schema";
+import { auditLogs, bankTransactions, counterparties, invoiceLines, payments, supplierProducts } from "@/db/schema";
 import type { ItemKind } from "@/lib/finance/item-kind";
 import { ITEM_KIND_LABEL, ITEM_KINDS } from "@/lib/finance/item-kind";
 import { normalizeItem } from "@/lib/items";
@@ -247,7 +247,6 @@ const NAMES: readonly (readonly [name: string, ...ids: string[]])[] = [
   ["كريمة الخفق 1 لتر المراعي", "cb8bcfa7-1349-42d2-bced-ba9d3fb78fe6", "9fe2da51-8f47-4b66-9a7c-08a65b6a7124"],
   ["المراعي خالي من اللاكتوز 1 لتر", "9569fad4-622b-46af-860b-182067079e04", "98a0d7a9-b872-43d6-927f-dbde1064680a"],
   ["سكر الأسرة 5 كيلو خيشة", "b395a1e1-8743-4b3e-a7a5-f8772ba93475", "f3c1b593-859e-409c-9977-e4676aab824d"],
-  ["سلك اخضر", "!5e9d223a-45f7-4a74-8043-26311d2498b5"],
   ["1 كيلو جوز الهند مقطرة اكياس بيضاء اضافة استيكرات", "6b0d542b-ac18-4f7a-835f-0b4cfbffd3fe", "e425ee86-75fb-4b61-be5a-14ea6cf7156e", "d78eeb4f-80df-4cd4-9cbd-9859075e6bff"],
   ["نابكن 30*30 (40*50)", "453e9dc8-389a-49bf-93f3-040af55ba6a0", "19dd89e2-bc18-4da0-8569-e33b74c2fdf5", "!8a7338b8-841f-4faa-ae0c-995647e4b754", "!ca77423a-b743-4a33-8998-efdceb05b4af", "b93c2aa3-2ef5-4c25-b7a8-b5a196731dc7"],
   ["مصاص 4ml", "aa4e8ba7-af65-4dd7-bd51-72c36d46d02f", "!49cfdabf-dd00-4986-bd3a-e0b43e246846"],
@@ -267,7 +266,7 @@ const NAMES: readonly (readonly [name: string, ...ids: string[]])[] = [
   ["Matcha Powder 401 1kg", "02a1a4a7-1f36-49cb-9740-e373e278ed27", "ea403165-5e35-4bb1-8756-917094ce6316"],
   ["مالكونيق EK43S اللون اسود مطحنة", "e0096845-aac4-416d-bdd8-a03b1fdc1e4a"],
   ["[KR012120] فلاتر ترشيح هاريو 02 عدد 100 فلتر", "2592d244-c14a-48c4-a92b-4a8b7284719a", "!77999788-d9bb-46c7-b2d6-ee469b95eded", "4ce1f91c-dfe9-444e-b841-1943017729ab", "78720ad9-5cda-4b0a-b2b8-1f552353f33f"],
-  ["ميزان لتحضير قهوة الكروم مع مؤقت لون أبيض", "!fc3370a9-cd68-4f9b-8e75-2fd1b247081e"],
+  ["ميزان لتحضير قهوة الكتروني مع مؤقت لون أبيض", "!fc3370a9-cd68-4f9b-8e75-2fd1b247081e"],
   ["ALPRO COCONUT BARISTA (1X8)", "5f302db0-f113-4863-b375-8004ff1d4818", "a8e6085f-c7dc-4bf8-ba89-115671bfc882", "5f7a895b-41de-4a0d-87e9-b4e5283abcf3"],
   ["Cheesecake Date Brulee L", "df556523-5338-45e4-869f-6e97e8284a83", "a265546a-6784-4ce6-a3ed-e2291214e1bb"],
   ["Crunchy Chocolate Cake L", "04776381-4257-419a-8a4e-15e765b5ddc0", "ddfb4687-78ac-4b19-8dcf-38086b2c07a9"],
@@ -298,7 +297,7 @@ const NAMES: readonly (readonly [name: string, ...ids: string[]])[] = [
   ["DW 9oz - The Public House / دبل 9 اونز - ذا بوبليك هاوس", "841a8dee-ae42-4c30-8493-b53d40d54fea"],
   ["Coffee Lid 12Oz 90mm Black / غطا 12 اونز 90 ملم اسود", "6b717c0b-a50f-4d9e-9246-8ec4ccbba2fc"],
   ["فلاتر 02 cafec", "!80745937-fac4-406d-ba3e-66a6cd2e4a69", "!ce0aa3aa-9df7-4add-a143-1967aa87f212"],
-  ["PourMate فلاتر ورقي 02 - 100 حبة", "!33e1ba2f-6253-4cd6-afe8-da4fd857e569", "!ecb22491-971c-47c9-a928-e8a66b918d07"],
+  ["PourMate مخروطي 02 - 100 حبة", "!33e1ba2f-6253-4cd6-afe8-da4fd857e569", "!ecb22491-971c-47c9-a928-e8a66b918d07"],
   ["فلاتر V60 02 HARIO", "0b694215-cd71-4159-8ee4-bc7ac9b2350b", "!0492a906-20b3-4ccd-ba86-1dc2e919db88", "!bc06c02c-e309-418a-91ea-5585b6fba1c7"],
   ["اوتلي - حليب الشوفان", "!7eebd860-9dd2-4302-936f-0ae547fb8a04", "1e650ba9-e66e-44a9-ac71-5e0802c487e1", "!fb7d72af-fc75-4812-ae3f-311bf7efe917", "!dca6812a-f655-423b-96b2-4dbeb5356799"],
   ["حليب البرو باللوز", "584f378c-c7ff-4f27-bdbf-362606ba8814", "!682b65f1-3f7f-4b96-ab17-0abe7bb8c5eb"],
@@ -309,7 +308,7 @@ const NAMES: readonly (readonly [name: string, ...ids: string[]])[] = [
   ["نكهة جيفارد فانيلا 1 لتر", "!5e6a82b2-d344-4162-ba73-36d0127b6664", "!3860e88c-5660-497a-82e8-aa6edab45c5a"],
   ["نستله - حليب مكثف محلي 1 كيلو", "!e6d0bdb7-5bde-4baf-81f6-a17196dbc993"],
   ["حليب المراعي فري لاكتوز 1 لتر", "!417c4c1a-37f0-40a4-83be-470eb981df76", "!42465e23-3a55-469b-a3a9-4133a487c567"],
-  ["كفلات ربلة قروب هيد 8 ملم E61", "!16cec0f0-faec-4cf9-b940-70f2235a0f48"],
+  ["كافيلات - ربلة قروب هيد 8 ملم E61", "!16cec0f0-faec-4cf9-b940-70f2235a0f48"],
   ["CAFETTO منظف مطحنة 450 جرام", "!2a9a4f4f-2cf9-4e00-b4d7-7eb5771cce35"],
   ["PULY - منظف بولي ستيم 1 لتر", "c1142785-44ea-482c-82d1-cddcbd0283d0", "!13604c71-5b3a-48ab-815b-3f1070766627"],
   ["CAFETTO بودرة تنظيف مكائن 1 كيلو", "!20707483-485f-4b76-81ab-71e483606a8f"],
@@ -320,9 +319,9 @@ const NAMES: readonly (readonly [name: string, ...ids: string[]])[] = [
   ["تايمور - قمع 02 باللون الاسود الشفاف", "!a81fa7cd-8c78-4a12-9d89-93b3693fde08"],
   ["قمع بلاستيك BK 02/V019 - CF", "!54632466-a2c7-4d8f-9029-4a6977dac71e", "!7e84fc28-9567-4e87-b339-4b00cdd0b932"],
   ["ويسك وملاعق ماتشا W6062-CF", "!c1eb7a41-7dfe-4e97-8e37-49fc49c3af4d", "!ef054248-776c-478c-aa33-52d9512a5e54"],
-  ["Davinci مضخة", "!ec18e166-d2b7-467a-9301-21da0f0a4302"],
+  ["ضغاط Davinci", "!ec18e166-d2b7-467a-9301-21da0f0a4302"],
   ["شيكر استيل 750 مل", "d15373de-0e53-48d8-b62d-68fb0bcd4267"],
-  ["قمع هاريو V60 مقاس 02 لون اسود", "!daa03c2c-ada7-4e64-b140-1e07fef92db4"],
+  ["قمع هاريو V60 نيو ون اسود مقاس 02", "!daa03c2c-ada7-4e64-b140-1e07fef92db4"],
   ["فينو - غلاية الاحترافي برو لون أسود", "!d786facb-70e2-4a91-b862-edc95e9b0ed5"],
   ["Davinci شوكولاتة البيضاء 2.6 ك", "28836990-92ab-4e9e-8550-3ec73d3ae59d"],
   ["دراسينا ماسنجانا 3 فروع مركن 31", "!d2fb82ba-239a-45a5-b5ae-e19ce861a249"],
@@ -339,9 +338,14 @@ const LINES: readonly (readonly [lineId: string, name: string])[] = [
   ["f1cfa676-dbfd-4544-add4-1f52dcd7f779", "نكهة جيفارد خوخ 1 لتر"], // ٤٧١٤٤: حبّتان خوخ وستٌّ فانيلا
   ["5e5649a4-3786-462a-806d-3190890e5e89", "MLK LF 1.75L"], // قليلُ الدسم كُتب كاملَه
   ["a76b385e-e316-444e-bea4-bf945050ed94", "MLK LF 1.75L"],
+  ["ee71c512-e18e-4b90-b09c-67e464d6424c", "اوسكا 24*330مل زجاج-فوار-كرتون"], // ١٣ مايو: ١٥ عادي (100078) و٣ فوار (100080) قُرئت كلُّها عاديّة
+  ["e2bc7e66-e37c-414d-bd86-c07622e7e65d", "اوسكا 24*330مل زجاج-فوار-كرتون"], // ١٢ يوليو: مثلُها
 ];
 
-/** حركةُ البنك التي يخالف مورّدُها مورّدَ دفعتها. */
+/**
+ * حركةُ البنك التي يخالف مورّدُها مورّدَ دفعتها: رقمُ السجلّ ورقمُ الحساب في سطر البنك هما المطبوعان على
+ * فاتورة المورّد الذي سُدّدت له. والجهةُ التي أنشأها ذلك التأكيدُ الخاطئ لا حركةَ لها غيرُها — تُوقَف ولا تُحذف.
+ */
 const BANK_TX = "3672c74a-5d1f-4ce0-8c7c-c981cac1294b";
 
 interface Item { id: string; supplierId: string; key: string; name: string; productId: string | null; kind: string | null; pack: string | null }
@@ -442,11 +446,15 @@ async function main() {
   }
 
   if (process.argv.includes("--with-bank-name")) await db.transaction(async (t) => {
-    const [tx] = await t.select({ was: bankTransactions.supplierId, now: payments.supplierId })
+    const [tx] = await t.select({ was: bankTransactions.supplierId, party: bankTransactions.counterpartyId, now: payments.supplierId })
       .from(bankTransactions).innerJoin(payments, eq(payments.id, bankTransactions.matchedPaymentId)).where(eq(bankTransactions.id, BANK_TX));
     if (!tx?.now || tx.was === tx.now) return;
-    await t.update(bankTransactions).set({ supplierId: tx.now }).where(eq(bankTransactions.id, BANK_TX));
-    await recordAudit({ actorId: OWNER, action: "EXPENSE_RECLASSIFIED", entityType: "bank_transaction", entityId: BANK_TX, before: { supplierId: tx.was }, after: { supplierId: tx.now, السبب: "دفعتُها لهذا المورّد" } }, t);
+    await t.update(bankTransactions).set({ supplierId: tx.now, counterpartyId: null }).where(eq(bankTransactions.id, BANK_TX));
+    if (tx.party) {
+      const others = await t.select({ id: bankTransactions.id }).from(bankTransactions).where(eq(bankTransactions.counterpartyId, tx.party)).limit(1);
+      if (others.length === 0) await t.update(counterparties).set({ isActive: false, updatedAt: new Date() }).where(eq(counterparties.id, tx.party));
+    }
+    await recordAudit({ actorId: OWNER, action: "EXPENSE_RECLASSIFIED", entityType: "bank_transaction", entityId: BANK_TX, before: { supplierId: tx.was, counterpartyId: tx.party }, after: { supplierId: tx.now, counterpartyId: null, السبب: "رقمُ السجلّ ورقمُ الحساب في سطر البنك هما المطبوعان على فاتورته" } }, t);
   });
 
   const after = await snapshot();

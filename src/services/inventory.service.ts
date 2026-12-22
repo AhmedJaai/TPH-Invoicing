@@ -732,24 +732,29 @@ export async function loadWaste(
   return out;
 }
 
-/** معدَّلُ كلفةِ الوحدة من آخر شراءٍ معروفِ الكمّيّة قبل الفترة — بمِلّي‑الهللة. */
+/**
+ * معدَّلُ كلفةِ الوحدة من آخر يومِ شراءٍ معروفِ الكمّيّة قبل الفترة — بمِلّي‑الهللة.
+ *
+ * صنفٌ اشتُري في يومه الأخير بسعرين كلفتُه متوسّطُهما بالكمّيّة: كان يُؤخَذ أحدُهما بترتيب الصفوف في
+ * القاعدة، فتغيّر ربحُ نوفمبر ١٩ ريالاً ولم يتغيّر دفتر.
+ */
 export function fallbackCosts(
   lookback: readonly PurchaseLineInput[],
   baseUnitOf: ReadonlyMap<string, StoredUnit>,
 ): Map<string, number | null> {
-  const out = new Map<string, number | null>();
-  /* الأحدثُ يغلب، فيُمرّ من الأقدم إلى الأحدث ويُكتَب فوق السابق */
+  const last = new Map<string, { day: string; totalMinor: number; milli: number; perBaseUnit: number }>();
   for (const line of lookback) {
     if (!line.productId) continue;
     const base = baseUnitOf.get(line.productId);
     if (!base) continue;
     const q = purchaseQuantity(line, base);
     if (!q.known || q.canonicalMilli <= 0 || line.lineTotalMinor <= 0) continue;
-    const perBaseUnit = toCanonical(1000, base);
-    /* بمِلّي‑الهللة: المعدَّلُ قد يكون كسراً، ولا يُقرَّب قبل أن يُضرَب في الكمّيّة */
-    out.set(line.productId, Math.round((line.lineTotalMinor * MILLI_MINOR) / (q.canonicalMilli / perBaseUnit)));
+    const seen = last.get(line.productId);
+    if (!seen || seen.day < line.invoiceDate) last.set(line.productId, { day: line.invoiceDate, totalMinor: line.lineTotalMinor, milli: q.canonicalMilli, perBaseUnit: toCanonical(1000, base) });
+    else if (seen.day === line.invoiceDate) { seen.totalMinor += line.lineTotalMinor; seen.milli += q.canonicalMilli; }
   }
-  return out;
+  /* بمِلّي‑الهللة: المعدَّلُ قد يكون كسراً، ولا يُقرَّب قبل أن يُضرَب في الكمّيّة */
+  return new Map([...last].map(([id, x]) => [id, Math.round((x.totalMinor * MILLI_MINOR) / (x.milli / x.perBaseUnit))]));
 }
 
 /**
