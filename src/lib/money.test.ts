@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkInvoiceTotals, formatRiyals, formatRiyalsDisplay, formatSignedRiyalsDisplay, parseRiyals } from "./money";
+import { checkInvoiceTotals, formatRiyals, formatRiyalsDisplay, formatSignedRiyalsDisplay, parseRiyals, formatWholeRiyals } from "./money";
 
 describe("تحويل المبالغ", () => {
   it("يقرأ الأرقام اللاتينية", () => {
@@ -158,5 +158,22 @@ describe("parseRiyals — فاصلةٌ في غير موضع الآلاف", () =>
     expect(parseRiyals("-1,000")).toBe(-100_000);
     expect(parseRiyals("1 151.15")).toBe(115_115);
     expect(parseRiyals("١٬٢٣٤٫٥٠")).toBe(123_450);
+  });
+});
+
+describe("formatWholeRiyals — لأقرب ريال", () => {
+  it("يقرّب ولا يكتب هللات، وبفاصلة الآلاف", () => {
+    expect(formatWholeRiyals(1_757_249)).toBe("17,572");
+    expect(formatWholeRiyals(1_757_250)).toBe("17,573");
+    expect(formatWholeRiyals(123_456_789)).toBe("1,234,568");
+  });
+  it("السالبُ بعلامة الطرح، والموجبُ بإشارته إن طُلبت", () => {
+    expect(formatWholeRiyals(-265_000)).toBe("\u22122,650");
+    expect(formatWholeRiyals(265_000, { plus: true })).toBe("+2,650");
+    expect(formatWholeRiyals(265_000)).toBe("2,650");
+  });
+  it("ما يصير صفراً لا إشارةَ له", () => {
+    expect(formatWholeRiyals(-49)).toBe("0");
+    expect(formatWholeRiyals(49, { plus: true })).toBe("0");
   });
 });
