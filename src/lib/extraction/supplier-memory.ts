@@ -3,13 +3,17 @@
  *
  * كلُّ فاتورةٍ كانت تُقرأ كأنّها الأولى. و«مود القهوة» تطبع رقمين («طلب 85803» و«الرقم
  * التسلسليّ N40933») ونحن نقيّد الأوّل منذ مئة فاتورة، والنموذجُ يختار الثاني نصفَ
- * المرّات. فيُعطى آخرَ أرقامه (الهيئةُ لا الرقم) وأسماءَ ما اشتريناه منه أكثرَ من مرّة
- * (الإملاءُ لا الكمّيّة). قيس على ١٩٩ مصوَّرة: رقمُ الفاتورة من ٧٥٫٨٪ إلى ٨٧٫٤٪.
+ * المرّات. فيُعطى آخرَ أرقامه (الهيئةُ لا الرقم): رقمُ الفاتورة من ٧٥٫٨٪ إلى ٨٧٫٤٪ على ١٩٩ مصوَّرة.
+ *
+ * ويُعطى **قائمةَ أصنافه مرقّمة**، فيشير إلى الصنف برقمه بدل أن يعيد كتابةَ اسمه كلَّ مرّة، والخادمُ
+ * يتحقّق من إشارته (`item-identity.ts`). كانت تُعرض أسماءٌ ويُقال «اكتبه كما في القائمة»، فيُكتب
+ * الصنفُ الواحد اسمين وثلاثة بحسب ما بان من حروفه.
  *
  * **ولا يُؤخَذ من الذاكرة رقمٌ ولا مبلغ**: الأرقامُ من الورقة وحدها، وما خالف هيئةَ أرقام
  * المورّد يُعاد عنه السؤالُ ولا يُصحَّح.
  */
 import { latinDigits } from "@/lib/digits";
+import type { CatalogItem } from "./item-identity";
 
 export interface SupplierHint {
   sellerVatNumber: string;
@@ -22,10 +26,8 @@ export interface SupplierHint {
 export interface SupplierMemory {
   /** أحدثُها أوّلاً */
   invoiceNumbers: string[];
-  /** ما تكرّر شراؤه، الأكثرُ أوّلاً، بالاسم المقيَّد — وهو وحده ما يُعرَض على النموذج */
-  items: string[];
-  /** كلُّ اسمٍ قُيِّد ولو مرّة — يُطابَق به ما وافقه كلمةً كلمة (`known-names.ts`) ولا يُعرَض */
-  known: string[];
+  /** أصنافُ المورّد عندنا، الأكثرُ شراءً أوّلاً — وموضعُ الصنف فيها هو رقمُه الذي يشير إليه النموذج */
+  catalog: CatalogItem[];
 }
 
 /** ما في النصّ من أرقامٍ ضريبيّة سعوديّة، بلا رقمنا. */
@@ -39,11 +41,12 @@ export function vatNumbersIn(text: string | null, ours: string): string[] {
 export type SupplierRecall = (hint: SupplierHint) => Promise<SupplierMemory | null>;
 
 const SHOWN_NUMBERS = 5;
-const SHOWN_ITEMS = 40;
+/** أكبرُ قائمةٍ اليوم ٦٢ صنفاً — والسقفُ لئلّا تكبر القائمةُ على الورقة نفسها */
+const SHOWN_ITEMS = 120;
 
 export function memoryPrompt(memory: SupplierMemory): string | null {
   const numbers = memory.invoiceNumbers.slice(0, SHOWN_NUMBERS);
-  const items = memory.items.slice(0, SHOWN_ITEMS);
+  const items = memory.catalog.slice(0, SHOWN_ITEMS);
   if (numbers.length === 0 && items.length === 0) return null;
   const parts = ["ما نعرفه عن هذا المورّد من فواتيره السابقة (للاستئناس لا للنسخ):"];
   if (numbers.length > 0) {
@@ -54,9 +57,10 @@ export function memoryPrompt(memory: SupplierMemory): string | null {
   }
   if (items.length > 0) {
     parts.push(
-      `- أصنافٌ اشتريناها منه: ${items.map((n) => `«${n}»`).join(" · ")}.\n` +
-      "إن كان الاسم المطبوع في السطر هو أحد هذه الأصناف نفسُه فاكتبه كما في القائمة، وإن اختلف عنها في كلمة أو حجم أو رقم " +
-      "فهو صنفٌ آخر: انسخه كما طُبع.",
+      `- قائمة أصناف المورّد عندنا، مرقّمة:\n${items.map((item, i) => `${i + 1}) ${item.name}`).join("\n")}\n` +
+      "لكل سطر في الفاتورة: انسخ اسمه في description كما طُبع في الورقة لا كما في القائمة، ثم ضع في knownItem رقمه من القائمة إن كان هو الصنف نفسه. " +
+      "واختلاف الإملاء أو ترتيب الكلمات أو لغة الاسم أو حرف باهت لا يجعله صنفاً آخر. " +
+      "أما اختلاف النكهة أو النوع أو الحجم أو اللون فصنف آخر: اترك knownItem فارغاً ولا تختر أقرب ما في القائمة.",
     );
   }
   parts.push("والكمّيات والأسعار والمبالغ من هذا المستند وحده.");
@@ -108,31 +112,41 @@ export function shapedCandidates(text: string, memory: SupplierMemory): string[]
 /* ───────────────────────── من الدفتر إلى الذاكرة ───────────────────────── */
 
 export interface RecordedInvoice { number: string; day: string }
-export interface RecordedLine { invoiceId: string; description: string; normalized: string; day: string }
+export interface RecordedLine { invoiceId: string; itemId: string; description: string; unitMinor: number | null; day: string }
+export interface RecordedItem {
+  id: string;
+  name: string;
+  /** صيغٌ أقرّها إنسانٌ أنّها هو (056) */
+  aliases: readonly string[];
+}
 
 /** ما يكفي لمعرفة الهيئة الغالبة — ويُعرَض منه خمسة */
 const KEPT_NUMBERS = 12;
+/** أسعارُ الصنف الأخيرة تشهد له؛ وما قبلها سعرٌ مضى */
+const KEPT_PRICES = 8;
 
-/**
- * ما يُستحضَر من الدفتر. والاسمُ لا يُستحضَر إلّا إن ورد في **فاتورتين مختلفتين فأكثر**:
- * في الدفتر أسماءٌ قُرئت خطأً مرّةً («Post Mate محروق»)، ولو عُرضت لصارت القراءةُ القادمة
- * تنسخ خطأَ الماضية. ويُعرَض بأحدث صيغةٍ قُيِّد بها.
- */
-export function buildSupplierMemory(invoices: readonly RecordedInvoice[], lines: readonly RecordedLine[]): SupplierMemory {
+/** ما يُستحضَر من الدفتر. والصنفُ بلا بندٍ في فاتورةٍ أخرى لا يُستحضَر: لا شاهدَ له من ورقة. */
+export function buildSupplierMemory(
+  invoices: readonly RecordedInvoice[],
+  items: readonly RecordedItem[],
+  lines: readonly RecordedLine[],
+): SupplierMemory {
   const numbers = [...invoices].sort((a, b) => b.day.localeCompare(a.day)).map((i) => i.number.trim()).filter(Boolean);
-  const items = new Map<string, { invoices: Set<string>; name: string; day: string }>();
-  for (const l of lines) {
-    const name = l.description.replace(/\s+/g, " ").trim();
-    if (l.normalized === "" || name === "") continue;
-    const seen = items.get(l.normalized) ?? { invoices: new Set<string>(), name, day: l.day };
-    seen.invoices.add(l.invoiceId);
-    if (l.day > seen.day) { seen.name = name; seen.day = l.day; }
-    items.set(l.normalized, seen);
-  }
-  const ranked = [...items.values()].sort((a, b) => b.invoices.size - a.invoices.size || a.name.localeCompare(b.name));
+  const linesOf = new Map<string, RecordedLine[]>();
+  for (const l of [...lines].sort((a, b) => b.day.localeCompare(a.day))) linesOf.set(l.itemId, [...(linesOf.get(l.itemId) ?? []), l]);
+  const catalog = items.flatMap((item) => {
+    const bought = linesOf.get(item.id) ?? [];
+    const name = item.name.replace(/\s+/g, " ").trim();
+    if (bought.length === 0 || name === "") return [];
+    return [{
+      name,
+      forms: [...new Set([...bought.map((l) => l.description.trim()), ...item.aliases])].filter((f) => f !== "" && f !== name),
+      unitPricesMinor: bought.flatMap((l) => (l.unitMinor ? [l.unitMinor] : [])).slice(0, KEPT_PRICES),
+      invoices: new Set(bought.map((l) => l.invoiceId)).size,
+    }];
+  });
   return {
     invoiceNumbers: [...new Set(numbers)].slice(0, KEPT_NUMBERS),
-    items: ranked.filter((i) => i.invoices.size >= 2).slice(0, SHOWN_ITEMS).map((i) => i.name),
-    known: ranked.map((i) => i.name),
+    catalog: catalog.sort((a, b) => b.invoices - a.invoices || a.name.localeCompare(b.name)),
   };
 }

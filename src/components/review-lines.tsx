@@ -1,10 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import { PenLine, Plus, Trash2, TriangleAlert } from "lucide-react";
+import { PenLine, Plus, Sparkles, Trash2, TriangleAlert } from "lucide-react";
 import { ITEM, countNoun } from "@/lib/arabic";
 import {
-  applyLineEdit, lineDoubt, reviewLinesTotal, shownUnitMinor, type LineEdit, type ReviewLine,
+  applyLineEdit, lineDoubt, printedDiffers, reviewLinesTotal, shownUnitMinor, type LineEdit, type ReviewLine,
 } from "@/lib/extraction/review-lines";
 import { linesFitInvoice } from "@/lib/extraction/suspicion";
 import { parseRiyals } from "@/lib/money";
@@ -111,6 +111,7 @@ function LineRow({ line, showAmounts, canEdit, onOpen }: { line: ReviewLine; sho
   const doubt = lineDoubt(line);
   const unit = shownUnitMinor(line);
   const total = parseRiyals(line.lineTotal);
+  const printed = printedDiffers(line);
   return (
     <div className={`flex items-center gap-2 py-1.5 pe-1.5 ps-3.5 ${doubt ? "bg-warn-bg/60" : ""}`}>
       <div className="min-w-0 flex-1 py-1">
@@ -124,6 +125,17 @@ function LineRow({ line, showAmounts, canEdit, onOpen }: { line: ReviewLine; sho
           {showAmounts && unit !== null && <span><T s="سعر الوحدة {0}" a={[<Money key="0" minor={unit} />]} /></span>}
           {line.byHand && <span>صححته بيدك</span>}
         </p>
+        {printed && (
+          <p className="mt-0.5 text-[11px] leading-relaxed text-muted [overflow-wrap:anywhere]">
+            <T s="في الورقة: {0}" a={[<bdi key="0" dir="auto">{printed}</bdi>]} />
+          </p>
+        )}
+        {line.newItem && (
+          <p className="mt-0.5 flex items-center gap-1 text-[11px] font-medium text-accent">
+            <Sparkles className="h-3 w-3 shrink-0" strokeWidth={2} aria-hidden />
+            صنف جديد عند هذا المورّد. تأكد من اسمه في الورقة
+          </p>
+        )}
         {doubt && (
           <p className="mt-0.5 flex items-center gap-1 text-[11px] font-bold text-warn">
             <TriangleAlert className="h-3 w-3 shrink-0" strokeWidth={2.25} aria-hidden />

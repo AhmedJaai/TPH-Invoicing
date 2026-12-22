@@ -12,6 +12,12 @@
       "runtimeExecutable": "npm",
       "runtimeArgs": ["run", "test-env", "--", "dev", "3100"],
       "port": 3100
+    },
+    {
+      "name": "tph-local",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["run", "local-copy", "--", "dev", "3200"],
+      "port": 3200
     }
   ]
 }

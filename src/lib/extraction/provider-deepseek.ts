@@ -45,7 +45,7 @@ import { PDF_TYPE, normalizeImage, renderPdfPages, resolveDocumentInput, type Do
 import { closeUps } from "@/lib/ai/closeups";
 import { ocrDocument } from "@/lib/ai/ocr";
 import { describeConflicts, findConflicts, type ExtractionConflict } from "./validate-extraction";
-import { knownName } from "./known-names";
+import { nameLines } from "./item-identity";
 import { emptyEvidence } from "./evidence";
 import { PROMPT_VERSION, SCHEMA_VERSION } from "./versions";
 import { todayInRiyadh } from "@/lib/riyadh-time";
@@ -348,7 +348,18 @@ async function extractWithDeepseek(request: ExtractionRequest): Promise<Extracti
     memory, documentText,
   };
 
-  const finish = (chosen: Reading): ExtractionOutcome => {
+  /**
+   * أصنافُ البائع — ومن لم يُعرف قبل القراءة يُعرف بعدها: التصنيفُ يرى الصفحةَ كلَّها فيفوته
+   * اسمُه أحياناً، والقراءةُ تنسخ رقمَه الضريبيّ. فاته في ١٧ من ٢٨٢، وكلُّ سطرٍ فيها بلا صنف.
+   */
+  const catalogFor = async (value: ExtractionResult) => {
+    if (memory || value.lines.length === 0) return memory?.catalog ?? [];
+    const { sellerVatNumber, supplierNameAr, supplierNameEn } = value;
+    const late = await recallSupplier(request, { sellerVatNumber, supplierNameAr, supplierNameEn, printedVatNumbers: vatNumbersIn(documentText, request.companyVat) });
+    return late?.catalog ?? [];
+  };
+
+  const finish = async (chosen: Reading): Promise<ExtractionOutcome> => {
     const evidence = emptyEvidence();
     evidence.promptVersion = PROMPT_VERSION;
     evidence.schemaVersion = SCHEMA_VERSION;
@@ -362,10 +373,8 @@ async function extractWithDeepseek(request: ExtractionRequest): Promise<Extracti
         : input.pagesTotal !== null
           ? { read: input.pagesRead, total: input.pagesTotal }
           : null;
-    /* الصنفُ المعروف يُكتب باسمه المقيَّد: عليه يقوم تتبّعُ السعر والجرد */
-    const value = memory
-      ? { ...chosen.value, lines: chosen.value.lines.map((l) => ({ ...l, description: knownName(l.description, memory) })) }
-      : chosen.value;
+    /* الصنفُ المعروف يُكتب باسمه عندنا لا بما بان من حروفه: عليه يقوم تتبّعُ السعر والجرد */
+    const value = { ...chosen.value, lines: nameLines(chosen.value.lines, await catalogFor(chosen.value)) };
     return {
       ok: true,
       textSource: input.mode === "TEXT" ? "TEXT" : input.source,

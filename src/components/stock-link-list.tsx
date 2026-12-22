@@ -6,6 +6,7 @@ import { Scale } from "lucide-react";
 import { LinkRow } from "./inventory-purchase-links";
 import { PostAction } from "./post-action";
 import { ItemKindPicker } from "./item-kind-picker";
+import { SupplierItemRename } from "./supplier-item-rename";
 import { ITEM_KIND_LABEL } from "@/lib/finance/item-kind";
 import { Badge } from "./ui";
 import type { StockItemOption } from "@/services/inventory-purchase-link.service";
@@ -17,12 +18,14 @@ import { T } from "@/components/i18n/t";
  * نموذجُ الربط هو نموذجُ الجرد نفسُه (`LinkRow`): يُقترَح فيه الصنفُ والعبوة، ولا يُكتب إلّا بضغطة.
  * وما ليس مخزوناً يُقال ما هو، فيذهب ثمنُه إلى بابه في الربح (`ItemKindPicker`).
  */
-export function StockLinkList({ rows, options, canEdit, canSetKind }: {
+export function StockLinkList({ rows, options, canEdit, canSetKind, canRename = false }: {
   rows: readonly StockLinkRow[];
   options: StockItemOption[];
   canEdit: boolean;
   /** النوعُ يغيّر رقمَ الربح — بصلاحيةِ تصحيح الفاتورة لا بصلاحية الجرد. */
   canSetKind: boolean;
+  /** للجديد: اسمُه أوّلُ اسمٍ كُتب له، وقد يكون قُرئ خطأً — يُصحَّح قبل أن يُبنى عليه ربط. */
+  canRename?: boolean;
 }) {
   const [saved, setSaved] = useState<string | null>(null);
   const picker = (r: StockLinkRow) => <ItemKindPicker supplierProductId={r.supplierProductId} name={r.displayName} current={r.kind} suggested={r.suggestedKind} />;
@@ -49,6 +52,7 @@ export function StockLinkList({ rows, options, canEdit, canSetKind }: {
               actions={canSetKind && r.status !== "LINKED" ? picker(r) : undefined}
             />
             {canSetKind && r.notStock && r.status !== "LINKED" && <div className="mt-2">{picker(r)}</div>}
+            {canRename && <SupplierItemRename supplierProductId={r.supplierProductId} name={r.displayName} />}
           </li>
         ))}
       </ul>

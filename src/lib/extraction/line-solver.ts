@@ -20,7 +20,7 @@ import { VAT_PERCENT, netInsideGross } from "../vat";
 import type { askedLineSchema, LINE_CHECKS } from "./schema";
 
 /** خاناتُ السطر كما نسخها النموذج، كلُّ خانةٍ من عمودها. */
-export type LineCells = z.infer<typeof askedLineSchema>;
+export type LineCells = Omit<z.infer<typeof askedLineSchema>, "knownItem">;
 
 export interface InvoiceAnchor {
   /** صافي الفاتورة قبل الضريبة */

@@ -5,6 +5,7 @@
  * تدخل الجردَ والأسعار. دوالٌّ خالصة: الشاشةُ تعرض، والخادمُ يسعّر (`resolveReadLines`).
  */
 import { parseLineQuantity } from "@/lib/line-pricing";
+import { normalizeItem } from "@/lib/items";
 import { formatRiyals, parseRiyals } from "@/lib/money";
 
 export interface ReviewLine {
@@ -15,6 +16,10 @@ export interface ReviewLine {
   lineDiscount?: string;
   check?: string;
   byHand?: boolean;
+  /** ما قُرئ من الورقة، حين كُتب البندُ باسم الصنف المعروف */
+  printed?: string;
+  /** أوّلُ ظهورٍ له عند هذا المورّد */
+  newItem?: boolean;
 }
 
 export type LineDoubt = "MATH" | "QTY";
@@ -28,6 +33,7 @@ export function reviewLinesOf(extraction: unknown): ReviewLine[] {
   return lines.filter((l): l is Record<string, unknown> => typeof l === "object" && l !== null).map((l) => ({
     description: text(l.description), quantity: text(l.quantity), unitPrice: text(l.unitPrice), lineTotal: text(l.lineTotal),
     lineDiscount: text(l.lineDiscount), check: text(l.check) || undefined, byHand: l.byHand === true || undefined,
+    printed: text(l.printed) || undefined, newItem: l.newItem === true || undefined,
   }));
 }
 
@@ -36,6 +42,12 @@ export function lineDoubt(l: ReviewLine): LineDoubt | null {
   if (l.byHand) return null;
   if (l.check === "PRINTED") return "MATH";
   return parseLineQuantity(l.quantity) === null ? "QTY" : null;
+}
+
+/** ما في الورقة إن خالف الاسمَ المكتوب في كلمة، لا في همزةٍ أو مسافةٍ أو ترتيب. */
+export function printedDiffers(l: ReviewLine): string | null {
+  const words = (name: string) => normalizeItem(name).split(" ").sort().join("");
+  return l.printed && words(l.printed) !== words(l.description) ? l.printed : null;
 }
 
 /** سعرُ الوحدة للعرض: ما دُفع ÷ الكمّيّة — `null` إن غاب أحدُهما. */
@@ -71,10 +83,12 @@ export function applyLineEdit(line: ReviewLine, edit: LineEdit): LineEditResult 
   const total = parseRiyals(edit.lineTotal);
   if (total === null) return { ok: false, field: "lineTotal", error: "اكتب مجموع البند كما في الورقة." };
 
+  /* الاسمُ كما هو: يبقى معه ما في الورقة. وما كتبه إنسانٌ لا يُسأل عنه */
+  const named = description === line.description ? { printed: line.printed, newItem: line.newItem } : { printed: undefined, newItem: undefined };
   const same = quantity === parseLineQuantity(line.quantity) && total === parseRiyals(line.lineTotal);
-  if (same && lineDoubt(line) === null) return { ok: true, line: { ...line, description } };
+  if (same && lineDoubt(line) === null) return { ok: true, line: { ...line, description, ...named } };
   return {
     ok: true,
-    line: { description, quantity: quantity ?? "", unitPrice: "", lineTotal: formatRiyals(total), lineDiscount: "", byHand: true },
+    line: { description, quantity: quantity ?? "", unitPrice: "", lineTotal: formatRiyals(total), lineDiscount: "", byHand: true, ...named },
   };
 }

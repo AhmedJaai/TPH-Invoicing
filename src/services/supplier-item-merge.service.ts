@@ -174,7 +174,9 @@ export async function renameSupplierItem(
   if (!sp) throw new ItemMergeRefused("الصنف غير موجود. حدّث الصفحة.", 404);
   if (sp.name === name && sp.key === key) return { changed: false, supplierProductId: sp.id, linesTouched: 0 };
 
-  const lines = await tx.select({ id: invoiceLines.id }).from(invoiceLines).where(eq(invoiceLines.supplierProductId, sp.id));
+  const lines = await tx.select({ id: invoiceLines.id, description: invoiceLines.description }).from(invoiceLines).where(eq(invoiceLines.supplierProductId, sp.id));
+  /* ما يُستبدَل من الأوصاف غيرَ الاسم القديم — يبقى في السجلّ بنصّه */
+  const overwritten = input.misread ? lines.filter((l) => l.description.trim() !== sp.name && l.description.trim() !== name) : [];
   const [twin] = sp.key === key ? [] : await tx.select({ id: supplierProducts.id }).from(supplierProducts)
     .where(and(eq(supplierProducts.supplierId, sp.supplierId), eq(supplierProducts.normalizedDescription, key)));
   if (twin) {
@@ -202,7 +204,7 @@ export async function renameSupplierItem(
     action: "SUPPLIER_ITEM_RENAMED",
     entityType: "supplier_product",
     entityId: twin?.id ?? sp.id,
-    before: { الاسم: sp.name, lineIds: lines.map((l) => l.id) },
+    before: { الاسم: sp.name, lineIds: lines.map((l) => l.id), ...(overwritten.length > 0 ? { أوصافٌ_أخرى: overwritten.map((l) => `${l.id}: ${l.description}`) } : {}) },
     after: { الاسم: name, البنود: lines.length, ...(input.misread ? { السبب: "قُرئ خطأً، وهذا هو المكتوب على الورقة" } : {}), ...(input.reason ? { ملاحظة: input.reason } : {}) },
   }, tx);
   return { changed: true, supplierProductId: twin?.id ?? sp.id, linesTouched: lines.length };

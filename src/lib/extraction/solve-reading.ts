@@ -47,6 +47,7 @@ export function linesFromCells(lines: readonly unknown[]): unknown[] {
     const cells = Object.fromEntries(CELL_KEYS.map((k) => [k, text(k)]));
     return {
       description: text("description"),
+      ...(text("knownItem") ? { knownItem: text("knownItem") } : {}),
       quantity: cells.quantity,
       unitPrice: cells.unitPrice,
       lineTotal: cells.lineNet || cells.lineGross,
@@ -67,6 +68,7 @@ export function solveReading(value: ExtractionResult): ExtractionResult {
   });
   return {
     ...value,
-    lines: solved.map(({ status, ...line }, i) => ({ ...line, check: status, cells: value.lines[i].cells })),
+    /* ما لا شأنَ للحساب به (الاسمُ المقروء، ورقمُ الصنف) يمرّ كما هو */
+    lines: solved.map(({ status, ...line }, i) => ({ ...value.lines[i], ...line, check: status })),
   };
 }

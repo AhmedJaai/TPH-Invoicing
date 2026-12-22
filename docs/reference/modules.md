@@ -50,7 +50,7 @@
 | `src/lib/extraction/provider-deepseek.ts` | قراءة المستند على مرحلتين، والمخطّط في الموجِّه لأنّ المزوّد لا يفرضه |
 | `src/services/read-document.service.ts` | `readDocument()` — **بابُ القراءة الواحد** لكلّ مسار، ومعه ذاكرةُ المورّد من الدفتر |
 | `src/lib/extraction/line-solver.ts` · `solve-reading.ts` | حسمُ البنود من خاناتها كما طُبعت: ما يستقيم به السطرُ والمجموع — والمتعذّرُ يُعلَن |
-| `src/lib/extraction/supplier-memory.ts` · `known-names.ts` | أصنافُ المورّد وهيئةُ أرقام فواتيره، والاسمُ المعروف حين تكون كلماتُه هي هي |
+| `src/lib/extraction/supplier-memory.ts` · `item-identity.ts` | قائمةُ أصناف المورّد وهيئةُ أرقام فواتيره · أيُّ أصنافه هذا السطر، بأدلّةٍ لا بالاسم وحده |
 | `src/lib/extraction/review-lines.ts` · `components/review-lines.tsx` | أصنافُ الفاتورة في بطاقة المراجعة: ما يُسأل عنه منها، وتصحيحُها بيد |
 | `src/lib/extraction/document-parts.ts` | ما يوضع أمام النموذج: الصفحة · المقاطع · نصُّ قارئ الحروف · الذاكرة |
 | `src/lib/ai/pdf-layout.ts` · `closeups.ts` · `ocr.ts` | نصُّ الـPDF بأعمدته · مقاطعُ الصورة مكبَّرة · قارئُ الحروف عند DeepSeek |

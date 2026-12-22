@@ -27,7 +27,7 @@ const says = (value: unknown) => ({
   ok: true, text: JSON.stringify(value), model: "deepseek-flash", usage: { inputTokens: 10, outputTokens: 5, cachedTokens: 0, estimatedCostUsd: 0 },
 });
 const classified = (documentKind = "TAX_INVOICE") => says({ documentKind, confidence: 0.9, reason: "", supplierNameAr: "مود القهوة", supplierNameEn: "", sellerVatNumber: "311111111100003" });
-const memory = { invoiceNumbers: ["85803", "85411", "84990"], items: ["فلتر مخروطي"], known: [] };
+const memory = { invoiceNumbers: ["85803", "85411", "84990"], catalog: [{ name: "فلتر مخروطي", forms: [], unitPricesMinor: [5000], invoices: 3 }] };
 const recall = vi.fn(async () => memory as typeof memory | null);
 
 const request = { data: Buffer.from("x"), mimeType: "image/jpeg", companyVat: "310007971600003", companyName: "ذا بوبليك هاوس", supplierNames: [], recall };
@@ -52,7 +52,7 @@ describe("ما يوضع أمام النموذج", () => {
     expect(recall).toHaveBeenCalledWith(expect.objectContaining({ sellerVatNumber: "311111111100003" }));
     expect(shown(1)).toContain("طلب :86012");
     expect(shown(1)).toContain("85803");
-    expect(shown(1)).toContain("«فلتر مخروطي»");
+    expect(shown(1)).toContain("1) فلتر مخروطي");
     expect(ask).toHaveBeenCalledTimes(2);
   });
 

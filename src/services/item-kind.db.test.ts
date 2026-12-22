@@ -175,6 +175,18 @@ describe("اسمُ الصنف كما على الورقة", () => {
       expect(await tx.select().from(supplierProducts).where(eq(supplierProducts.id, wrong))).toEqual([]);
     }));
 
+  it("وما استُبدل من وصفٍ آخر للصنف نفسه يبقى بنصّه في السجلّ", () =>
+    withRollback(async (tx) => {
+      const actor = await makeActor(tx);
+      const b = await bill(tx, { "لاتيه 02": 20_00 });
+      const id = await b.item("لاتيه 02");
+      const [l] = await linesOf(tx, b.id);
+      await tx.update(invoiceLines).set({ description: "لاتية ورقي 02" }).where(eq(invoiceLines.id, l.id));
+      await renameSupplierItem(tx, { supplierProductId: id, name: "فلاتر قهوة 02", misread: true }, actor);
+      const [log] = await tx.select({ before: auditLogs.before }).from(auditLogs).where(and(eq(auditLogs.action, "SUPPLIER_ITEM_RENAMED"), eq(auditLogs.entityId, id)));
+      expect(JSON.stringify(log.before)).toContain("لاتية ورقي 02");
+    }));
+
   it("بلا توأم: يُعاد اسمُه في مكانه بربطه ونوعه، والاسمُ القديم صيغةٌ له — ومرّةً ثانيةً لا شيء", () =>
     withRollback(async (tx) => {
       const actor = await makeActor(tx);

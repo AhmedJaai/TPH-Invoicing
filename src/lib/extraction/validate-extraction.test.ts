@@ -238,7 +238,7 @@ describe("اشتقاق الصافي", () => {
 });
 
 describe("هيئةُ رقم الفاتورة عند المورّد", () => {
-  const memory = { invoiceNumbers: ["85803", "85411", "84990", "84120"], items: [], known: [] };
+  const memory = { invoiceNumbers: ["85803", "85411", "84990", "84120"], catalog: [] };
   const codes = (number: string, documentText: string | null = null, m: typeof memory | null = memory) =>
     findConflicts(invoice({ invoiceNumber: number }), { memory: m, documentText }).filter((c) => c.fields.includes("invoiceNumber"));
 
@@ -252,9 +252,9 @@ describe("هيئةُ رقم الفاتورة عند المورّد", () => {
   it("خانةٌ سقطت: «8909» عند من أرقامُه خمس", () => expect(codes("8909")).toHaveLength(1));
   it("والموافقُ لا يُسأل عنه", () => expect(codes("86012")).toEqual([]));
   it("والعدّادُ إذا جاوز آخرَ خانته ليس خطأ", () =>
-    expect(codes("10012", null, { invoiceNumbers: ["9987", "9971", "9950"], items: [], known: [] })).toEqual([]));
+    expect(codes("10012", null, { invoiceNumbers: ["9987", "9971", "9950"], catalog: [] })).toEqual([]));
   it("ومن لا نعرف له ثلاثة أرقامٍ لا يُحكم على هيئته", () =>
-    expect(codes("N40933", null, { invoiceNumbers: ["85803"], items: [], known: [] })).toEqual([]));
+    expect(codes("N40933", null, { invoiceNumbers: ["85803"], catalog: [] })).toEqual([]));
 
   it("رقمٌ من ذاكرتنا لا أثرَ له في الورقة: قد يكون نُسخ منها", () => {
     expect(codes("85803", "طلب :86012").map((c) => c.code)).toEqual(["NUMBER_COPIED"]);

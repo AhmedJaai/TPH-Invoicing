@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { resolveReadLines } from "@/lib/line-pricing";
-import { applyLineEdit, lineDoubt, reviewLinesOf, reviewLinesTotal, shownUnitMinor, type ReviewLine } from "./review-lines";
+import { applyLineEdit, lineDoubt, printedDiffers, reviewLinesOf, reviewLinesTotal, shownUnitMinor, type ReviewLine } from "./review-lines";
 
 const line = (over: Partial<ReviewLine> = {}): ReviewLine => ({
   description: "حليب كامل الدسم", quantity: "15", unitPrice: "16.00", lineTotal: "240.00", check: "PROVEN", ...over,
@@ -36,6 +36,22 @@ describe("بنودُ المراجعة", () => {
   it("تصحيحُ الاسم لا يمسّ الأرقام؛ وتصحيحُ الكمّيّة يُسقط السعرَ المقروء", () => {
     expect(edited(line(), { description: "حليب قليل الدسم" })).toMatchObject({ unitPrice: "16.00", check: "PROVEN", description: "حليب قليل الدسم" });
     expect(edited(line(), { quantity: "١٠" })).toMatchObject({ quantity: "10", unitPrice: "", byHand: true });
+  });
+
+  it("يُعرض ما في الورقة حين يخالف الاسمَ المكتوب، ولا يُعرض لهمزةٍ أو مسافةٍ أو ترتيب", () => {
+    const [known, same] = reviewLinesOf({ lines: [
+      { description: "حليب المراعي كامل الدسم", printed: "حليب المراعى كمل الدسم", quantity: "2", lineTotal: "10" },
+      { description: "أكواب 8 اونز", printed: "اكواب  8 اونز", quantity: "2", lineTotal: "10" },
+    ] });
+    expect(printedDiffers(line({ description: "أكياس نفايات مقاس 30 10كيلو", printed: "أكياس نفايات مقاس 10 30 كيلو" }))).toBeNull();
+    expect(printedDiffers(known)).toBe("حليب المراعى كمل الدسم");
+    expect(printedDiffers(same)).toBeNull();
+  });
+
+  it("من صحّح الاسمَ حسمه: لا يبقى معه ما قُرئ ولا «صنف جديد»؛ ومن صحّح الكمّيّةَ وحدها بقيا", () => {
+    const l = line({ printed: "حليب كمل", newItem: true });
+    expect(edited(l, { description: "حليب لوز" })).toMatchObject({ printed: undefined, newItem: undefined });
+    expect(edited(l, { quantity: "10" })).toMatchObject({ printed: "حليب كمل", newItem: true, byHand: true });
   });
 
   it("المشكوكُ فيه إن أُقرّ كما هو حُسم", () => {

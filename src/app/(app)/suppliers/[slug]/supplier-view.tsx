@@ -13,7 +13,7 @@ import {
   Banknote, CalendarClock, FileText, History, Printer, Scale, ScrollText, Sparkles, Store, Tags, Timer,
 } from "lucide-react";
 import { db } from "@/db";
-import { invoiceLines, invoices, supplierItemAliases, suppliers } from "@/db/schema";
+import { invoiceLines, invoices, supplierItemAliases, supplierProducts, suppliers } from "@/db/schema";
 import { normalizeItem } from "@/lib/items";
 import { currentUser } from "@/lib/session";
 import { can } from "@/lib/permissions";
@@ -35,6 +35,7 @@ import { buildSupplierAccount, describeAccount } from "@/lib/supplier-account";
 import { countNoun, countNounGen, DAY, INVOICE, LINE, MONTH, PAYMENT, PRODUCT, TIME } from "@/lib/arabic";
 import { loadOpenInvoiceAges, loadSupplierBalances } from "@/services/supplier-balance.service";
 import { SupplierItemMerge, SupplierItemUnmerge } from "@/components/supplier-item-merge";
+import { SupplierItemRename } from "@/components/supplier-item-rename";
 import { similarItems } from "@/lib/items";
 import { loadSupplierIntel, loadSupplierMonthly, type TimelineEvent } from "@/services/supplier-intel.service";
 import { latestPriceChange, spendMonths, type PriceChangeLine, supplierExceptions, TIMELINE_FILTERS, timelineCounts, type SpendMonth, type TimelineKind } from "@/lib/supplier-overview";
@@ -327,7 +328,11 @@ export async function SupplierView({
   ]);
   /* صيغٌ دُمجت في أصنافه — تُعرض تحت أصلها بزرّ فصلٍ، فالدمجُ الخاطئ لا يبقى بلا رجعة */
   const mergedAliases = new Map<string, { alias: string; name: string }[]>();
+  /** مفتاحُ الصنف ← معرّفُه — به يُصحَّح اسمُه */
+  const itemIds = new Map<string, string>();
   if (tab === "prices" && canAnalyze) {
+    const items = await db.select({ id: supplierProducts.id, key: supplierProducts.normalizedDescription }).from(supplierProducts).where(eq(supplierProducts.supplierId, s.id));
+    for (const i of items) itemIds.set(i.key, i.id);
     const aliasRows = await db.select({ alias: supplierItemAliases.aliasNormalized, canonical: supplierItemAliases.canonicalNormalized })
       .from(supplierItemAliases).where(eq(supplierItemAliases.supplierId, s.id));
     if (aliasRows.length > 0) {
@@ -968,6 +973,9 @@ export async function SupplierView({
                             name={p.displayName}
                             options={mergeOptions(p.normalized)}
                           />
+                        )}
+                        {itemIds.has(p.normalized) && (
+                          <span className="block"><SupplierItemRename supplierProductId={itemIds.get(p.normalized)!} name={p.displayName} /></span>
                         )}
                       </span>
                       );

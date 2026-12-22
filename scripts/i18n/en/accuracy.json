@@ -76,5 +76,15 @@
   "من {0}": "of {0}",
   "حصة ما مضى من الشهر {0}": "Month-to-date share {0}",
   "لا يُعرف ما صُرف بعد": "Spending not known yet",
-  "يسري ما تكتبه من {0}، وما كان قبله يبقى في السجل. اترك الحقل فارغاً واحفظ لإلغاء ميزانية الباب.": "What you enter applies from {0}; earlier values stay in the record. Leave a field empty and save to remove that budget."
+  "يسري ما تكتبه من {0}، وما كان قبله يبقى في السجل. اترك الحقل فارغاً واحفظ لإلغاء ميزانية الباب.": "What you enter applies from {0}; earlier values stay in the record. Leave a field empty and save to remove that budget.",
+  "في الورقة: {0}": "On the paper: {0}",
+  "صنف جديد عند هذا المورّد. تأكد من اسمه في الورقة": "New item for this supplier. Check its name on the paper",
+  "الاسم خطأ؟ صحّحه": "Wrong name? Fix it",
+  "اسم الصنف كما في الورقة": "Item name as on the paper",
+  "يُصحَّح في فواتيره السابقة، ويُعرف به في القادمة. لا يتغيّر مبلغ ولا كمية.": "It is corrected on past invoices and recognised by this name on future ones. No amount or quantity changes.",
+  "احفظ الاسم": "Save name",
+  "الاسم كما هو": "The name is unchanged",
+  "صُحّح في بند واحد": "Corrected on one line",
+  "الاسم كما هو. عدّله ثم احفظ.": "The name is unchanged. Edit it, then save.",
+  "اكتب اسم الصنف كما في الورقة.": "Write the item name as on the paper."
 }

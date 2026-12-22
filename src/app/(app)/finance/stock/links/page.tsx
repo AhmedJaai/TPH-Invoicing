@@ -115,7 +115,7 @@ export default async function StockLinksPage({ searchParams }: { searchParams: P
         {list.length === 0 ? (
           <p className="rounded-xl border border-line bg-raised px-4 py-3 text-xs text-muted shadow-raised">لا توجد بنود في هذه القائمة.</p>
         ) : (
-          <StockLinkList rows={list.slice(0, SHOWN)} options={links.options} canEdit={canEdit} canSetKind={can(user.role, "invoice:edit")} />
+          <StockLinkList rows={list.slice(0, SHOWN)} options={links.options} canEdit={canEdit} canSetKind={can(user.role, "invoice:edit")} canRename={(view === "new" || view === "open") && can(user.role, "supplier:edit")} />
         )}
         {view === "ready" && list.length > 0 && (
           <p className="mt-2 text-[11px] text-muted">
