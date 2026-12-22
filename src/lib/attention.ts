@@ -1946,7 +1946,6 @@ export function buildAttention(f: AttentionFacts): AttentionItem[] {
       evidence: oldCosts.slice(0, 12).map((c) => ({
         label: c.name,
         sub: `في فودكس ${formatRiyalsDisplay(c.foodicsMinor)} لكل ${c.packUnit} · آخر فاتورة ${formatRiyalsDisplay(c.invoiceMinor)}`,
-        href: "/finance/stock",
         signalKey: c.key,
       })),
       needs: "amounts:view",
