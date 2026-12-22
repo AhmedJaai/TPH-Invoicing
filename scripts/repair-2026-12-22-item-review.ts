@@ -8,6 +8,7 @@
  * ٣. **الاسمُ الواحد**: للحليب عشرةُ أسماء وللماء خمسةَ عشر، بحسب من قرأ الفاتورة (`renameSupplierItem`).
  *    وحليبان منها كُتبت عبوتُهما لتراً ونصفاً وعلى الورقة ١٫٧٥ — يصحّان بالدمج في صنفهما.
  * ٤. **حوالةٌ واحدة** (١٨ أغسطس، ٦٩١ ريالاً) دفعتُها لـ«مختبرات القهوة» وحركةُ البنك باسم مورّدٍ آخر — الاسمُ وحده يُصحَّح.
+ *    نسبُ مالٍ في شهرٍ مقفل، فلا يُكتب إلّا بإذنه: `--with-bank-name`.
  *
  * يُعطي النتيجةَ نفسها إن شُغّل مرّتين: ما غاب دُمج من قبل، وما حكم فيه إنسانٌ بعدنا لا يُمسّ. وبلا العلم يقرأ ولا يكتب.
  *   npx tsx --env-file=.env scripts/repair-2026-12-22-item-review.ts [--i-know-this-is-production]
@@ -402,6 +403,9 @@ async function main() {
     const n = todoKinds.filter((k) => k.kind === kind).length;
     if (n > 0) console.log(`  ${ITEM_KIND_LABEL[kind]}: ${n}`);
   }
+  if (process.argv.includes("--list")) {
+    for (const g of todoNames) console.log(`• ${g.name}  ⟵  ${[...new Set(g.members.map((m) => items.get(m.id)!.name))].join("  |  ")}`);
+  }
   if (!write) { console.log("تجربة: لا شيء كُتب. أضف --i-know-this-is-production للكتابة."); return; }
 
   await inBatches(todoKinds, 4, async (k) => {
@@ -411,9 +415,11 @@ async function main() {
     await savePurchaseLink({ supplierProductId: id, productId, packSize: "1", contentQuantity: content, contentUnit: unit }, OWNER);
   });
 
+  /* الدمجُ يُعرض على صاحبه أوّلاً (CLAUDE.md، القيد ٦) — ولا يقع إلّا بخياره */
+  const withNames = process.argv.includes("--with-names");
   /* الأصلُ يأخذ اسمَ الورقة أوّلاً، ثمّ تُدمج فيه أخواتُه — وكلُّ مورّدٍ في عاملٍ واحد فلا يتزاحم الصفّان */
   const bySupplier = new Map<string, typeof todoNames>();
-  for (const g of todoNames) {
+  for (const g of withNames ? todoNames : []) {
     const supplierId = items.get(g.members[0].id)!.supplierId;
     bySupplier.set(supplierId, [...(bySupplier.get(supplierId) ?? []), g]);
   }
@@ -424,7 +430,7 @@ async function main() {
       });
     }
   });
-  for (const [lineId, name] of LINES) {
+  for (const [lineId, name] of withNames ? LINES : []) {
     await db.transaction(async (t) => {
       const [line] = await t.select({ supplierId: invoiceLines.supplierId }).from(invoiceLines).where(eq(invoiceLines.id, lineId));
       if (!line?.supplierId) throw new Error(`البند ${lineId} غير موجود`);
@@ -435,7 +441,7 @@ async function main() {
     });
   }
 
-  await db.transaction(async (t) => {
+  if (process.argv.includes("--with-bank-name")) await db.transaction(async (t) => {
     const [tx] = await t.select({ was: bankTransactions.supplierId, now: payments.supplierId })
       .from(bankTransactions).innerJoin(payments, eq(payments.id, bankTransactions.matchedPaymentId)).where(eq(bankTransactions.id, BANK_TX));
     if (!tx?.now || tx.was === tx.now) return;
