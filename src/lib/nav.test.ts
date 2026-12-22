@@ -45,6 +45,12 @@ describe("activeArea", () => {
     expect(activeArea("/payments")?.href).toBe("/payments");
     expect(activeArea("/cash")?.href).toBe("/payments");
     expect(activeArea("/money")?.href).toBe("/bank");
+    expect(activeArea("/finance/position")?.href).toBe("/payments");
+    expect(activeArea("/finance/menu")?.href).toBe("/finance/sales");
+    expect(activeArea("/finance/hours")?.href).toBe("/finance/sales");
+    expect(activeArea("/finance/target")?.href).toBe("/finance");
+    expect(activeArea("/finance/rows")?.href).toBe("/finance");
+    expect(activeArea("/tasks")?.href).toBe("/attention");
     expect(activeArea("/close")?.href).toBe("/close");
     expect(activeArea("/audit")?.href).toBe("/attention");
     expect(activeArea("/review")?.href).toBe("/attention");
@@ -88,8 +94,12 @@ describe("activeChild", () => {
 describe("visibleAreas", () => {
   it("المالك يرى المساحات التسع كلّها", () => {
     expect(visibleAreas("OWNER")).toHaveLength(AREAS.length);
-    /* ثمانٍ ثمّ «المالية» (١١ أكتوبر ٢٠٢٦) ثمّ «المهام» (٢ نوفمبر ٢٠٢٦) — وما زاد فوقها يُسأل: أهو عملٌ يوميّ أم لسانٌ في مساحة؟ */
+    /* خرجت «المبيعات» مساحةً ودخلت «المهام» لساناً (٢٢ ديسمبر ٢٠٢٦) — وما زاد فوقها يُسأل: أهو عملٌ يوميّ أم لسانٌ في مساحة؟ */
     expect(AREAS).toHaveLength(11);
+  });
+
+  it("لا مساحة فوق خمسة ألسنة — «شاشات وألسنة كثيرة» (أحمد، ٥ ديسمبر ٢٠٢٦)", () => {
+    for (const a of AREAS) expect(a.children.length, a.label).toBeLessThanOrEqual(5);
   });
 
   it("مدير المشتريات لا يرى المال ولا ما يحتاج قراراً", () => {
@@ -97,8 +107,12 @@ describe("visibleAreas", () => {
     expect(hrefs).not.toContain("/");
     expect(hrefs).not.toContain("/bank");
     expect(hrefs).not.toContain("/payments");
-    expect(hrefs).not.toContain("/attention");
     expect(hrefs).toContain("/documents");
+    /* ومهامُّه بابٌ باسمها وأيقونتها ومدخلها — لا «يحتاج قرارك» وهو لا يقرّر */
+    const tasks = visibleAreas("PURCHASING").find((a) => a.href === "/attention")!;
+    expect(tasks).toMatchObject({ label: "المهام", short: "المهام", icon: "tasks" });
+    expect(entryHref("PURCHASING", tasks)).toBe("/tasks");
+    expect(chordsFor("PURCHASING").find((c) => c.href === "/tasks")?.label).toBe("المهام");
     /* ويعدّ الرفّ — فالميزانُ عملُه، وإن لم يرَ كلفةَ الفرق */
     expect(hrefs).toContain("/inventory");
   });
@@ -143,19 +157,24 @@ describe("visibleAreas", () => {
 describe("visibleChildren و entryHref", () => {
   it("تحجب اللسان الذي لا يملك الدور صلاحيته", () => {
     const payments = AREAS.find((a) => a.href === "/payments")!;
-    // المحاسب لا يعتمد الدفعات — فلا يرى «دفعة الشهر»، ويبقى له النقدُ القادم وحده، ولسانٌ واحد ليس تفريعاً
-    expect(visibleChildren("ACCOUNTANT", payments)).toEqual([]);
-    expect(visibleChildren("OWNER", payments).map((c) => c.href)).toEqual(["/payments", "/cash"]);
+    // المحاسب لا يعتمد الدفعات — فلا يرى «دفعة الشهر»
+    expect(visibleChildren("ACCOUNTANT", payments).map((c) => c.href)).toEqual(["/cash", "/finance/position", "/money/recurring"]);
+    expect(visibleChildren("OWNER", payments).map((c) => c.href)).toEqual(["/payments", "/cash", "/finance/position", "/money/recurring"]);
     // ومدخلُه إلى المساحة النقدُ القادم لا صفحةٌ تردّه
     expect(entryHref("ACCOUNTANT", payments)).toBe("/cash");
     expect(entryHref("OWNER", payments)).toBe("/payments");
   });
 
   it("لا تعرض شريط ألسنة لمساحة بلا ألسنة", () => {
-    for (const href of ["/", "/attention"]) {
-      const area = AREAS.find((a) => a.href === href)!;
-      expect(visibleChildren("OWNER", area)).toEqual([]);
-    }
+    expect(visibleChildren("OWNER", AREAS.find((a) => a.href === "/")!)).toEqual([]);
+    /* ولسانٌ واحد ليس تفريعاً */
+    expect(visibleChildren("PURCHASING", AREAS.find((a) => a.href === "/attention")!)).toEqual([]);
+  });
+
+  it("الساعات تقرأ الرواتب فلا يراها من لا يراها", () => {
+    const sales = AREAS.find((a) => a.href === "/finance/sales")!;
+    expect(visibleChildren("OWNER", sales).map((c) => c.href)).toContain("/finance/hours");
+    expect(visibleChildren("ACCOUNTANT", sales).map((c) => c.href)).not.toContain("/finance/hours");
   });
 
   /*
@@ -253,7 +272,6 @@ describe("سلامة البنية", () => {
     const parts = new Map(AREAS.flatMap((a) => a.children.flatMap((c) => c.parts ?? [])).map((p) => [p.href, p.label] as const));
     expect(parts.get("/statements")).toBe("الكشوف");
     expect(parts.get("/inventory/habit")).toBe("نمط البيع");
-    expect(parts.get("/cash/calendar")).toBe("تقويم الالتزامات");
     expect(labels.get("/bank")).toBe("حركة البنك");
     // الإقفالُ مساحةٌ بلا ألسنة — واسمُها عنوانُ صفحتها
     expect(AREAS.find((a) => a.href === "/close")?.label).toBe("إقفال الشهر");
@@ -263,7 +281,7 @@ describe("سلامة البنية", () => {
     expect(labels.has("/inventory/import")).toBe(false);
     expect(labels.has("/cash/calendar")).toBe(false);
     expect(activeArea("/money/recurring")?.href).toBe("/payments");
-    expect(activeArea("/inventory/habit")?.href).toBe("/finance");
+    expect(activeArea("/inventory/habit")?.href).toBe("/inventory");
     expect(activeArea("/inventory/import")?.href).toBe("/inventory");
     expect(activeArea("/cash/calendar")?.href).toBe("/payments");
     // الدرايف لسانٌ يُرى — لا قسمٌ أسفل «ارفع» يُظنّ غائباً
@@ -415,8 +433,8 @@ describe("صفحةُ المساحة تسمّي ما وراء عددها", () => 
 
 describe("عددُ البنود في كلّ لسان", () => {
   it("البندُ يُنسب إلى اللسان الذي يفتحه رابطُه، والرابطُ بلا لسانٍ لا يُعدّ", () => {
-    const n = tabCounts(["/bank#queue", "/bank?x=1", "/money/pos", "/money/recurring", "/attention?item=x", "/"]);
+    const n = tabCounts(["/bank#queue", "/bank?x=1", "/money/pos", "/money/recurring", "/purchases/missing", "/attention?item=x", "/"]);
     // الجزءُ يُعدّ للسانه المدموج، ولنفسه بمفتاح `part:` — فلا يحمل أوّلُ جزءٍ عددَ اللسان كلّه
-    expect(n).toEqual({ "/bank": 2, "/money/foodics": 1, "part:/money/pos": 1, "/cash": 1, "part:/money/recurring": 1 });
+    expect(n).toEqual({ "/bank": 2, "/money/pos": 1, "/money/recurring": 1, "/statements": 1, "part:/purchases/missing": 1 });
   });
 });

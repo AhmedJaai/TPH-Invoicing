@@ -14,8 +14,8 @@ describe("اتّجاهُ الانتقال بين الصفحات", () => {
   });
 
   it("اللسانُ التالي في المساحة نفسها تقدّم", () => {
-    expect(navDirection("/finance", "/finance/sales", AREAS)).toBe("forward");
-    expect(navDirection("/finance/sales", "/finance", AREAS)).toBe("back");
+    expect(navDirection("/finance", "/finance/target", AREAS)).toBe("forward");
+    expect(navDirection("/finance/target", "/finance", AREAS)).toBe("back");
   });
 
   it("الصفحةُ نفسها بتصفيةٍ أخرى لا تنزلق", () => {

@@ -1,7 +1,7 @@
 import { formatRiyalsDisplay } from "@/lib/money";
 import { DAY, ORDER, countNoun, countNounGen } from "@/lib/arabic";
 import { redirect } from "next/navigation";
-import { CalendarDays, Clock, Coffee, Flame, CreditCard, Info, ShoppingBag, TrendingDown, TrendingUp, Utensils } from "lucide-react";
+import { CalendarDays, Clock, Flame, CreditCard, Info, ShoppingBag, TrendingDown, TrendingUp, Utensils } from "lucide-react";
 import { currentUser } from "@/lib/session";
 import { can } from "@/lib/permissions";
 import { PageShell } from "@/components/page-shell";
@@ -16,13 +16,12 @@ import { loadSalesAnalysis, type ItemRow } from "@/services/sales-analysis.servi
 import { T } from "@/components/i18n/t";
 import { SalesHeatmap } from "@/components/sales-heatmap";
 import { buildHeatmap, hourLabel } from "@/lib/finance/sales-heatmap";
-import { priceForMargin, TARGET_MARGIN_BP } from "@/lib/finance/margin-price";
 
 export const dynamic = "force-dynamic";
 
 const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
-/** أدنى مبيعاتٍ ليُحكَم على هامش صنف — ما دونها ضجيج. */
-const MARGIN_FLOOR_MINOR = 300_00;
+/** أدنى مبيعاتٍ ليُقال إنّ الصنف ارتفع أو انخفض — ما دونها ضجيج. */
+const MOVE_FLOOR_MINOR = 300_00;
 const WEEKDAYS = ["الأحد", "الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"];
 
 function pctChange(now: number, before: number | null): number | null {
@@ -71,11 +70,10 @@ export default async function FinanceSalesPage({ searchParams }: { searchParams:
   const heat = buildHeatmap(a.heat, new Map(a.weekdays.map((w) => [w.weekday, w.days])));
   const weekdayAvg = a.weekdays.map((w) => ({ ...w, avgMinor: w.days > 0 ? Math.round(w.paidMinor / w.days) : 0 }));
   const methodTotal = a.methods.filter((m) => m.type !== 5).reduce((s, m) => s + m.amountMinor, 0);
-  const movers = a.items.filter((i) => i.previousSalesMinor !== null && Math.max(i.salesMinor, i.previousSalesMinor ?? 0) >= MARGIN_FLOOR_MINOR)
+  const movers = a.items.filter((i) => i.previousSalesMinor !== null && Math.max(i.salesMinor, i.previousSalesMinor ?? 0) >= MOVE_FLOOR_MINOR)
     .map((i) => ({ ...i, delta: i.salesMinor - (i.previousSalesMinor ?? 0) }));
   const risers = [...movers].filter((i) => i.delta > 0).sort((x, y) => y.delta - x.delta).slice(0, 5);
   const fallers = [...movers].filter((i) => i.delta < 0).sort((x, y) => x.delta - y.delta).slice(0, 5);
-  const weak = a.items.filter((i) => i.marginBp !== null && i.salesMinor >= MARGIN_FLOOR_MINOR).sort((x, y) => (x.marginBp ?? 0) - (y.marginBp ?? 0)).slice(0, 5);
   const noRecipe = a.items.filter((i) => i.costMinor === null && i.salesMinor > 0);
   const noRecipeMinor = noRecipe.reduce((s, i) => s + i.salesMinor, 0);
   const busiest = [...a.hours].sort((x, y) => y.paidMinor - x.paidMinor)[0];
@@ -192,32 +190,9 @@ export default async function FinanceSalesPage({ searchParams }: { searchParams:
         </div>
       </Section>
 
-      <div className="mt-10 grid grid-cols-[minmax(0,1fr)] gap-x-6 gap-y-10 lg:grid-cols-3">
+      <div className="mt-10 grid grid-cols-[minmax(0,1fr)] gap-x-6 gap-y-10 lg:grid-cols-2">
         <Mover title="ما ارتفع" icon={TrendingUp} items={risers} empty="لم يرتفع أي صنف عن الشهر السابق." />
         <Mover title="ما انخفض" icon={TrendingDown} items={fallers} empty="لم ينخفض أي صنف عن الشهر السابق." />
-        <Section id="margins" title="أضعف الهوامش" icon={Coffee} hint="من بين الأصناف التي بيع منها بثلاثمئة ريال فأكثر، وتحت كلٍّ السعرُ الذي تصير به كلفةُ مكوّناته 35٪ من سعره.">
-          {weak.length === 0 ? <EmptyState compact title="لا يوجد صنف له وصفة وتكلفة بعد." action={<LinkButton href="/inventory/recipes" size="sm">الوصفات</LinkButton>} /> : (
-            <ul className="divide-y divide-line-soft rounded-2xl border border-line bg-raised px-4 shadow-raised">
-              {weak.map((i) => {
-                const price = priceForMargin(i);
-                return (
-                  <li key={i.key} className="py-2.5 text-[13px]">
-                    <span className="flex items-baseline justify-between gap-2">
-                      <span className="min-w-0 truncate" title={i.name}>{i.name}</span>
-                      <span className="shrink-0 font-bold">{formatShare(i.marginBp)} <span className="text-[11px] font-normal text-muted"><T s="من {0}" a={[<Money key="0" minor={i.salesMinor} />]} /></span></span>
-                    </span>
-                    {/* القائمةُ تقول أين الضعف؛ والسطرُ يقول ما الذي يصلحه — والقرارُ لصاحبه */}
-                    {price && (
-                      <span className="mt-1 block text-[11px] leading-relaxed text-muted">
-                        <T s="يُباع بـ{0} وكلفتُه {1}. بـ{2} يبلغ هامشُه {3}." a={[<Money key="0" minor={price.currentUnitMinor} />, <Money key="1" minor={price.unitCostMinor} />, <span key="2" className="font-bold text-ink"><Money minor={price.targetUnitMinor} /></span>, formatShare(TARGET_MARGIN_BP)]} />
-                      </span>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </Section>
       </div>
 
       <Section title="ما نقص من الإيراد" icon={Info} hint="وصفٌ لما حدث، وليس اتهاماً لأحد.">
@@ -237,7 +212,7 @@ export default async function FinanceSalesPage({ searchParams }: { searchParams:
         </div>
       </Section>
 
-      <Section title="الأصناف" icon={Utensils} count={a.items.length} hint="المبيعات بسعر الإيصال شاملة الضريبة وقبل خصم الطلب، والهامش محسوب على السعر بدون ضريبة وبتكلفة الوصفة.">
+      <Section title="الأصناف" icon={Utensils} count={a.items.length} action={<LinkButton href="/finance/menu" size="sm" variant="quiet">ماذا أفعل بكل صنف؟</LinkButton>} hint="المبيعات بسعر الإيصال شاملة الضريبة وقبل خصم الطلب، والهامش محسوب على السعر بدون ضريبة وبتكلفة الوصفة.">
         {noRecipe.length > 0 && (
           <Callout tone="warn" icon={Info} className="mb-3" title={`${noRecipe.length} من الأصناف المباعة تكلفتها غير معروفة`}
             action={<LinkButton href="/inventory/recipes" size="sm">الوصفات</LinkButton>}>

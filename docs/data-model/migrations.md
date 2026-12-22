@@ -2,13 +2,13 @@
 
 الحَكَم هو `src/db/schema.ts` ومجلّد `drizzle/sql/`. **اقرأ هذا** قبل أن تكتب هجرة.
 
-## الجداول — ١١٦
+## الجداول — ١١٧
 
 `users` `accounts` `sessions` `verification_tokens` · `documents` `invoices` `invoice_lines` `issues`
 `suppliers` `supplier_aliases` `supplier_products` `supplier_item_aliases` `supplier_merges` · `payments` `payment_allocations` `payment_hold_overrides`
 `bank_imports` `bank_transactions` `bank_held_rows` `bank_rules` · `statements` `statement_lines` · `month_closes` `month_seals` · `experiments` · `job_state` `daily_figures` `daily_checks` `push_subscriptions`
 `products` `recurring_expenses` · `sales` `sale_lines` `sales_sources` `pos_products`
-`audit_logs` `rate_limits` `ai_usage` `expenses` `budget_lines` · `obligations` `app_settings`
+`audit_logs` `rate_limits` `ai_usage` `expenses` `budget_lines` `profit_distributions` · `obligations` `app_settings`
 `counterparties` `counterparty_evidence` · `branches` `bank_accounts` `reconciliation_periods`
 `sale_payments` `refunds` `refund_lines` `settlement_batches`
 `adjudications` `decision_history` · `ai_findings` · `extraction_cache` · `alert_resolutions` · `vat_tx_choices` `vat_invoice_choices` `vat_filings` `vat_period_inputs` `vat_corrections`
@@ -180,6 +180,7 @@
 | `129_item_purchase_kind.sql` | `supplier_products.purchase_kind` — ما هو صنفُ المورّد إن لم يكن مخزوناً (منظّفات · أدوات · تجهيز · بضاعةٌ لا تُجرد …)، ولا يجتمع مع الربط (قيدٌ ومؤثِّر) · و`operating_kind` يقبل `SUPPLIES` و`TOOL` · و«ليس مخزوناً» القديمة تصير `GOODS` — إضافةٌ خالصة |
 | `130_connector_keys.sql` | `connector_keys` — مفاتيحُ ربط Claude بالدفاتر للقراءة فقط: بصمةٌ لا مفتاح، ويُلغى ولا يُحذف، والرواتبُ باختيارٍ صريح — إضافةٌ خالصة |
 | `131_purchase_alert_states.sql` | `purchase_alert_states` — تنبيهاتُ المشتريات عند مسؤولها: متى وصله التنبيهُ أوّلَ مرّة، وجوابُه (`DONE` عالجه · `RETURNED` أعاده للإدارة، ولا يُقبل بلا سبب). التنبيهُ نفسُه يُحسب ولا يُخزَّن — إضافةٌ خالصة |
+| `132_profit_distributions.sql` | باب `DIVIDEND` لحركة البنك و`profit_distributions` — توزيعُ أرباحٍ أعلنه المالك: مبلغُه ويومُه وموعدُ الباقي إن عُرف، ويُلغى ولا يُحذف. الحوالةُ منه تخرج من البنك بعد الربح فلا تُطرح منه — إضافةٌ خالصة |
 
 والمشغّل لا يعيد هجرةً مطبَّقة تغيّر ملفّها إلّا بـ`--reapply <الاسم>`، وبقفلٍ استشاريّ ضدّ تشغيلين.
 

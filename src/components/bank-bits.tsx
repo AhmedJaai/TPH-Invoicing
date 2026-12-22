@@ -12,6 +12,7 @@ const CATEGORY_TONE: Partial<Record<TxCategory, "warn" | "info" | "accent" | "mu
   BANK_FEE: "muted",
   BANK_VAT: "muted",
   PERSONAL: "info",
+  DIVIDEND: "info",
 };
 
 export function CategoryBadge({ category }: { category: TxCategory }) {

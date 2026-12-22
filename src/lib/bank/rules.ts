@@ -19,7 +19,9 @@ export type TxCategory =
   /** حوالةٌ واردة ثمنَ بيعٍ لم يمرّ بفودكس (أحمد، ٢٤ أكتوبر ٢٠٢٦: «سبعة جرة» يشتري منّا) */
   | "OTHER_SALES"
   /** حوالةٌ صادرة تُعيد لعميلٍ ما أُخذ منه خطأً (أحمد، ٢٨ نوفمبر ٢٠٢٦) — لا سداد ولا مصروف */
-  | "CUSTOMER_REFUND";
+  | "CUSTOMER_REFUND"
+  /** حوالةٌ للمالك من ربحٍ متراكم (أحمد، ٢٢ ديسمبر ٢٠٢٦) — تخرج من البنك ولا تُنقص الربح */
+  | "DIVIDEND";
 
 export const CATEGORY_LABEL: Record<TxCategory, string> = {
   SUPPLIER: "سداد مورّد",
@@ -39,6 +41,7 @@ export const CATEGORY_LABEL: Record<TxCategory, string> = {
   BANK_VAT: "ضريبة رسوم البنك",
   OTHER_SALES: "مبيعات خارج فودكس",
   CUSTOMER_REFUND: "ردّ مبلغ لعميل",
+  DIVIDEND: "توزيع أرباح",
 };
 
 /** نصُّ الباب من القاعدة — يُفحص ولا يُفرَض بـ`as`؛ وما ليس باباً معروفاً «غير مصنَّفة». */

@@ -24,6 +24,7 @@ const TO_CATEGORY: Record<TxKind, TxCategory> = {
   EXPENSE: "OTHER",
   OTHER_SALES: "OTHER_SALES",
   CUSTOMER_REFUND: "CUSTOMER_REFUND",
+  DIVIDEND: "DIVIDEND",
   UNKNOWN: "UNKNOWN",
 };
 
@@ -69,6 +70,7 @@ const FROM_CATEGORY: Record<TxCategory, TxKind> = {
   BANK_VAT: "BANK_VAT",
   OTHER_SALES: "OTHER_SALES",
   CUSTOMER_REFUND: "CUSTOMER_REFUND",
+  DIVIDEND: "DIVIDEND",
 };
 
 export function fromCategory(category: TxCategory): TxKind {

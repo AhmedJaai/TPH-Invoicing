@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { ChevronLeft, Keyboard, Search, UploadCloud } from "lucide-react";
-import { ACCOUNT_LINKS, activeArea, activeChild, canSeeArea, entryHref, homeHref } from "@/lib/nav";
+import { ACCOUNT_LINKS, activeArea, activeChild, asSeen, canSeeArea, entryHref, homeHref } from "@/lib/nav";
 import { can, type Role } from "@/lib/permissions";
 import { queueCapture } from "@/lib/capture-queue";
 import { BrandMark } from "./icons";
@@ -25,7 +25,8 @@ import { useShellPath } from "./use-shell-path";
  */
 export function Topbar({ role, controls }: { role: Role; controls?: React.ReactNode }) {
   const pathname = useShellPath();
-  const area = activeArea(pathname);
+  const place = activeArea(pathname);
+  const area = place && asSeen(role, place);
   const child = area ? activeChild(pathname, area) : undefined;
   const showChild = child && child.label !== area?.label && child.href !== area?.href;
   /* الإعداداتُ وسجلُّ التدقيق خارج المساحات — وموضعُهما يُقال كذلك */

@@ -57,6 +57,8 @@ import { loadFinanceAttentionFacts } from "@/services/finance-attention.service"
 import { loadOrphanProformas } from "@/services/proforma-watch.service";
 import { loadRepeatDeliveries } from "@/services/repeat-delivery.service";
 import { loadDuplicateHandPayments } from "@/services/hand-duplicate.service";
+import { loadMonthWarning } from "@/services/month-course.service";
+import { loadDividends } from "@/services/dividend.service";
 import { loadPayrollAttentionFacts } from "@/services/payroll.service";
 import { OBLIGATION_KIND_LABEL } from "./obligations";
 import { loadSealDrift } from "@/services/month-seal.service";
@@ -70,7 +72,7 @@ const builtAttention = cache(async (): Promise<{ items: AttentionItem[]; desk: P
   /* حارسُ الآيبان وقائعُه مستقلّة — تُطلَب مع البقيّة لا بعدها */
   /* تُبدأ الآن وتُنتظر مع البقيّة — لا رحلةٌ بعد رحلة */
   const watchPromise = loadOpenIbanWatch();
-  const [facts, iban, missingSettlements, recurringAnomalies, dueDocs, foodics, proformas, finance, repeats, handDups, payroll, drift, aiLow, dueTasks, backup, unitCosts, budgets, countRows, pulse, growth, equipmentQuestions, countJumps, silent, cronRuns, staleCosts, hasReceiver, alertStates, noFile, settledPaper] = await Promise.all([
+  const [facts, iban, missingSettlements, recurringAnomalies, dueDocs, foodics, proformas, finance, repeats, handDups, payroll, drift, aiLow, dueTasks, backup, unitCosts, budgets, countRows, pulse, growth, equipmentQuestions, countJumps, silent, cronRuns, staleCosts, hasReceiver, alertStates, noFile, settledPaper, monthWarning, dividends] = await Promise.all([
     gatherAttentionFacts(), watchPromise.then((w) => w.alerts), loadMissingSettlementFacts(), loadRecurringAnomalies(), loadDueObligations(),
     loadFoodicsAttentionFacts(), loadOrphanProformas(), loadFinanceAttentionFacts(), loadRepeatDeliveries(), loadDuplicateHandPayments(),
     loadPayrollAttentionFacts(todayInRiyadh()),
@@ -103,6 +105,8 @@ const builtAttention = cache(async (): Promise<{ items: AttentionItem[]; desk: P
     loadStaleCosts().catch(() => []),
     /* تنبيهاتُ المشتريات: أيوجد من يستلمها، وماذا أجاب (131) */
     hasPurchaseReceiver(), loadPurchaseAlertStates(), loadInvoicesWithoutFile(), loadSettledPaperKeys(),
+    /* أين يستقرّ الشهر، وحوالةٌ تشبه ما بقي من توزيع الأرباح — صفٌّ محفوظ واستعلامان */
+    loadMonthWarning().catch(() => null), loadDividends().catch(() => null),
   ]);
   const { first } = await watchPromise;
   const misreadIds = new Set((facts.itemMisreads ?? []).map((m) => m.supplierProductId));
@@ -182,6 +186,8 @@ const builtAttention = cache(async (): Promise<{ items: AttentionItem[]; desk: P
     }] : [])),
     lowSalesDay: lowSalesDay(pulse),
     salesSlide: growth?.slide ?? null,
+    monthWarning,
+    dividendSuspects: (dividends?.suspects ?? []).map((t) => ({ day: t.day, amountMinor: t.amountMinor })),
     experimentsReady: growth?.ready ?? [],
     equipmentQuestions,
     lateCount: lateWeeklyCount(todayInRiyadh(), countRows.map((c) => ({ status: c.status, periodStart: String(c.period_start), periodEnd: String(c.period_end) })), addDays),

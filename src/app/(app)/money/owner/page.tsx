@@ -11,6 +11,9 @@ import { OWNER_ENTRY_LABEL, signedMinor, type OwnerEntryKind, type OwnerLine, ty
 import { loadOwnerAccount } from "@/services/owner-account.service";
 import { T } from "@/components/i18n/t";
 import { OwnerPaymentSource } from "@/components/owner-payment-source";
+import { DividendToggle } from "@/components/dividend-actions";
+import { DividendSection } from "@/components/dividend-section";
+import { loadDividends } from "@/services/dividend.service";
 
 export const dynamic = "force-dynamic";
 
@@ -31,9 +34,9 @@ export default async function OwnerPage({ searchParams }: { searchParams: Promis
     );
   }
 
-  const a = await loadOwnerAccount();
+  const [a, dividends] = await Promise.all([loadOwnerAccount(), loadDividends()]);
 
-  if (a.lines.length === 0) {
+  if (a.lines.length === 0 && dividends.transfers.length === 0) {
     return (
       <PageShell user={user} width="wide" title="بينك وبين المقهى" intro="ما دفعته من مالك الخاص للمقهى، وما أخذته منه.">
         <EmptyState
@@ -94,7 +97,9 @@ export default async function OwnerPage({ searchParams }: { searchParams: Promis
             <Bar icon={ArrowDownLeft} label="وضعته في المقهى" minor={inMinor} pct={(inMinor / scale) * 100} tone="bg-ok"
               note={<T s="سداد عن المقهى {0} · تحويل إلى حسابه {1}" a={[<Money key="0" minor={a.paidForCafeMinor} />, <Money key="1" minor={a.putInMinor} />]} />} />
             <Bar icon={ArrowUpRight} label="أخذته منه" minor={a.tookOutMinor} pct={(a.tookOutMinor / scale) * 100} tone="bg-warn"
-              note="ما خرج من البنك مصنّفاً «تحويل شخصي»" />
+              note={dividends.paidMinor > 0
+                ? <T s="ما خرج من البنك «تحويلاً شخصياً». ولا يشمل {0} توزيع أرباح" a={[<Money key="0" minor={dividends.paidMinor} />]} />
+                : "ما خرج من البنك مصنّفاً «تحويل شخصي»"} />
           </dl>
         </div>
         {latest && (
@@ -110,6 +115,8 @@ export default async function OwnerPage({ searchParams }: { searchParams: Promis
           <span>جمع للأرقام لا حكم محاسبي: يُحسب ما صُنّف «تحويل شخصي» أو سُجّل «من حساب المالك» وحده. التحويل غير المصنّف وما دفعته نقداً بلا تسجيل غير محسوبين، والتسمية (مسحوبات، جاري المالك، رأس مال) يحددها محاسبك. <Link href="/bank?show=unknown#transactions" className="inline-flex min-h-11 items-center font-bold text-accent hover:underline sm:min-h-0">صنّف الحركات غير المعروفة</Link></span>
         </p>
       </section>
+
+      <DividendSection view={dividends} canEdit={canDecide} />
 
       <Section title="شهراً بشهر" icon={CalendarRange} hint="الرصيد في آخر كل شهر يُظهر متى اتسع الفرق. اضغط الشهر لترى حركاته.">
         <DataTable<OwnerMonth>
@@ -186,6 +193,7 @@ export default async function OwnerPage({ searchParams }: { searchParams: Promis
                     <Badge tone={l.kind === "TOOK_OUT" ? "warn" : "ok"}>{OWNER_ENTRY_LABEL[l.kind]}</Badge>
                     {l.note && <span>{l.note}</span>}
                     {l.payment && canDecide && <OwnerPaymentSource paymentId={l.payment.id} fromTransfers={l.payment.fromTransfers} />}
+                    {l.kind === "TOOK_OUT" && l.transactionId && canDecide && <DividendToggle transactionId={l.transactionId} dividend={false} />}
                   </span>
                 </span>
               ),

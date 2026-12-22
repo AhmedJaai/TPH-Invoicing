@@ -1,3 +1,4 @@
+import type { MonthWarning } from "./finance/course-words";
 import {
   BLOCKER, DAY, DOCUMENT, INVOICE, ITEM, PAYMENT, PAYMENT_RECORD, PRODUCT, SUPPLIER, TRANSACTION, TRANSFER, countNoun, countNounGen, type NounForms, EMPLOYEE, MONTH, COMPLAINT, MESSAGE, ORDER,
 MORNING, ALERT } from "./arabic";
@@ -310,6 +311,10 @@ export interface AttentionFacts {
   lowSalesDay?: { day: string; paidMinor: number; vsBp: number } | null;
   /** مبيعاتُ آخر أربعة أسابيع أقلُّ ولا تجربةَ قائمة (`growth.service.ts`). */
   salesSlide?: Trend | null;
+  /** الشهرُ الجاري يتّجه إلى خسارة المقهى (`month-course.service.ts`، محفوظاً بعد المزامنة). */
+  monthWarning?: MonthWarning | null;
+  /** حوالاتٌ إلى المالك تشبه ما بقي من توزيع أرباحٍ أعلنه، وهي الآن مطروحةٌ من الربح (`dividends.ts`). */
+  dividendSuspects?: { day: string; amountMinor: number }[];
   /** تجاربُ اكتمل قياسُها ولم يُقل أتُبقى أم تُوقَف. */
   experimentsReady?: { id: string; title: string; measured: Measured }[];
   /** فواتيرُ كبيرةٌ لا صنفَ مخزونٍ فيها ولم يُحكم عليها (`non-stock.service.ts`). */
@@ -1090,7 +1095,7 @@ export function buildAttention(f: AttentionFacts): AttentionItem[] {
       area: "DATA",
       severity: days >= 3 ? "HIGH" : "MEDIUM",
       title: days >= 1 ? `لم تُقرأ بيانات فودكس منذ ${countNounGen(days, DAY)}` : "لم تُقرأ بيانات فودكس منذ أكثر من يوم",
-      detail: "آخر مزامنة ناجحة قديمة. مبيعات الأيام التي تلتها وصناديقها ليست في النظام، فأرقام «المالية» والجرد ناقصة بقدرها.",
+      detail: "آخر مزامنة ناجحة قديمة. مبيعات الأيام التي تلتها وصناديقها ليست في النظام، فأرقام المبيعات والربح والجرد ناقصة بقدرها.",
       action: "اضغط «زامن الآن». وإن رفض فودكس المفتاح فقد أُلغي من «Authorized Apps»، فاطلب مفتاحاً جديداً.",
       actionLabel: "زامن فودكس",
       href: "/money/foodics",
@@ -1262,6 +1267,45 @@ export function buildAttention(f: AttentionFacts): AttentionItem[] {
       impact: { kind: "SLIPPING", amountMinor },
       evidence: falling ? mainSegments(t).map((s) => ({ label: s.label, sub: `${countNoun(s.now.orders, ORDER)} بدل ${s.before.orders}`, amountMinor: Math.abs(s.deltaMinor) })) : [],
       needs: "amounts:view",
+    });
+  }
+  if (f.monthWarning) {
+    const w = f.monthWarning;
+    const lossMinor = Math.abs(w.expectedMinor);
+    out.push({
+      id: "month-loss",
+      area: "SALES",
+      severity: w.kind === "LOSS" ? "HIGH" : "MEDIUM",
+      title: w.kind === "LOSS" ? `${formatMonth(w.month)} يتّجه إلى خسارة` : `${formatMonth(w.month)} قد لا يغطّي مصاريفه`,
+      detail: `إن بقي البيع كمعتاده نقص نحو ${formatRiyalsDisplay(lossMinor)} ريال عن مصاريف المقهى، قبل أي تحويل لحسابك.`,
+      action: w.restNeedPerDayMinor === null
+        ? "افتح «هدف البيع» لترى أي مصروف أكبر من المعتاد."
+        : `يلزم ${formatRiyalsDisplay(w.restNeedPerDayMinor)} ريال كل يوم حتى آخر الشهر (${countNoun(w.daysLeft, DAY)}). افتح «هدف البيع» وجرّب في «ماذا لو؟» ما يسدّ الفرق.`,
+      actionLabel: "افتح هدف البيع",
+      href: "/finance/target",
+      count: 1,
+      amountMinor: lossMinor,
+      impact: { kind: "SLIPPING", amountMinor: lossMinor },
+      evidence: [],
+      needs: "amounts:view",
+    });
+  }
+  const suspects = f.dividendSuspects ?? [];
+  if (suspects.length > 0) {
+    const total = suspects.reduce((s, x) => s + x.amountMinor, 0);
+    out.push({
+      id: "dividend-question",
+      area: "BANK",
+      severity: "MEDIUM",
+      title: suspects.length === 1 ? `أهذه الحوالة من توزيع الأرباح؟ ${formatRiyalsDisplay(total)} ريال في ${formatDay(suspects[0].day)}` : "حوالات إليك تشبه ما بقي من توزيع الأرباح",
+      detail: "هي الآن تحويل شخصي، فتُطرح من ربح شهرها. وإن كانت من التوزيع الذي أعلنته فلا تُطرح.",
+      action: "اضغط «من توزيع الأرباح» بجانبها. وإن لم تكن منه فأجّل هذا السؤال.",
+      actionLabel: "احسمها",
+      href: "/money/owner#dividends",
+      count: suspects.length,
+      impact: { kind: "UNATTRIBUTED", amountMinor: total },
+      evidence: suspects.map((x) => ({ label: formatDay(x.day), amountMinor: x.amountMinor })),
+      needs: "payment:approve",
     });
   }
   const ready = f.experimentsReady ?? [];

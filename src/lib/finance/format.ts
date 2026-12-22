@@ -14,3 +14,8 @@ export function formatShare(bp: number | null): string {
   const tenths = Math.round(abs / 10);
   return `⁦${bp < 0 ? "−" : ""}${Math.floor(tenths / 10)}.${tenths % 10}٪⁩`;
 }
+
+/** نسبةُ ما قيس بين أسبوعين أو قُدّر — بلا كسرٍ عشريّ: دقّةٌ لا يملكها قياسٌ فيه ضجيج. */
+export function formatWholeShare(bp: number): string {
+  return `⁦${bp < 0 ? "−" : ""}${Math.round(Math.abs(bp) / 100)}٪⁩`;
+}

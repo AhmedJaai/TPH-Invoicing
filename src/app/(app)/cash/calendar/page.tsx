@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { CalendarDays, FileBadge, Percent, Plus, Repeat, Store, TriangleAlert, Users, type LucideIcon } from "lucide-react";
+import { CalendarDays, FileBadge, Percent, Plus, Repeat, Store, TriangleAlert, Users, type LucideIcon, HandCoins } from "lucide-react";
 import { currentUser } from "@/lib/session";
 import { can } from "@/lib/permissions";
 import { PageShell } from "@/components/page-shell";
@@ -13,7 +13,7 @@ import { T } from "@/components/i18n/t";
 
 export const dynamic = "force-dynamic";
 
-const ICON: Record<CommitmentKind, LucideIcon> = { SUPPLIER_RUN: Store, RECURRING: Repeat, VAT: Percent, EXPIRY: FileBadge, PAYROLL: Users };
+const ICON: Record<CommitmentKind, LucideIcon> = { SUPPLIER_RUN: Store, RECURRING: Repeat, VAT: Percent, EXPIRY: FileBadge, PAYROLL: Users, DIVIDEND: HandCoins };
 
 /**
  * تقويمُ الالتزامات — يوماً بيوم ما يُدفع وما ينتهي، في الأشهر الثلاثة القادمة.

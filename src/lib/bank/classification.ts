@@ -226,6 +226,8 @@ export function classify(
       فلا يعمّ — كلُّ ردٍّ يُقرّه إنسانٌ بعينه، وما بعده يُسأل عنه.
     */
     if (known.kind === "CUSTOMER_REFUND") continue;
+    /* وكذلك توزيعُ الأرباح: الحوالةُ التالية إلى المالك نفسه قد تكون مصروفاً */
+    if (known.kind === "DIVIDEND") continue;
     return {
       kind: known.kind,
       layer: "LEARNED",

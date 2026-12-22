@@ -176,7 +176,7 @@ export function buildDataHealth(input: HealthInput): DataHealth {
       known: 0,
       total: 0,
       detail: "غير موصولة: لم تصل مبيعات من فودكس بعد",
-      action: "زامن فودكس من «المالية ← المبيعات»، أو ارفع ملف مبيعاته من «الجرد ← الاستيراد»",
+      action: "زامن فودكس من «البنك ← فودكس والبنك»، أو ارفع ملف مبيعاته من «الجرد ← الاستيراد»",
     });
   } else {
     /* الأيّامُ من أوّل يوم بيعٍ حتى أمس — اليومُ لم يُقفل بعد */
@@ -193,7 +193,7 @@ export function buildDataHealth(input: HealthInput): DataHealth {
       total: expected,
       detail: `${sales.days} من ${countNounGen(expected, DAY)} منذ ${formatDay(sales.firstDay)} فيها مبيعات (${pct(cov)}) · آخرها ${formatDay(sales.lastDay)}`,
       action: stale
-        ? "آخر مبيعات وصلت قبل أكثر من ثلاثة أيام، فزامن فودكس من «المالية ← المبيعات»"
+        ? "آخر مبيعات وصلت قبل أكثر من ثلاثة أيام، فزامن فودكس من «البنك ← فودكس والبنك»"
         : cov >= 0.95 ? undefined : "الأيام الناقصة بلا مبيعات في فودكس: إن كان المقهى مفتوحاً فيها فزامن فودكس",
     });
   }

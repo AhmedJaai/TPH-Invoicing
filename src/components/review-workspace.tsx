@@ -132,6 +132,7 @@ const NOT_PAYMENT: { value: string; label: string; only?: "DEBIT" }[] = [
   { value: "PERSONAL", label: "تحويل شخصي" },
   { value: "BANK_FEE", label: "رسم بنكي" },
   { value: "CUSTOMER_REFUND", label: "ردّ مبلغ لعميل", only: "DEBIT" },
+  { value: "DIVIDEND", label: "توزيع أرباح", only: "DEBIT" },
 ];
 
 /**

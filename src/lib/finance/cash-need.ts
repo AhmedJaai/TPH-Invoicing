@@ -11,6 +11,7 @@
  * دالّةٌ خالصة.
  */
 import { occursIn, withoutPayrollDuplicates, type PayrollDue, type PrepaidRenewal, type RecurringInput, type VatDue } from "../cash-outlook";
+import type { DividendDue } from "../dividends";
 import { addMonths } from "../filing";
 import { formatMonth } from "../riyadh-time";
 
@@ -92,7 +93,7 @@ export function withoutOneOffs(rows: readonly BankMonthRow[], oneOffs: readonly 
 
 /* ───────────── الخطّة ───────────── */
 
-export type CashNeedRowKey = "SUPPLIERS" | "PAYROLL" | "FIXED" | "VAT" | "USUAL";
+export type CashNeedRowKey = "SUPPLIERS" | "PAYROLL" | "FIXED" | "VAT" | "USUAL" | "DIVIDEND";
 
 export interface CashNeedCell {
   /** `null`: لا يُعرف — لا يُكتب صفراً. */
@@ -139,6 +140,8 @@ export interface CashNeedInput {
   /** الدفعاتُ المقدّمة القادمة: المسجّلُ منها متكرّراً (`scheduled`) والمشتقُّ من التوزيع تقديراً. */
   upcoming: readonly PrepaidRenewal[];
   usualPerMonthMinor: number | null;
+  /** ما بقي من توزيع أرباحٍ أعلنه المالك — بلا موعدٍ في الشهر الجاري. */
+  dividends?: readonly DividendDue[];
 }
 
 const sumKnown = (cells: readonly CashNeedCell[]) => cells.reduce((s, c) => s + (c.minor ?? 0), 0);
@@ -198,6 +201,13 @@ export function buildCashNeed(input: CashNeedInput): CashNeedPlan {
     ? { minor: null, estimate: true, note: "لا كشف بنك يكفي للتقدير" }
     : { minor: input.usualPerMonthMinor, estimate: true });
 
+  /* ── توزيعُ الأرباح: ما بقي منه في شهر موعده، وما لا موعدَ له في الشهر الجاري كي لا يُنسى ── */
+  const dividends = (input.dividends ?? []).filter((d) => d.amountMinor > 0);
+  const dividendCells: CashNeedCell[] = months.map((m, i) => {
+    const hits = dividends.filter((d) => (d.dueOn === null ? i === 0 : d.dueOn.slice(0, 7) < first ? i === 0 : d.dueOn.slice(0, 7) === m));
+    return { minor: hits.reduce((s, d) => s + d.amountMinor, 0), estimate: false, note: hits.some((d) => d.dueOn === null) ? "لم يُحدَّد موعده" : undefined };
+  });
+
   const mk = (key: CashNeedRowKey, label: string, hint: string, cells: CashNeedCell[]): CashNeedRow => ({ key, label, hint, cells, totalMinor: sumKnown(cells) });
   const rows: CashNeedRow[] = [
     mk("SUPPLIERS", "المورّدون", "المستحق الآن، ثم المعتاد لما لم تصل فواتيره", suppliers),
@@ -205,6 +215,7 @@ export function buildCashNeed(input: CashNeedInput): CashNeedPlan {
     mk("FIXED", "الإيجار والمصروفات المسجّلة", "كل مصروف متكرر في شهر استحقاقه، والإيجار كل ستة أشهر", fixed),
     mk("VAT", "الضريبة", "آخر موعد لكل إقرار", vat),
     mk("USUAL", "مصروفات معتادة غير مسجّلة", "كهرباء وحكومي ورسوم البنك والشبكة، بمتوسط آخر ثلاثة أشهر", usual),
+    ...(dividendCells.some((c) => c.minor !== 0) ? [mk("DIVIDEND", "توزيع الأرباح", "ما بقي مما أعلنت توزيعه، وليس مصروفاً", dividendCells)] : []),
   ];
 
   const monthTotals = months.map((_, i) => rows.reduce((s, r) => s + (r.cells[i].minor ?? 0), 0));

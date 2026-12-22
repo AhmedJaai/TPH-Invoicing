@@ -8,7 +8,7 @@
  * مكوّناتٌ بلا حالة تصلح للخادم والمتصفّح معاً.
  */
 import {
-  Bell, Boxes, CalendarCheck, ChartNoAxesCombined, FileText, Inbox, Landmark, ListChecks, ScrollText, Settings, Store, Sun, Users, Wallet,
+  Bell, Boxes, CalendarCheck, ChartNoAxesCombined, FileText, Inbox, Landmark, ListChecks, ScrollText, Settings, ShoppingBag, Store, Sun, Users, Wallet,
   type LucideIcon,
 } from "lucide-react";
 import type { NavIcon } from "@/lib/nav";
@@ -25,6 +25,7 @@ export const NAV_ICON: Record<NavIcon, LucideIcon> = {
   settings: Settings,
   audit: ScrollText,
   finance: ChartNoAxesCombined,
+  sales: ShoppingBag,
   team: Users,
   tasks: ListChecks,
 };

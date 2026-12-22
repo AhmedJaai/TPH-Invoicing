@@ -22,6 +22,8 @@ import { loadPnlSeries, type PnlView } from "@/services/profit.service";
 import { ProfitSpark } from "@/components/profit-spark";
 import { loadStoredReading } from "@/services/finance-reading.service";
 import { loadOutstanding } from "@/services/outstanding.service";
+import { loadMonthCourse } from "@/services/month-course.service";
+import { CourseCard } from "@/components/course-card";
 import { T } from "@/components/i18n/t";
 import { BudgetSection } from "@/components/budget-section";
 import { ProfitBridgeCard } from "@/components/profit-bridge";
@@ -80,10 +82,12 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
     );
   }
 
-  const [stored, unitCosts, outstanding] = await Promise.all([
+  const [stored, unitCosts, outstanding, course] = await Promise.all([
     loadStoredReading(month, view), loadUnitCostFindings().catch(() => null),
     /* الشهرُ المقفل ثابت؛ والمفتوحُ يُقال ما بقي عليه — والتعذّرُ لا يُسقط الصفحة */
-    view.closed ? Promise.resolve(null) : loadOutstanding(month, view.pnl.profitMinor).catch(() => null),
+    /* والجاري لا يُطرح منه ما عليه كلُّه — مصاريفُ شهرٍ من بعضه خسارةٌ كاذبة؛ يُقال أين يستقرّ */
+    view.closed || view.input.open ? Promise.resolve(null) : loadOutstanding(month, view.pnl.profitMinor).catch(() => null),
+    view.input.open ? loadMonthCourse(month).catch(() => null) : Promise.resolve(null),
   ]);
   const p = view.pnl;
   const c = view.input.cogs;
@@ -132,6 +136,8 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
           بعد التجميد يحتفظ التقرير بأرقامه لحظة التجميد، ولا يتغيّر بما يُضاف لاحقاً. أكمل ما ينقصه أولاً إن أردته كاملاً.
         </Callout>
       )}
+
+      {course && <CourseCard course={course} className="mt-5" />}
 
       <div className="mt-5 grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)]">
         <div className="space-y-4">

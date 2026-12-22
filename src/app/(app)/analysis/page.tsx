@@ -226,7 +226,7 @@ export default async function ItemsAndPricesPage({
       <p className="mt-3 flex items-start gap-2 text-[11px] leading-relaxed text-muted">
         <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" strokeWidth={2} aria-hidden />
         <span>
-          <T s="هذه الصفحة لأسعار الشراء وحدها. هامش كل صنف في {0}، وتكلفة المبيعات في {1}، وما حان شراؤه في {2}." a={[<Link key="0" href="/finance/sales#margins" className="font-bold text-accent hover:underline">المبيعات</Link>, <Link key="1" href="/finance" className="font-bold text-accent hover:underline">الربح</Link>, <Link key="2" href="/inventory/order" className="font-bold text-accent hover:underline">قائمة الطلب</Link>]} /></span>
+          <T s="هذه الصفحة لأسعار الشراء وحدها. هامش كل صنف في {0}، وتكلفة المبيعات في {1}، وما حان شراؤه في {2}." a={[<Link key="0" href="/finance/menu" className="font-bold text-accent hover:underline">القائمة</Link>, <Link key="1" href="/finance" className="font-bold text-accent hover:underline">الربح</Link>, <Link key="2" href="/inventory/order" className="font-bold text-accent hover:underline">قائمة الطلب</Link>]} /></span>
       </p>
 
       <div className="mt-8">

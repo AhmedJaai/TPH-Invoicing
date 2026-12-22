@@ -152,7 +152,7 @@ export default async function MoneyPage({
       </div>
 
       <p className="mt-3 text-xs text-muted">
-        <T s="الصافي حركة الحساب البنكي لا ربح المقهى. الربح في {0}." a={[<Link key="0" href="/finance/performance" className="font-bold text-accent hover:underline">المالية</Link>]} />
+        <T s="الصافي حركة الحساب البنكي لا ربح المقهى. الربح في {0}." a={[<Link key="0" href="/finance" className="font-bold text-accent hover:underline">صفحة الربح</Link>]} />
       </p>
 
       <div className="mt-10 grid grid-cols-[minmax(0,1fr)] gap-x-8 gap-y-10 xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">

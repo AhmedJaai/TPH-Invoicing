@@ -451,6 +451,9 @@ export async function runFoodicsSync(options: SyncOptions): Promise<SyncResult> 
         try {
           const { refreshRecurringGaps } = await import("./finance-attention.service");
           await refreshRecurringGaps();
+          /* وأين يستقرّ الشهر — «يحتاج قرارك» يقرؤه محفوظاً كذلك */
+          const { refreshMonthWarning } = await import("./month-course.service");
+          await refreshMonthWarning();
         } catch (e) {
           counts.problems.push(`تعذّر حساب الفروقات المتكررة في الأصناف: ${e instanceof Error ? e.message : String(e)}`);
         }

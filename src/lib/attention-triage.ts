@@ -68,6 +68,8 @@ export const ATTENTION_IDS = [
   "inventory-count-late",
   "sales-day-low",
   "sales-slide",
+  "month-loss",
+  "dividend-question",
   "experiment-ready",
   "equipment-question",
   "budget-over",

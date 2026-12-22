@@ -73,8 +73,8 @@ export interface ExcludedRow {
   label: string;
   amountMinor: number;
   reason: string;
-  /** ضريبةٌ (الأصل)، أو مالٌ محسوبٌ في المشتريات — أعطاه المالكُ موظّفاً ليسدّد فاتورة (084)، أو تجهيزٌ (١٢٩). */
-  kind?: "TAX" | "PURCHASES" | "ASSETS";
+  /** ضريبةٌ (الأصل)، أو مالٌ محسوبٌ في المشتريات — أعطاه المالكُ موظّفاً ليسدّد فاتورة (084)، أو تجهيزٌ (١٢٩)، أو توزيعُ أرباح (١٣٢). */
+  kind?: "TAX" | "PURCHASES" | "ASSETS" | "DIVIDEND";
 }
 
 /** ضريبةُ الرسوم مبلغُها هو الضريبة، وتُخصَم في الإقرار (`vat-return.ts`) — ليست مصروفاً. */
@@ -397,11 +397,13 @@ export function buildPnl(input: PnlInput): Pnl {
   }
 
   /* ── للعلم: ما ليس مصروفاً ── */
-  const excludedMinor = input.excluded.filter((x) => x.kind !== "PURCHASES" && x.kind !== "ASSETS").reduce((s, x) => s + x.amountMinor, 0);
+  const excludedMinor = input.excluded.filter((x) => x.kind === undefined || x.kind === "TAX").reduce((s, x) => s + x.amountMinor, 0);
   if (excludedMinor > 0) lines.push({ id: "excluded", label: "ضريبة سُدّدت أو تُخصم في الإقرار، وليست مصروفاً", amountMinor: excludedMinor, kind: "memo" });
   const viaStaffMinor = input.excluded.filter((x) => x.kind === "PURCHASES").reduce((s, x) => s + x.amountMinor, 0);
   const assetsMinor = input.excluded.filter((x) => x.kind === "ASSETS").reduce((s, x) => s + x.amountMinor, 0);
   if (assetsMinor > 0) lines.push({ id: "excluded-assets", label: "تجهيزات اشتُريت هذا الشهر وتبقى سنوات، فلا تُطرح من الربح", amountMinor: assetsMinor, kind: "memo" });
+  const dividendMinor = input.excluded.filter((x) => x.kind === "DIVIDEND").reduce((s, x) => s + x.amountMinor, 0);
+  if (dividendMinor > 0) lines.push({ id: "excluded-dividend", label: "أرباح وزّعتها على نفسك هذا الشهر، تخرج من البنك ولا تُطرح من الربح", amountMinor: dividendMinor, kind: "memo" });
   if (viaStaffMinor > 0) lines.push({ id: "excluded-purchases", label: "مبالغ أعطيتها موظفين ليسددوا فواتير مورّدين، محسوبة في المشتريات لا في المصروفات", amountMinor: viaStaffMinor, kind: "memo" });
   if (c.staffMinor !== null && c.staffMinor > 0) lines.push({ id: "staff-drinks", label: "مشروبات الموظفين بتكلفتها، وهي داخلة في تكلفة المبيعات", amountMinor: c.staffMinor, kind: "memo" });
   if (c.returnedMinor != null && c.returnedMinor > 0) lines.push({ id: "returned-after-prep", label: "مشروبات أُرجعت وقال الكاشير إن مكوّناتها هُدرت، بتكلفتها: داخلة في تكلفة المبيعات وتُعدّ هدراً", amountMinor: c.returnedMinor, kind: "memo" });

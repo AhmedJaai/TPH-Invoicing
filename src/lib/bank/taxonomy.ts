@@ -27,6 +27,7 @@ export type TxKind =
   | "EXPENSE"
   | "OTHER_SALES"        // ثمنُ بيعٍ وارد لم يمرّ بفودكس
   | "CUSTOMER_REFUND"    // ردُّ ما أُخذ من عميلٍ خطأً — صادر
+  | "DIVIDEND"           // توزيعُ أرباحٍ للمالك — صادر، ولا يُنقص الربح
   | "UNKNOWN";
 
 export const KIND_LABEL: Record<TxKind, string> = {
@@ -46,6 +47,7 @@ export const KIND_LABEL: Record<TxKind, string> = {
   EXPENSE: "مصروف",
   OTHER_SALES: "مبيعات خارج فودكس",
   CUSTOMER_REFUND: "ردّ مبلغ لعميل",
+  DIVIDEND: "توزيع أرباح",
   UNKNOWN: "غير معروفة",
 };
 

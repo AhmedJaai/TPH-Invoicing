@@ -12,6 +12,8 @@
  *      يومَ ٢٥ (موعدُ الرواتب)، والشهرُ القادم كاملاً من الرواتب المكتوبة. كانت
  *      الصفحةُ تقول «الإيجار والرواتب لا يظهران» والمسيّرُ يعرف الباقي بالهللة.
  *
+ *   ٥. ما بقي من توزيع أرباحٍ أعلنه المالك (١٣٢) — في موعده، وبلا موعدٍ «اليوم غير محدّد».
+ *
  * والوارد لا يُحسَب: المبيعاتُ غير موصولة، فالإسقاطُ حدٌّ أدنى للنقد لا
  * توقّعٌ له — ويُقال ذلك. والرصيدُ الابتدائيّ آخرُ رصيدٍ ختاميٍّ معروف؛
  * فإن جُهل لم يُرسَم خطُّ الرصيد أصلاً.
@@ -24,6 +26,7 @@ import { MAX_AMOUNT_MINOR, formatRiyalsDisplay } from "./money";
 import { addMonths, monthsBetween } from "./filing";
 import { EMPLOYEE, countNoun } from "./arabic";
 import { CADENCE_MONTHS, type Cadence } from "./cadence";
+import type { DividendDue } from "./dividends";
 
 
 export interface RecurringInput {
@@ -71,7 +74,12 @@ export interface OutlookInput {
    * الجارية «حتى اليوم». غيابُها: لا يُسقَط شيء (كما كان). انظر `VatDue`.
    */
   vat?: readonly VatDue[];
+  /** ما بقي من توزيع أرباحٍ معلَن — يخرج من البنك ولو لم يكن مصروفاً. */
+  dividends?: readonly DividendDue[];
 }
+
+/** سطرُ التوزيع في كلّ شاشة — تسميةٌ ووجهةٌ واحدة. */
+export const DIVIDEND_LINE = { label: "ما بقي من توزيع الأرباح", href: "/money/owner#dividends" } as const;
 
 /**
  * مستحقُّ الضريبة لفترة — أكبرُ خروجٍ منفردٍ في السنة، وكان الإسقاطُ لا يعرفه.
@@ -112,7 +120,7 @@ export interface OutflowLine {
   label: string;
   sub?: string;
   amountMinor: number;
-  kind: "SUPPLIER" | "RECURRING" | "VAT" | "PAYROLL";
+  kind: "SUPPLIER" | "RECURRING" | "VAT" | "PAYROLL" | "DIVIDEND";
   /** وجهةُ السطر — وغيابُها: لا صفحةَ يفتحها هذا الدور (الرواتب للمالك وحده) */
   href?: string;
 }
@@ -249,6 +257,11 @@ export function buildCashOutlook(input: OutlookInput): CashOutlook {
   const payrollIn = (pick: (month: string) => boolean) =>
     (input.payroll ?? []).filter((p) => p.amountMinor > 0 && pick(p.month)).map(payrollLine);
 
+  const dividendsIn = (pick: (day: string | null) => boolean): OutflowLine[] =>
+    (input.dividends ?? []).filter((d) => d.amountMinor > 0 && pick(d.dueOn)).map((d) => ({
+      id: `div:${d.id}`, ...DIVIDEND_LINE, sub: d.dueOn ? `يوم ${formatDay(d.dueOn)}` : "لم يُحدَّد موعده", amountMinor: d.amountMinor, kind: "DIVIDEND" as const,
+    }));
+
   const vatIncluded = vatKnown.filter((v) => v.deadline.slice(0, 7) <= nextMonth);
   const vatAhead = vatKnown.filter((v) => v.deadline.slice(0, 7) > nextMonth);
   const vatUnknown = vat.filter((v) => v.amountMinor === null);
@@ -262,6 +275,7 @@ export function buildCashOutlook(input: OutlookInput): CashOutlook {
       lines: [
         ...supplierLines(input.overdueRun, "run"), ...payrollIn((m) => m < thisMonth), ...vatIn((m) => m < thisMonth),
         ...recurringLines(thisMonth, afterStatement, "مضى يومه بعد آخر كشف ولم يُسجَّل دفعه"),
+        ...dividendsIn((d) => d !== null && d < input.today),
       ],
     },
     {
@@ -269,7 +283,8 @@ export function buildCashOutlook(input: OutlookInput): CashOutlook {
       title: `باقي ${formatMonth(thisMonth)}`,
       when: `مصروفات متكررة لم يُسجَّل دفعها هذا الشهر، ولم يحن موعدها أو موعدها غير محدد${settledNote}`,
       tone: "warn",
-      lines: [...recurringLines(thisMonth, (day) => day === null || day >= todayDay), ...payrollIn((m) => m === thisMonth), ...vatIn((m) => m === thisMonth)],
+      lines: [...recurringLines(thisMonth, (day) => day === null || day >= todayDay), ...payrollIn((m) => m === thisMonth), ...vatIn((m) => m === thisMonth),
+        ...dividendsIn((d) => d === null || (d >= input.today && d.slice(0, 7) === thisMonth))],
     },
     {
       id: "next-run",
@@ -283,7 +298,8 @@ export function buildCashOutlook(input: OutlookInput): CashOutlook {
       title: `خلال ${formatMonth(nextMonth)}`,
       when: "المصروفات المتكررة المسجّلة عندك",
       tone: "neutral",
-      lines: [...recurringLines(nextMonth, (day) => day !== 1), ...payrollIn((m) => m === nextMonth), ...vatIn((m) => m === nextMonth)],
+      lines: [...recurringLines(nextMonth, (day) => day !== 1), ...payrollIn((m) => m === nextMonth), ...vatIn((m) => m === nextMonth),
+        ...dividendsIn((d) => d !== null && d.slice(0, 7) === nextMonth)],
     },
   ];
 
@@ -406,7 +422,7 @@ export interface WeekDue {
  * في آخره. وما لا يومَ له يُعَدّ ولا يُوضَع في يومٍ مخترَع.
  */
 export function dueThisWeek(
-  input: Pick<OutlookInput, "today" | "overdueRun" | "recurring" | "payroll" | "paidThisMonth" | "vat">,
+  input: Pick<OutlookInput, "today" | "overdueRun" | "recurring" | "payroll" | "paidThisMonth" | "vat" | "dividends">,
   days = 7,
 ): WeekDue {
   const to = addDays(input.today, days - 1);
@@ -481,6 +497,13 @@ export function dueThisWeek(
       href: `/close/vat?period=${v.periodKey}`,
       date: v.deadline < input.today ? null : v.deadline,
     });
+  }
+
+  /* التوزيعُ المؤرَّخ يومَه، وما فات يومُه مستحقٌّ الآن، وبلا موعدٍ يُعدّ ولا يُوضع في يومٍ مخترَع */
+  for (const d of input.dividends ?? []) {
+    if (d.amountMinor <= 0 || (d.dueOn !== null && d.dueOn > to)) continue;
+    if (d.dueOn === null) { undated++; continue; }
+    lines.push({ id: `div:${d.id}`, ...DIVIDEND_LINE, amountMinor: d.amountMinor, kind: "DIVIDEND", date: d.dueOn < input.today ? null : d.dueOn });
   }
 
   lines.sort((a, b) => (a.date ?? "").localeCompare(b.date ?? "") || b.amountMinor - a.amountMinor);

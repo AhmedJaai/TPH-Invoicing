@@ -186,7 +186,7 @@ export interface VatTx {
  * دُفع من الحساب، وهو من رأى الورقة. مُنعت مرّةً منعاً قاطعاً (٧ أكتوبر ٢٠٢٦) فسقط من الخصم
  * ما اختاره بيده وارتفع المستحقّ — فعادت تنبيهاً لا منعاً.
  */
-export const NO_VAT_DEBIT_CATEGORIES: ReadonlySet<string> = new Set(["SALARY", "ZAKAT", "PERSONAL", "INTERNAL"]);
+export const NO_VAT_DEBIT_CATEGORIES: ReadonlySet<string> = new Set(["SALARY", "ZAKAT", "PERSONAL", "INTERNAL", "DIVIDEND"]);
 
 /** بابٌ لا ضريبةَ فيه غالباً — يُنبَّه عليه ولا يُمنع. */
 export function txCaution(tx: Pick<VatTx, "direction" | "category">): string | null {

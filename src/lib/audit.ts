@@ -131,6 +131,9 @@ export type AuditAction =
   | "EXPERIMENT_DECIDED"
   /* حدُّ الرصيد الأدنى الذي يُنبَّه تحته «النقد القادم» */
   | "PAYMENT_CASH_FLOOR_SET"
+  | "PROFIT_DISTRIBUTION_SAVED"
+  | "PROFIT_DISTRIBUTION_VOIDED"
+  | "PROFIT_DISTRIBUTION_TRANSFER_SET"
   | "CASH_CUSTODY_SET"
   /* ── الجرد وتسوية المخزون ── */
   | "SALES_IMPORTED"

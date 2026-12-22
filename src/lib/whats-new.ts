@@ -13,14 +13,15 @@ export interface NewsItem {
   text: string;
   href: string;
   /** ما يلزم ليُرى — من لا يملكها لا يُعرَض له رابطٌ يُغلَق في وجهه. */
-  needs: "payment:approve" | "bank:view" | "document:upload" | "document:view";
+  needs: "payment:approve" | "bank:view" | "document:upload" | "document:view" | "amounts:view" | "payroll:view";
 }
 
 export const WHATS_NEW: readonly NewsItem[] = [
-  { id: "payrun-partial", date: "2026-10-09", needs: "payment:approve", href: "/payments", text: "دفعة الشهر: استثنِ فاتورة واحدة أو ادفع جزءاً من المبلغ. والفواتير الموقوفة تدخل الدفعة بقرارك مع ذكر السبب." },
-  { id: "cash-what-if", date: "2026-10-09", needs: "bank:view", href: "/cash", text: "النقد القادم: «ماذا لو أجّلت هذا؟» حدّد بنداً لترى ما يبقى بعد كل مرحلة، مع خط الرصيد." },
-  { id: "auto-work-told", date: "2026-10-09", needs: "document:upload", href: "/documents/drive#auto", text: "العمل الآلي يخبرك بما قيّده واعتمده وبمقدار الزيادة في ما عليك، ويمكنك إيقافه وتشغيله من صفحة الدرايف." },
-  { id: "bank-search", date: "2026-10-09", needs: "bank:view", href: "/bank#transactions", text: "سجل البنك: البحث بالمبلغ أو الاسم يشمل كل الحركات، لا الأحدث فقط." },
+  { id: "month-target", date: "2026-12-22", needs: "amounts:view", href: "/finance/target", text: "هدف البيع: كم يلزم أن تبيع كل يوم، وفي أي يوم غطّى المقهى مصاريفه، وعلى كم يستقر الشهر. وجرّب «ماذا لو؟» قبل أن توظّف أو تغيّر سعراً." },
+  { id: "menu-verdicts", date: "2026-12-22", needs: "amounts:view", href: "/finance/menu", text: "القائمة: كم يبقى لك من كل صنف، وماذا تفعل به. وقبل أن ترفع سعراً تعرف كم زبوناً يجوز أن يتركه، وبعده تعرف هل نفع." },
+  { id: "hour-worth", date: "2026-12-22", needs: "payroll:view", href: "/finance/hours", text: "الساعات: أي ساعة تدفع أجر من يعمل فيها، وأي وقت مزدحم وفيه موظف واحد." },
+  { id: "profit-distribution", date: "2026-12-22", needs: "payment:approve", href: "/money/owner#dividends", text: "توزيع الأرباح: ما تأخذه ربحاً لا يُطرح من ربح المقهى، والباقي منه محسوب في «النقد القادم»." },
+  { id: "menu-order", date: "2026-12-22", needs: "amounts:view", href: "/finance/sales", text: "المبيعات صارت مساحة وحدها في القائمة، والمهام صارت مع «يحتاج قرارك»، والوضع الآن مع «النقد والدفعات»." },
 ];
 
 /** ما لم يُقرأ بعد ممّا يملك الدورُ رؤيتَه — الأحدثُ أوّلاً. */

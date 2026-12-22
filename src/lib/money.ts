@@ -200,7 +200,13 @@ export function formatRiyals(minor: number): string {
   return `${negative ? "-" : ""}${whole}.${fraction}`;
 }
 
-/** للعرض في الواجهة مع فواصل الآلاف: "17,572.00" */
+/** لأقرب ريال بلا هللات: «17,572» — لرقمٍ مقدَّر أو خانةٍ ضيّقة، لا لمبلغٍ مقيَّد. */
+export function formatWholeRiyals(minor: number, { plus = false }: { plus?: boolean } = {}): string {
+  const whole = Math.round(Math.abs(minor) / HALALAS_PER_RIYAL);
+  const sign = whole === 0 ? "" : minor < 0 ? "\u2212" : plus ? "+" : "";
+  return `${sign}${String(whole).replace(/\B(?=(\d{3})+(?!\d))/g, ",")}`;
+}
+
 /**
  * مبلغٌ بإشارته للعرض في نصّ: «−1,416.69» بعلامة الطرح لا بالشَّرطة، معزولاً كي لا تقفز
  * الإشارةُ في سطرٍ عربيّ. `formatRiyalsDisplay` يبقى بالشَّرطة لما يُنسخ ويُصدَّر.
@@ -210,6 +216,7 @@ export function formatSignedRiyalsDisplay(minor: number, { plus = false }: { /**
   return `\u2066${minor < 0 ? "\u2212" : plus && minor > 0 ? "+" : ""}${body}\u2069`;
 }
 
+/** للعرض في الواجهة مع فواصل الآلاف: "17,572.00" */
 export function formatRiyalsDisplay(minor: number): string {
   const [whole, fraction] = formatRiyals(minor).split(".");
   const sign = whole.startsWith("-") ? "-" : "";

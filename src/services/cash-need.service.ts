@@ -73,7 +73,7 @@ export async function loadCashNeed(outlook: Awaited<ReturnType<typeof loadCashOu
   const window = Array.from({ length: CASH_NEED_MONTHS }, (_, i) => addMonths(first, i));
   const past = Array.from({ length: CASH_NEED_MONTHS }, (_, i) => addMonths(first, i - CASH_NEED_MONTHS));
   const [payroll, upcoming, bank] = await Promise.all([loadPayrollDues(window), loadUpcomingDues(), loadBankMonths(past)]);
-  const { recurring, overdueRun, nextRun, paidThisMonth, vat } = outlook.inputs;
+  const { recurring, overdueRun, nextRun, paidThisMonth, vat, dividends } = outlook.inputs;
   const registered = new Set(recurring.flatMap((r) => (r.category ? [r.category] : [])));
   const averages = bankAverages(bank.rows, first, bank.lastBankDay, registered, bank.payrollViaOwner);
   const sum = (xs: readonly { amountMinor: number }[]) => xs.reduce((s, x) => s + Math.max(0, x.amountMinor), 0);
@@ -84,6 +84,7 @@ export async function loadCashNeed(outlook: Awaited<ReturnType<typeof loadCashOu
     supplierPerMonthMinor: averages.supplierPerMonthMinor,
     recurring, paidThisMonth, payroll, vat, upcoming,
     usualPerMonthMinor: averages.usualPerMonthMinor,
+    dividends,
   });
   return { plan, averages, balanceMinor: outlook.balanceMinor, balanceAsOf: outlook.balanceAsOf, coverage: coverageOf(plan.totalMinor, outlook.balanceMinor) };
 }

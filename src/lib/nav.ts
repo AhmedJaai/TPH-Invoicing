@@ -12,6 +12,10 @@
  * (لمن أدين)، والدفعات (ماذا أدفع ومتى)، والبنك (ما دخل وما خرج)،
  * والإقفال. والمجموعةُ عنوانٌ يرتّبها لا بابٌ يُفتَح.
  *
+ * وفي ٢٢ ديسمبر ٢٠٢٦ خرجت «المبيعات» من «المالية» مساحةً باسمها — كانت خمسةَ أسئلةٍ
+ * في لسانٍ واحد بأجزاء — وصارت «المهام» لساناً في «يحتاج قرارك» (قرارٌ وفعلٌ: ما عليّ الآن؟)،
+ * و«الوضع الآن» مع النقد. **ولا مساحةَ فوق خمسة ألسنة** (يحرسه `nav.test.ts`).
+ *
  * والألسنةُ داخل الصفحة تحت عنوانها، لا في الشريط.
  * ولوحةُ الأوامر واختصاراتُ `g` تُشتقّ من هنا ولا تُنسَخ.
  */
@@ -27,6 +31,8 @@ export interface NavLink {
    * باقيةٌ بعنوانها ومسارها — فلا ينكسر رابطٌ من تنبيه أو إشعار. واسمُ كلّ جزءٍ عنوانُ صفحته.
    */
   parts?: readonly NavLink[];
+  /** أيقونةُ اللسان حين يكون وحدَه ما يراه الدورُ من مساحته (`asSeen`). */
+  icon?: NavIcon;
 }
 
 export type NavGroup = "today" | "money" | "ops";
@@ -34,7 +40,7 @@ export type NavGroup = "today" | "money" | "ops";
 /** مفتاحُ الأيقونة — يُرسَم في `components/icons.tsx`. */
 export type NavIcon =
   | "today" | "decisions" | "documents" | "suppliers" | "payments"
-  | "bank" | "close" | "inventory" | "settings" | "audit" | "finance" | "team" | "tasks";
+  | "bank" | "close" | "inventory" | "settings" | "audit" | "finance" | "sales" | "team" | "tasks";
 
 export interface NavArea extends NavLink {
   /** الاسم القصير لشريط الجوّال. */
@@ -78,9 +84,15 @@ export const AREAS: readonly NavArea[] = [
     group: "today",
     question: "كل بند مع سببه ودليله وما تفعله",
     chord: "a",
-    needs: "reports:view",
     owns: ["/review", "/audit"],
-    children: [],
+    /*
+      ما ينتظر القرار وما ينتظر الفعل بابٌ واحد. والمهامُّ (أحمد، ٢ نوفمبر ٢٠٢٦) لكلّ دورٍ يعمل:
+      مديرُ المشتريات لا يرى المبالغ، فتظهر له المساحةُ باسمها «المهام» (`asSeen`).
+    */
+    children: [
+      { href: "/attention", label: "يحتاج قرارك", needs: "reports:view" },
+      { href: "/tasks", label: "المهام", needs: "task:view", icon: "tasks" },
+    ],
   },
   {
     href: "/documents",
@@ -102,54 +114,48 @@ export const AREAS: readonly NavArea[] = [
     ],
   },
   /*
-    المهام والتذكيرات (أحمد، ٢ نوفمبر ٢٠٢٦): ما على الفريق فعلُه ومتى، يكتبه بيده ويحلّ في
-    «يحتاج قرارك» وإشعار الصباح. لكلّ دورٍ يعمل — مدير المشتريات لا يرى المبالغ فيبقى له هذا.
+    ماذا أبيع، ومتى، وماذا أفعل به؟ — كلُّ لسانٍ ينتهي بقرار: أين نقص البيع (النموّ)، وأيُّ صنفٍ
+    يُرفع سعرُه أو يُبرَز (القائمة)، وأين يُنقل موظّف (الساعات). والتوقّعُ يبقى صفحةً منعزلة لا
+    تقرّر (٢٥ نوفمبر ٢٠٢٦).
   */
   {
-    href: "/tasks",
-    label: "المهام",
-    short: "المهام",
-    icon: "tasks",
-    group: "today",
-    question: "ما عليّ فعله اليوم وما فات موعده",
-    chord: "t",
-    needs: "task:view",
+    href: "/finance/sales",
+    label: "المبيعات",
+    short: "المبيعات",
+    icon: "sales",
+    group: "money",
+    question: "ماذا تبيع ومتى، وأي صنف وأي ساعة يستحق",
+    chord: "m",
+    needs: "amounts:view",
     owns: [],
-    children: [],
+    children: [
+      { href: "/finance/sales", label: "المبيعات" },
+      { href: "/finance/growth", label: "النموّ" },
+      { href: "/finance/menu", label: "القائمة" },
+      /* تقرأ أجرَ من يعمل في كلّ ساعة — فهي لمن يرى الرواتب */
+      { href: "/finance/hours", label: "الساعات", needs: "payroll:view" },
+      { href: "/finance/forecast", label: "التوقّع" },
+    ],
   },
   /*
-    «المالية» أوّلُ المال: باقي المجموعة يجيب «ماذا دفعتُ ولمن؟»، وهذه تجيب «هل المقهى
-    رابح؟» (أحمد، ١١ أكتوبر ٢٠٢٦). ودخلتها قائمةُ الدخل من «الإقفال» والمبيعاتُ من
-    «الجرد» — جوابٌ واحد لكلّ سؤال، لا شاشتان برقمين.
+    هل المقهى رابح، وإلى أين يتّجه الشهر؟ (أحمد، ١١ أكتوبر ٢٠٢٦). كان اسمُها «المالية» وفيها
+    المبيعاتُ والنقد؛ فصارت سؤالاً واحداً باسم جوابه.
   */
   {
     href: "/finance",
-    label: "المالية",
-    short: "المالية",
+    label: "الربح",
+    short: "الربح",
     icon: "finance",
     group: "money",
-    question: "هل ربحت، وكم، ولماذا، وما وضعك الآن",
+    question: "هل ربحت، وكم، ولماذا، وكم يلزم أن تبيع",
     chord: "f",
     needs: "amounts:view",
     owns: ["/finance/rows", "/finance/report", "/finance/inputs"],
     children: [
-      { href: "/finance", label: "الربح", parts: [
-        { href: "/finance", label: "الربح" },
-        /* كلُّ جانبٍ بنسبته بجانب المعتاد (٣١ أكتوبر ٢٠٢٦) — جزءٌ من «هل ربحت؟» لا لسانٌ وحده */
-        { href: "/finance/performance", label: "الأداء" },
-      ] },
-      /*
-        أربعُ نظراتٍ بالساعة كانت في ثلاثة ألسنة ومساحتين: ما بيع، وما يُباع عادةً، وما يُتوقَّع.
-        فصارت لساناً واحداً (٥ ديسمبر ٢٠٢٦). والتوقّعُ يبقى صفحةً منعزلة لا تقرّر (٢٥ نوفمبر ٢٠٢٦).
-      */
-      { href: "/finance/sales", label: "المبيعات", parts: [
-        { href: "/finance/sales", label: "المبيعات" },
-        /* أربعةُ أسابيع بأربعة وأين الفرق وهل نفع ما جُرّب (٢١ ديسمبر ٢٠٢٦) — `lib/growth/` */
-        { href: "/finance/growth", label: "النموّ" },
-        { href: "/inventory/habit", label: "نمط البيع" },
-        { href: "/finance/forecast", label: "التوقّع" },
-      ] },
-      { href: "/finance/position", label: "الوضع الآن" },
+      { href: "/finance", label: "الربح" },
+      { href: "/finance/target", label: "هدف البيع" },
+      /* كلُّ جانبٍ بنسبته بجانب المعتاد (٣١ أكتوبر ٢٠٢٦) */
+      { href: "/finance/performance", label: "الأداء" },
       /* لكلّ صنف مخزون: كم اشتُري، كم بِيع منه، وأين ذهب الباقي */
       { href: "/finance/stock", label: "المشترى والمباع" },
       { href: "/finance/advisor", label: "المستشار", needs: "month:close" },
@@ -183,26 +189,23 @@ export const AREAS: readonly NavArea[] = [
   },
   {
     href: "/payments",
-    label: "الدفعات",
-    short: "الدفعات",
+    label: "النقد والدفعات",
+    short: "النقد",
     icon: "payments",
     group: "money",
-    question: "ماذا تدفع، ومتى، وهل يكفي النقد",
+    question: "كم معك، وماذا تدفع ومتى، وهل يكفي",
     chord: "p",
     needs: "amounts:view",
     /*
-      «تقويم الالتزامات» الوقائعُ نفسُها التي في «النقد القادم» يوماً بيوم، فخرج من الألسنة
-      (٥ ديسمبر ٢٠٢٦) وبقي صفحةً يفتحها «التقويم الكامل» في النقد القادم ولوحةُ الأوامر.
+      «تقويم الالتزامات» الوقائعُ نفسُها التي في «النقد القادم» يوماً بيوم: صفحةٌ يفتحها
+      «التقويم الكامل» في النقد القادم ولوحةُ الأوامر، لا لسان.
     */
-    owns: [],
+    owns: ["/cash/calendar"],
     children: [
       { href: "/payments", label: "دفعة الشهر", needs: "payment:approve" },
-      /* ما سيخرج ومتى: يوماً بيوم، وفي تقويم، وما يُخصم كلَّ شهر — سؤالٌ واحد (٥ ديسمبر ٢٠٢٦) */
-      { href: "/cash", label: "النقد القادم", needs: "bank:view", parts: [
-        { href: "/cash", label: "النقد القادم", needs: "bank:view" },
-        { href: "/cash/calendar", label: "تقويم الالتزامات", needs: "bank:view" },
-        { href: "/money/recurring", label: "الخصومات المتكررة", needs: "bank:view" },
-      ] },
+      { href: "/cash", label: "النقد القادم", needs: "bank:view" },
+      { href: "/finance/position", label: "الوضع الآن" },
+      { href: "/money/recurring", label: "الخصومات المتكررة", needs: "bank:view" },
     ],
   },
   {
@@ -218,11 +221,9 @@ export const AREAS: readonly NavArea[] = [
     children: [
       { href: "/bank", label: "حركة البنك" },
       { href: "/money", label: "أين ذهب" },
-      /* هل وصل البنكَ ما بعناه؟ — من جهة فودكس ومن جهة الشبكة، لسانٌ واحد (٥ ديسمبر ٢٠٢٦) */
-      { href: "/money/foodics", label: "المبيعات والبنك", parts: [
-        { href: "/money/foodics", label: "فودكس والبنك" },
-        { href: "/money/pos", label: "تسويات الشبكة" },
-      ] },
+      /* هل وصل البنكَ ما بعناه؟ — من جهة فودكس ومن جهة الشبكة */
+      { href: "/money/foodics", label: "فودكس والبنك" },
+      { href: "/money/pos", label: "تسويات الشبكة" },
     ],
   },
   {
@@ -268,7 +269,11 @@ export const AREAS: readonly NavArea[] = [
         { href: "/inventory/mapping", label: "منتجات تحتاج إلى ربط" },
       ] },
       /* ما ينفد قريباً مجموعاً بمورّده، ورسالةُ طلبٍ تُنسخ — لا يُرسَل شيء (`lib/inventory/order-list.ts`) */
-      { href: "/inventory/order", label: "قائمة الطلب" },
+      { href: "/inventory/order", label: "قائمة الطلب", parts: [
+        { href: "/inventory/order", label: "قائمة الطلب" },
+        /* كم يُباع عادةً في كلّ يوم — به يُعرف كم يُطلب، فمكانُه هنا لا في المال */
+        { href: "/inventory/habit", label: "نمط البيع" },
+      ] },
     ],
   },
   /*
@@ -340,7 +345,17 @@ export function visibleAreas(role: Role): NavArea[] {
   /* مساحةٌ ألسنتُها كلُّها خارج الصلاحية لا تُعرض — مدخلٌ يُفتح على «لا صلاحية» زرٌّ لا يعمل */
   return AREAS.filter(
     (a) => allowed(role, a) && (a.children.length === 0 || visibleChildrenAll(role, a).length > 0),
-  );
+  ).map((a) => asSeen(role, a));
+}
+
+/**
+ * المساحةُ كما يراها الدور: من لا يرى منها إلّا لساناً ليس صفحتَها رآها باسمه — «المهام» لمدير
+ * المشتريات لا «يحتاج قرارك» وهو لا يقرّر.
+ */
+export function asSeen(role: Role, area: NavArea): NavArea {
+  const kids = visibleChildrenAll(role, area);
+  if (kids.length !== 1 || kids[0].href === area.href) return area;
+  return { ...area, label: kids[0].label, short: kids[0].label, icon: kids[0].icon ?? area.icon };
 }
 
 function visibleChildrenAll(role: Role, area: NavArea): NavLink[] {
@@ -367,7 +382,9 @@ export function entryHref(role: Role, area: NavArea): string {
  * المبالغ يُحوِّل إلى الرفع، فالعلامةُ التي تشير إليه تُحوِّل ولا تصل.
  */
 export function homeHref(role: Role): string {
-  const first = visibleAreas(role)[0];
+  /* «المهام» وحدها من مساحة القرار لا تصير بيتاً: مديرُ المشتريات يبدأ من مستنداته */
+  const visible = visibleAreas(role);
+  const first = visible.find((a) => entryHref(role, a) === a.href) ?? visible[0];
   return first ? entryHref(role, first) : "/";
 }
 

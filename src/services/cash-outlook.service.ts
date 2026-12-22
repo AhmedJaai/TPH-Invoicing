@@ -23,6 +23,8 @@ import { loadPayableInvoices } from "./payment-run.service";
 import { loadSupplierBalances } from "./supplier-balance.service";
 import { filingDeadline, periodKey, quarterLabel, quarterOfMonth, type VatQuarter } from "@/lib/vat-return";
 import { loadTaxPaymentEvidence, loadUnfiledPastQuarters, loadVatReturn } from "./vat-return.service";
+import { dividendDues, type DividendDue } from "@/lib/dividends";
+import { loadDividends } from "./dividend.service";
 import { loadCashFloor } from "./app-settings.service";
 import { loadDeclarations } from "./profit.service";
 import { buildCommitments, type Commitments } from "@/lib/commitments";
@@ -92,11 +94,11 @@ export function weekDue(
   recurring: readonly RecurringInput[],
   payroll: readonly PayrollDue[] = [],
   /* ما دُفع من المتكرّر هذا الشهر، والضريبةُ المستحقّة — من المصدرين اللذين يقرؤهما «النقد القادم» */
-  extra: { paidThisMonth?: ReadonlySet<string>; vat?: readonly VatDue[] } = {},
+  extra: { paidThisMonth?: ReadonlySet<string>; vat?: readonly VatDue[]; dividends?: readonly DividendDue[] } = {},
 ): WeekDue {
   return dueThisWeek({
     today: todayInRiyadh(), overdueRun: dues(run), recurring: withoutPayrollDuplicates(recurring, payroll), payroll,
-    paidThisMonth: extra.paidThisMonth, vat: extra.vat,
+    paidThisMonth: extra.paidThisMonth, vat: extra.vat, dividends: extra.dividends,
   });
 }
 
@@ -188,6 +190,7 @@ export interface OutlookInputs {
   vat: VatDue[];
   payroll: PayrollDue[];
   payrollHref: boolean;
+  dividends: DividendDue[];
 }
 
 /**
@@ -212,7 +215,7 @@ async function readCashOutlook(opts: Required<CashOutlookOptions>): Promise<Cash
     الدفعتان من استعلامٍ واحد: صفوفُ الشهر الجاري تحوي صفوفَ ما قبله، والبناءُ
     يعيد فحصَ الشهر — فلا رحلتان إلى القاعدة بعد انتهاء ما فوقهما.
   */
-  const [balances, recurring, cash, paid, payable, overrides, vat, floorMinor, payroll, declarations] = await Promise.all([
+  const [balances, recurring, cash, paid, payable, overrides, vat, floorMinor, payroll, declarations, dividend] = await Promise.all([
     loadSupplierBalances(),
     loadRecurringInputs(),
     loadCashPosition(),
@@ -226,7 +229,9 @@ async function readCashOutlook(opts: Required<CashOutlookOptions>): Promise<Cash
     loadCashFloor(),
     loadPayrollDues([runMonth, thisMonth, addMonths(thisMonth, 1)]),
     loadDeclarations(),
+    loadDividends(),
   ]);
+  const dividends = dividendDues(dividend);
   const credit = new Map(balances.map((b) => [b.supplierId, b.creditMinor]));
   const overdue = buildPaymentRun(payable, runMonth, { includeOlderUnpaid: true, creditBySupplier: credit, overrides });
   /* ما خصمته الدفعةُ الأولى من رصيدنا لا يُخصم ثانيةً من الثانية */
@@ -249,6 +254,7 @@ async function readCashOutlook(opts: Required<CashOutlookOptions>): Promise<Cash
     balanceAsOf: cash.asOf,
     vat: withVat ? vat : [],
     payroll,
+    dividends,
   });
   /* الرواتبُ للمالك وحده (`payroll.md`): لغيره سطرٌ مجموع بلا رابطٍ إلى المسيّر */
   if (!opts.canSeePayroll) for (const b of outlook.buckets) for (const l of b.lines) if (l.kind === "PAYROLL") delete l.href;
@@ -256,7 +262,7 @@ async function readCashOutlook(opts: Required<CashOutlookOptions>): Promise<Cash
   return {
     ...outlook, runMonth, thisMonth, vatOff: withVat ? [] : vat, floorMinor, breach: floorBreach(outlook.buckets, floorMinor),
     prepaid: mergePrepaid(prepaidRenewals(declarations, thisMonth), scheduledAhead(recurring, thisMonth)),
-    inputs: { overdueRun: dues(overdue), nextRun: dues(next), recurring, paidThisMonth, vat, payroll, payrollHref: opts.canSeePayroll },
+    inputs: { overdueRun: dues(overdue), nextRun: dues(next), recurring, paidThisMonth, vat, payroll, payrollHref: opts.canSeePayroll, dividends },
   };
 }
 

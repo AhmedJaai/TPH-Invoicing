@@ -108,6 +108,8 @@ const GLYPH: Record<AttentionId, LucideIcon> = {
   "inventory-count-late": FileQuestion,
   "sales-day-low": FileQuestion,
   "sales-slide": TrendingDown,
+  "month-loss": TrendingDown,
+  "dividend-question": HandCoins,
   "experiment-ready": FlaskConical,
   "equipment-question": Armchair,
   "budget-over": PiggyBank,

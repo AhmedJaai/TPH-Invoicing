@@ -575,6 +575,7 @@ export const txCategoryEnum = pgEnum("tx_category", [
   "POS_SETTLEMENT", "POS_FEE", "POS_VAT", "BANK_FEE",
   "OTHER_SALES", // مبيعاتٌ خارج فودكس — حوالةٌ واردة ثمنَ بيع (هجرة decisions__other_sales_category)
   "CUSTOMER_REFUND", // ردّ مبلغ لعميل — حوالةٌ صادرة تُعيد ما أُخذ منه خطأً (هجرة 121)
+  "DIVIDEND", // توزيعُ أرباحٍ للمالك — يخرج من البنك ولا يُنقص الربح (هجرة 132)
 ]);
 
 export const ruleSourceEnum = pgEnum("rule_source", ["MANUAL", "SUGGESTED"]);
@@ -2967,6 +2968,23 @@ export const experiments = pgTable("experiments", {
   createdAt: now(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [index("experiments_started_idx").on(t.startedOn).where(sql`voided_at is null`)]);
+
+/**
+ * توزيعُ أرباحٍ قرّره المالك (هجرة 132): كم ومتى. وما وُزّع منه يُحسب من حوالات `DIVIDEND` في
+ * الكشف (`lib/dividends.ts`)، فلا رقمَ يشيخ هنا.
+ */
+export const profitDistributions = pgTable("profit_distributions", {
+  id: id(),
+  amountMinor: integer("amount_minor").notNull(),
+  /** YYYY-MM-DD — من هذا اليوم تُحسب حوالاتُه. */
+  declaredOn: text("declared_on").notNull(),
+  /** متى يُحوَّل ما بقي — `null` لم يُحدَّد. */
+  dueOn: text("due_on"),
+  note: text("note"),
+  createdById: text("created_by_id").references(() => users.id),
+  createdAt: now(),
+  voidedAt: timestamp("voided_at", { withTimezone: true }),
+}, (t) => [index("profit_distributions_open_idx").on(t.declaredOn).where(sql`voided_at is null`)]);
 
 /**
  * التنبّؤ (هجرة 117) — صفحةٌ منعزلة تعرض المتوقَّع ولا تقرّر (أحمد، ٢٥ نوفمبر ٢٠٢٦).

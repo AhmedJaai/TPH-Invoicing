@@ -59,6 +59,7 @@ export async function loadOwnerAccount(): Promise<OwnerAccountView> {
       label: beneficiaryNameOf(r.beneficiary_raw, r.description) ?? ((r.description ?? "").trim().slice(0, 60) || "تحويل شخصيّ"),
       note: ledgerNote(r.description),
       href: txHref(r.id),
+      transactionId: r.id,
     })),
   ];
 

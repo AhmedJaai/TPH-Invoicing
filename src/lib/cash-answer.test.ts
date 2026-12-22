@@ -53,7 +53,9 @@ describe("buildCashAnswer", () => {
 
   it("بلا يوم يُطرح أوّل شهره احتياطاً", () => {
     const a = answer({ recurring: [{ ...rent, startsOn: null }] });
-    expect(a.days.map((d) => [d.day, d.outMinor])).toEqual([["now", 1_500_000], ["2026-11-01", 1_500_000]]);
+    expect(a.days.map((d) => [d.day, d.outMinor])).toEqual([["undated", 1_500_000], ["2026-11-01", 1_500_000]]);
+    /* «بلا موعد» من هذا الشهر: يدخل رصيدَ آخره، ولا يُقال إنّه فات */
+    expect(a.monthEnd.afterMinor).toBe(3_500_000);
   });
 
   it("المبلغ المجهول لا يصير صفراً بل يُعدّ ويُضعف الثقة", () => {

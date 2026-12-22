@@ -12,12 +12,13 @@
  *
  * دالّةٌ خالصة.
  */
-import { occursIn, PAYDAY, withoutPayrollDuplicates, type PayrollDue, type RecurringInput, type SupplierDue, type VatDue } from "./cash-outlook";
+import { DIVIDEND_LINE, occursIn, PAYDAY, withoutPayrollDuplicates, type PayrollDue, type RecurringInput, type SupplierDue, type VatDue } from "./cash-outlook";
 import { daysInMonth, formatMonth } from "@/lib/riyadh-time";
+import type { DividendDue } from "./dividends";
 import { countNoun, EMPLOYEE, SUPPLIER } from "./arabic";
 import { addMonths } from "./filing";
 
-export type CommitmentKind = "SUPPLIER_RUN" | "RECURRING" | "VAT" | "EXPIRY" | "PAYROLL";
+export type CommitmentKind = "SUPPLIER_RUN" | "RECURRING" | "VAT" | "EXPIRY" | "PAYROLL" | "DIVIDEND";
 
 export const COMMITMENT_LABEL: Record<CommitmentKind, string> = {
   SUPPLIER_RUN: "دفعة المورّدين",
@@ -25,6 +26,7 @@ export const COMMITMENT_LABEL: Record<CommitmentKind, string> = {
   VAT: "ضريبة",
   EXPIRY: "وثيقة تنتهي",
   PAYROLL: "رواتب",
+  DIVIDEND: "توزيع أرباح",
 };
 
 export interface Commitment {
@@ -70,6 +72,8 @@ export interface CommitmentsInput {
   payroll?: readonly PayrollDue[];
   /** يرى المسيّر — وإلّا يُعرض السطرُ بلا رابط */
   payrollHref?: boolean;
+  /** ما بقي من توزيع أرباحٍ أعلنه المالك. */
+  dividends?: readonly DividendDue[];
 }
 
 export interface Commitments {
@@ -121,6 +125,13 @@ export function buildCommitments(input: CommitmentsInput): Commitments {
       amountMinor: p.amountMinor,
       ...(input.payrollHref ? { href: `/payroll?month=${p.month}` } : {}),
     });
+  }
+
+  for (const d of input.dividends ?? []) {
+    if (d.amountMinor <= 0) continue;
+    const c: Commitment = { id: `div:${d.id}`, kind: "DIVIDEND", ...DIVIDEND_LINE, amountMinor: d.amountMinor };
+    if (d.dueOn === null) undated.set(thisMonth, [...(undated.get(thisMonth) ?? []), c]);
+    else put(d.dueOn, c);
   }
 
   for (const month of months) {

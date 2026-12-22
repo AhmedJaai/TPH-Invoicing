@@ -682,7 +682,7 @@ export function visibleOpexRows(rows: readonly ExpenseRowView[], role: Role | nu
 }
 
 async function loadOpex(month: string, declarations: readonly Declaration[], conn: Conn): Promise<{ opex: ExpenseRowView[]; excluded: (ExcludedRow & { id: string })[]; declaredNone: TxCategory[]; memos: PnlMemo[] }> {
-  const [rows, draws, ownerPaid, toPayroll, shares] = await Promise.all([
+  const [rows, draws, ownerPaid, toPayroll, shares, dividends] = await Promise.all([
     conn.execute<{ id: string; category: string; label: string; amount_minor: number; source: string; occurred_on: string; bank_transaction_id: string | null; description: string | null; beneficiary: string | null; transaction_type: string | null }>(sql`
       select e.id, e.category::text as category, e.label, e.amount_minor, e.source::text as source, e.occurred_on,
              e.bank_transaction_id, bt.description, bt.beneficiary_raw as beneficiary, bt.transaction_type
@@ -717,10 +717,19 @@ async function loadOpex(month: string, declarations: readonly Declaration[], con
     /* ما وُزّع من حوالات الرواتب وتحويلات المالك على موظّفين بغرضه — «الموظفون» (084) */
     payrollReclass(month, conn),
     loadKindShares(month, conn),
+    /* توزيعُ الأرباح يخرج من البنك بعد الربح لا قبله (132) — يُسمّى ولا يُطرح */
+    conn.execute<{ id: string; amount_minor: number }>(sql`
+      select id, amount_minor from bank_transactions
+       where direction = 'DEBIT' and category::text = 'DIVIDEND'
+         and to_char(value_date at time zone 'Asia/Riyadh', 'YYYY-MM') = ${month}
+    `),
   ]);
   const spreadTx = new Map(declarations.filter((d) => d.kind === "SPREAD" && d.bankTransactionId).map((d) => [d.bankTransactionId, d]));
   const opex: ExpenseRowView[] = operatingRows(shares);
   const excluded: (ExcludedRow & { id: string })[] = assetRows(shares);
+  for (const d of dividends.rows) {
+    excluded.push({ id: `dividend-${d.id}`, label: "توزيع أرباح لحسابك", amountMinor: Number(d.amount_minor), reason: "أرباح وُزّعت عليك: تخرج من البنك بعد الربح، فلا تُطرح منه", kind: "DIVIDEND" });
+  }
   for (const r of rows.rows) {
     if (!isTxCategory(r.category)) continue;
     const source = r.source === "INVOICE" ? "INVOICE" as const : r.source === "MANUAL" ? "MANUAL" as const : "BANK" as const;

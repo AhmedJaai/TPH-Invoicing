@@ -40,8 +40,10 @@ import { TodayAnswers } from "./today-answers";
 import { TrendCard } from "@/components/growth/trend-card";
 import { moodOf } from "@/lib/growth/words";
 import { loadTrendOnce } from "@/services/growth.service";
-import { loadPnl } from "@/services/profit.service";
-import { loadOutstanding } from "@/services/outstanding.service";
+import { dividendDues } from "@/lib/dividends";
+import { loadDividends } from "@/services/dividend.service";
+import { loadMonthCourse } from "@/services/month-course.service";
+import { CourseCard, CourseCardSkeleton } from "@/components/course-card";
 import { loadPulseOnce } from "@/services/pulse.service";
 
 export const dynamic = "force-dynamic";
@@ -65,7 +67,7 @@ const SHOWN = 3;
  * الطابور والدفعة وحدهما. **والأرقامُ هي هي** — الدوالُّ نفسُها، ووعدٌ واحد يُقرأ في موضعين.
  */
 /** ما يُسأل عنه لعرض بنود «الجديد» — صلاحياتُ `NewsItem.needs`. */
-const NEWS_CAPABILITIES = ["payment:approve", "bank:view", "document:upload", "document:view"] as const;
+const NEWS_CAPABILITIES = ["payment:approve", "bank:view", "document:upload", "document:view", "amounts:view", "payroll:view"] as const;
 
 export default async function HomePage() {
   const user = await currentUser();
@@ -88,7 +90,7 @@ export default async function HomePage() {
   const yesterday = addDays(todayInRiyadh(), -1);
   /* لا ينتظره ما فوق الصفحة — ورفضُه يُلتقَط هنا كي لا يسقط بلا قارئ إن لم يُرسم قسمُه */
   factsP.catch(() => undefined);
-  const [attention, balances, overdue, start, run, cash, recurring, snap, payroll, paidRecurring, vatDues] = await Promise.all([
+  const [attention, balances, overdue, start, run, cash, recurring, snap, payroll, paidRecurring, vatDues, dividends] = await Promise.all([
     attentionP,
     loadBalanceTotals(),
     loadOverdueBalances(),
@@ -102,12 +104,13 @@ export default async function HomePage() {
     /* ما دُفع من المتكرّر مبكّراً، والضريبةُ المستحقّة — كما في «النقد القادم»؛ وتعذّرُ الضريبة لا يُسقط الصفحة */
     canPay || canBank ? loadPaidRecurringThisMonth() : Promise.resolve(new Set<string>()),
     canPay || canBank ? loadVatDues().catch(() => undefined) : Promise.resolve(undefined),
+    loadDividends(),
   ]);
   /* مبيعاتُ أمس في جملة الحال والإحاطة — النبضُ نفسُه الذي يُرسم تحت، مرّةً للطلب كلّه */
   const pulseForBrief = can(user.role, "amounts:view") && !start.knowsNothing ? await loadPulseOnce().catch(() => null) : null;
   const yesterdaySales = pulseForBrief?.lastDay && pulseForBrief.lastDay.paidMinor > 0 ? pulseForBrief.lastDay : undefined;
   /* «ماذا أدفع هذا الأسبوع؟» — من الدفعة نفسها والمتكرّر والرواتب، كما في «النقد القادم» */
-  const week = run ? weekDue(run, recurring, payroll, { paidThisMonth: paidRecurring, vat: vatDues }) : null;
+  const week = run ? weekDue(run, recurring, payroll, { paidThisMonth: paidRecurring, vat: vatDues, dividends: dividendDues(dividends) }) : null;
 
   const { totals } = balances;
   const owedSince = sinceYesterday(totals.owedMinor, snap ? snap.owedMinor : undefined, yesterday);
@@ -211,6 +214,14 @@ export default async function HomePage() {
           weekNote={week && week.lines.length > 0 ? weekSummary(week, runMonth) : null}
         />
       )}
+      {/* «هل يربح هذا الشهر؟» — يصل بعد الصفحة ولا يؤخّرها */}
+      {!start.knowsNothing && (
+        <SectionBoundary what="مسار الشهر">
+          <Suspense fallback={<CourseCardSkeleton className="mt-3 sm:mt-4" />}>
+            <MonthCourseCard />
+          </Suspense>
+        </SectionBoundary>
+      )}
       {trendCard}
 
       {/* ── ما ينتظر قرارك: أهمُّ ثلاثة بفعلها، والباقي في الطابور ── */}
@@ -262,7 +273,7 @@ export default async function HomePage() {
       {!start.knowsNothing && (
         /* `handoff-items`: العمودان يصعدان إلى مكانهما بالتمرير، بفارقٍ صغير بينهما (`motion.css`) */
         <div className="handoff-items mt-10 grid grid-cols-[minmax(0,1fr)] gap-x-8 gap-y-10 xl:grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)]">
-          {/* اليومُ ساعةً بساعة وربحُ الشهر — يصل بعد الصفحة ولا يؤخّرها */}
+          {/* اليومُ ساعةً بساعة — يصل بعد الصفحة ولا يؤخّرها */}
           <div className="min-w-0 space-y-4 sm:space-y-6">
             <SectionBoundary what="مبيعات اليوم">
               <Suspense fallback={<PulseSkeleton />}>
@@ -297,6 +308,14 @@ export default async function HomePage() {
                 </Suspense>
               </SectionBoundary>
             </div>
+            {/* الإقفالُ هنا لا في العمود الجانبيّ: كان تحت البطاقتين فراغٌ بطول ثلاثة أقسام */}
+            {can(user.role, "month:close") && (
+              <SectionBoundary what={`تقدّم إقفال ${formatMonth(runMonth)}`}>
+                <Suspense fallback={<CloseCardSkeleton />}>
+                  <CloseCard month={runMonth} />
+                </Suspense>
+              </SectionBoundary>
+            )}
           </div>
 
           <div className="space-y-10">
@@ -304,14 +323,6 @@ export default async function HomePage() {
               <SectionBoundary what="حضور اليوم">
                 <Suspense fallback={<TodayAttendanceSkeleton />}>
                   <TodayAttendance />
-                </Suspense>
-              </SectionBoundary>
-            )}
-
-            {can(user.role, "month:close") && (
-              <SectionBoundary what={`تقدّم إقفال ${formatMonth(runMonth)}`}>
-                <Suspense fallback={<CloseCardSkeleton />}>
-                  <CloseCard month={runMonth} />
                 </Suspense>
               </SectionBoundary>
             )}
@@ -369,27 +380,15 @@ async function ChangesList({ factsP }: { factsP: Promise<ChangeFacts> }) {
   return <Changes changes={changes} />;
 }
 
-/** بمقاس `KeyFigure` — كهيكل الصفحة (`page-skeleton.tsx`)، فلا تقفز الشبكة حين يصل. */
-/**
- * نبضُ اليوم وربحُ الشهر معاً — «كيف يمشي العمل؟». الربحُ من `loadPnl` نفسِه الذي في «المالية» وباسمه
- * الذي يشمله، وتحته الربحُ بعد كلّ ما عليك للشهر (`loadOutstanding`): الرواتبُ الباقية والخصمُ المعتاد.
- * وتعثُّرُ الربح لا يُسقط النبض.
- */
+/** أين يستقرّ الشهرُ الجاري (`month-course.service.ts`) — وما لا يُعرف لا بطاقةَ له. */
+async function MonthCourseCard() {
+  const course = await loadMonthCourse().catch(() => null);
+  return course ? <CourseCard course={course} className="mt-3 sm:mt-4" /> : null;
+}
+
 async function PulseCard() {
-  const thisMonth = currentMonthRiyadh();
-  const [pulse, view] = await Promise.all([loadPulseOnce(), loadPnl(thisMonth).catch(() => null)]);
-  if (!pulse) return null;
-  const profit = view?.pnl.profitMinor ?? null;
-  const after = profit === null ? null : await loadOutstanding(thisMonth, profit).catch(() => null);
-  return (
-    <CafePulse
-      pulse={pulse}
-      month={view ? {
-        label: formatMonth(thisMonth), profitMinor: profit, profitLabel: view.pnl.profitLabel,
-        afterMinor: after && after.totalMinor > 0 ? after.profitAfterMinor : null,
-      } : null}
-    />
-  );
+  const pulse = await loadPulseOnce();
+  return pulse ? <CafePulse pulse={pulse} /> : null;
 }
 
 function PulseSkeleton() {

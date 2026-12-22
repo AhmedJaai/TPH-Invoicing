@@ -1,11 +1,11 @@
 import Link from "next/link";
-import { CircleAlert, CircleCheck, CircleHelp, Percent, Repeat, ShieldAlert, Store, TrendingDown, TriangleAlert, Upload, Users, type LucideIcon } from "lucide-react";
+import { CircleAlert, CircleCheck, CircleHelp, Percent, Repeat, ShieldAlert, Store, TrendingDown, TriangleAlert, Upload, Users, type LucideIcon, HandCoins } from "lucide-react";
 import { Money } from "./money";
 import { ColumnChart } from "./column-chart";
 import { formatRiyalsDisplay } from "@/lib/money";
 import { Badge, LinkButton, type Tone } from "./ui";
 import { formatDay, formatMonth, formatWeekday } from "@/lib/riyadh-time";
-import type { AnswerDay, CashAnswer, Confidence } from "@/lib/cash-answer";
+import { NOW, UNDATED, withinMonth, type AnswerDay, type CashAnswer, type Confidence } from "@/lib/cash-answer";
 import type { Commitment, CommitmentKind } from "@/lib/commitments";
 
 /**
@@ -13,7 +13,7 @@ import type { Commitment, CommitmentKind } from "@/lib/commitments";
  * ثمّ الأيّامُ نفسها التي بُني منها، كلُّ سطرٍ إلى مصدره. البناءُ في `lib/cash-answer.ts`.
  */
 
-const ICON: Record<CommitmentKind, LucideIcon> = { SUPPLIER_RUN: Store, RECURRING: Repeat, VAT: Percent, EXPIRY: CircleHelp, PAYROLL: Users };
+const ICON: Record<CommitmentKind, LucideIcon> = { SUPPLIER_RUN: Store, RECURRING: Repeat, VAT: Percent, EXPIRY: CircleHelp, PAYROLL: Users, DIVIDEND: HandCoins };
 const CONFIDENCE: Record<Confidence, { label: string; tone: Tone }> = {
   HIGH: { label: "الثقة عالية", tone: "ok" },
   MEDIUM: { label: "الثقة متوسطة", tone: "warn" },
@@ -22,7 +22,7 @@ const CONFIDENCE: Record<Confidence, { label: string; tone: Tone }> = {
 
 export function dayLabel(day: string): string {
   /* `formatWeekday` يحمل رقمَ اليوم («الأحد 27») — والتاريخُ كاملاً بعده، فيُؤخذ اسمُ اليوم وحده */
-  return day === "now" ? "الآن" : `${formatWeekday(day).replace(/\s*\d+$/, "")} ${formatDay(day)}`;
+  return day === NOW ? "الآن" : day === UNDATED ? "بعد ما لا موعد له" : `${formatWeekday(day).replace(/\s*\d+$/, "")} ${formatDay(day)}`;
 }
 
 function topItem(d: AnswerDay | undefined): Commitment | undefined {
@@ -33,7 +33,7 @@ export function CashAnswerHero({ a, canImport }: { a: CashAnswer; canImport: boo
   const month = formatMonth(a.monthEnd.month);
   const next = formatMonth(a.horizonEnd.month);
   const dayOf = (day: string) => a.days.find((d) => d.day === day);
-  const thisMonth = (day: string) => day === "now" || day.slice(0, 7) <= a.monthEnd.month;
+  const thisMonth = (day: string) => withinMonth(day, a.monthEnd.month);
 
   /* أضيقُ يومٍ هو آخرُ ما نعرف خروجه: رقمُه رقمُ آخر الشهر القادم — فلا يُكتب ثلاثَ مرّات */
   const narrowsToEnd = a.tightest !== null && a.tightest.afterMinor === a.horizonEnd.afterMinor;
@@ -51,7 +51,7 @@ export function CashAnswerHero({ a, canImport }: { a: CashAnswer; canImport: boo
     const top = topItem(dayOf(a.firstShort.day));
     tone = "danger";
     Icon = CircleAlert;
-    head = a.firstShort.day === "now" ? "لا. الرصيد المعروف لا يكفي ما فات موعده" : <>لا. ينقص المال <bdi>{dayLabel(a.firstShort.day)}</bdi></>;
+    head = a.firstShort.day === NOW ? "لا. الرصيد المعروف لا يكفي ما فات موعده" : <>لا. ينقص المال <bdi>{dayLabel(a.firstShort.day)}</bdi></>;
     sub = <>ينقصك <b className="text-danger"><Money minor={a.firstShort.shortMinor} /></b> إن لم يدخل شيء قبله{top && <>، وأكبر ما يخرج يومها {top.label} <Money minor={top.amountMinor ?? 0} /></>}.</>;
   } else if (a.firstShort) {
     const top = topItem(dayOf(a.firstShort.day));
@@ -162,7 +162,7 @@ export function CashBalanceChart({ a }: { a: CashAnswer }) {
           { key: "start", label: "الآن", title: a.balanceAsOf ? `آخر رصيد معروف (${formatDay(a.balanceAsOf)})` : "آخر رصيد معروف", values: [a.balanceMinor] },
           ...a.days.map((d) => ({
             key: d.day,
-            label: d.day === "now" ? "فات" : `${Number(d.day.slice(8, 10))}/${Number(d.day.slice(5, 7))}`,
+            label: d.day === NOW ? "فات" : d.day === UNDATED ? "بلا موعد" : `${Number(d.day.slice(8, 10))}/${Number(d.day.slice(5, 7))}`,
             title: dayLabel(d.day),
             values: [d.afterMinor],
             extra: [{ label: "يخرج فيه", value: formatRiyalsDisplay(d.outMinor) }],
@@ -184,9 +184,9 @@ export function CashDays({ a, hrefFor }: { a: CashAnswer; hrefFor: (c: Commitmen
         return (
           <li key={d.day} id={`day-${d.day}`} className={`scroll-mt-28 grid grid-cols-[minmax(0,1fr)] gap-x-4 gap-y-1 px-4 py-3 sm:grid-cols-[9.5rem_minmax(0,1fr)_9rem] sm:px-5 ${short ? "bg-danger-bg/60" : tight ? "bg-accent-soft/60" : ""}`}>
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1 sm:block">
-              <p className={`text-[13px] font-bold ${d.day === "now" ? "text-danger" : ""}`}><bdi>{dayLabel(d.day)}</bdi></p>
+              <p className={`text-[13px] font-bold ${d.day === NOW ? "text-danger" : ""}`}><bdi>{d.day === UNDATED ? "بلا موعد" : dayLabel(d.day)}</bdi></p>
               <p className="flex flex-wrap gap-1 sm:mt-1">
-                {d.day === "now" && <Badge tone="danger">فات موعده</Badge>}
+                {d.day === NOW && <Badge tone="danger">فات موعده</Badge>}
                 {first && <Badge tone="danger" dot>هنا ينقص</Badge>}
                 {tight && !first && <Badge tone="accent" dot>أضيق يوم</Badge>}
               </p>

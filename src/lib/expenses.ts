@@ -63,9 +63,10 @@ export interface BankTx {
  * `UNKNOWN` لم يُعرف وجهه — والمجهول لا يُقيَّد بابَ حساب.
  * `OTHER_SALES` مالٌ داخلٌ ثمنَ بيع — إيرادٌ لا مصروف.
  * `CUSTOMER_REFUND` مالٌ أُعيد لعميلٍ أُخذ منه خطأً — لم يكن للمقهى أصلاً، فليس مصروفاً.
+ * `DIVIDEND` توزيعُ أرباحٍ تحقّقت — يخرج بعد الربح لا قبله (أحمد، ٢٢ ديسمبر ٢٠٢٦).
  */
 export const NOT_AN_EXPENSE: readonly TxCategory[] = [
-  "SUPPLIER", "INTERNAL", "PERSONAL", "UNKNOWN", "OTHER_SALES", "CUSTOMER_REFUND",
+  "SUPPLIER", "INTERNAL", "PERSONAL", "UNKNOWN", "OTHER_SALES", "CUSTOMER_REFUND", "DIVIDEND",
 ];
 
 export function isExpenseCategory(c: TxCategory): boolean {

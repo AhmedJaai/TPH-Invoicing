@@ -14,9 +14,16 @@ import { addMonths } from "./filing";
 import { daysBetween, monthEndDay } from "./riyadh-time";
 import { countNoun, countNounGen, DAY_AGO, EXPENSE, ITEM } from "./arabic";
 
-/** يومٌ يخرج فيه مال — أو «الآن» لما فات موعدُه. */
+/** ما فات موعدُه · وما لم يُحدَّد موعدُه هذا الشهر (يُطرح مبكّراً احتياطاً ولا يُقال «فات»). */
+export const NOW = "now";
+export const UNDATED = "undated";
+const isDate = (day: string) => day !== NOW && day !== UNDATED;
+/** أيخرج في هذا الشهر أو قبله؟ — وما لا تاريخَ له من هذا الشهر. */
+export const withinMonth = (day: string, month: string): boolean => !isDate(day) || day.slice(0, 7) <= month;
+
+/** يومٌ يخرج فيه مال — أو «الآن» لما فات موعدُه، أو «بلا موعد». */
 export interface AnswerDay {
-  /** `YYYY-MM-DD`، أو `"now"` لما يُطرح من الرصيد فوراً. */
+  /** `YYYY-MM-DD`، أو `NOW`، أو `UNDATED`. */
   day: string;
   items: Commitment[];
   /** ما يخرج بمبلغه المعلوم. */
@@ -73,6 +80,7 @@ export function buildCashAnswer(input: CashAnswerInput): CashAnswer {
   const money = (c: Commitment) => c.kind !== "EXPIRY" && (input.withVat || c.kind !== "VAT");
 
   const now: Commitment[] = input.commitments.overdue.filter(money);
+  const undated: Commitment[] = [];
   const skippedPast: Commitment[] = [];
   const byDay = new Map<string, Commitment[]>();
   const add = (day: string, c: Commitment) => byDay.set(day, [...(byDay.get(day) ?? []), c]);
@@ -91,13 +99,15 @@ export function buildCashAnswer(input: CashAnswerInput): CashAnswer {
   }
   for (const u of input.commitments.undated) {
     if (u.month > nextMonth) continue;
-    const items = u.items.filter(money).map((c) => ({ ...c, sub: c.sub ? `${c.sub} · يومه غير محدد` : "يومه غير محدد، فحُسب من أول الشهر احتياطاً" }));
-    if (u.month <= thisMonth) now.push(...items);
+    const why = u.month <= thisMonth ? "لم يُحدَّد يومه، فطُرح قبل غيره احتياطاً" : "يومه غير محدد، فحُسب من أول الشهر احتياطاً";
+    const items = u.items.filter(money).map((c) => ({ ...c, sub: c.sub ? `${c.sub} · يومه غير محدد` : why }));
+    if (u.month <= thisMonth) undated.push(...items);
     else for (const c of items) add(`${u.month}-01`, c);
   }
 
   const ordered: { day: string; items: Commitment[] }[] = [
-    ...(now.length > 0 ? [{ day: "now", items: now }] : []),
+    ...(now.length > 0 ? [{ day: NOW, items: now }] : []),
+    ...(undated.length > 0 ? [{ day: UNDATED, items: undated }] : []),
     ...[...byDay.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([day, items]) => ({ day, items })),
   ];
 
@@ -114,7 +124,7 @@ export function buildCashAnswer(input: CashAnswerInput): CashAnswer {
       if (outMinor > 0 && (tightest === null || running < tightest.afterMinor)) tightest = { day, afterMinor: running };
       if (running < 0 && firstShort === null) firstShort = { day, shortMinor: -running };
       if (input.floorMinor !== null && running < input.floorMinor && firstBelowFloor === null) firstBelowFloor = { day, afterMinor: running };
-      if (day === "now" || day.slice(0, 7) <= thisMonth) monthEndMinor = running;
+      if (withinMonth(day, thisMonth)) monthEndMinor = running;
     }
     return { day, items: sorted, outMinor, unknownCount: sorted.filter(unknown).length, afterMinor: running };
   });

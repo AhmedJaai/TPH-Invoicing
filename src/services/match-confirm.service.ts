@@ -33,6 +33,8 @@ const NOT_PAYMENT_KINDS = {
   BANK_FEE: { category: "BANK_FEE", label: "رسم بنكيّ" },
   /* ما أُخذ من عميلٍ خطأً ثمّ رُدّ إليه — لا سداد ولا مصروف (أحمد، ٢٨ نوفمبر ٢٠٢٦) */
   CUSTOMER_REFUND: { category: "CUSTOMER_REFUND", label: "ردّ مبلغ لعميل" },
+  /* ربحٌ وُزّع على المالك — يخرج من البنك ولا يُطرح من الربح (أحمد، ٢٢ ديسمبر ٢٠٢٦) */
+  DIVIDEND: { category: "DIVIDEND", label: "توزيع أرباح" },
 } as const;
 
 export const MatchConfirmBody = z.object({
@@ -40,7 +42,7 @@ export const MatchConfirmBody = z.object({
   /** أو مجموعةٌ تُسدَّد معاً — في معاملةٍ واحدة لا خمسَ عشرة. */
   transactionIds: z.array(z.string().trim().min(1).max(64)).max(500).optional(),
   /** أو: ليست سداد فاتورة، وهذا سببها. */
-  notAPayment: z.enum(["ADVANCE", "INTERNAL", "PERSONAL", "BANK_FEE", "CUSTOMER_REFUND"]).optional(),
+  notAPayment: z.enum(["ADVANCE", "INTERNAL", "PERSONAL", "BANK_FEE", "CUSTOMER_REFUND", "DIVIDEND"]).optional(),
   /** لمن دُفعت المقدَّمة، إن لم يُعرَف المورّد من الحركة. */
   supplierId: z.string().trim().min(1).max(64).optional(),
   /**
@@ -125,8 +127,8 @@ export async function confirmMatch(userId: string, body: MatchConfirmBody, conn:
   if (body.notAPayment) {
     const kind = NOT_PAYMENT_KINDS[body.notAPayment];
     if (!kind) throw new Refused("سبب غير معروف");
-    if (body.notAPayment === "CUSTOMER_REFUND" && tx.direction !== "DEBIT") {
-      throw new Refused("«ردّ مبلغ لعميل» للحوالات الصادرة وحدها، وهذه حوالة واردة.");
+    if ((body.notAPayment === "CUSTOMER_REFUND" || body.notAPayment === "DIVIDEND") && tx.direction !== "DEBIT") {
+      throw new Refused(`«${kind.label}» للحوالات الصادرة وحدها، وهذه حوالة واردة.`);
     }
 
     /*

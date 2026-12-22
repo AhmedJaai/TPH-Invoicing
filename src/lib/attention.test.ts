@@ -704,6 +704,17 @@ describe("ملاحظات الشبكة والمتكرّر", () => {
     expect(item?.count).toBe(1);
   });
 
+  it("شهرٌ يتّجه إلى خسارة يُقال بما يلزم كلَّ يوم، وحوالةٌ تشبه الباقي من التوزيع تُسأل — وبلا حقيقةٍ لا بند", () => {
+    const w = { month: "2026-12", kind: "LOSS" as const, expectedMinor: -4_200_00, needPerDayMinor: 2_200_00, restNeedPerDayMinor: 2_900_00, daysLeft: 11 };
+    const items = buildAttention({ ...base(), monthWarning: w, dividendSuspects: [{ day: "2026-12-28", amountMinor: 85_000_00 }] });
+    const loss = items.find((i) => i.id === "month-loss");
+    expect(loss).toMatchObject({ href: "/finance/target", severity: "HIGH", amountMinor: 4_200_00, impact: { kind: "SLIPPING", amountMinor: 4_200_00 } });
+    expect(loss?.action).toContain("2,900");
+    expect(items.find((i) => i.id === "dividend-question")).toMatchObject({ href: "/money/owner#dividends", needs: "payment:approve", count: 1 });
+    expect(buildAttention({ ...base(), monthWarning: { ...w, kind: "RISK" } }).find((i) => i.id === "month-loss")?.severity).toBe("MEDIUM");
+    expect(buildAttention(base()).some((i) => i.id === "month-loss" || i.id === "dividend-question")).toBe(false);
+  });
+
   it("المتكرّر: ما خصم مرّتين يستردّ بمبلغه، والارتفاع وحده بلا مبلغ يستردّ", () => {
     const twice = buildAttention({ ...base(), recurringAnomalies: [{ label: "إنترنت", kind: "TWICE", amountMinor: 460_00, day: "2026-08-09" }] })
       .find((i) => i.id === "recurring-anomalies");

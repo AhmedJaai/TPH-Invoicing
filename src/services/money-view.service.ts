@@ -17,7 +17,7 @@ import { buildProvenance, type Contribution, type Provenance } from "@/lib/prove
 import { CATEGORY_LABEL, type TxCategory } from "@/lib/bank/rules";
 import { isExpenseCategory, looksLikeGoodsPurchase } from "@/lib/expenses";
 
-export type BucketKind = "expense" | "fees" | "purchases" | "owner" | "internal" | "refund" | "unknown";
+export type BucketKind = "expense" | "fees" | "purchases" | "owner" | "dividend" | "internal" | "refund" | "unknown";
 
 export interface OutBucket {
   key: string;
@@ -113,6 +113,8 @@ export async function loadMoneyView(month: string | null): Promise<MoneyView> {
     else if (c === "SUPPLIER") add("purchases", "purchases", "المورّدون (سداد وشراء بضاعة)", "/suppliers", minor);
     else if (c === "PERSONAL") add("owner", "owner", "سحوبات المالك (تحويلات شخصية)", "/money/owner", minor);
     else if (c === "INTERNAL" || c === "POS_SETTLEMENT") add("internal", "internal", "حركات تشغيلية بين الحسابات", "/bank?show=all#transactions", minor);
+    /* توزيعُ ربحٍ تحقّق — خرج من الحساب ولا يُنقص الربح */
+    else if (c === "DIVIDEND") add("dividend", "dividend", CATEGORY_LABEL[c], "/money/owner#dividends", minor);
     /* مالُ عميلٍ عاد إليه — خرج من الحساب وليس مصروفاً */
     else if (c === "CUSTOMER_REFUND") add("refund", "refund", CATEGORY_LABEL[c], "/bank?show=all#transactions", minor);
     else if (FEES.includes(c)) add("fees", "fees", "رسوم البنك والشبكة وضرائبها", "/bank?show=fees#transactions", minor);
