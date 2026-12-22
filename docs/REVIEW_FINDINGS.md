@@ -1,6 +1,6 @@
 # ملاحظات المراجعة المفتوحة — ما وُجد، وما يُصلحه، وما ينتظر إذن أحمد
 
-**آخر تحديث:** ١٤ ديسمبر ٢٠٢٦ · على `main` عند `6054cd8`
+**آخر تحديث:** ٢٢ ديسمبر ٢٠٢٦ · على `main` عند `909f6d9`
 
 هذا الملفّ **المرجعُ الواحد** لما وجدته المراجعة الدوريّة للتطبيق ولم يُصلَح بعد.
 كلّ بندٍ فُحص على الشيفرة الحاليّة قبل كتابته، ومعه موضعُه واقتراحُ إصلاحه.
@@ -32,6 +32,9 @@
 | F9 | دمجُ المورّدين يفشل برسالة «حدّث الصفحة» | منخفضة | أُصلح (١٤ ديسمبر) | لا |
 | F10 | الجردُ المقفل لا ينبّه إذا عُدّلت فاتورةٌ من أسبوعه | منخفضة | أُصلح (١٤ ديسمبر) | لا |
 | F11 | رصيدُ ديسمبر: صفٌّ قديم يظهر بتاريخٍ أحدث | متوسّطة (كانت منخفضة) | أُصلح (١٤ ديسمبر) — الشيفرة | اختياريّ — موافقة منفصلة |
+| F12 | ربعٌ سُدِّد ولم يُسجَّل يُخفي موعدَ إقرار الربع الرابع (٣١ يناير) | عالية | مؤكَّد (٢٢ ديسمبر) | لا |
+| F13 | صنفٌ أوّلَ مرّة: «10 × 47 = 141» يُحفظ ثلاثين بـ٤٫٧٠ لا ثلاثةً بـ٤٧ | متوسّطة | مؤكَّد (٢٢ ديسمبر) | ربّما — انظر البند |
+| F14 | ربحُ الشهر يتضخّم آلافاً حين يؤكّد عدُّ الإقفال قفزةَ عدِّ الافتتاح | عالية | مؤكَّد (٢٢ ديسمبر) | لا |
 
 ---
 
@@ -169,12 +172,294 @@
 - **الاختبار:** `src/lib/bank/statement-balances.test.ts` لـ`pickLatestBalance()`، وتوسيع `src/lib/month-close.test.ts`.
 - **إصلاح البيانات — موافقة منفصلة من أحمد:** تشغيل `scripts/repair-2026-12-13-stale-partial-period.ts` أوّلاً بلا علَم الكتابة لعرض ما سيتغيّر، ثمّ بموافقته. هذا البند وحده يغيّر بياناتٍ حيّة.
 
+## الدفعة الثانية · ٢٢ ديسمبر ٢٠٢٦ — طلبها أحمد لجلسة Claude Code
+
+طلب أحمد (٢٢ ديسمبر) ملاحظةً واحدة تطبّق منها جلسةُ Claude Code هذه البنود الثلاثة. كلٌّ منها كتبته المراجعة الدوريّة
+واختبرته، وفُحص مرّةً أخرى على `main` عند `909f6d9`: **الخللُ قائمٌ في الثلاثة**، والاختبارُ الجديد لكلٍّ يفشل
+على `main` وينجح بعد الإصلاح، والفروقُ أدناه تنطبق على `909f6d9` كما هي (`git apply --check`).
+وبعد الثلاثة معاً: `src/lib/attention.test.ts` و`src/lib/line-pricing.test.ts` و`src/lib/finance/` — ٣١٩ اختباراً ناجحاً.
+تنطبق قواعدُ رأس الملفّ: طلبُ دمجٍ لكلّ بند، باختباره، وتغييرُ حالته هنا إلى «أُصلح» في الطلب نفسه.
+
+## F12 · ربعٌ سُدِّد ولم يُسجَّل يُخفي موعدَ إقرار الربع الرابع
+
+- **الشدّة:** عالية — غرامةُ تأخيرٍ عند الهيئة. الربعُ الثاني ٢٠٢٦ مسدَّدٌ ولم يُسجَّل «قدّمته»، فمن ١ يناير يدخل الربعُ الرابع القائمةَ (آخرُ موعده **٣١ يناير ٢٠٢٧**) ولا يظهر له «بعد كذا يوماً» ولا «فات الموعد» ولا شدّةٌ عالية ما دام الثاني بلا تسجيل.
+- **الحالة:** مؤكَّد على `909f6d9`.
+- **الموضع:** `src/lib/attention.ts` · بندُ `vatReturnsDue` (نحو ٤٨٤–٥٢٢)، من `b91af23`. الأقدمُ يقود (`const [v, ...others]`)، فإن كان `v.paid` خرج بندُ `vat-return-unrecorded` (متوسّط) وحده، والأرباعُ بعده تُسمّى في نصّه فقط بلا موعدٍ ولا شدّة. وكذا الثالث إن لم يُسجَّل ولم يُسدَّد.
+- **الإصلاح:** فصلُ القائمة: المسدَّدُ غيرُ المسجَّل يقود `vat-return-unrecorded` (وعدُّه عددُ المسدَّد وحده)، وغيرُ المسدَّد يبقى في `vat-return-due` بموعده وشدّته كما هو، والأقدمُ غيرُ المسدَّد يقود.
+
+```diff
+--- a/src/lib/attention.ts
++++ b/src/lib/attention.ts
+@@ -482,44 +482,50 @@
+     يبقى حتى يُسجَّل «قدّمتُه». والمبلغُ في صفحته — لا يُحسب هنا مع كلّ فتح.
+   */
+   if (f.vatReturnsDue && f.vatReturnsDue.length > 0) {
+-    /* الأقدمُ يقود البند، ومن بعده يُسمّى فيه — فلا يختفي ربعٌ حين يبدأ الذي بعده */
+-    const [v, ...others] = f.vatReturnsDue;
+-    const late = v.daysLeft < 0;
+-    if (v.paid) {
+-      /* سُدِّد للهيئة في موعده ولم يُسجَّل «قدّمته»: لا غرامة تُخشى، والناقصُ تسجيلُه وأرقامُه */
++    /* ربعٌ سُدِّد ولم يُسجَّل لا يُخفي موعدَ ربعٍ لم يُسدَّد: لكلٍّ بندُه، والأقدمُ يقود كلّاً منهما */
++    const paidDue = f.vatReturnsDue.filter((q) => q.paid);
++    const unpaidDue = f.vatReturnsDue.filter((q) => !q.paid);
++    if (paidDue.length > 0) {
++      const [p, ...paidOthers] = paidDue;
++      const paid = p.paid!;
+       out.push({
+         id: "vat-return-unrecorded",
+         area: "VAT",
+         severity: "MEDIUM",
+-        title: `إقرار ضريبة ${v.label} سُدِّد ${formatRiyalsDisplay(v.paid.amountMinor)} ريالاً يوم ${formatDay(v.paid.day)} ولم يُسجَّل تقديمه`,
++        title: `إقرار ضريبة ${p.label} سُدِّد ${formatRiyalsDisplay(paid.amountMinor)} ريالاً يوم ${formatDay(paid.day)} ولم يُسجَّل تقديمه`,
+         detail: "في كشف البنك سداد لهيئة الزكاة والضريبة والجمارك بعد نهاية الربع وقبل موعده، فالإقرار قُدّم على الأرجح. ولم يُسجَّل في النظام، فلا يُقفل الربع ولا يُعرف أيطابق ما سُدّد حسابَ الإقرار عندنا."
+-          + (others.length > 0 ? ` ولم يُسجَّل بعده تقديمُ ${others.map((o) => o.label).join(" و")}.` : ""),
++          + (paidOthers.length > 0 ? ` وسُدِّد كذلك ولم يُسجَّل ${paidOthers.map((o) => o.label).join(" و")}.` : ""),
+         action: "افتح الإقرار وقارن صافيه بما سُدّد. إن اختلفا فراجع الفرق مع المحاسب، ثم سجّل «قدّمته» بيوم السداد.",
+         actionLabel: "افتح الإقرار",
++        href: `/close/vat?period=${p.periodKey}`,
++        count: paidDue.length,
++        amountMinor: paid.amountMinor,
++        impact: { kind: "OWED", amountMinor: null },
++        evidence: [],
++      });
++    }
++    const [v, ...others] = unpaidDue;
++    if (v) {
++      const late = v.daysLeft < 0;
++      out.push({
++        id: "vat-return-due",
++        area: "VAT",
++        severity: late || v.daysLeft <= 10 ? "HIGH" : "MEDIUM",
++        title: late
++          ? `فات موعد إقرار ضريبة ${v.label} منذ ${countNounGen(-v.daysLeft, DAY)}`
++          : `إقرار ضريبة ${v.label}: آخر موعد له ${formatDay(v.deadline)} (بعد ${countNounGen(v.daysLeft, DAY)})`,
++        detail: (late
++          ? "إن كنت قدّمته فسجّل ذلك ليختفي هذا البند، وإلا فالتأخير عليه غرامة عند الهيئة."
++          : "قدّمه وسدّد المبلغ عبر بوابة هيئة الزكاة والضريبة والجمارك. حسابه وما ينقصه في صفحة الإقرار.")
++          + (others.length > 0 ? ` ولم يُسجَّل بعده تقديمُ ${others.map((o) => o.label).join(" و")}.` : ""),
++        action: "راجع الحساب وقدّمه في البوابة، ثم سجّل «قدّمته».",
++        actionLabel: "افتح الإقرار",
+         href: `/close/vat?period=${v.periodKey}`,
+         count: 1 + others.length,
+-        amountMinor: v.paid.amountMinor,
+         impact: { kind: "OWED", amountMinor: null },
+         evidence: [],
+       });
+-    } else out.push({
+-      id: "vat-return-due",
+-      area: "VAT",
+-      severity: late || v.daysLeft <= 10 ? "HIGH" : "MEDIUM",
+-      title: late
+-        ? `فات موعد إقرار ضريبة ${v.label} منذ ${countNounGen(-v.daysLeft, DAY)}`
+-        : `إقرار ضريبة ${v.label}: آخر موعد له ${formatDay(v.deadline)} (بعد ${countNounGen(v.daysLeft, DAY)})`,
+-      detail: (late
+-        ? "إن كنت قدّمته فسجّل ذلك ليختفي هذا البند، وإلا فالتأخير عليه غرامة عند الهيئة."
+-        : "قدّمه وسدّد المبلغ عبر بوابة هيئة الزكاة والضريبة والجمارك. حسابه وما ينقصه في صفحة الإقرار.")
+-        + (others.length > 0 ? ` ولم يُسجَّل بعده تقديمُ ${others.map((o) => o.label).join(" و")}.` : ""),
+-      action: "راجع الحساب وقدّمه في البوابة، ثم سجّل «قدّمته».",
+-      actionLabel: "افتح الإقرار",
+-      href: `/close/vat?period=${v.periodKey}`,
+-      count: 1 + others.length,
+-      impact: { kind: "OWED", amountMinor: null },
+-      evidence: [],
+-    });
++    }
+   }
+ 
+   /*
+```
+
+- **الاختبار** (في `describe("موعد إقرار الضريبة")` من `src/lib/attention.test.ts`):
+
+```ts
+  it("ربعٌ سُدِّد ولم يُسجَّل لا يُخفي موعدَ ربعٍ بعده لم يُقدَّم (الربع الرابع ٢٠٢٦)", () => {
+    const q2 = { periodKey: "2026-Q2", label: "الربع الثاني 2026", deadline: "2026-07-31", daysLeft: -170, paid: { day: "2026-07-31", amountMinor: 1_420_932 } };
+    const q4 = { periodKey: "2026-Q4", label: "الربع الرابع 2026", deadline: "2027-01-31", daysLeft: 5 };
+    const items = buildAttention({ ...quiet, vatReturnsDue: [q2, q4] });
+    expect(items.find((i) => i.id === "vat-return-unrecorded")).toMatchObject({ href: "/close/vat?period=2026-Q2", count: 1 });
+    expect(items.find((i) => i.id === "vat-return-due")).toMatchObject({ severity: "HIGH", href: "/close/vat?period=2026-Q4", count: 1 });
+  });
+```
+
+- **ما يتغيّر لأحمد:** بندان في «يحتاج قرارك» بدل واحد: «سجّل تقديم الربع الثاني» بمبلغه، و«إقرار الربع الرابع: آخر موعد ٣١ يناير» بشدّته.
+- **إصلاح البيانات:** لا.
+
+## F13 · صنفٌ أوّلَ مرّة: «10 × 47 = 141» يُحفظ ثلاثين بـ٤٫٧٠
+
+- **الشدّة:** متوسّطة — مجموعُ الفاتورة صحيح، لكنّ كمّيّةَ المخزون وتكلفةَ الوحدة خاطئتان (٣٠ كيساً بـ٤٫٧٠ بدل ٣ كراتين بـ٤٧).
+- **الحالة:** مؤكَّد على `909f6d9` — `909f6d9` أضاف `pieceSeen` ولم يغيّر الترتيب.
+- **الموضع:** `src/lib/line-pricing.ts` · `packQuantity()`، فرعُ `candidates.length === 1` (نحو ٣٣٨–٣٧٩). طريقُ «الحبّة = السعر ÷ الكمّيّة» يجري **قبل** فحص «الخصم مطبوعٌ صفراً». وبلا سعرٍ معتاد (صنفٌ يُشترى أوّلَ مرّة، كأسماء زاكوباك الخمسة عشر الجديدة) يُصدَّق بـ`farAbove(u)`، فـ`4700 ÷ 10 = 470` و`14100 ÷ 470 = 30`. واختبارُ زاكوباك القائم ينجح لأنّه يعطي الصنفَ معتاداً ٤٧.
+- **الإصلاح:** نقلُ فحص `noDiscount` (مع `nearerUsual` و`pieceSeen` كما هما) فوق طريق الحبّة، ولا يُرجَع منه إلّا إن وجد `tryPrice(u)` عدداً صحيحاً — وإلّا تكمل الطرقُ بعده كما كانت.
+
+```diff
+--- a/src/lib/line-pricing.ts
++++ b/src/lib/line-pricing.ts
+@@ -343,6 +343,25 @@
+       const r = tryPrice(u);
+       if (r) return r;
+     }
++    /*
++      الفاتورةُ تطبع «الخصم 0.00» والمجموعُ عددٌ صحيح من سعر الوحدة: لا خصمَ في البند يفسّر نقصَه،
++      فالكمّيّةُ المقروءة رقمٌ من اسم الصنف. زاكوباك ٣٩٣٩: «كاسات عصير 12 1000» قُرئت «1000 × 170 = 170»
++      و«أكياس نفايات مقاس 30 10كيلو» «10 × 47 = 141» — فقيّدنا خصماً ٩٩٫٩٪ وسعرَ كأسٍ ١٧ هللة.
++    */
++    /*
++      والسعرُ المعتاد إن عُرف يحكم أيَّ القراءتين يصدّق: «6 × 78.26 = 78.26» عند مختبرات القهوة ستُّ عبواتٍ
++      والسعرُ للكرتون، ومعتادُها ١٣٫٠٤ للعبوة — فلا يصير كرتوناً واحداً.
++    */
++    const nearerUsual = usualMinor === null || Math.abs(u - usualMinor) < Math.abs(totalMinor / quantity - usualMinor);
++    /*
++      ولا إن كان المقسومُ نفسُه سعراً قُيِّد به الصنف: «6 × 78.26 = 78.26» عند مختبرات القهوة ستُّ عبواتٍ
++      بـ١٣٫٠٤ — وقد اشتُريت «3 × 13.91» — والصنفُ يُباع بالعبوة وبالكرتون، فتحسم الأخرى المعتادَ كرتوناً.
++    */
++    const pieceSeen = seenMinor.some((p) => Math.abs(p * quantity - totalMinor) * 10 <= totalMinor);
++    if (noDiscount && totalMinor < u * quantity && nearerUsual && !pieceSeen) {
++      const r = tryPrice(u);
++      if (r) return r;
++    }
+     if (quantity >= 2 && u % quantity === 0) {
+       const piece = u / quantity;
+       const vouched = usualMinor !== null ? isUsual(piece) : farAbove(u);
+@@ -359,22 +378,6 @@
+       const r = tryPrice(u, false, true);
+       if (r) return r;
+     }
+-    /*
+-      الفاتورةُ تطبع «الخصم 0.00» والمجموعُ عددٌ صحيح من سعر الوحدة: لا خصمَ في البند يفسّر نقصَه،
+-      فالكمّيّةُ المقروءة رقمٌ من اسم الصنف. زاكوباك ٣٩٣٩: «كاسات عصير 12 1000» قُرئت «1000 × 170 = 170»
+-      و«أكياس نفايات مقاس 30 10كيلو» «10 × 47 = 141» — فقيّدنا خصماً ٩٩٫٩٪ وسعرَ كأسٍ ١٧ هللة.
+-    */
+-    /*
+-      والسعرُ المعتاد إن عُرف يحكم أيَّ القراءتين يصدّق: «6 × 78.26 = 78.26» عند مختبرات القهوة ستُّ عبواتٍ
+-      والسعرُ للكرتون، ومعتادُها ١٣٫٠٤ للعبوة — فلا يصير كرتوناً واحداً.
+-    */
+-    const nearerUsual = usualMinor === null || Math.abs(u - usualMinor) < Math.abs(totalMinor / quantity - usualMinor);
+-    /*
+-      ولا إن كان المقسومُ نفسُه سعراً قُيِّد به الصنف: «6 × 78.26 = 78.26» عند مختبرات القهوة ستُّ عبواتٍ
+-      بـ١٣٫٠٤ — وقد اشتُريت «3 × 13.91» — والصنفُ يُباع بالعبوة وبالكرتون، فتحسم الأخرى المعتادَ كرتوناً.
+-    */
+-    const pieceSeen = seenMinor.some((p) => Math.abs(p * quantity - totalMinor) * 10 <= totalMinor);
+-    if (noDiscount && totalMinor < u * quantity && nearerUsual && !pieceSeen) return tryPrice(u);
+     return null;
+   }
+   /* لا سعرَ مقروءاً: المعتادُ يُعطي الكمّيّة — أو يحسم أنّ المجموعَ شاملٌ الضريبة بالكمّيّة نفسها */
+```
+
+- **الاختبار** (`src/lib/line-pricing.test.ts`):
+
+```ts
+describe("خصمٌ مطبوعٌ صفراً لصنفٍ بلا تاريخ", () => {
+  it("«10 × 47 = 141» ثلاثةُ كراتين بالسعر المطبوع، لا ثلاثون بـ٤٫٧٠", () => {
+    const line = resolveReadLines([{ description: "أكياس نفايات مقاس 30", quantity: "10", unitPrice: "47.00", lineTotal: "141.00" }], 14_100, () => null, 0)[0];
+    expect(line).toMatchObject({ qtyText: "3", effectiveUnitMinor: 4_700, basis: "PACK_QTY" });
+  });
+});
+```
+
+- **ما يتغيّر لأحمد:** فاتورةٌ تطبع «الخصم 0.00» لصنفٍ جديد تُحفظ بعدد الكراتين وسعر الكرتون، فيصحّ المخزونُ وتكلفةُ الوصفات.
+- **إصلاح البيانات:** ربّما. فواتيرُ قُرئت قبل الإصلاح لأصنافٍ أوّلَ مرّة قد تحمل الكمّيّةَ الخاطئة. تُعَدّ أوّلاً ولا تُصحَّح إلّا بموافقةٍ منفصلة من أحمد (قيد ٦).
+- **خارج البند (منخفض، قائمٌ من قبل):** بلا سعرٍ معتاد يبقى طريقُ الحبّة يحوّل خصمَ بندٍ حقيقيّاً إلى حبّاتٍ أكثر إن قسم السعرُ الكمّيّةَ ولم يُقرأ خصمُ فاتورة («4 × 100 = 200» ← ٨ بـ٢٥). ومع «الخصم 0.00» يصير عرضُ «اشترِ واحداً وخذ آخر» («2 × 50 = 50») حبّةً بخمسين. لا يُصلَح هنا.
+
+## F14 · ربحُ الشهر يتضخّم آلافاً حين يؤكّد عدُّ الإقفال قفزةَ عدِّ الافتتاح
+
+- **الشدّة:** عالية — صنفٌ واحد قد يرفع ربحَ الشهر آلافاً. في الاختبار: ٠٫٢ كغ ← ٨٠ كغ يومَ الافتتاح بلا فاتورة، ثمّ ٧٨ كغ يومَ الإقفال، بـ١٥٠ ريالاً للكيلو: تكلفةُ المبيع لذلك الصنف −١١٬٦٧٠ ريالاً.
+- **الحالة:** مؤكَّد على `909f6d9`. أثرُه على بيانات أحمد الحقيقيّة غيرُ معروف: يحتاج قفزةً يومَ الافتتاح يؤكّدها عدُّ الإقفال.
+- **الموضع:** `src/lib/finance/shelf.ts` · `shelfAt()` (نحو ٦١–٩٤)، و`src/services/profit.service.ts` · `stockCogs()` (نحو ٥٠٨)، من `02a8e3d`. `shelfAt` لا يرى إلّا الأعدادَ حتى اليوم المسؤول عنه: يومُ الإقفال يرى العدَّ الذي أكّد القفزة فيصدّقها (٧٨ كغ)، ويومُ الافتتاح لا يراه فيشكّ فيها ويدحرج من ٠٫٢ كغ. فالافتتاحُ ٠٫٢ والختامُ ٧٨. والصنفُ يُسمّى في `suspectItems` لكنّه يُحسب (قبل `02a8e3d` كان يُترك).
+- **الإصلاح:** وسيطٌ رابع `until` لـ`shelfAt` (افتراضه `day` فلا يتغيّر جوابٌ بدونه): تُحاكَم الأعدادُ بكلّ ما عُرف حتى `until`، ويُجاب ليوم السؤال من آخر عدٍّ مصدَّقٍ فيه أو قبله. و`stockCogs` يسأل عن الافتتاح بـ`until = closingCountDay`. اختباراتُ الرفّ القائمة كلُّها تنجح كما هي.
+
+```diff
+--- a/src/lib/finance/shelf.ts
++++ b/src/lib/finance/shelf.ts
+@@ -58,8 +58,10 @@
+  * والعدُّ يُصدَّق إلّا إن قفز عن دفتر الصنف نفسِه قفزةً لا يفسّرها شراء (`suspectCountJump`)؛ فإن
+  * **أكّده العدُّ الذي يليه** فهو الصواب والأوّلُ هو الخطأ — كرتونٌ وصل ولم تُسجَّل فاتورتُه.
+  */
+-export function shelfAt(day: string, h: ShelfHistory, valueOf: (milli: number) => number | null): Shelf | null {
+-  const upTo = [...h.counts].filter((c) => c.day <= day).sort((a, b) => a.day.localeCompare(b.day));
++export function shelfAt(day: string, h: ShelfHistory, valueOf: (milli: number) => number | null, until: string = day): Shelf | null {
++  /* تُحاكَم الأعدادُ بكلّ ما عُرف حتى `until` — فيرى الافتتاحُ العدَّ الذي أكّد قفزتَه */
++  const horizon = until > day ? until : day;
++  const upTo = [...h.counts].filter((c) => c.day <= horizon).sort((a, b) => a.day.localeCompare(b.day));
+   const jumps = (from: CountPoint, to: CountPoint): boolean => {
+     const book = rolled(from, to.day, h);
+     if (book === null) return false;
+@@ -76,15 +78,25 @@
+   let isCount = false;
+   let pending: CountPoint | null = null;
+   let distrusted: CountPoint | null = null;
++  const bad = new Set<CountPoint>();
+   for (const c of upTo) {
+     if (trusted && jumps(trusted, c)) {
+-      if (pending && !jumps(pending, c)) { distrusted = isCount ? trusted : null; trusted = c; isCount = true; pending = null; continue; }
++      if (pending && !jumps(pending, c)) {
++        if (isCount) bad.add(trusted);
++        bad.delete(pending);
++        distrusted = isCount ? trusted : null; trusted = c; isCount = true; pending = null; continue;
++      }
+       pending = c;
++      bad.add(c);
+       distrusted = c;
+       continue;
+     }
+     trusted = c; isCount = true; pending = null;
+   }
++  /* الجوابُ ليوم السؤال: آخرُ عدٍّ مصدَّق فيه أو قبله */
++  const good = upTo.filter((c) => c.day <= day && !bad.has(c));
++  trusted = good[good.length - 1] ?? null;
++  isCount = trusted !== null;
+   if (!trusted || !isCount) return null;
+   if (trusted.day === day) return { milli: trusted.milli, basis: "COUNTED", countDay: day, countedMilli: trusted.milli, distrusted };
+   if (trusted.day < addDays(day, -SHELF_REACH_DAYS)) return null;
+--- a/src/services/profit.service.ts
++++ b/src/services/profit.service.ts
+@@ -505,7 +505,7 @@
+     if (rate === null || !history) continue;
+     const valueOf = (milli: number) => varianceCostMinor(milli, rate, base);
+     const name = basics.nameOf.get(productId) ?? productId;
+-    const [opening, closing]: [Shelf | null, Shelf | null] = [shelfAt(openingCountDay, history, valueOf), shelfAt(closingCountDay, history, valueOf)];
++    const [opening, closing]: [Shelf | null, Shelf | null] = [shelfAt(openingCountDay, history, valueOf, closingCountDay), shelfAt(closingCountDay, history, valueOf)];
+     /* عدٌّ لا يُصدَّق وقع في هذه النافذة: يُستعاض عنه بدفتر الصنف ويُسمّى ليُصحَّح */
+     if ([opening, closing].some((s) => s?.distrusted && s.distrusted.day >= openingCountDay)) suspectItems.push(name);
+     if (!opening || !closing) continue;
+```
+
+- **الاختبار:** ملفٌّ جديد `src/lib/finance/shelf-review.test.ts`:
+
+```ts
+import { describe, expect, it } from "vitest";
+import { DayMoves, shelfAt, type CountPoint, type ShelfHistory } from "./shelf";
+const KG = 1_000_000;
+const valueOf = (milli: number) => Math.round((milli / KG) * 15_000);
+function history(counts: CountPoint[]): ShelfHistory {
+  const m = new DayMoves();
+  return { counts, seenBefore: true, firstPurchase: null, netMove: (a, b) => m.net("p", a, b) };
+}
+describe("الافتتاحُ والإقفالُ يحاكمان الأعدادَ بالعلم نفسه", () => {
+  const h = history([{ day: "2026-11-25", milli: 0.2 * KG }, { day: "2026-12-01", milli: 80 * KG }, { day: "2026-12-19", milli: 78 * KG }]);
+  it("قفزةُ يوم الافتتاح يؤكّدها عدُّ الإقفال", () => {
+    expect(shelfAt("2026-12-01", h, valueOf, "2026-12-19")).toMatchObject({ milli: 80 * KG, basis: "COUNTED", countDay: "2026-12-01" });
+    expect(shelfAt("2026-12-19", h, valueOf)).toMatchObject({ milli: 78 * KG, basis: "COUNTED" });
+  });
+  it("بلا أفقٍ أبعد لا يتغيّر الجواب", () => {
+    expect(shelfAt("2026-12-01", h, valueOf)).toMatchObject({ milli: 0.2 * KG, basis: "ROLLED", distrusted: { day: "2026-12-01" } });
+  });
+  it("قفزةٌ لم تُؤكَّد تبقى مستبعدة", () => {
+    const typo = history([{ day: "2026-11-25", milli: 0.2 * KG }, { day: "2026-12-01", milli: 80 * KG }, { day: "2026-12-19", milli: 0.15 * KG }]);
+    expect(shelfAt("2026-12-01", typo, valueOf, "2026-12-19")).toMatchObject({ milli: 0.2 * KG, basis: "ROLLED", countDay: "2026-11-25" });
+  });
+});
+```
+
+- **ما يتغيّر لأحمد:** الافتتاحُ والختامُ يُبنيان على العدد نفسه، فلا يتضخّم الربحُ بفرق عدٍّ صحّحه الإقفال.
+- **إصلاح البيانات:** لا — الربحُ يُحسب عند الطلب. وإن كان شهرٌ مقفل قد جمّد رقماً بُني على الحساب القديم فلا يُعاد فتحُه بلا موافقة أحمد.
+- **خارج البند (منخفض):** إن حلّت قفزةٌ ثانية غيرُ مؤكَّدة محلَّ أولى معلّقة سُمّيت الأخيرةُ وحدها.
+
 ---
 
 ## مهامّ أخرى
 
-- **تحديثٌ أمنيّ لـNext.js:** على ١٦٫٥٫١ الآن (`package.json`، طلب الدمج #40 في ١٣ ديسمبر). الإصدار الأمنيّ المصحّح من ١٦٫٥٫x يُطبَّق في ١٥ ديسمبر ٢٠٢٦ أو بعده. (و`CLAUDE.md` ما زال يقول ١٦٫٤٫٦ — يُصحَّح في الطلب نفسه.)
-- **`sslmode=verify-full` قبل `pg` الإصدار ٩:** الاتّصال يأخذ `DATABASE_URL` كما هو (`src/db/index.ts`)، والسلسلة فيها `sslmode=require`. في `pg` 8 تُعامَل `require` معاملةَ `verify-full` مع تحذير، وفي الإصدار ٩ ستتبع معنى libpq (تشفيرٌ بلا تحقّقٍ من الشهادة). فيُغيَّر المتغيّر إلى `sslmode=verify-full` قبل الترقية إلى ٩. وهو إعدادٌ في Vercel يحتاج موافقة أحمد، لا تعديلَ شيفرة.
+- **تحديثٌ أمنيّ لـNext.js:** أُنجز — `package.json` على ١٦٫٥٫٣ (٢١ ديسمبر). و`CLAUDE.md` ما زال يقول ١٦٫٤٫٦ — يُصحَّح حين يُمَسّ.
+- **`sslmode=verify-full` قبل `pg` الإصدار ٩:** سُجّل في ملاحظات المراجعة أنّه غُيّر في Vercel (٢١ ديسمبر)؛ لم يُتحقَّق منه في هذا الملفّ. إن لم يكن، فهو إعدادٌ في Vercel يحتاج موافقة أحمد، لا تعديلَ شيفرة.
 
 ## قرارات لا تُغيَّر
 
