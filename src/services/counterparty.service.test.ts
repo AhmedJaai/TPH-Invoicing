@@ -12,14 +12,14 @@ const row = (over: Partial<RawBankRow>) => toCanonical({ ...base, ...over });
 describe("evidenceFrom", () => {
   it("تلتقط رقم الهوية — وهو ما يعمّ على ثلاثين حركة بتأكيد واحد", () => {
     const e = evidenceFrom(row({
-      description: "احمد محمد يسلم الجعيدي BEN ID:2149830115 تحويل الى الاهل",
+      description: "احمد محمد يسلم الجعيدي BEN ID:2000000068 تحويل الى الاهل",
     }));
-    expect(e.find((x) => x.kind === "NATIONAL_ID")?.value).toBe("2149830115");
+    expect(e.find((x) => x.kind === "NATIONAL_ID")?.value).toBe("2000000068");
   });
 
   it("تلتقط رقم الحساب والآيبان", () => {
-    const e = evidenceFrom(row({ description: "تحويل الى 12600000942005" }));
-    expect(e.find((x) => x.kind === "ACCOUNT")?.value).toBe("12600000942005");
+    const e = evidenceFrom(row({ description: "تحويل الى 12600000000005" }));
+    expect(e.find((x) => x.kind === "ACCOUNT")?.value).toBe("12600000000005");
 
     const iban = evidenceFrom(row({ description: "SA0380000000608010167519" }));
     expect(iban.find((x) => x.kind === "IBAN")).toBeDefined();
@@ -52,7 +52,7 @@ describe("evidenceFrom", () => {
 
   it("لا تكرّر الدليل الواحد", () => {
     const e = evidenceFrom(row({
-      description: "تحويل 12600000942005 الى 12600000942005",
+      description: "تحويل 12600000000005 الى 12600000000005",
     }));
     expect(e.filter((x) => x.kind === "ACCOUNT")).toHaveLength(1);
   });

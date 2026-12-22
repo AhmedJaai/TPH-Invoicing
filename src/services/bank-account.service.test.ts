@@ -3,8 +3,8 @@ import { MIN_ACCOUNT_DIGITS, normalizeAccountNumber } from "./bank-account.servi
 
 describe("توحيد رقم الحساب", () => {
   it("الفراغات والشرط عرض لا معنى", () => {
-    expect(normalizeAccountNumber("1260 0000 9420 05")).toBe("12600000942005");
-    expect(normalizeAccountNumber("126-0000-0942005")).toBe("12600000942005");
+    expect(normalizeAccountNumber("1260 0000 0000 05")).toBe("12600000000005");
+    expect(normalizeAccountNumber("126-0000-0000005")).toBe("12600000000005");
   });
 
   it("الصيغتان لحساب واحد تلتقيان", () => {

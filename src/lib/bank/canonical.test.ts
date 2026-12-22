@@ -3,7 +3,7 @@ import { detectChannel, extractReferences, matchableReferences, normalizeText, s
 
 /** النصوص منقولة حرفياً من كشف الأهلي في قاعدة أحمد. */
 const SALARY =
-  "عبدالرحمن احمد بن عبدالرح من بلخير BEN ID:1115891903 BV:رواتب شهرية 10191316000107 الأهلي إي كورب مرجع133731545";
+  "عبدالرحمن احمد بن عبدالرح من بلحاج BEN ID:1000000058 BV:رواتب شهرية 10191316000107 الأهلي إي كورب مرجع133731545";
 const RENT =
   "EJAR رقم السداد20904553589 هاتف الأهلي مرجع سداد6959405833";
 const POS_SETTLE = "81140155-260718-POS MC Se ttlem 125207";
@@ -30,7 +30,7 @@ describe("extractReferences — ينسب كل رقم إلى نوعه", () => {
     const refs = extractReferences(normalizeText(SALARY));
     const id = refs.find((r) => r.kind === "NATIONAL_ID");
     const ref = refs.find((r) => r.kind === "BANK_REF");
-    expect(id?.value).toBe("1115891903");
+    expect(id?.value).toBe("1000000058");
     expect(ref?.value).toBe("133731545");
   });
 
@@ -41,8 +41,8 @@ describe("extractReferences — ينسب كل رقم إلى نوعه", () => {
   });
 
   it("رقم الحساب من أربعة عشر رقماً يُعرَف", () => {
-    const refs = extractReferences("تحويل الى 12600000942005 مبلغ");
-    expect(refs.find((r) => r.kind === "ACCOUNT")?.value).toBe("12600000942005");
+    const refs = extractReferences("تحويل الى 12600000000005 مبلغ");
+    expect(refs.find((r) => r.kind === "ACCOUNT")?.value).toBe("12600000000005");
   });
 
   it("الآيبان لا يُخلط بمرجع", () => {

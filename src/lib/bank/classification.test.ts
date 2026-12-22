@@ -113,13 +113,13 @@ describe("الطبقة الرابعة — المجهول يُعلَن", () => {
 
 describe("merchantKey", () => {
   it("رقم الحساب أثبت من الاسم", () => {
-    expect(merchantKey(row({ description: "تحويل 12600000942005", beneficiaryRaw: "فلان" })))
-      .toBe("ACC:12600000942005");
+    expect(merchantKey(row({ description: "تحويل 12600000000005", beneficiaryRaw: "فلان" })))
+      .toBe("ACC:12600000000005");
   });
 
   it("ثمّ رقم الهوية", () => {
-    expect(merchantKey(row({ description: "BEN ID:1115891903", beneficiaryRaw: "فلان" })))
-      .toBe("ID:1115891903");
+    expect(merchantKey(row({ description: "BEN ID:1000000058", beneficiaryRaw: "فلان" })))
+      .toBe("ID:1000000058");
   });
 
   it("ثمّ الاسم موحَّداً", () => {
@@ -269,7 +269,7 @@ describe("الذاكرة تعمل على المستقبل لا على الكشف
     الشاشة، بل أن يأتي كشفُ الشهر القادم فيُعرَف بلا سؤال.
   */
   const memory = buildMemory([{
-    key: "ID:2149830115",
+    key: "ID:2000000068",
     kind: "SUPPLIER_PAYMENT",
     supplierId: "S-almarai",
     at: new Date("2026-09-01"),
@@ -279,7 +279,7 @@ describe("الذاكرة تعمل على المستقبل لا على الكشف
     const october = classify(row({
       valueDate: new Date("2026-10-14T00:00:00Z"),
       amountMinor: 4_120_00,
-      description: "المراعي BEN ID:2149830115 شراء بضاعة 99887766",
+      description: "المراعي BEN ID:2000000068 شراء بضاعة 99887766",
     }), memory);
     expect(october.kind).toBe("SUPPLIER_PAYMENT");
     expect(october.source).toBe("MEMORY");
@@ -289,7 +289,7 @@ describe("الذاكرة تعمل على المستقبل لا على الكشف
     const later = classify(row({
       valueDate: new Date("2026-11-02T00:00:00Z"),
       amountMinor: 777_25,
-      description: "LOCAL TRANSFER المراعي BEN ID:2149830115 دفعة",
+      description: "LOCAL TRANSFER المراعي BEN ID:2000000068 دفعة",
     }), memory);
     expect(later.kind).toBe("SUPPLIER_PAYMENT");
   });
@@ -314,7 +314,7 @@ describe("«تحويل داخلي» لا يبتلع حوالةً إلى شخص",
   it("حوالةٌ داخل الأهليّ إلى شخصٍ بهويّته ليست تحويلاً بين حسابات", () => {
     const c = classify(row({
       transactionType: "تحويل داخلي صادر",
-      description: "عبدالله علي عبدالله بامخش ب BEN ID:1072335738 BC:Operating Expenses 11600000011602 الأهلي إي كورب مرجع100025568",
+      description: "عبدالله علي عبدالله باسال م BEN ID:1000000078 BC:Operating Expenses 11600000011602 الأهلي إي كورب مرجع100025568",
       amountMinor: 1_658_00,
     }));
     expect(c.kind).not.toBe("INTERNAL_TRANSFER");

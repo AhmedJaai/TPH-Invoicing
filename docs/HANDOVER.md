@@ -312,7 +312,7 @@ Only through `/bank` → `POST /api/bank-import`, and only for **bank statements
 8. **Without `apply=true`:** returns a summary, up to 40 sample matches, the 15 largest unknown transactions — and writes nothing.
 9. **With `apply=true`:** insert `bank_imports`, then per transaction insert `bank_transactions`, and for matched ones a `payments` row plus `payment_allocations` (`onConflictDoNothing`), then one audit row.
 
-Live result on the owner's real statement: bank الأهلي (SNB), account `12600000942005`, 2026-05-08 → 2026-09-01, 1,428 rows, **0 parse warnings**, 1,279 operational, 149 candidate payments, 47 invoices matched, 28 supplier-recognised-but-unmatched, 100 unknown, 10 suspected duplicate groups.
+Live result on the owner's real statement: bank الأهلي (SNB), account `12600000000005`, 2026-05-08 → 2026-09-01, 1,428 rows, **0 parse warnings**, 1,279 operational, 149 candidate payments, 47 invoices matched, 28 supplier-recognised-but-unmatched, 100 unknown, 10 suspected duplicate groups.
 
 ### H. Requesting an analysis
 

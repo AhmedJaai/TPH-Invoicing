@@ -63,9 +63,9 @@ describe("splitTransfer — توزيعُ الحوالة كلُّه أو لا ش�
   it("حوالةٌ إلى حساب موظّفٍ لا تُنسب لغيره", () =>
     withRollback(async (tx) => {
       const me = await someone(tx);
-      const owner = await employee(tx, "صالح", "1129311518");
+      const owner = await employee(tx, "صالح", "1000000018");
       const other = await employee(tx, "الوليد");
-      const t = await salaryTransfer(tx, "2026-10-28", 3_000_00, { description: "SALEH BEN ID:1129311518" });
+      const t = await salaryTransfer(tx, "2026-10-28", 3_000_00, { description: "SALEH BEN ID:1000000018" });
       expect(await caught(splitTransfer(t, [part(other, null)], me, tx))).toBeInstanceOf(PayrollRefused);
       expect(await splitTransfer(t, [part(owner, null)], me, tx)).toEqual([3_000_00]);
     }));

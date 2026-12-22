@@ -72,3 +72,6 @@ docs/handbook/handbook.html
 # محرّك التنبّؤ (Python)
 forecast/.venv/
 __pycache__/
+
+# بياناتُ الموظّفين التي تقرؤها نصوصُ الرواتب — لا تدخل Git
+.private/

@@ -118,7 +118,7 @@ describe("ركام كشف البنك لا يُنسَب إلى أحد", () => {
     {
       supplierId: "mariah", supplierName: "مريم — براونيز",
       // اسمان بديلان مسمومان حُفظا من وصف حوالة سابقة
-      normalizedNames: ["مريم براونيز", "ماريه بامخشب الاهلي مرجع100344323"],
+      normalizedNames: ["مريم براونيز", "ماريه باسالم الاهلي مرجع100344323"],
     },
     { supplierId: "sabea", supplierName: "سبعة جرة", normalizedNames: ["sabea jar"] },
     { supplierId: "olive", supplierName: "أوراق الزيتون", normalizedNames: ["اوراق الزيتون"] },
@@ -157,9 +157,9 @@ describe("ركام كشف البنك لا يُنسَب إلى أحد", () => {
   });
 
   it("مولّد الاسم البديل يُبقي الاسم الحقيقي", () => {
-    const s = suggestAlias("ماريه بامخشب الاهلي مرجع100344323");
+    const s = suggestAlias("ماريه باسالم الاهلي مرجع100344323");
     expect(s).toContain("ماريه");
-    expect(s).toContain("بامخشب");
+    expect(s).toContain("باسالم");
     expect(s).not.toContain("الاهلي");
   });
 });

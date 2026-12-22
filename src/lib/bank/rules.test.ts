@@ -64,8 +64,8 @@ describe("اقتراحات من كشف الأهلي الفعلي", () => {
   });
 
   it("الرواتب بالعربية والإنجليزية", () => {
-    expect(suggestCategory("البراء محمد يسلم الجعيدي BEN ID:2216139259 BV:رواتب شهرية")).toBe("SALARY");
-    expect(suggestCategory("الوليد محمد علي بامخشب BEN ID:1129311518 BV:Monthly Salary")).toBe("SALARY");
+    expect(suggestCategory("ماجد محمد يسلم الجعيدي BEN ID:2000000028 BV:رواتب شهرية")).toBe("SALARY");
+    expect(suggestCategory("سعيد محمد علي باسالم BEN ID:1000000018 BV:Monthly Salary")).toBe("SALARY");
   });
 
   it("الكهرباء والاتصالات مرافق", () => {

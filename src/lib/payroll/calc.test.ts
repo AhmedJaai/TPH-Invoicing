@@ -193,9 +193,9 @@ describe("الساعات والأسابيع", () => {
 
 describe("الحوالات", () => {
   it("رقم المستفيد واسمه من الوصف", () => {
-    expect(beneficiaryIdOf(null, "الوليد محمد علي بامخشب BEN ID:1129311518")).toBe("1129311518");
+    expect(beneficiaryIdOf(null, "سعيد محمد علي باسالم BEN ID:1000000018")).toBe("1000000018");
     expect(beneficiaryIdOf("حوالة بلا رقم")).toBeNull();
-    expect(beneficiaryNameOf("", "صالح نزار بن صالح كيكي BEN ID:1101486148")).toBe("صالح نزار بن صالح كيكي");
+    expect(beneficiaryNameOf("", "فهد ماجد بن فهد كيكي BEN ID:1000000048")).toBe("فهد ماجد بن فهد كيكي");
   });
   it("حوالةُ أوّل الشهر لراتب الشهر السابق", () => {
     expect(suggestedPayMonth("2026-09-27")).toBe("2026-09");

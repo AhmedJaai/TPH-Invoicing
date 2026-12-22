@@ -289,7 +289,7 @@ export function weeksOfMonth(month: string): string[] {
 
 /* ─────────────── الحوالات ─────────────── */
 
-/** رقمُ المستفيد كما يكتبه البنك في وصف الحوالة: «… BEN ID:1129311518». */
+/** رقمُ المستفيد كما يكتبه البنك في وصف الحوالة: «… BEN ID:1000000018». */
 export function beneficiaryIdOf(...texts: (string | null | undefined)[]): string | null {
   for (const t of texts) {
     const m = t ? /BEN\s*ID\s*:?\s*(\d{4,20})/i.exec(t) : null;

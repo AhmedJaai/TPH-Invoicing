@@ -21,6 +21,23 @@ const SECRETS: readonly [string, RegExp][] = [
   ["مفتاح خاصّ", /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/],
 ];
 
+/*
+  رقمُ الهويّة والإقامة عشرُ خاناتٍ تبدأ بواحدٍ أو اثنين، وآخرُها خانةُ تحقّق (Luhn): فالحقيقيُّ يُعرف
+  بحسابه، والمخترَعُ للاختبار يُكتب بخانةٍ خاطئة عمداً (`1000000018`).
+*/
+const NOT_AN_ID: ReadonlySet<string> = new Set(["1360000119"]); // رقمُ فاتورةٍ في certify-flow
+function identity(text: string): string | undefined {
+  for (const [n] of text.matchAll(/(?<![\d.\-\w])[12]\d{9}(?![\d\w])/g)) {
+    if (NOT_AN_ID.has(n)) continue;
+    const sum = [...n].reduce((t, c, i) => {
+      const d = i % 2 === 0 ? Number(c) * 2 : Number(c);
+      return t + (d > 9 ? d - 9 : d);
+    }, 0);
+    if (sum % 10 === 0) return n;
+  }
+  return undefined;
+}
+
 const found = (text: string) => SECRETS.filter(([, re]) => re.test(text)).map(([name]) => name);
 
 describe("لا سرّ في ملفّات المستودع", () => {
@@ -37,6 +54,18 @@ describe("لا سرّ في ملفّات المستودع", () => {
       for (const name of found(text)) leaks.push(`${f}: ${name}`);
     }
     expect(leaks).toEqual([]);
+  });
+
+  it("ولا رقمَ هويّةٍ أو إقامةٍ حقيقيّاً", () => {
+    const files = execFileSync("git", ["ls-files", "-z", "src", "scripts", "docs", "drizzle/sql", "forecast"], { encoding: "utf8", maxBuffer: 32_000_000 })
+      .split("\0").filter((f) => /\.(?:tsx?|mts|mjs|md|sql|py|csv|html)$/.test(f));
+    const leaks: string[] = [];
+    for (const f of files) {
+      try { if (identity(readFileSync(f, "utf8"))) leaks.push(f); } catch { continue; }
+    }
+    expect(leaks, "فيها رقمُ هويّةٍ صحيحُ خانة التحقّق — اكتب رقماً مخترَعاً، أو ضع البيانات في .private/").toEqual([]);
+    expect(identity(`BEN ID:${"10000000"}16`)).toBe(`${"10000000"}16`);
+    expect(identity("BEN ID:1000000018")).toBeUndefined();
   });
 
   it("والفاحصُ يرى ما وُضع له", () => {

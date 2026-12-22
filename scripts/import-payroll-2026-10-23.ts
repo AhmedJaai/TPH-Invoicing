@@ -13,7 +13,9 @@
  *
  *   npx tsx --env-file=.env scripts/import-payroll-2026-10-23.ts [--i-know-this-is-production]
  */
+import { existsSync, readFileSync } from "node:fs";
 import { and, eq, isNull, sql } from "drizzle-orm";
+import { z } from "zod";
 import { db } from "@/db";
 import { employeeRates, employees, payrollAdjustments, payrollLinks } from "@/db/schema";
 import { addAdjustment, linkTransfer, saveEmployee, setRate, type EmployeeInput } from "@/services/payroll.service";
@@ -23,68 +25,29 @@ import { writeAllowed } from "./lib/guard-write";
 const WRITE = writeAllowed();
 const SHEET = "من جدول أحمد للرواتب (مايو–أغسطس)";
 
-interface Person {
-  key: string;
-  name: string;
-  ben: string | null;
-  hiredOn: string;
-  leftOn: string | null;
-  /** راتبُ كلّ شهرٍ كما دُفع في الجدول — `null`: لا يُمسّ راتبُه (أدخله أحمد بنفسه). */
-  rates: Record<string, string> | null;
+/*
+  الأسماءُ وأرقامُ الهوية والمبالغ في ملفٍّ على الجهاز لا يدخل Git (`.private/`): الشيفرةُ
+  ليست موضعاً لراتب إنسانٍ ولا لهويّته.
+*/
+const SOURCE = ".private/payroll-2026-10-23.json";
+const month = z.string().regex(/^\d{4}-\d{2}$/);
+const part = z.object({ who: z.string(), month, amount: z.string() });
+const Sheet = z.object({
+  people: z.array(z.object({
+    key: z.string(), name: z.string(), ben: z.string().nullable(), hiredOn: z.string(), leftOn: z.string().nullable(),
+    /** راتبُ كلّ شهرٍ كما دُفع في الجدول — `null`: لا يُمسّ راتبُه (أدخله أحمد بنفسه) */
+    rates: z.record(month, z.string()).nullable(),
+  })),
+  /** حوالةٌ في الكشف بيومها ومبلغها وبابها — وما يُوزَّع منها لمن، وعن أيّ شهر */
+  transfers: z.array(z.object({ day: z.string(), amount: z.string(), category: z.enum(["SALARY", "PERSONAL"]), parts: z.array(part) })),
+  /** «غير ظاهر في البنك» — دُفع من حساب المالك بلا حوالةٍ تُعرف */
+  outside: z.array(part),
+});
+if (!existsSync(SOURCE)) {
+  console.error(`✕ لا وجود لملفّ الجدول ${SOURCE} — بياناتُ الموظّفين على جهاز المالك وحده`);
+  process.exit(1);
 }
-
-const PEOPLE: Person[] = [
-  { key: "abdullah", name: "عبدالله", ben: null, hiredOn: "2026-05-01", leftOn: "2026-06-30", rates: { "2026-05": "3721.66", "2026-06": "1050" } },
-  { key: "adnan", name: "عدنان", ben: null, hiredOn: "2026-05-01", leftOn: "2026-06-30", rates: { "2026-05": "3050", "2026-06": "2500" } },
-  { key: "baraa", name: "البراء محمد يسلم الجعيدي", ben: "2216139259", hiredOn: "2026-05-01", leftOn: null, rates: { "2026-05": "3650", "2026-06": "3000", "2026-07": "3000", "2026-08": "3500" } },
-  { key: "anas", name: "أنس أمين سليمان محمد", ben: "2189742550", hiredOn: "2026-05-01", leftOn: null, rates: null },
-  { key: "makram", name: "مكرم", ben: null, hiredOn: "2026-05-01", leftOn: null, rates: { "2026-05": "1501.67", "2026-06": "1870", "2026-08": "1940" } },
-  { key: "aban", name: "أبان", ben: null, hiredOn: "2026-05-01", leftOn: null, rates: { "2026-05": "1250", "2026-06": "1900", "2026-08": "640" } },
-  { key: "waleed", name: "الوليد محمد علي بامخشب", ben: "1129311518", hiredOn: "2026-05-01", leftOn: null, rates: { "2026-05": "1166.67", "2026-06": "2800", "2026-07": "3000", "2026-08": "2200" } },
-  { key: "ahmed", name: "أحمد الجعيدي", ben: null, hiredOn: "2026-06-01", leftOn: null, rates: { "2026-06": "5500", "2026-08": "4500" } },
-  { key: "saleh", name: "صالح نزار بن صالح كيكي", ben: "1101486148", hiredOn: "2026-06-01", leftOn: null, rates: { "2026-06": "1633", "2026-07": "2500", "2026-08": "3500" } },
-  { key: "abdulrahman", name: "عبدالرحمن أحمد بلخير", ben: "1115891903", hiredOn: "2026-07-01", leftOn: null, rates: { "2026-07": "2000", "2026-08": "1000" } },
-  { key: "mohammed", name: "محمد", ben: null, hiredOn: "2026-08-01", leftOn: null, rates: { "2026-08": "1284" } },
-  { key: "ziyad", name: "زياد", ben: null, hiredOn: "2026-08-01", leftOn: null, rates: { "2026-08": "3000" } },
-  { key: "mansour", name: "منصور", ben: null, hiredOn: "2026-08-01", leftOn: null, rates: { "2026-08": "960" } },
-];
-
-/** حوالةٌ في الكشف بيومها ومبلغها وبابها — وما يُوزَّع منها لمن، وعن أيّ شهر. */
-const TRANSFERS: { day: string; amount: string; category: "SALARY" | "PERSONAL"; parts: { who: string; month: string; amount: string }[] }[] = [
-  { day: "2026-05-30", amount: "17465", category: "PERSONAL", parts: [
-    { who: "abdullah", month: "2026-05", amount: "3721.66" }, { who: "adnan", month: "2026-05", amount: "3050" },
-    { who: "baraa", month: "2026-05", amount: "3650" }, { who: "anas", month: "2026-05", amount: "3125" },
-    { who: "makram", month: "2026-05", amount: "1501.67" }, { who: "aban", month: "2026-05", amount: "1250" },
-    { who: "waleed", month: "2026-05", amount: "1166.67" },
-  ] },
-  { day: "2026-06-30", amount: "5500", category: "PERSONAL", parts: [{ who: "ahmed", month: "2026-06", amount: "5500" }] },
-  { day: "2026-06-30", amount: "3000", category: "SALARY", parts: [{ who: "baraa", month: "2026-06", amount: "3000" }] },
-  { day: "2026-06-30", amount: "2800", category: "SALARY", parts: [{ who: "waleed", month: "2026-06", amount: "2800" }] },
-  { day: "2026-06-30", amount: "11453", category: "PERSONAL", parts: [
-    { who: "anas", month: "2026-06", amount: "2500" }, { who: "adnan", month: "2026-06", amount: "2500" },
-    { who: "aban", month: "2026-06", amount: "1900" }, { who: "makram", month: "2026-06", amount: "1870" },
-    { who: "saleh", month: "2026-06", amount: "1633" }, { who: "abdullah", month: "2026-06", amount: "1050" },
-  ] },
-  { day: "2026-07-31", amount: "5500", category: "PERSONAL", parts: [{ who: "ahmed", month: "2026-07", amount: "5500" }] },
-  { day: "2026-07-31", amount: "3000", category: "SALARY", parts: [{ who: "baraa", month: "2026-07", amount: "3000" }] },
-  { day: "2026-07-31", amount: "3000", category: "SALARY", parts: [{ who: "waleed", month: "2026-07", amount: "3000" }] },
-  { day: "2026-07-31", amount: "2500", category: "SALARY", parts: [{ who: "saleh", month: "2026-07", amount: "2500" }] },
-  { day: "2026-07-31", amount: "2165.75", category: "SALARY", parts: [{ who: "anas", month: "2026-07", amount: "2165.75" }] },
-  { day: "2026-08-02", amount: "2000", category: "SALARY", parts: [{ who: "abdulrahman", month: "2026-07", amount: "2000" }] },
-  { day: "2026-08-21", amount: "2200", category: "SALARY", parts: [{ who: "waleed", month: "2026-08", amount: "2200" }] },
-  { day: "2026-08-27", amount: "3500", category: "SALARY", parts: [{ who: "saleh", month: "2026-08", amount: "3500" }] },
-  { day: "2026-08-27", amount: "3500", category: "SALARY", parts: [{ who: "baraa", month: "2026-08", amount: "3500" }] },
-  { day: "2026-08-27", amount: "1750", category: "SALARY", parts: [{ who: "anas", month: "2026-08", amount: "1750" }] },
-  { day: "2026-08-27", amount: "1000", category: "SALARY", parts: [{ who: "abdulrahman", month: "2026-08", amount: "1000" }] },
-  { day: "2026-08-27", amount: "10724", category: "PERSONAL", parts: [{ who: "ahmed", month: "2026-08", amount: "4500" }] },
-];
-
-/** «غير ظاهر في البنك» — دُفع من حساب المالك بلا حوالةٍ تُعرف. */
-const OUTSIDE: { who: string; month: string; amount: string }[] = [
-  { who: "mohammed", month: "2026-08", amount: "1284" }, { who: "ziyad", month: "2026-08", amount: "3000" },
-  { who: "makram", month: "2026-08", amount: "1940" }, { who: "mansour", month: "2026-08", amount: "960" },
-  { who: "aban", month: "2026-08", amount: "640" },
-];
+const { people: PEOPLE, transfers: TRANSFERS, outside: OUTSIDE } = Sheet.parse(JSON.parse(readFileSync(SOURCE, "utf8")));
 
 const minor = (s: string): number => {
   const m = parseRiyals(s);

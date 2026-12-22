@@ -20,7 +20,7 @@
  *   ٣. تصديرٌ آخر مختلف    → المعروف كلُّه · لا جديد
  *   ٤. كشفٌ أوسع يحوي القديم → القديم معروف · الفرق وحده جديد
  */
-import { readFileSync, existsSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { and, gte, lte } from "drizzle-orm";
 import { db } from "@/db";
 import { bankTransactions } from "@/db/schema";
@@ -30,20 +30,25 @@ import { operationRef, operationRefs } from "@/lib/bank/identity";
 import { beneficiaryKey, factKey, looseKey, syncRows, type KnownRow } from "@/lib/bank/sync";
 
 const ROOT = "/Users/aj/Desktop/Invoices ";
+/** اسمُ الكشف فيه رقمُ الحساب، ورقمُ الحساب لا يُكتب في الشيفرة: يُعرف الملفُّ ببقيّة اسمه. */
+function statement(dir: string, name: RegExp): string {
+  const found = existsSync(dir) ? readdirSync(dir).find((f) => name.test(f)) : undefined;
+  return `${dir}/${found ?? name.source}`;
+}
 
 /** الكشوف الحقيقية، مرتّبةً من الأضيق إلى الأوسع. */
 const FILES = [
   {
     label: "أ · مايو ← أغسطس ٦",
-    path: `${ROOT}/E-Statement_12600000942005_260505_260806_714557_1-1.xlsx`,
+    path: statement(ROOT, /^E-Statement_\d+_260505_260806_714557_1-1\.xlsx$/),
   },
   {
     label: "ب · تصديرٌ آخر · مايو ١٤ ← يونيو ٣٠",
-    path: `${ROOT}/PublicHouse-Receipts-Organized/_Bank Statements/E-Statement_SNB_12600000942005_2026-05-14_to_2026-06-30.xlsx`,
+    path: statement(`${ROOT}/PublicHouse-Receipts-Organized/_Bank Statements`, /^E-Statement_SNB_\d+_2026-05-14_to_2026-06-30\.xlsx$/),
   },
   {
     label: "ج · الأوسع · مايو ← سبتمبر ١",
-    path: `${ROOT}/AUG Files /E-Statement_12600000942005_260505_260901_749055_1-1.xlsx`,
+    path: statement(`${ROOT}/AUG Files `, /^E-Statement_\d+_260505_260901_749055_1-1\.xlsx$/),
   },
   {
     label: "د · تصديرٌ رابع · مايو ٨ ← سبتمبر ١",

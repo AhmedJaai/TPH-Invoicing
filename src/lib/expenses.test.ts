@@ -152,7 +152,7 @@ describe("شراء البضاعة يقدّم على التصنيف", () => {
 
   it("«شراء بضاعة» غرضُ التحويل الافتراضيّ في الأهلي — وتصنيفُ صاحب المقهى بيده يغلبه", () => {
     const txs = [
-      tx({ id: "salary", category: "SALARY", classificationSource: "HUMAN", description: "الوليد محمد علي بامخشب BEN ID:1129311518 شراء بضاعة" }),
+      tx({ id: "salary", category: "SALARY", classificationSource: "HUMAN", description: "سعيد محمد علي باسالم BEN ID:1000000018 شراء بضاعة" }),
       tx({ id: "other", category: "OTHER", classificationSource: "HUMAN", description: "حوالات تحت الطلب MUHAMMAD ZAHID شراء بضاعة" }),
       tx({ id: "learned", category: "SALARY", classificationSource: "MEMORY", description: "محمد ابوبكر شراء بضاعة" }),
     ];
@@ -163,7 +163,7 @@ describe("شراء البضاعة يقدّم على التصنيف", () => {
 
   it("الراتب الصريح يبقى مصروفاً", () => {
     const out = deriveFromBank([
-      tx({ id: "s", category: "SALARY", description: "البراء الجعيدي BV:رواتب شهرية" }),
+      tx({ id: "s", category: "SALARY", description: "ماجد الجعيدي BV:رواتب شهرية" }),
     ]);
     expect(out.candidates).toHaveLength(1);
     expect(out.goodsPurchases).toEqual([]);
@@ -416,7 +416,7 @@ describe("suspectedSupplierExpenses", () => {
 
   it("لا تطلق على راتب موظّف", () => {
     const out = suspectedSupplierExpenses(
-      [exp({ id: "a", label: "البراء محمد الجعيدي رواتب شهرية" })],
+      [exp({ id: "a", label: "ماجد محمد الجعيدي رواتب شهرية" })],
       ["لوريفا كيك"],
     );
     expect(out).toEqual([]);
@@ -572,8 +572,8 @@ describe("الزائد يحذف بعينه (BTN-111)", () => {
 describe("اسم المصروف من حركته", () => {
   it("المستفيد كما في الكشف — لا اسم مورّد يشبهه", () => {
     /* «كيكي» ليس «لوريفا كيك»: الاسمُ من الكشف لا من سجلّ المورّدين */
-    expect(bankExpenseLabel({ beneficiaryRaw: " صالح نزار بن صالح كيكي ", description: "BV:رواتب شهرية", category: "SALARY" }))
-      .toBe("صالح نزار بن صالح كيكي");
+    expect(bankExpenseLabel({ beneficiaryRaw: " فهد ماجد بن فهد كيكي ", description: "BV:رواتب شهرية", category: "SALARY" }))
+      .toBe("فهد ماجد بن فهد كيكي");
     expect(bankExpenseLabel({ beneficiaryRaw: null, description: "", category: "BANK_FEE" })).not.toBe("");
   });
 });

@@ -44,7 +44,7 @@ describe("proposeEntities — الطبقة التي كانت مفقودة", () =
 
   it("وترشّح جهةً جديدة من الوصف — بأضعف ترجيح", () => {
     const c = proposeEntities(
-      row({ description: "ماريه محمد علي بامخشب BEN ID:1108417104 شراء بضاعه" }),
+      row({ description: "ماريه محمد علي باسالم BEN ID:1000000088 شراء بضاعه" }),
       suppliers, [],
     );
     expect(c.length).toBeGreaterThan(0);
@@ -86,10 +86,10 @@ describe("beneficiaryGuess", () => {
 
   it("ويقطع عند BEN ID — وما بعدها أرقام لا اسم", () => {
     const g = beneficiaryGuess(row({
-      description: "احمد محمد يسلم الجعيدي BEN ID:2149830115 تحويل",
+      description: "احمد محمد يسلم الجعيدي BEN ID:2000000068 تحويل",
     }));
     expect(g).toContain("احمد");
-    expect(g).not.toContain("2149830115");
+    expect(g).not.toContain("2000000068");
   });
 
   it("ويقطع عند رقم السداد", () => {

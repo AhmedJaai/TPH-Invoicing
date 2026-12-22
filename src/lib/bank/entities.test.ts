@@ -77,8 +77,8 @@ describe("resolveSupplier", () => {
   });
 
   it("رقم الحساب المعروف قاطع", () => {
-    const withAccount = [sup({ supplierId: "S3", nameAr: "بدر", accounts: ["12600000942005"] })];
-    const r = resolveSupplier(row({ description: "تحويل الى 12600000942005" }), withAccount)!;
+    const withAccount = [sup({ supplierId: "S3", nameAr: "بدر", accounts: ["12600000000005"] })];
+    const r = resolveSupplier(row({ description: "تحويل الى 12600000000005" }), withAccount)!;
     expect(r.evidence[0].kind).toBe("ACCOUNT");
     expect(r.score).toBe(1);
   });

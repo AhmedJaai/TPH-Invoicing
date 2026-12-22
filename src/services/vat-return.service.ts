@@ -30,7 +30,7 @@ import { addDays, todayInRiyadh, monthEndDay } from "@/lib/riyadh-time";
 import { toCanonical } from "@/lib/bank/canonical";
 
 /**
- * «جهة بلا اسم» ونصُّ البنك الخامّ («احمد … BEN ID:2149830115 تحويل الى الاهل … مرجع…»)
+ * «جهة بلا اسم» ونصُّ البنك الخامّ («احمد … BEN ID:2000000068 تحويل الى الاهل … مرجع…»)
  * كانا اسمَي الحركة في الإقرار و«ما قرّرته»، و/bank يقرأ المستفيدَ من النصّ نفسه.
  */
 function readableBeneficiary(r: { description: string | null; beneficiary_raw: string | null; transaction_type: string | null; value_date: Date; amount_minor: number; direction: "DEBIT" | "CREDIT" }): string | null {

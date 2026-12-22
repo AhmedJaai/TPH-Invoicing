@@ -36,7 +36,7 @@ describe("parseBankStatement — عمود المستفيد", () => {
   it("يلتقط المستفيد كما كتبه البنك", () => {
     const buf = book({
       Sheet1: [
-        ["حساب رقم", "12600000942005"],
+        ["حساب رقم", "12600000000005"],
         HEADER,
         ["17/08/2026", "حوالة فورية محلية صادرة", "شراء بضاعة", "لوريفا كيك", "-3500.00", "1000.00"],
       ],
@@ -44,7 +44,7 @@ describe("parseBankStatement — عمود المستفيد", () => {
     const r = parseBankStatement(buf);
     expect(r.rows).toHaveLength(1);
     expect(r.rows[0].beneficiaryRaw).toBe("لوريفا كيك");
-    expect(r.accountNumber).toBe("12600000942005");
+    expect(r.accountNumber).toBe("12600000000005");
   });
 
   it("العمود الغائب يترك الحقل غائباً لا نصّاً فارغاً", () => {

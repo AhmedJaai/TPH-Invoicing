@@ -176,8 +176,8 @@ describe("مكافأة نهاية الخدمة — حدودُ السنين", () 
 
 describe("الحوالات والأغراض", () => {
   it("رقمُ المستفيد بلا نقطتين وبفراغات، واسمُه ما قبله بلا فراغ", () => {
-    expect(beneficiaryIdOf("AHMED BENID 1129311518")).toBe("1129311518");
-    expect(beneficiaryIdOf("AHMED BEN ID 1129311518")).toBe("1129311518");
+    expect(beneficiaryIdOf("AHMED BENID 1000000018")).toBe("1000000018");
+    expect(beneficiaryIdOf("AHMED BEN ID 1000000018")).toBe("1000000018");
     expect(beneficiaryNameOf("  ", "AHMED ALI BEN ID:1129")).toBe("AHMED ALI");
     expect(beneficiaryNameOf(null, "AHMED ALIBEN ID:1129")).toBe("AHMED ALI");
     expect(beneficiaryNameOf(null, "  BEN ID:1129")).toBeNull();
