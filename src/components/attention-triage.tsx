@@ -66,6 +66,7 @@ const GLYPH: Record<AttentionId, LucideIcon> = {
   "unclassified-bank": Landmark,
   "held-bank-rows": CircleHelp,
   "price-rises": TrendingUp,
+  "purchase-returned": Undo2,
   "lifecycle-anomalies": Unlink,
   "bounced-payments": Undo2,
   "iban-mismatch": ShieldAlert,

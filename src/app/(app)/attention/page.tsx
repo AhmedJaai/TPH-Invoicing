@@ -7,7 +7,7 @@ import { PageShell } from "@/components/page-shell";
 import { NoAccess } from "@/components/ui";
 import { SectionBoundary } from "@/components/ui-client";
 import { prioritize } from "@/lib/attention";
-import { attentionItems, snoozedAttention } from "@/lib/work";
+import { attentionItems, purchaseDesk, snoozedAttention } from "@/lib/work";
 import { inLens, itemHref, landing, neighbours, parseLens } from "@/lib/attention-triage";
 import { loadStartState } from "@/services/start.service";
 import { DoublePaidWorkspace } from "@/components/double-paid-section";
@@ -16,6 +16,7 @@ import { EquipmentWorkspace } from "@/components/equipment-question";
 import { HandDuplicateWorkspace } from "@/components/hand-duplicate";
 import { SnoozeControl } from "@/components/attention-snooze";
 import { SnoozedList } from "@/components/attention-snoozed";
+import { PurchaseDeskList, PurchaseReturnedWorkspace } from "@/components/purchase-desk";
 import { snoozeOptions } from "@/lib/attention-snooze";
 import { todayInRiyadh } from "@/lib/riyadh-time";
 import { ReviewSection } from "@/components/review-section";
@@ -62,8 +63,16 @@ export default async function AttentionPage({
     );
   }
 
-  const [items, snoozed] = await Promise.all([attentionItems(user.role), snoozedAttention(user.role)]);
-  const snoozedBlock = snoozed.length > 0 ? <SnoozedList snoozed={snoozed} canEdit={can(user.role, "bank:edit")} /> : null;
+  const [items, snoozed, desk] = await Promise.all([
+    attentionItems(user.role), snoozedAttention(user.role), can(user.role, "amounts:view") ? purchaseDesk() : null,
+  ]);
+  /* ما ليس في العدد ولا يُخفى: ما أجّله، وما هو عند مسؤول المشتريات */
+  const outsideCount = (
+    <>
+      {desk && <PurchaseDeskList desk={desk} />}
+      {snoozed.length > 0 && <SnoozedList snoozed={snoozed} canEdit={can(user.role, "bank:edit")} />}
+    </>
+  );
   const { top, rest } = prioritize(items, items.length);
   const ordered = [...top, ...rest];
   const params = await searchParams;
@@ -104,7 +113,7 @@ export default async function AttentionPage({
     */
     const start = await loadStartState();
     /* «لا شيء ينتظرك» والمؤجَّلُ قائم: يُقال تحته — لا طمأنينةَ تُخفي ما أُجِّل */
-    return shell(<>{start.knowsNothing ? <KnowsNothing start={start} /> : <AllClear start={start} canPay={can(user.role, "payment:approve")} />}{snoozedBlock}</>);
+    return shell(<>{start.knowsNothing ? <KnowsNothing start={start} /> : <AllClear start={start} canPay={can(user.role, "payment:approve")} />}{outsideCount}</>);
   }
 
   const canEdit = can(user.role, "bank:edit");
@@ -142,6 +151,8 @@ export default async function AttentionPage({
       <HandDuplicateWorkspace canAct={can(user.role, "invoice:remove")} />
     ) : id === "equipment-question" ? (
       <EquipmentWorkspace canEdit={can(user.role, "invoice:edit")} />
+    ) : id === "purchase-returned" ? (
+      <PurchaseReturnedWorkspace canEdit={canEdit} />
     ) : undefined;
 
   return shell(
@@ -201,7 +212,7 @@ export default async function AttentionPage({
           </div>
         </div>
       )}
-      {snoozedBlock}
+      {outsideCount}
     </>,
   );
 }

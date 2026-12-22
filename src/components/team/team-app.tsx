@@ -7,7 +7,7 @@
  *
  * والماسحُ ثقيل (نموذجُ زوايا الورقة) فلا يُحمَّل حتّى تُفتح صفحةُ الفواتير.
  */
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { Suspense, use, useEffect, useState, useSyncExternalStore } from "react";
 import dynamic from "next/dynamic";
 import { BookOpen, Clock, Inbox, Megaphone, ScanLine, Share, SquarePlus, X } from "lucide-react";
 import { BrandMark } from "@/components/icons";
@@ -18,6 +18,7 @@ import { BoardPanel, type BoardCard } from "./board-panel";
 import { RequestsPanel, type MyRequestView, type StockOption } from "./requests-panel";
 import type { SentItem } from "@/components/scan/scanner";
 import { InvoiceInbox, type InboxItem } from "./invoice-inbox";
+import { PurchaseAlerts, type TeamAlerts } from "./purchase-alerts";
 
 const Scanner = dynamic(() => import("@/components/scan/scanner").then((m) => m.Scanner), {
   ssr: false,
@@ -43,7 +44,12 @@ export interface TeamAppProps {
   /** فواتيرُ الفريق لمستلمها — `null` لغيره. */
   inbox?: InboxItem[] | null;
   pushOn?: boolean;
+  /** تنبيهاتُ المشتريات لمستلم الفواتير — وعدٌ يصل بعد الصفحة، و`null` فيه: تعذّر حسابُها. */
+  alerts?: Promise<TeamAlerts | null> | null;
+  initialInvoicesView?: InvoicesView;
 }
+
+type InvoicesView = "inbox" | "alerts" | "scan";
 
 const SEEN_KEY = "tph-team.seen-replies";
 
@@ -57,24 +63,42 @@ function writeSeen(v: string) {
   try { window.localStorage.setItem(SEEN_KEY, v); } catch { /* تخزينٌ ممنوع: تبقى النقطة */ }
 }
 
-/** «الفواتير» لمستلمها: ما وصل من الفريق، وتصويرُ فاتورته هو. */
-function InvoicesTab({ token, name, captures, inbox, subscribed }: { token: string; name: string; captures: SentItem[]; inbox: InboxItem[]; subscribed: boolean }) {
+function AlertCount({ alerts }: { alerts: Promise<TeamAlerts | null> }) {
+  const n = use(alerts)?.waiting.length ?? 0;
+  return n > 0 ? <> ({n})</> : null;
+}
+
+function AlertDot({ alerts }: { alerts: Promise<TeamAlerts | null> }) {
+  const n = use(alerts)?.waiting.length ?? 0;
+  return n > 0 ? <span className="absolute top-2 h-2.5 w-2.5 translate-x-4 rounded-full bg-danger ring-2 ring-raised" role="img" aria-label="تنبيهات مشتريات تنتظرك" /> : null;
+}
+
+/** «الفواتير» لمستلمها: ما وصل من الفريق، وتنبيهاتُ المشتريات، وتصويرُ فاتورته هو. */
+function InvoicesTab({ token, name, captures, inbox, subscribed, alerts, initialView }: { token: string; name: string; captures: SentItem[]; inbox: InboxItem[]; subscribed: boolean; alerts: Promise<TeamAlerts | null> | null; initialView: InvoicesView }) {
   const waiting = inbox.filter((i) => !i.enteredAt).length;
-  const [view, setView] = useState<"inbox" | "scan">("inbox");
+  const [view, setView] = useState<InvoicesView>(initialView);
   return (
     <div className="space-y-4">
-      <div role="tablist" aria-label="الفواتير" className="grid grid-cols-2 gap-1.5 rounded-2xl border border-line bg-raised p-1.5">
-        {([["inbox", waiting > 0 ? `وصلت (${waiting})` : "وصلت"], ["scan", "صوّر فاتورة"]] as const).map(([id, label]) => (
+      <div role="tablist" aria-label="الفواتير" className="grid grid-cols-3 gap-1 rounded-2xl border border-line bg-raised p-1.5">
+        {([["inbox", waiting > 0 ? `وصلت (${waiting})` : "وصلت"], ["alerts", "تنبيهات"], ["scan", "صوّر فاتورة"]] as const).map(([id, label]) => (
           <button key={id} type="button" role="tab" aria-selected={view === id} onClick={() => setView(id)}
-            className={`min-h-12 rounded-xl text-sm font-bold ${view === id ? "bg-accent text-accent-ink" : "text-ink-soft hover:bg-hover"}`}>{label}</button>
+            className={`min-h-12 rounded-xl text-sm font-bold ${view === id ? "bg-accent text-accent-ink" : "text-ink-soft hover:bg-hover"}`}>
+            {label}{id === "alerts" && alerts && <Suspense fallback={null}><AlertCount alerts={alerts} /></Suspense>}
+          </button>
         ))}
       </div>
-      {view === "inbox" ? <InvoiceInbox token={token} items={inbox} subscribed={subscribed} /> : <Scanner token={token} label={name} recent={captures} embedded />}
+      {view === "inbox" && <InvoiceInbox token={token} items={inbox} subscribed={subscribed} />}
+      {view === "alerts" && alerts && (
+        <Suspense fallback={<p className="py-10 text-center text-sm text-muted" role="status">تُحسب التنبيهات…</p>}>
+          <PurchaseAlerts token={token} alerts={alerts} onScan={() => setView("scan")} />
+        </Suspense>
+      )}
+      {view === "scan" && <Scanner token={token} label={name} recent={captures} embedded />}
     </div>
   );
 }
 
-export function TeamApp({ token, name, initialTab, attend, captures, messages, board, pendingBoardIds, todayWeekday, requests, mates, stock, myDaysOff, inbox = null, pushOn = false }: TeamAppProps) {
+export function TeamApp({ token, name, initialTab, attend, captures, messages, board, pendingBoardIds, todayWeekday, requests, mates, stock, myDaysOff, inbox = null, pushOn = false, alerts = null, initialInvoicesView = "inbox" }: TeamAppProps) {
   const announcements = board.filter((c) => c.kind === "ANNOUNCEMENT");
   const [tab, setTab] = useState<TeamTab>(initialTab);
   const latestReply = messages.reduce<string>((m, x) => (x.repliedAt && x.repliedAt > m ? x.repliedAt : m), "");
@@ -120,7 +144,7 @@ export function TeamApp({ token, name, initialTab, attend, captures, messages, b
           </>
         )}
         {tab === "board" && <BoardPanel token={token} cards={board} todayWeekday={todayWeekday} pendingIds={pendingBoardIds} />}
-        {tab === "invoices" && (inbox ? <InvoicesTab token={token} name={name} captures={captures} inbox={inbox} subscribed={pushOn} /> : <Scanner token={token} label={name} recent={captures} embedded />)}
+        {tab === "invoices" && (inbox ? <InvoicesTab token={token} name={name} captures={captures} inbox={inbox} subscribed={pushOn} alerts={alerts} initialView={initialInvoicesView} /> : <Scanner token={token} label={name} recent={captures} embedded />)}
         {tab === "requests" && <RequestsPanel token={token} today={attend.today} messages={messages} requests={requests} mates={mates} stock={stock} myDaysOff={myDaysOff} />}
       </main>
 
@@ -137,6 +161,7 @@ export function TeamApp({ token, name, initialTab, attend, captures, messages, b
                     <Icon className="h-5 w-5" aria-hidden />
                   </span>
                   {t.label}
+                  {t.id === "invoices" && !active && alerts && <Suspense fallback={null}><AlertDot alerts={alerts} /></Suspense>}
                   {t.id === "requests" && newReply && (
                     <span className="absolute top-2 h-2.5 w-2.5 translate-x-4 rounded-full bg-danger ring-2 ring-raised" aria-label="رد جديد من الإدارة" />
                   )}

@@ -426,6 +426,11 @@ export async function gatherAttentionFacts(): Promise<AttentionFacts> {
     amountMinor: s.toMinor - s.fromMinor,
     signalKey: priceRiseKey(item.supplierId, item.normalized, s.toMinor),
   }));
+  /* الارتفاعاتُ نفسُها بأرقامها — لمسؤول المشتريات في رابطه (`purchase-alerts.ts`) */
+  const priceMoves = rises.map(({ item, s }) => ({
+    key: priceRiseKey(item.supplierId, item.normalized, s.toMinor), itemName: item.displayName,
+    supplierName: supplierNames.get(item.supplierId) ?? "مورّد غير معروف", fromMinor: s.fromMinor, toMinor: s.toMinor,
+  }));
   /* الأثرُ ممّا عُرفت كمّيّتُه وحده — المجهولُ لا يُجمع صفراً ولا يُخترع */
   const priceRiseAnnualMinor = rises.reduce((sum, r) => sum + (r.annual ?? 0), 0);
 
@@ -759,6 +764,7 @@ export async function gatherAttentionFacts(): Promise<AttentionFacts> {
       amountMinor: r.unbackedMinor,
     })),
     priceRises,
+    priceMoves,
     // الزيادة × ما اشتُري فعلاً في آخر سنة — الحسابُ في الاستعلام أعلاه
     priceRiseAnnualMinor,
   };

@@ -128,5 +128,6 @@
   "127_invoice_operating_kind.sql": "ec7de2f71c8642e17c6e6ac9eed0faa81ca55513a5d9e83d3869b632a4c5d4ad",
   "128_daily_check_count_jump.sql": "b54e20ab7f1d4e2bce1f849862238d0d77dc17c8fed14e43c694450f7367bc17",
   "129_item_purchase_kind.sql": "163faeace359b88fc842b7b7f4f02958e0626ecfa5f393fcc0e5d089c56f8bc2",
-  "130_connector_keys.sql": "0dd834f25d1a2990bfd33a3193f8c72a720d63c03ce88c878bbfb419cbd029b6"
+  "130_connector_keys.sql": "0dd834f25d1a2990bfd33a3193f8c72a720d63c03ce88c878bbfb419cbd029b6",
+  "131_purchase_alert_states.sql": "892156fc964de7ca343a6e25e7bed5eb498d93085fd408cbfb5c6d3ec1e2aa9f"
 }

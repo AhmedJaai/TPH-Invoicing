@@ -38,6 +38,8 @@ import { db } from "@/db";
 import { buildAttention, type AttentionItem } from "./attention";
 import { gatherAttentionFacts } from "./attention-facts";
 import { partitionSnoozed, type SnoozedItem } from "./attention-snooze";
+import { buildPurchaseAlerts, overdueAlerts, routePurchaseAlerts, type PurchaseDesk } from "./purchase-alerts";
+import { hasPurchaseReceiver, loadInvoicesWithoutFile, loadPurchaseAlertStates } from "@/services/purchase-desk.service";
 import { snapshotMemo } from "./snapshot-memo";
 import { foodicsCostKey, silencedKeys } from "./signal-decisions";
 import { addDays, formatDay, formatMoment, todayInRiyadh } from "./riyadh-time";
@@ -63,12 +65,12 @@ import { formatAiBalance } from "./ai/balance";
 import { readableQuantity } from "./finance/quantity";
 import { isStoredUnit } from "./unit-conversion";
 
-/** كلُّ البنود كما يبنيها `buildAttention` — قبل أن يُفرز المؤجَّل. */
-const builtAttention = cache(async (): Promise<AttentionItem[]> => {
+/** كلُّ البنود كما يبنيها `buildAttention` — قبل أن يُفرز المؤجَّل — وما خرج منها إلى مسؤول المشتريات. */
+const builtAttention = cache(async (): Promise<{ items: AttentionItem[]; desk: PurchaseDesk | null }> => {
   /* حارسُ الآيبان وقائعُه مستقلّة — تُطلَب مع البقيّة لا بعدها */
   /* تُبدأ الآن وتُنتظر مع البقيّة — لا رحلةٌ بعد رحلة */
   const watchPromise = loadOpenIbanWatch();
-  const [facts, iban, missingSettlements, recurringAnomalies, dueDocs, foodics, orphanProformas, finance, repeats, handDups, payroll, drift, aiLow, dueTasks, backup, unitCosts, budgets, countRows, pulse, growth, equipmentQuestions, countJumps, silent, cronRuns, staleCosts] = await Promise.all([
+  const [facts, iban, missingSettlements, recurringAnomalies, dueDocs, foodics, orphanProformas, finance, repeats, handDups, payroll, drift, aiLow, dueTasks, backup, unitCosts, budgets, countRows, pulse, growth, equipmentQuestions, countJumps, silent, cronRuns, staleCosts, hasReceiver, alertStates, noFile] = await Promise.all([
     gatherAttentionFacts(), watchPromise.then((w) => w.alerts), loadMissingSettlementFacts(), loadRecurringAnomalies(), loadDueObligations(),
     loadFoodicsAttentionFacts(), loadOrphanProformas(), loadFinanceAttentionFacts(), loadRepeatDeliveries(), loadDuplicateHandPayments(),
     loadPayrollAttentionFacts(todayInRiyadh()),
@@ -99,21 +101,43 @@ const builtAttention = cache(async (): Promise<AttentionItem[]> => {
     loadCronRuns(["drive", "daily"]).catch(() => ({})),
     /* تكلفةٌ في فودكس قدُمت — من صفّ فحص الصباح نفسِه، وما أُسكت يخرج */
     loadStaleCosts().catch(() => []),
+    /* تنبيهاتُ المشتريات: أيوجد من يستلمها، وماذا أجاب (131) */
+    hasPurchaseReceiver(), loadPurchaseAlertStates(), loadInvoicesWithoutFile(),
   ]);
   const { first } = await watchPromise;
   const misreadIds = new Set((facts.itemMisreads ?? []).map((m) => m.supplierProductId));
-  return buildAttention({
+  /*
+    مستلمٌ للفواتير في الفريق؟ فتنبيهاتُ المشتريات عنده لا هنا: تخرج وقائعُها من البنود كلِّها، ولا يعود إلى
+    صاحب المقهى إلّا ما أعاده بسببه أو أهمله أسبوعاً. وبلا مستلمٍ لا يتغيّر شيء.
+  */
+  const today = todayInRiyadh();
+  const desk = hasReceiver ? routePurchaseAlerts(buildPurchaseAlerts({
+    priceMoves: facts.priceMoves ?? [],
+    foodicsDiffers: foodics.purchaseDiffers,
+    foodicsOnly: foodics.purchaseMissing,
+    /* فودكس لم يُقرأ منذ يوم؟ «ليست فيه» لا تُعرف — فلا تُقال */
+    notInFoodics: finance.foodicsStaleHours === null ? foodics.notInFoodics : [],
+    staleCosts,
+    statementMissing: (facts.statementMissing ?? []).flatMap((m) => (m.key ? [{ ...m, key: m.key }] : [])),
+    noFile,
+    proformas: orphanProformas,
+  }, today), alertStates, today) : null;
+  const items = buildAttention({
     ...facts,
+    ...(desk ? {
+      priceRises: [], priceRiseAnnualMinor: 0, statementMissing: [],
+      purchaseWithOwner: { returned: desk.returned.length, overdue: overdueAlerts(desk, today).length },
+    } : {}),
     missingSettlements,
-    orphanProformas,
+    orphanProformas: desk ? [] : orphanProformas,
     repeatDeliveries: repeats.map((r) => ({
       supplierName: r.supplierName, firstNumber: r.first.number, secondNumber: r.second.number, gapDays: r.gapDays,
       atStakeMinor: r.atStakeMinor, bothPaid: r.bothPaid, foodicsReceipts: r.foodicsReceipts,
     })),
     duplicateHandPayments: groupBySupplier(handDups),
     foodicsCardGaps: foodics.cardGaps,
-    foodicsPurchaseDiffers: foodics.purchaseDiffers,
-    foodicsPurchaseMissing: foodics.purchaseMissing,
+    foodicsPurchaseDiffers: desk ? [] : foodics.purchaseDiffers,
+    foodicsPurchaseMissing: desk ? [] : foodics.purchaseMissing,
     financeRentLumps: finance.rentLumps,
     financeLastMonthMissing: finance.lastMonthMissing,
     payroll,
@@ -149,7 +173,7 @@ const builtAttention = cache(async (): Promise<AttentionItem[]> => {
       checkedAt: formatMoment(aiLow.checkedAt),
     } : null,
     unitCostSuspects: unitCosts ? unitCosts.findings.map((f) => ({ name: f.name, ratio: f.invoiceRate / f.catalogRate })) : [],
-    foodicsCostStale: staleCosts,
+    foodicsCostStale: desk ? [] : staleCosts,
     countJumps: countJumps.flatMap((j) => (isStoredUnit(j.baseUnit) ? [{
       productId: j.productId, name: j.name, day: j.day, lastDay: j.lastDay,
       counted: readableQuantity(j.countedMilli, j.baseUnit), last: readableQuantity(j.lastMilli, j.baseUnit),
@@ -174,6 +198,7 @@ const builtAttention = cache(async (): Promise<AttentionItem[]> => {
       why: pushFailureText(silent.lastError),
     },
   });
+  return { items, desk };
 });
 
 async function loadStaleCosts() {
@@ -200,14 +225,14 @@ function groupBySupplier(list: readonly { supplierId: string; supplierName: stri
  * المفتوحُ والمؤجَّل («أجِّله إلى…»، `attention-snooze.ts`). المؤجَّلُ يخرج من العدّ
  * ولا يُخفى: تعرضه `/attention` في سطرٍ يُفتح، ويعود في يومه أو إن تغيّر مبلغُه.
  */
-async function computeSplit(): Promise<{ active: AttentionItem[]; snoozed: SnoozedItem[] }> {
-  const [items, rows] = await Promise.all([
+async function computeSplit(): Promise<{ active: AttentionItem[]; snoozed: SnoozedItem[]; desk: PurchaseDesk | null }> {
+  const [{ items, desk }, rows] = await Promise.all([
     builtAttention(),
     db.execute<{ key: string; decision: string; note: string | null }>(sql`
       select key, decision, note from alert_resolutions where key like 'attn:%'
     `),
   ]);
-  return partitionSnoozed(items, rows.rows, todayInRiyadh());
+  return { ...partitionSnoozed(items, rows.rows, todayInRiyadh()), desk };
 }
 
 /*
@@ -233,6 +258,9 @@ export const attentionItems = cache(async (role?: Role): Promise<AttentionItem[]
 
 /** ما أُجِّل من البنود — بيوم عودته وسببه. */
 export const snoozedAttention = cache(async (role?: Role): Promise<SnoozedItem[]> => (await attentionSplit()).snoozed.filter((s) => visibleTo(role)(s.item)));
+
+/** ما عند مسؤول المشتريات من التنبيهات — `null` لا مستلمَ لها فهي بنودٌ هنا كما كانت. */
+export const purchaseDesk = cache(async (): Promise<PurchaseDesk | null> => (await attentionSplit()).desk);
 
 /** عددُ ما ينتظر قراراً — وهو عددُ بنود `/attention` نفسه. */
 export const workCount = cache(async (role?: Role): Promise<number> => (await attentionItems(role)).length);

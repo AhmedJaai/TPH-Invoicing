@@ -2,7 +2,7 @@
 
 الحَكَم هو `src/db/schema.ts` ومجلّد `drizzle/sql/`. **اقرأ هذا** قبل أن تكتب هجرة.
 
-## الجداول — ١١٥
+## الجداول — ١١٦
 
 `users` `accounts` `sessions` `verification_tokens` · `documents` `invoices` `invoice_lines` `issues`
 `suppliers` `supplier_aliases` `supplier_products` `supplier_item_aliases` `supplier_merges` · `payments` `payment_allocations` `payment_hold_overrides`
@@ -20,7 +20,7 @@
 `finance_declarations` `finance_snapshots` `finance_readings`
 `capture_links` `captures` `connector_keys`
 `employees` `employee_rates` `payroll_adjustments` `payroll_attendance` `payroll_weeks` `payroll_links` `attendance_checkins` `payroll_violations`
-`advisor_threads` `advisor_messages` `advisor_plan_items` · `tasks` · `team_messages` · `employee_shifts` `employee_shift_plans` · `team_board` `team_requests` `team_push_subscriptions` · `server_errors`
+`advisor_threads` `advisor_messages` `advisor_plan_items` · `tasks` · `team_messages` · `employee_shifts` `employee_shift_plans` · `team_board` `team_requests` `team_push_subscriptions` `purchase_alert_states` · `server_errors`
 `forecast_runs` `forecast_points` `forecast_day_context` `forecast_backtests` `forecast_events` `forecast_periods`
 
 التعريف في `src/db/schema.ts`.
@@ -179,6 +179,7 @@
 | `128_daily_check_count_jump.sql` | `daily_checks.kind` يقبل `COUNT_JUMP` — عدٌّ قفز عن دفتر صنفه بلا شراء (كيسٌ «٩٬٠٠٠» وكان ٨٨) — إضافةٌ خالصة |
 | `129_item_purchase_kind.sql` | `supplier_products.purchase_kind` — ما هو صنفُ المورّد إن لم يكن مخزوناً (منظّفات · أدوات · تجهيز · بضاعةٌ لا تُجرد …)، ولا يجتمع مع الربط (قيدٌ ومؤثِّر) · و`operating_kind` يقبل `SUPPLIES` و`TOOL` · و«ليس مخزوناً» القديمة تصير `GOODS` — إضافةٌ خالصة |
 | `130_connector_keys.sql` | `connector_keys` — مفاتيحُ ربط Claude بالدفاتر للقراءة فقط: بصمةٌ لا مفتاح، ويُلغى ولا يُحذف، والرواتبُ باختيارٍ صريح — إضافةٌ خالصة |
+| `131_purchase_alert_states.sql` | `purchase_alert_states` — تنبيهاتُ المشتريات عند مسؤولها: متى وصله التنبيهُ أوّلَ مرّة، وجوابُه (`DONE` عالجه · `RETURNED` أعاده للإدارة، ولا يُقبل بلا سبب). التنبيهُ نفسُه يُحسب ولا يُخزَّن — إضافةٌ خالصة |
 
 والمشغّل لا يعيد هجرةً مطبَّقة تغيّر ملفّها إلّا بـ`--reapply <الاسم>`، وبقفلٍ استشاريّ ضدّ تشغيلين.
 

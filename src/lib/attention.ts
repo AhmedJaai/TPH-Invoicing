@@ -1,9 +1,10 @@
 import {
   BLOCKER, DAY, DOCUMENT, INVOICE, ITEM, PAYMENT, PAYMENT_RECORD, PRODUCT, SUPPLIER, TRANSACTION, TRANSFER, countNoun, countNounGen, type NounForms, EMPLOYEE, MONTH, COMPLAINT, MESSAGE, ORDER,
-MORNING } from "./arabic";
+MORNING, ALERT } from "./arabic";
 import { OVERDUE_DAYS } from "./invoice-filter";
 import type { Capability } from "./permissions";
 import type { StaleFoodicsCost } from "./inventory/foodics-cost";
+import type { PriceMove } from "./purchase-alerts";
 import { formatDay, formatMonth, formatWeekday } from "./riyadh-time";
 import { formatRiyalsDisplay } from "./money";
 import { vatInsideGross } from "./vat";
@@ -410,6 +411,10 @@ export interface AttentionFacts {
   /** أصناف ارتفع سعرها عند مورّدها */
   priceRises: AttentionEvidence[];
   priceRiseAnnualMinor: number;
+  /** الارتفاعاتُ بأرقامها لا بجملها — لمسؤول المشتريات (`purchase-alerts.ts`). */
+  priceMoves?: PriceMove[];
+  /** من تنبيهات المشتريات: ما أعاده مسؤولُها للإدارة، وما مضى عليه أسبوعٌ عنده. الغائبُ: لا مستلمَ لها. */
+  purchaseWithOwner?: { returned: number; overdue: number };
 }
 
 const RANK: Record<AttentionSeverity, number> = {
@@ -930,6 +935,30 @@ export function buildAttention(f: AttentionFacts): AttentionItem[] {
         amountMinor: r.atStakeMinor,
         href: "/purchases/foodics#repeat",
       })),
+    });
+  }
+  /*
+    تنبيهاتُ المشتريات عند مسؤولها في رابطه (`purchase-alerts.ts`) — ولا يعود منها إلى صاحب المقهى إلّا
+    ما قال «هذا للإدارة»، وما بقي أسبوعاً بلا علاج. وتفصيلُها كلِّها في لوح البند.
+  */
+  const back = f.purchaseWithOwner;
+  if (back && back.returned + back.overdue > 0) {
+    const waitingText = `${countNoun(back.overdue, ALERT)} ${back.overdue === 1 ? "لم يعالجه" : back.overdue === 2 ? "لم يعالجهما" : "لم يعالجها"} مسؤول المشتريات منذ أسبوع`;
+    out.push({
+      id: "purchase-returned",
+      area: "INVOICES",
+      severity: "MEDIUM",
+      title: back.returned > 0 ? `مسؤول المشتريات أعاد إليك ${back.returned === 1 ? "تنبيهاً" : countNounGen(back.returned, ALERT)}` : waitingText,
+      detail: back.returned > 0
+        ? `كتب سبب إعادة كل تنبيه، ويحتاج قرارك.${back.overdue > 0 ? ` و${waitingText}.` : ""}`
+        : "وصلته في رابطه ولم يجب عنها، والسبب الذي أظهرها ما زال قائماً.",
+      action: back.returned > 0 ? "اقرأ ما كتبه، ثم عالج التنبيه أو أعده إليه أو أسكته." : "ذكّره بها، أو أسكت ما لا يحتاج عملاً.",
+      actionLabel: "افتح التنبيهات",
+      href: "/attention?item=purchase-returned",
+      count: back.returned + back.overdue,
+      impact: { kind: "BLOCKED", amountMinor: null },
+      evidence: [],
+      needs: "amounts:view",
     });
   }
 

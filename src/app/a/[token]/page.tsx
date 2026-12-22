@@ -10,6 +10,9 @@ import { myMessages } from "@/services/team.service";
 import { loadBoard, myRequests } from "@/services/team-board.service";
 import { loadStockOptions } from "@/services/team-stock.service";
 import { hasTeamSubscription, invoiceInbox } from "@/services/team-invoices.service";
+import { purchaseDesk } from "@/lib/work";
+import type { RoutedAlert } from "@/lib/purchase-alerts";
+import type { TeamAlerts, TeamAlertView } from "@/components/team/purchase-alerts";
 import { activeIn } from "@/lib/payroll/calc";
 import { formatQuantity } from "@/lib/team-units";
 
@@ -41,11 +44,25 @@ export const viewport: Viewport = {
   viewportFit: "cover",
 };
 
+/** ما يراه المستلمُ من التنبيه — بلا روابط صاحب المقهى ولا مفاتيحه. */
+const alertView = (a: RoutedAlert): TeamAlertView => ({ id: a.id, kind: a.kind, title: a.title, detail: a.detail, note: a.note, answeredOn: a.answeredOn, cameBack: a.cameBack });
+
+/** تُحسب مع «يحتاج قرارك» كلِّه، فلا ينتظرها تسجيلُ الحضور: تُرسَل وعداً وتصل بعد الصفحة. وتعثّرُها يُقال ولا يُسقطها. */
+async function loadAlerts(): Promise<TeamAlerts | null> {
+  try {
+    const desk = await purchaseDesk();
+    return desk ? { waiting: desk.waiting.map(alertView), done: desk.done.map(alertView), returned: desk.returned.map(alertView) } : { waiting: [], done: [], returned: [] };
+  } catch (e) {
+    console.error("[team] تعذّر حساب تنبيهات المشتريات", e);
+    return null;
+  }
+}
+
 /**
  * «TPH Team» — تطبيقُ الموظّف بلا دخول: الرابطُ الشخصيّ إذنُه، ولا يملك إلّا تسجيلَ حضور صاحبه
  * وانصرافه، ووضعَ صورة فاتورةٍ في الانتظار، وإرسالَ رسالةٍ للإدارة. لا يرى راتباً ولا خصماً بمال.
  */
-export default async function TeamPage({ params, searchParams }: { params: Promise<{ token: string }>; searchParams: Promise<{ tab?: string }> }) {
+export default async function TeamPage({ params, searchParams }: { params: Promise<{ token: string }>; searchParams: Promise<{ tab?: string; view?: string }> }) {
   const { token } = await params;
   const employee = await resolveCheckinToken(token);
   if (!employee) {
@@ -61,7 +78,7 @@ export default async function TeamPage({ params, searchParams }: { params: Promi
   /* دوامُ اليوم نفسه — يومُ الأسبوع أو اليومُ بعينه يغلب المعتاد */
   const todayShift = shiftOn(today, employee, employee.shiftRules);
   const counted = employee.kind === "MONTHLY" && employee.shiftStart !== null;
-  const [recent, captures, messages, period, { tab }, board, requests, everyone, stock, slip] = await Promise.all([
+  const [recent, captures, messages, period, { tab, view }, board, requests, everyone, stock, slip] = await Promise.all([
     /* أسبوعٌ كامل بحضوره وانصرافه — ثلاثون تكفي حتى من سجّل مرّاتٍ في اليوم */
     recentCheckins(employee.id, 30),
     recentForEmployee(employee.id),
@@ -107,6 +124,8 @@ export default async function TeamPage({ params, searchParams }: { params: Promi
         read: i.read, enteredAt: i.enteredAt?.toISOString() ?? null, enteredBy: i.enteredBy,
       })) : null}
       pushOn={pushOn}
+      alerts={employee.invoicesSince ? loadAlerts() : null}
+      initialInvoicesView={view === "alerts" ? "alerts" : "inbox"}
       mates={mates}
       myDaysOff={employee.daysOff}
       stock={stock}

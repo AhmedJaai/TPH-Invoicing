@@ -409,6 +409,8 @@ export interface BriefCronDeps {
   /** آخرُ تشغيلٍ لهذا العمل — من أُرسل له اليومَ لا يُوقَظ مرّتين. */
   last: () => Promise<{ at: Date; ok: boolean } | null>;
   push: () => Promise<MorningPushResult>;
+  /** تنبيهاتُ المشتريات الجديدة لمسؤولها — ما وقع، أو `null` لا جديد. تعثّرُها لا يُسقط إشعارَ الصباح. */
+  purchases?: () => Promise<string | null>;
   now: () => Date;
 }
 
@@ -421,11 +423,16 @@ export async function briefCronJob(deps: BriefCronDeps): Promise<CronOutcome> {
   if (last?.ok && todayInRiyadh(last.at) === todayInRiyadh(deps.now())) {
     return { ok: true, record: false, result: "أُرسل إشعار اليوم من قبل" };
   }
-  const push = await deps.push();
-  if (!push.enabled) return { ok: true, record: true, result: "إشعار الصباح غير مفعّل على الخادم" };
+  const [push, purchases] = await Promise.all([
+    deps.push(),
+    deps.purchases?.().catch((e: unknown) => `تعذّر تنبيه مسؤول المشتريات: ${(e instanceof Error ? e.message : String(e)).split("\n")[0].slice(0, 160)}`) ?? null,
+  ]);
+  if (!push.enabled) return { ok: true, record: true, result: ["إشعار الصباح غير مفعّل على الخادم", ...(purchases ? [purchases] : [])].join(" · ") };
   const parts: string[] = [];
   if (push.sent > 0) parts.push(`أُرسل إلى ${countNounGen(push.sent, DEVICE)}`);
   if (push.failed > 0) parts.push(`تعذّر ${push.failed} (${push.reasons.join("، ")})`);
   if (push.gone > 0) parts.push(`انتهى اشتراك ${push.gone}`);
-  return { ok: push.failed === 0, record: true, result: parts.join(" · ") || "لا جهاز فعّل الإشعار" };
+  if (parts.length === 0) parts.push("لا جهاز فعّل الإشعار");
+  if (purchases) parts.push(purchases);
+  return { ok: push.failed === 0, record: true, result: parts.join(" · ") };
 }

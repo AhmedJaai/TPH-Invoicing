@@ -332,6 +332,13 @@ describe("إشعارُ الصباح في العاشرة", () => {
     expect((await run(push({}))).result).toBe("لا جهاز فعّل الإشعار");
     expect(await run(async () => ({ enabled: false }))).toMatchObject({ ok: true, result: "إشعار الصباح غير مفعّل على الخادم" });
   });
+
+  it("ومعه جديدُ تنبيهات المشتريات لمسؤولها — وتعثّرُها يُقال ولا يُسقط إشعارَ الصباح", async () => {
+    const run = (purchases: () => Promise<string | null>) => briefCronJob({ last: async () => null, push: push({ sent: 1 }), purchases, now: () => at("2026-12-22T07:05:00Z") });
+    expect((await run(async () => "تنبيهات جديدة لمسؤول المشتريات: 3")).result).toBe("أُرسل إلى جهاز واحد · تنبيهات جديدة لمسؤول المشتريات: 3");
+    expect((await run(async () => null)).result).toBe("أُرسل إلى جهاز واحد");
+    expect(await run(async () => { throw new Error("انقطع"); })).toEqual({ ok: true, record: true, result: "أُرسل إلى جهاز واحد · تعذّر تنبيه مسؤول المشتريات: انقطع" });
+  });
 });
 
 describe("احتياطُ GitHub يتنحّى للأصل", () => {

@@ -156,6 +156,9 @@ export type AuditAction =
   | "TEAM_MESSAGE_CLOSED"
   | "TEAM_MESSAGE_REOPENED"
   | "EMPLOYEE_INVOICE_RECEIVER_CHANGED"
+  /* تنبيهُ مشتريات (131): أجاب عنه مسؤولُ المشتريات من رابطه · أعاده صاحبُ المقهى إليه */
+  | "TEAM_PURCHASE_ALERT_ANSWERED"
+  | "TEAM_PURCHASE_ALERT_SENT_BACK"
   | "EMPLOYEE_ATTENDANCE_TRACKING_CHANGED"
   | "TEAM_BOARD_SAVED"
   | "TEAM_BOARD_ARCHIVED"

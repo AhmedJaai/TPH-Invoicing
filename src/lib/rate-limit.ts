@@ -73,6 +73,8 @@ export const RULES: Record<string, RateLimitRule> = {
   "team-request": { limit: 20, windowSeconds: 3600 },
   /* مستلمُ الفواتير: يفتح صورها ويعلّمها — عشراتٌ في الساعة يوم التوريد */
   "team-invoice": { limit: 200, windowSeconds: 3600 },
+  /* تنبيهاتُ المشتريات: «عالجتها» و«أعِدها للإدارة» */
+  "team-purchase": { limit: 200, windowSeconds: 3600 },
   "team-invoice-file": { limit: 300, windowSeconds: 3600 },
   "team-push": { limit: 10, windowSeconds: 3600 },
   "capture-file": { limit: 300, windowSeconds: 3600 },

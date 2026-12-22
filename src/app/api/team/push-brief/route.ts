@@ -7,9 +7,9 @@
  */
 import { NextResponse } from "next/server";
 import { resolveCheckinToken } from "@/services/payroll.service";
-import { unenteredCount } from "@/services/team-invoices.service";
-import { teamAppPath } from "@/lib/team-app";
-import { countNoun, INVOICE } from "@/lib/arabic";
+import { unenteredInvoices } from "@/services/team-invoices.service";
+import { teamPushBrief } from "@/lib/team-app";
+import { purchaseDesk } from "@/lib/work";
 
 export const runtime = "nodejs";
 
@@ -17,7 +17,10 @@ export async function GET(request: Request) {
   const token = new URL(request.url).searchParams.get("token");
   const employee = await resolveCheckinToken(token).catch(() => null);
   if (!employee || !token) return NextResponse.json({ error: "الرابط لا يعمل" }, { status: 404 });
-  const n = employee.invoicesSince ? await unenteredCount(employee.invoicesSince).catch(() => 0) : 0;
-  const body = n > 0 ? `وصلت فاتورة جديدة. ${countNoun(n, INVOICE)} لم تُدخل في فودكس بعد.` : "وصلت فاتورة جديدة.";
-  return NextResponse.json({ title: "TPH Team", body, url: `${teamAppPath(token)}?tab=invoices` }, { headers: { "cache-control": "no-store", "referrer-policy": "no-referrer" } });
+  const [left, desk] = employee.invoicesSince ? await Promise.all([
+    unenteredInvoices(employee.invoicesSince).catch(() => null),
+    purchaseDesk().catch(() => null),
+  ]) : [null, null];
+  const brief = teamPushBrief(token, { unentered: left?.count ?? 0, newestAt: left?.newestAt ?? null, alerts: desk?.waiting.length ?? 0 }, new Date());
+  return NextResponse.json(brief, { headers: { "cache-control": "no-store", "referrer-policy": "no-referrer" } });
 }

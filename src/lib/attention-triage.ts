@@ -26,6 +26,7 @@ export const ATTENTION_IDS = [
   "unclassified-bank",
   "held-bank-rows",
   "price-rises",
+  "purchase-returned",
   "lifecycle-anomalies",
   "bounced-payments",
   "iban-mismatch",
@@ -151,6 +152,7 @@ export const IN_PLACE_IDS: ReadonlySet<AttentionId> = new Set<AttentionId>([
   "first-transfers",
   "duplicate-hand-payments",
   "equipment-question",
+  "purchase-returned",
 ]);
 
 export function resolvesInPlace(item: Pick<AttentionItem, "id">): boolean {

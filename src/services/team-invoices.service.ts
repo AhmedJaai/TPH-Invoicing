@@ -6,8 +6,9 @@
  *   ← عاملُ الخدمة يسأل `/api/team/push-brief` برمز رابطه عن النصّ ← يفتح «الفواتير» فيرى الصورة
  *   ويعلّمها «أدخلتها في فودكس».
  *
- * المستلمُ صلاحيةٌ يمنحها المالك (`employees.invoices_since`) لا اسمٌ في الشيفرة. ولا يرى إلّا
- * الصورة وما قُرئ منها (المورّد · الرقم · التاريخ · الإجمالي) — لا دفاترَ ولا أرصدة.
+ * المستلمُ صلاحيةٌ يمنحها المالك (`employees.invoices_since`) لا اسمٌ في الشيفرة. ولا يرى إلّا الصورة وما
+ * قُرئ منها (المورّد · الرقم · التاريخ · الإجمالي)، وتنبيهاتِ المشتريات (`lib/purchase-alerts.ts`: سعرٌ أو فاتورةٌ
+ * بعينها) — لا أرصدةَ ولا سدادَ ولا ربح.
  */
 import { and, desc, eq, gte, inArray, isNotNull, isNull, ne, sql } from "drizzle-orm";
 import { db } from "@/db";
@@ -97,9 +98,10 @@ export async function inboxFileRef(captureId: string): Promise<
   return null;
 }
 
-/** فواتيرُ لم تُدخَل بعد — نصُّ التنبيه وشارةُ التبويب. */
-export async function unenteredCount(receivedSince: Date, today = todayInRiyadh()): Promise<number> {
-  return (await invoiceInbox(receivedSince, today)).filter((x) => !x.enteredAt).length;
+/** فواتيرُ لم تُدخَل بعد ومتى وصلت أحدثُها — لنصّ التنبيه. */
+export async function unenteredInvoices(receivedSince: Date, today = todayInRiyadh()): Promise<{ count: number; newestAt: Date | null }> {
+  const left = (await invoiceInbox(receivedSince, today)).filter((x) => !x.enteredAt);
+  return { count: left.length, newestAt: left[0]?.createdAt ?? null };
 }
 
 /* ─────────────────────────── التنبيه ─────────────────────────── */
@@ -122,7 +124,7 @@ export async function hasTeamSubscription(employeeId: string): Promise<boolean> 
 }
 
 /**
- * نداءٌ فارغ لجوال كلّ مستلمٍ للفواتير — إلّا مُرسلَها نفسَه. وما انتهى اشتراكُه يُمحى. لا يرمي:
+ * نداءٌ فارغ لجوال كلّ مستلمٍ للفواتير — إلّا مُرسلَها نفسَه (`null`: لا مُرسل، تنبيهُ مشتريات). وما انتهى اشتراكُه يُمحى. لا يرمي:
  * تعثّرُ التنبيه لا يُسقط إرسالَ الصورة.
  */
 export async function notifyInvoiceReceivers(senderEmployeeId: string | null, fetchImpl: typeof fetch = fetch, now = new Date()): Promise<number> {

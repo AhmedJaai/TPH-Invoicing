@@ -312,7 +312,7 @@ function PushToggle({ token, subscribed: initial }: { token: string; subscribed:
     }
   }
 
-  if (on) return <p className="flex items-center gap-2 px-1 text-xs text-ok"><BellRing className="h-4 w-4" aria-hidden />يصلك تنبيه بكل فاتورة جديدة.</p>;
+  if (on) return <p className="flex items-center gap-2 px-1 text-xs text-ok"><BellRing className="h-4 w-4" aria-hidden />يصلك تنبيه بكل فاتورة جديدة وبتنبيهات المشتريات.</p>;
   if (support === "unknown") return null;
   if (support === "needs-install") return <p className="flex items-start gap-2 px-1 text-xs leading-relaxed text-ink-soft"><Bell className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />لتصلك التنبيهات: أضف التطبيق إلى الشاشة الرئيسية، وافتحه منها، ثم فعّلها هنا.</p>;
   if (support === "unsupported") return <p className="px-1 text-xs text-muted">هذا المتصفح لا يدعم التنبيهات.</p>;
@@ -320,7 +320,7 @@ function PushToggle({ token, subscribed: initial }: { token: string; subscribed:
     <div>
       <button type="button" onClick={() => void enable()} disabled={busy} aria-busy={busy}
         className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-accent-line bg-accent-soft/40 text-sm font-bold text-ink">
-        <Bell className="h-4 w-4" aria-hidden />{busy ? "يُفعَّل…" : "نبّهني بكل فاتورة تصل"}
+        <Bell className="h-4 w-4" aria-hidden />{busy ? "يُفعَّل…" : "نبّهني بالفواتير وتنبيهات المشتريات"}
       </button>
       {error && <p role="alert" className="mt-2 text-xs font-bold text-danger">{error}</p>}
     </div>

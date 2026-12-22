@@ -2160,6 +2160,16 @@ export const alertResolutions = pgTable("alert_resolutions", {
   at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+/** ما عند مسؤول المشتريات من التنبيهات: متى وصله أوّلَ مرّة وماذا أجاب (131). التنبيهُ نفسُه يُحسب — `lib/purchase-alerts.ts`. */
+export const purchaseAlertStates = pgTable("purchase_alert_states", {
+  alertId: text("alert_id").primaryKey(),
+  firstSeenAt: timestamp("first_seen_at", { withTimezone: true }).notNull().defaultNow(),
+  answer: text("answer").$type<"DONE" | "RETURNED">(),
+  note: text("note"),
+  answeredBy: text("answered_by").references((): AnyPgColumn => employees.id, { onDelete: "set null" }),
+  answeredAt: timestamp("answered_at", { withTimezone: true }),
+});
+
 /* ──────────────────── إقرارُ الضريبة ──────────────────── */
 
 /**

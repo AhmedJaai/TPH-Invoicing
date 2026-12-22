@@ -54,6 +54,17 @@ describe("العملُ المجدول إن وقف", () => {
   });
 });
 
+describe("تنبيهاتُ المشتريات عند مسؤولها", () => {
+  const item = (returned: number, overdue: number) => buildAttention({ ...quiet, purchaseWithOwner: { returned, overdue } })[0];
+  it("لا يعود إلى صاحب المقهى إلّا ما أعاده أو أهمله أسبوعاً — بنداً واحداً يُحسم في مكانه", () => {
+    expect(ids({ purchaseWithOwner: { returned: 0, overdue: 0 } })).toEqual([]);
+    expect(item(1, 0)).toMatchObject({ id: "purchase-returned", title: "مسؤول المشتريات أعاد إليك تنبيهاً", count: 1, needs: "amounts:view" });
+    expect(item(2, 3)).toMatchObject({ title: "مسؤول المشتريات أعاد إليك تنبيهين", count: 5 });
+    expect(item(2, 3).detail).toContain("3 تنبيهات لم يعالجها مسؤول المشتريات منذ أسبوع");
+    expect(item(0, 1).title).toBe("تنبيه واحد لم يعالجه مسؤول المشتريات منذ أسبوع");
+  });
+});
+
 describe("إشعارُ الصباح الصامت", () => {
   it("يُقال كم صباحاً ولماذا، ويفتح مكانَ إصلاحه — ولا يُقال شيءٌ ما دام يصل", () => {
     expect(ids({ silentPush: null })).not.toContain("push-silent");

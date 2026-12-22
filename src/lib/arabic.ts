@@ -124,6 +124,14 @@ export const INVOICE: NounForms = {
   zero: "لا فواتير",
 };
 
+export const ALERT: NounForms = {
+  one: "تنبيه واحد",
+  two: "تنبيهان",
+  few: "تنبيهات",
+  many: "تنبيهاً",
+  zero: "لا تنبيهات",
+};
+
 export const DOCUMENT: NounForms = {
   one: "مستند واحد",
   two: "مستندان",
