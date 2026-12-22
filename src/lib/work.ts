@@ -39,9 +39,9 @@ import { buildAttention, type AttentionItem } from "./attention";
 import { gatherAttentionFacts } from "./attention-facts";
 import { partitionSnoozed, type SnoozedItem } from "./attention-snooze";
 import { buildPurchaseAlerts, overdueAlerts, routePurchaseAlerts, type PurchaseDesk } from "./purchase-alerts";
-import { hasPurchaseReceiver, loadInvoicesWithoutFile, loadPurchaseAlertStates } from "@/services/purchase-desk.service";
+import { hasPurchaseReceiver, loadInvoicesWithoutFile, loadPurchaseAlertStates, loadSettledPaperKeys } from "@/services/purchase-desk.service";
 import { snapshotMemo } from "./snapshot-memo";
-import { foodicsCostKey, silencedKeys } from "./signal-decisions";
+import { foodicsCostKey, proformaKey, silencedKeys } from "./signal-decisions";
 import { addDays, formatDay, formatMoment, todayInRiyadh } from "./riyadh-time";
 import { areaCounts, tabCounts } from "./nav";
 import { can, type Capability, type Role } from "./permissions";
@@ -70,7 +70,7 @@ const builtAttention = cache(async (): Promise<{ items: AttentionItem[]; desk: P
   /* حارسُ الآيبان وقائعُه مستقلّة — تُطلَب مع البقيّة لا بعدها */
   /* تُبدأ الآن وتُنتظر مع البقيّة — لا رحلةٌ بعد رحلة */
   const watchPromise = loadOpenIbanWatch();
-  const [facts, iban, missingSettlements, recurringAnomalies, dueDocs, foodics, orphanProformas, finance, repeats, handDups, payroll, drift, aiLow, dueTasks, backup, unitCosts, budgets, countRows, pulse, growth, equipmentQuestions, countJumps, silent, cronRuns, staleCosts, hasReceiver, alertStates, noFile] = await Promise.all([
+  const [facts, iban, missingSettlements, recurringAnomalies, dueDocs, foodics, proformas, finance, repeats, handDups, payroll, drift, aiLow, dueTasks, backup, unitCosts, budgets, countRows, pulse, growth, equipmentQuestions, countJumps, silent, cronRuns, staleCosts, hasReceiver, alertStates, noFile, settledPaper] = await Promise.all([
     gatherAttentionFacts(), watchPromise.then((w) => w.alerts), loadMissingSettlementFacts(), loadRecurringAnomalies(), loadDueObligations(),
     loadFoodicsAttentionFacts(), loadOrphanProformas(), loadFinanceAttentionFacts(), loadRepeatDeliveries(), loadDuplicateHandPayments(),
     loadPayrollAttentionFacts(todayInRiyadh()),
@@ -102,7 +102,7 @@ const builtAttention = cache(async (): Promise<{ items: AttentionItem[]; desk: P
     /* تكلفةٌ في فودكس قدُمت — من صفّ فحص الصباح نفسِه، وما أُسكت يخرج */
     loadStaleCosts().catch(() => []),
     /* تنبيهاتُ المشتريات: أيوجد من يستلمها، وماذا أجاب (131) */
-    hasPurchaseReceiver(), loadPurchaseAlertStates(), loadInvoicesWithoutFile(),
+    hasPurchaseReceiver(), loadPurchaseAlertStates(), loadInvoicesWithoutFile(), loadSettledPaperKeys(),
   ]);
   const { first } = await watchPromise;
   const misreadIds = new Set((facts.itemMisreads ?? []).map((m) => m.supplierProductId));
@@ -111,6 +111,7 @@ const builtAttention = cache(async (): Promise<{ items: AttentionItem[]; desk: P
     صاحب المقهى إلّا ما أعاده بسببه أو أهمله أسبوعاً. وبلا مستلمٍ لا يتغيّر شيء.
   */
   const today = todayInRiyadh();
+  const orphanProformas = proformas.filter((p) => !settledPaper.has(proformaKey(p.documentId)));
   const desk = hasReceiver ? routePurchaseAlerts(buildPurchaseAlerts({
     priceMoves: facts.priceMoves ?? [],
     foodicsDiffers: foodics.purchaseDiffers,
@@ -121,6 +122,7 @@ const builtAttention = cache(async (): Promise<{ items: AttentionItem[]; desk: P
     statementMissing: (facts.statementMissing ?? []).flatMap((m) => (m.key ? [{ ...m, key: m.key }] : [])),
     noFile,
     proformas: orphanProformas,
+    settledPaper,
   }, today), alertStates, today) : null;
   const items = buildAttention({
     ...facts,

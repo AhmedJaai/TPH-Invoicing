@@ -25,5 +25,7 @@
   "في فودكس وفاتورتها ليست عندنا": "In Foodics, but we don't have the invoice",
   "في كشف المورّد وليست عندنا": "On the supplier's statement, not in our books",
   "سُجّلت بلا ورقة": "Recorded without the paper",
-  "فاتورة مبدئية بلا فاتورتها الضريبية": "Proforma without its tax invoice"
+  "فاتورة مبدئية بلا فاتورتها الضريبية": "Proforma without its tax invoice",
+  "محلول، أخفه عنه": "Settled, hide it from them",
+  "فاتورة سُجّلت بلا ورقة": "Invoice recorded without its paper"
 }

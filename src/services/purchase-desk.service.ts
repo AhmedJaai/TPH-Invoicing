@@ -10,6 +10,7 @@ import { employees, purchaseAlertStates } from "@/db/schema";
 import { recordAudit } from "@/lib/audit";
 import type { PurchaseAlertFacts, PurchaseAlertState, PurchaseAnswer } from "@/lib/purchase-alerts";
 import { addDays, todayInRiyadh } from "@/lib/riyadh-time";
+import { silencedKeys } from "@/lib/signal-decisions";
 import type { Conn } from "./types";
 
 /** فاتورةٌ سُجّلت من الكشف قبل ربعٍ لا تُطلب ورقتُها من مسؤول المشتريات — تلك محاسبةٌ لا مشتريات. */
@@ -46,6 +47,14 @@ export async function loadInvoicesWithoutFile(today = todayInRiyadh(), conn: Con
      order by i.invoice_date desc
   `)).rows;
   return rows.map((r) => ({ invoiceId: r.id, supplierName: r.supplier_name, slug: r.slug, invoiceNumber: r.number, totalMinor: Number(r.total_minor), day: r.day }));
+}
+
+/** ما قال صاحبُ المقهى إنّه محلولٌ من الورق الناقص — وبقيّةُ الأنواع يُسقطها مصدرُها. */
+export async function loadSettledPaperKeys(today = todayInRiyadh(), conn: Conn = db): Promise<Set<string>> {
+  const rows = (await conn.execute<{ key: string; decision: string }>(sql`
+    select key, decision from alert_resolutions where key like 'no-file:%' or key like 'proforma:%'
+  `)).rows;
+  return silencedKeys(rows, today);
 }
 
 /**

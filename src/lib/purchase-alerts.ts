@@ -13,6 +13,7 @@
  */
 import { formatRiyalsDisplay } from "./money";
 import { addDays, daysBetween, formatDay, formatMonth } from "./riyadh-time";
+import { noFileKey, priceDecisionCovers, proformaKey } from "./signal-decisions";
 import type { StaleFoodicsCost } from "./inventory/foodics-cost";
 
 export const PURCHASE_ALERT_KINDS = [
@@ -51,8 +52,8 @@ export interface PurchaseAlert {
   kind: PurchaseAlertKind;
   title: string;
   detail: string;
-  /** مفتاحُ «علمت» عند صاحب المقهى (`signal-decisions.ts`) — `null` ما لا يُسكَت بمفتاح. */
-  signalKey: string | null;
+  /** مفتاحُ «محلول» عند صاحب المقهى (`signal-decisions.ts`) — لكلّ نوع: ما حسمه يخرج من عند المستلم. */
+  signalKey: string;
   /** سجلُّه في تطبيق صاحب المقهى. لا يُرسَل إلى رابط المستلم. */
   href: string;
 }
@@ -69,6 +70,8 @@ export interface PurchaseAlertFacts {
   statementMissing: readonly { key: string; supplierName: string; slug: string; ref: string | null; day: string; amountMinor: number; unclear: boolean }[];
   noFile: readonly { invoiceId: string; supplierName: string; slug: string; invoiceNumber: string; totalMinor: number; day: string }[];
   proformas: readonly { documentId: string; supplierName: string; supplierSlug: string; number: string | null; periodMonth: string | null }[];
+  /** ما قال صاحبُ المقهى إنّه محلول من الورق الناقص (`noFileKey` · `proformaKey`). */
+  settledPaper: ReadonlySet<string>;
 }
 
 const riyals = (minor: number) => `${formatRiyalsDisplay(minor)} ريال`;
@@ -87,7 +90,8 @@ export function buildPurchaseAlerts(f: PurchaseAlertFacts, today: string): Purch
   const paperless = new Set(f.noFile.map((n) => n.invoiceId));
   const latestEntry = addDays(today, -ENTRY_GRACE_DAYS);
   for (const i of f.notInFoodics) {
-    if (paperless.has(i.invoiceId) || i.day > latestEntry) continue;
+    /* وما حُسم أمرُ ورقتها حُسمت: لا تعود في اللحظة نفسها «لم تدخل فودكس» */
+    if (paperless.has(i.invoiceId) || f.settledPaper.has(noFileKey(i.invoiceId)) || i.day > latestEntry) continue;
     out.push({ id: alertId("NOT_IN_FOODICS", i.key), kind: "NOT_IN_FOODICS", title: `${i.supplierName} · ${i.invoiceNumber}`, detail: `${formatDay(i.day)} · ${riyals(i.totalMinor)}`, signalKey: i.key, href: "/purchases/foodics#only-ours" });
   }
   for (const d of f.foodicsDiffers) {
@@ -108,10 +112,11 @@ export function buildPurchaseAlerts(f: PurchaseAlertFacts, today: string): Purch
     out.push({ id: alertId("STATEMENT_MISSING", m.key), kind: "STATEMENT_MISSING", title: `${m.supplierName} · ${m.ref ?? "بلا رقم"}`, detail: `في كشفه يوم ${formatDay(m.day)} · ${riyals(m.amountMinor)}${m.unclear ? ". رقمها غير واضح في الكشف، فقد تكون عندنا برقم آخر" : ""}`, signalKey: m.key, href: supplierHref(m.slug, "statements") });
   }
   for (const n of f.noFile) {
-    out.push({ id: alertId("NO_FILE", n.invoiceId), kind: "NO_FILE", title: `${n.supplierName} · ${n.invoiceNumber}`, detail: `${formatDay(n.day)} · ${riyals(n.totalMinor)}`, signalKey: null, href: supplierHref(n.slug) });
+    if (f.settledPaper.has(noFileKey(n.invoiceId))) continue;
+    out.push({ id: alertId("NO_FILE", n.invoiceId), kind: "NO_FILE", title: `${n.supplierName} · ${n.invoiceNumber}`, detail: `${formatDay(n.day)} · ${riyals(n.totalMinor)}`, signalKey: noFileKey(n.invoiceId), href: supplierHref(n.slug) });
   }
   for (const p of f.proformas) {
-    out.push({ id: alertId("PROFORMA", p.documentId), kind: "PROFORMA", title: `${p.supplierName} · ${p.number ?? "بلا رقم"}`, detail: p.periodMonth ? `مبدئية ${formatMonth(p.periodMonth)}` : "مبدئية", signalKey: null, href: supplierHref(p.supplierSlug) });
+    out.push({ id: alertId("PROFORMA", p.documentId), kind: "PROFORMA", title: `${p.supplierName} · ${p.number ?? "بلا رقم"}`, detail: p.periodMonth ? `مبدئية ${formatMonth(p.periodMonth)}` : "مبدئية", signalKey: proformaKey(p.documentId), href: supplierHref(p.supplierSlug) });
   }
   return out;
 }
@@ -148,8 +153,10 @@ export interface PurchaseDesk {
 export function routePurchaseAlerts(alerts: readonly PurchaseAlert[], states: readonly PurchaseAlertState[], today: string): PurchaseDesk {
   const byId = new Map(states.map((s) => [s.alertId, s]));
   const desk: PurchaseDesk = { waiting: [], done: [], returned: [] };
+  /* «كلّمت المورّد» عند ٢٢٠ جوابٌ عن ٢١٥ كذلك — لا يُسأل ثانيةً إلّا إن ارتفع */
+  const pricesAnswered = states.filter((s) => s.answer !== null && s.alertId.startsWith("PRICE_RISE/"));
   for (const a of alerts) {
-    const s = byId.get(a.id);
+    const s = byId.get(a.id) ?? (a.kind === "PRICE_RISE" ? pricesAnswered.find((p) => priceDecisionCovers(p.alertId.slice("PRICE_RISE/".length), a.signalKey)) : undefined);
     const row: RoutedAlert = { ...a, waitingSince: s?.firstSeenOn ?? null, note: s?.note ?? null, answeredOn: s?.answeredOn ?? null, answeredBy: s?.answeredBy ?? null, cameBack: false };
     if (s?.answer === "RETURNED") { desk.returned.push(row); continue; }
     if (s?.answer === "DONE" && s.answeredOn) {

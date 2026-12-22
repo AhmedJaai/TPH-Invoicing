@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { addDays } from "./riyadh-time";
-import { DISMISSED, isSilenced, priceRiseKey, signalPrefix, silencedKeys, snoozeDay, snoozedUntil, statementGapKey, vatRiskKey } from "./signal-decisions";
+import { DISMISSED, isSilenced, priceDecisionCovers, priceRiseKey, signalPrefix, silencedKeys, snoozeDay, snoozedUntil, statementGapKey, vatRiskKey } from "./signal-decisions";
 
 describe("signal-decisions", () => {
   it("المفتاح يقبل ببادئته المعروفة وحدها", () => {
@@ -54,6 +54,21 @@ describe("مفتاحا «علمت» لارتفاع السعر وفرق الكش�
     expect(priceRiseKey("s", "حليب", 27_30)).not.toBe(priceRiseKey("s", "حليب", 30_00));
     expect(priceRiseKey("s", "حليب", 27_30)).not.toBe(priceRiseKey("s", "لبن", 27_30));
     expect(statementGapKey("x", "2026-06-05", 80_00, 0)).not.toBe(statementGapKey("x", "2026-06-05", 80_00, 80_00));
+  });
+});
+
+describe("سعرٌ حُسم أمرُه لا يعود إلّا إن ارتفع ثانيةً", () => {
+  const at = (minor: number, item = "علب برجر", supplier = "s1") => priceRiseKey(supplier, item, minor);
+  it("نزل أو تحرّك هللاتٍ بعد القرار فهو محسوم، وما زاد ٥٪ سؤالٌ جديد", () => {
+    expect(priceDecisionCovers(at(220_00), at(215_00))).toBe(true);
+    expect(priceDecisionCovers(at(373_91), at(374_00))).toBe(true);
+    expect(priceDecisionCovers(at(200_00), at(209_99))).toBe(true);
+    expect(priceDecisionCovers(at(200_00), at(210_00))).toBe(false);
+  });
+  it("لا يُغطّي صنفاً آخر ولا مورّداً آخر ولا ملاحظةً من نوعٍ آخر", () => {
+    expect(priceDecisionCovers(at(220_00), at(215_00, "حليب"))).toBe(false);
+    expect(priceDecisionCovers(at(220_00), at(215_00, "علب برجر", "s2"))).toBe(false);
+    expect(priceDecisionCovers("foodics-cost:p:22000:1", "foodics-cost:p:22000:1")).toBe(false);
   });
 });
 

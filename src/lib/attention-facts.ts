@@ -28,7 +28,7 @@ import { loadSettlementComparisons } from "@/services/statement-payments.service
 import { txHref } from "@/lib/inspector";
 import { documentHref } from "@/lib/document-labels";
 import { parseRiyals } from "@/lib/money";
-import { priceRiseKey, silencedKeys, statementGapKey, statementMissingKey, qtyOutlierKey, statementCreditKey, foodicsUnsoldKey, statementPaidKey, vatRiskKey } from "./signal-decisions";
+import { priceDecisionCovers, priceRiseKey, silencedKeys, statementGapKey, statementMissingKey, qtyOutlierKey, statementCreditKey, foodicsUnsoldKey, statementPaidKey, vatRiskKey } from "./signal-decisions";
 import { annualImpactMinor, isRealMove, trackPrices } from "./price-watch";
 import { addDays } from "./riyadh-time";
 
@@ -401,20 +401,22 @@ export async function gatherAttentionFacts(): Promise<AttentionFacts> {
    * سطرين فيصير بندا فاتورةٍ واحدة بسعرين، أو قراءةٌ خاطئةٌ واحدة، «ارتفاعاً».
    * والمقارنة داخل المورّد الواحد عمداً — الانتقال من مورّد غالٍ إلى رخيص ليس «انخفاض سعر».
    */
-  /* «علمتُ» على صنفٍ يُخرجه من البند حتى يرتفع سعرُه ثانيةً (`priceRiseKey`) */
+  /* «علمتُ» على صنفٍ يُخرجه من البند حتى يرتفع سعرُه ثانيةً (`priceDecisionCovers`) */
   /*
     كلُّ القرارات لا بادئاتٌ مسمّاة: كانت ثلاثاً (price-rise · statement-gap · statement-missing)، فما
     أُسكت من «إشعارٍ دائن» أو «سدادٍ لم يقيّده» أو «كمّيّةٍ قُرئت خطأً» يُحفظ ولا يُطبَّق — عاد إشعارُ
     أفال المستردّ بعد أن أُسكت بسببه (٢٣ نوفمبر ٢٠٢٦). والجدولُ صغير: صفٌّ لكلّ قرار.
   */
   const silenced = silencedKeys((silencedRows).rows, todayInRiyadh());
+  const silencedPrices = [...silenced].filter((k) => k.startsWith("price-rise:"));
   const supplierNames = new Map((supplierNameRows).map((r) => [r.id, r.name]));
   const recentFrom = addDays(today, -PRICE_RISE_RECENT_DAYS);
   const rises = trackPrices(q6, today)
     .flatMap((item) => {
       const s = item.state;
       if (!isRealMove(s) || s.deltaBp < PRICE_RISE_FLOOR_BP || s.sinceDay < recentFrom) return [];
-      if (silenced.has(priceRiseKey(item.supplierId, item.normalized, s.toMinor))) return [];
+      const key = priceRiseKey(item.supplierId, item.normalized, s.toMinor);
+      if (silencedPrices.some((k) => priceDecisionCovers(k, key))) return [];
       return [{ item, s, annual: annualImpactMinor(item, s.fromMinor, s.toMinor) }];
     })
     .sort((a, b) => (b.annual ?? 0) - (a.annual ?? 0) || (b.s.toMinor - b.s.fromMinor) - (a.s.toMinor - a.s.fromMinor))

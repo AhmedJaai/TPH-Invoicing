@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowLeft, ShoppingBasket, Undo2 } from "lucide-react";
+import { ArrowLeft, Check, ShoppingBasket, Undo2 } from "lucide-react";
 import { PostAction } from "./post-action";
 import { SignalControls } from "./signal-controls";
 import { buttonClass } from "./ui";
@@ -48,7 +48,7 @@ function OwnerGroup({ title, rows, canEdit, sendBack }: { title: string; rows: r
                 <PostAction url="/api/purchase-alerts" body={{ id: a.id }} variant="quiet">
                   <T s="{0}{1}" a={[<Undo2 key="0" className="h-3.5 w-3.5" strokeWidth={2} aria-hidden />, sendBack]} /></PostAction>
               )}
-              {canEdit && a.signalKey && <SignalControls signalKey={a.signalKey} compact />}
+              {canEdit && <SignalControls signalKey={a.signalKey} compact />}
             </div>
           </li>
         ))}
@@ -57,8 +57,8 @@ function OwnerGroup({ title, rows, canEdit, sendBack }: { title: string; rows: r
   );
 }
 
-/** «عند مسؤول المشتريات» — في آخر «يحتاج قرارك»، خارج العدد. */
-export function PurchaseDeskList({ desk }: { desk: PurchaseDesk }) {
+/** «عند مسؤول المشتريات» — في آخر «يحتاج قرارك»، خارج العدد. وما حلّه صاحبُ المقهى بنفسه يخفيه عنه من هنا. */
+export function PurchaseDeskList({ desk, canEdit }: { desk: PurchaseDesk; canEdit: boolean }) {
   if (desk.waiting.length + desk.done.length === 0) return null;
   return (
     <details className="mt-8">
@@ -92,6 +92,11 @@ export function PurchaseDeskList({ desk }: { desk: PurchaseDesk }) {
                           : a.cameBack ? "قال إنه عالجه وما زال قائماً"
                           : a.waitingSince ? `عنده منذ ${formatDay(a.waitingSince)}` : "في رابطه، ويُنبَّه به صباحاً"}
                       </span>
+                      {canEdit && !settled && (
+                        <PostAction url="/api/signal" body={{ key: a.signalKey, action: "dismiss" }} undo={{ body: { key: a.signalKey, action: "reopen" } }} variant="quiet" label={`محلول، أخفه عنه: ${a.title}`}>
+                          <Check className="h-3.5 w-3.5" strokeWidth={2} aria-hidden />محلول، أخفه عنه
+                        </PostAction>
+                      )}
                     </li>
                   );
                 })}

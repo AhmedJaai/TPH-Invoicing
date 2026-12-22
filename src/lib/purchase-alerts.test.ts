@@ -3,7 +3,7 @@ import { buildPurchaseAlerts, overdueAlerts, PURCHASE_ALERT_KINDS, PURCHASE_ALER
 import { foodicsCostKey, priceRiseKey, signalPrefix, statementMissingKey } from "./signal-decisions";
 
 const TODAY = "2026-12-22";
-const none: PurchaseAlertFacts = { priceMoves: [], foodicsDiffers: [], foodicsOnly: [], notInFoodics: [], staleCosts: [], statementMissing: [], noFile: [], proformas: [] };
+const none: PurchaseAlertFacts = { priceMoves: [], foodicsDiffers: [], foodicsOnly: [], notInFoodics: [], staleCosts: [], statementMissing: [], noFile: [], proformas: [], settledPaper: new Set() };
 const build = (f: Partial<PurchaseAlertFacts>) => buildPurchaseAlerts({ ...none, ...f }, TODAY);
 const invoice = (id: string, day: string) => ({ key: `foodics-purchase:inv-${id}`, invoiceId: id, supplierName: "مخبز", invoiceNumber: `INV-${id}`, totalMinor: 7_360, day });
 const move = { key: priceRiseKey("s1", "علب برجر", 21_500), itemName: "علب برجر", supplierName: "تغليف", fromMinor: 15_000, toMinor: 21_500 };
@@ -26,6 +26,8 @@ describe("buildPurchaseAlerts — كلُّ نوعٍ بما يكفي لعلاجه
   it("فاتورةٌ بلا ورقة تُطلب ورقتُها، ولا يُطلب إدخالُها في فودكس معها", () => {
     const got = build({ notInFoodics: [invoice("a", "2026-10-28")], noFile: [{ invoiceId: "a", supplierName: "مخبز", slug: "bakery", invoiceNumber: "INV-a", totalMinor: 7_360, day: "2026-10-28" }] });
     expect(got.map((a) => a.kind)).toEqual(["NO_FILE"]);
+    /* «محلول» عن الفاتورة لا عن السؤال: كانت تعود فوراً «لم تدخل فودكس» */
+    expect(build({ settledPaper: new Set(["no-file:a"]), notInFoodics: [invoice("a", "2026-10-28")], noFile: [{ invoiceId: "a", supplierName: "مخبز", slug: "bakery", invoiceNumber: "INV-a", totalMinor: 7_360, day: "2026-10-28" }] })).toEqual([]);
   });
 
   it("رقمٌ أُدخل خطأً في فودكس: يُقال رقمُ فاتورتنا المشابهة لا «اطلبها»", () => {
@@ -47,7 +49,7 @@ describe("buildPurchaseAlerts — كلُّ نوعٍ بما يكفي لعلاجه
     expect(new Set(got.map((a) => a.kind)).size).toBe(PURCHASE_ALERT_KINDS.length);
     for (const a of got) {
       expect(a.id, a.id).toMatch(/^[A-Z_]{3,24}\/[^\s]{3,200}$/);
-      if (a.signalKey !== null) expect(signalPrefix(a.signalKey), a.signalKey).not.toBeNull();
+      expect(signalPrefix(a.signalKey), a.signalKey).not.toBeNull();
       expect(a.href).toMatch(/^\//);
     }
   });
@@ -77,6 +79,8 @@ describe("routePurchaseAlerts — ينتظره · عالجه · أعاده", () 
     expect(routePurchaseAlerts([price], [answered], TODAY).done).toHaveLength(1);
     const [again] = build({ priceMoves: [{ ...move, key: priceRiseKey("s1", "علب برجر", 23_000), toMinor: 23_000 }] });
     expect(routePurchaseAlerts([again], [answered], TODAY).waiting).toHaveLength(1);
+    const [cheaper] = build({ priceMoves: [{ ...move, key: priceRiseKey("s1", "علب برجر", 21_000), toMinor: 21_000 }] });
+    expect(routePurchaseAlerts([cheaper], [answered], TODAY).done).toHaveLength(1);
   });
 
   it("أسبوعٌ عنده بلا جواب يُقال لصاحب المقهى — وما لم يصله بعدُ لا يُعدّ إهمالاً", () => {

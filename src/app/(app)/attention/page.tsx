@@ -69,7 +69,7 @@ export default async function AttentionPage({
   /* ما ليس في العدد ولا يُخفى: ما أجّله، وما هو عند مسؤول المشتريات */
   const outsideCount = (
     <>
-      {desk && <PurchaseDeskList desk={desk} />}
+      {desk && <PurchaseDeskList desk={desk} canEdit={can(user.role, "bank:edit")} />}
       {snoozed.length > 0 && <SnoozedList snoozed={snoozed} canEdit={can(user.role, "bank:edit")} />}
     </>
   );

@@ -35,6 +35,8 @@ export const SIGNAL_PREFIXES = [
   "payroll-tx",
   "foodics-unsold",
   "foodics-cost",
+  "no-file",
+  "proforma",
 ] as const;
 
 export type SignalPrefix = (typeof SIGNAL_PREFIXES)[number];
@@ -62,6 +64,8 @@ export const SIGNAL_LABEL: Record<SignalPrefix, string> = {
   "statement-credit": "إشعار دائن أو سداد في كشف المورّد لم نسجّله",
   "foodics-unsold": "صنف يُشترى ولا يصرفه فودكس عند البيع",
   "foodics-cost": "تكلفة صنف في فودكس تخالف آخر فاتورة",
+  "no-file": "فاتورة سُجّلت بلا ورقة",
+  proforma: "فاتورة مبدئية بلا فاتورتها الضريبية",
   "vat-risk": "ضريبة فاتورة لا تُخصم",
   "payroll-tx": "حوالة راتب ليست لموظف",
 };
@@ -73,6 +77,31 @@ export const SIGNAL_LABEL: Record<SignalPrefix, string> = {
 */
 export function priceRiseKey(supplierId: string, normalizedDescription: string, nowPriceMinor: number): string {
   return `price-rise:${supplierId}:${shortHash(normalizedDescription)}:${nowPriceMinor}`;
+}
+
+/** ما زاد على السعر الذي قيل فيه «علمت» بأقلّ من هذا ليس ارتفاعاً ثانياً — حدُّ الارتفاع نفسُه (٥٪). */
+const PRICE_AGAIN_PERCENT = 5;
+
+/**
+ * أيُغطّي قرارٌ سابق هذا السعر؟ — نعم إن كان للصنف نفسِه عند المورّد نفسِه، ولم يزد السعرُ على ما قُرّر
+ * فيه ٥٪. كان المفتاحُ بالهللة: ‏٣٧٣٫٩١ أُسكتت ثمّ عادت ٣٧٤٫٠٠، ومن حُسم عند ٢٢٠ يعود حين **ينزل** إلى ٢١٥.
+ */
+export function priceDecisionCovers(decidedKey: string, currentKey: string): boolean {
+  const cut = (key: string) => { const i = key.lastIndexOf(":"); return { item: key.slice(0, i), minor: Number(key.slice(i + 1)) }; };
+  const decided = cut(decidedKey);
+  const current = cut(currentKey);
+  if (!decided.item.startsWith("price-rise:") || decided.item !== current.item) return false;
+  return Number.isSafeInteger(decided.minor) && current.minor * 100 < decided.minor * (100 + PRICE_AGAIN_PERCENT);
+}
+
+/** فاتورةٌ سجّلناها من كشف المورّد ولم تصل ورقتُها — بالفاتورة. */
+export function noFileKey(invoiceId: string): string {
+  return `no-file:${invoiceId}`;
+}
+
+/** مبدئيّةٌ لم تصل ضريبيّتُها — بمستندها. */
+export function proformaKey(documentId: string): string {
+  return `proforma:${documentId}`;
 }
 
 /** فاتورةٌ في كشفه ليست عندنا — بمرجعها ويومها ومبلغها: إن تغيّر شيءٌ منها عاد السؤال. */
