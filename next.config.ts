@@ -2,6 +2,12 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   /*
+    الصفحةُ التي طُلبت مسبقاً (`NavLink`) تبقى ثلاثين ثانيةً لا خمسَ دقائق — أرقامٌ ماليّة. و`dynamic`
+    يبقى صفراً: ما فُتح يُطلب من جديد في كلّ فتحة.
+  */
+  experimental: { staleTimes: { static: 30 } },
+
+  /*
     `pdfjs-dist` يُحمَّل من `node_modules` ولا يُحزَم.
 
     حزمُه يكسر قراءة الـPDF في الإنتاج وحده: المكتبة تستورد عاملَها

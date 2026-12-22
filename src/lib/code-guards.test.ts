@@ -305,3 +305,27 @@ describe("العددُ بعد حرف الجرّ بصيغته", () => {
     expect(NOMINATIVE_IN_T.test('<T s="بقي {0} على" a={[countNoun(n, DAY)]} />')).toBe(false);
   });
 });
+
+/*
+  ── من حفظ شيئاً حدّث ما يُعرض ──
+
+  الصفحةُ تُطلب قبل الضغط (`NavLink` · `RowNav`) وتبقى نصفَ دقيقة. و`router.refresh()` يمحو ما طُلب كلَّه؛
+  فشاشةٌ تكتب ولا تستدعيه تُري القائمةَ التاليةَ بما قبل الكتابة: حُذفت فاتورةٌ وبقيت في القائمة.
+*/
+const WRITES = /postJson[<(]|method: "(?:POST|PATCH|PUT|DELETE)"/;
+const REFRESHES = /router\.refresh\(\)|(?:window\.)?location\.(?:reload|assign)/;
+const NO_PAGE_SHOWS_IT: Record<string, string> = {
+  "src/components/notifications.tsx": "«رُئيت» عدّادٌ في الجرس نفسه",
+  "src/components/push-settings.tsx": "اشتراكُ هذا الجهاز، تعرضه البطاقةُ من المتصفّح",
+  "src/components/team/board-panel.tsx": "طلبٌ من رابط الموظّف — خارج التطبيق",
+};
+
+describe("من حفظ شيئاً حدّث ما يُعرض", () => {
+  it("كلُّ مكوّنٍ يكتب يستدعي `router.refresh()`، أو سببُه مكتوب", () => {
+    const silent = SRC.filter((f) => f.endsWith(".tsx")).filter((f) => {
+      const code = readFileSync(f, "utf8");
+      return WRITES.test(code) && !REFRESHES.test(code) && !NO_PAGE_SHOWS_IT[f];
+    });
+    expect(silent).toEqual([]);
+  });
+});

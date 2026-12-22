@@ -5,6 +5,7 @@ import { Plus } from "lucide-react";
 import { Monogram } from "./ui";
 import { ActionButton, toast } from "./ui-client";
 import { buttonClass } from "./ui-tokens";
+import { useRouter } from "next/navigation";
 import { postJson } from "@/lib/http-client";
 import { SimilarSuppliers, readSimilar, type SimilarSupplier } from "./similar-suppliers";
 import { suggestSuppliers, type SuggestibleSupplier } from "@/lib/supplier-suggest";
@@ -52,6 +53,7 @@ export function SupplierPicker({
   const [name, setName] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [similar, setSimilar] = useState<SimilarSupplier[]>([]);
+  const router = useRouter();
   const all = [...suppliers, ...added.filter((a) => !suppliers.some((s) => s.id === a.id))];
   const suggested = suggestSuppliers(text, all);
 
@@ -71,6 +73,7 @@ export function SupplierPicker({
     setAdded((xs) => [...xs, { id: s.id, nameAr: s.nameAr, slug: s.slug ?? null }]);
     onChange(s.id);
     setCreating(false);
+    router.refresh();
     toast({
       tone: "ok",
       title: r.data.existed ? "المورّد مسجّل من قبل، فاخترناه" : "أُنشئ المورّد واخترناه",

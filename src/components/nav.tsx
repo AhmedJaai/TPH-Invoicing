@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { NavLink as Link } from "./nav-link";
 import { useRouter } from "next/navigation";
 import { Suspense, ViewTransition, use, useEffect, useRef, useState } from "react";
 import { Camera, Ellipsis, FolderOpen, Plus, Search, Upload } from "lucide-react";

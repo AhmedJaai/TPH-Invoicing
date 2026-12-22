@@ -94,6 +94,7 @@ export function InvoiceRemoval({ invoiceId, initial = null, redirectTo }: {
     }
     toast({ tone: "ok", title: "حُذف القيد", body: r.data.message });
     router.replace(redirectTo);
+    router.refresh();
   }
 
   if (!open) {
