@@ -13,10 +13,15 @@ import { formatDay, formatMonth, todayInRiyadh } from "@/lib/riyadh-time";
 import { COMMITMENT_MONTHS, loadCashOutlook } from "@/services/cash-outlook.service";
 import { buildCommitments, type Commitment } from "@/lib/commitments";
 import { buildCashAnswer } from "@/lib/cash-answer";
-import { CashAnswerHero, CashBalanceChart, CashDays, SkippedPast, dayLabel } from "@/components/cash-answer";
+import { CONFIDENCE, CashAnswerHero, CashBalanceChart, CashDays, SkippedPast, dayLabel } from "@/components/cash-answer";
 import { CashTimeline } from "@/components/cash-timeline";
 import { CashFloor } from "@/components/cash-floor";
 import { T } from "@/components/i18n/t";
+import { currentDesign } from "@/lib/design-server";
+import { hasStream } from "@/lib/design-version";
+import { buildStream } from "@/lib/design-stream";
+import { loadIncoming } from "@/components/design/stream-data";
+import { CashDesign } from "@/components/design/pages/cash";
 
 export const dynamic = "force-dynamic";
 
@@ -72,55 +77,40 @@ export default async function CashPage({ searchParams }: { searchParams: Promise
     : <LinkButton href="/cash" variant="secondary" size="sm" icon={Percent}>أدخل الضريبة</LinkButton>;
   const ahead = o.vatAhead.length + o.prepaid.length + o.vatUnknown.length;
 
-  return (
-    <PageShell
-      user={user}
-      width="wide"
-      title="النقد القادم"
-      intro="ما سيخرج يوماً بيوم مقابل آخر رصيد معروف: هل يكفي، ومتى يضيق."
-      actions={
-        <LinkButton href="/money/recurring#registered" icon={Plus} variant="secondary">مصروف متكرر</LinkButton>
-      }
-    >
-      <CashAnswerHero a={answer} canImport={can(user.role, "bank:edit")} />
-
-      {/* أيّامُ النقد الباقية بمعدّل الصرف — سطرٌ يُحسب بعد الرسم، وعطبُه لا يُسقط الصفحة */}
-      {balanceKnown && (
-        <div className="mt-3 px-1">
-          <SectionBoundary what="الأيام التي تكفيها السيولة">
-            <Suspense fallback={null}>
-              <RunwayLine />
-            </Suspense>
-          </SectionBoundary>
-        </div>
-      )}
-
-      {/* ── يوماً بيوم ── */}
-      <Section
-        title={`يوماً بيوم حتى آخر ${formatMonth(answer.horizonEnd.month)}`}
-        icon={CalendarClock}
-        action={vatToggle}
-        hint={withVat
+  /* القطعُ التي تعرضها كلُّ نسخةٍ بترتيبها — الأرقامُ والروابطُ واحدة */
+  const actions = (
+    <LinkButton href="/money/recurring#registered" icon={Plus} variant="secondary">مصروف متكرر</LinkButton>
+  );
+  const dayTitle = `يوماً بيوم حتى آخر ${formatMonth(answer.horizonEnd.month)}`;
+  const dayHint = withVat
           ? "كل ما سيخرج بمبلغه المعروف، والرصيد بعد كل يوم. اضغط السطر لتفتح مصدره."
-          : `معروض بدون الضريبة بطلبك${o.vatOff.some((v) => (v.amountMinor ?? 0) > 0) ? `، والمستبعد ${o.vatOff.filter((v) => (v.amountMinor ?? 0) > 0).map((v) => v.label).join(" و")}` : ""}.`}
-      >
-        {answer.days.length === 0 ? (
-          <EmptyState
-            icon={CalendarClock}
-            title="لا توجد مبالغ معروفة ستخرج حتى آخر الشهر القادم."
-            hint="لا توجد دفعة مورّدين مفتوحة ولا مصروفات متكررة مسجّلة. سجّل الإيجار والاشتراكات كمصروفات متكررة، وأضف الموظفين في مسيّر الرواتب، لتظهر هنا في مواعيدها."
-            action={<LinkButton href="/money/recurring#registered" variant="primary" icon={Plus}>سجّل مصروفاً متكرراً</LinkButton>}
-          />
-        ) : (
-          <>
-            <CashBalanceChart a={answer} />
-            <CashDays a={answer} hrefFor={hrefFor} />
-          </>
-        )}
-        <SkippedPast items={answer.skippedPast} />
-      </Section>
-
-      {o.recurringCount === 0 && answer.days.length > 0 && (
+          : `معروض بدون الضريبة بطلبك${o.vatOff.some((v) => (v.amountMinor ?? 0) > 0) ? `، والمستبعد ${o.vatOff.filter((v) => (v.amountMinor ?? 0) > 0).map((v) => v.label).join(" و")}` : ""}.`;
+  const runway = (
+    <SectionBoundary what="الأيام التي تكفيها السيولة">
+      <Suspense fallback={null}>
+        <RunwayLine />
+      </Suspense>
+    </SectionBoundary>
+  );
+  const dayList = (chart: boolean) => (
+    <>
+      {answer.days.length === 0 ? (
+        <EmptyState
+          icon={CalendarClock}
+          title="لا توجد مبالغ معروفة ستخرج حتى آخر الشهر القادم."
+          hint="لا توجد دفعة مورّدين مفتوحة ولا مصروفات متكررة مسجّلة. سجّل الإيجار والاشتراكات كمصروفات متكررة، وأضف الموظفين في مسيّر الرواتب، لتظهر هنا في مواعيدها."
+          action={<LinkButton href="/money/recurring#registered" variant="primary" icon={Plus}>سجّل مصروفاً متكرراً</LinkButton>}
+        />
+      ) : (
+        <>
+          {chart && <CashBalanceChart a={answer} />}
+          <CashDays a={answer} hrefFor={hrefFor} />
+        </>
+      )}
+      <SkippedPast items={answer.skippedPast} />
+    </>
+  );
+  const recurringNote = o.recurringCount === 0 && answer.days.length > 0 && (
         <Callout
           tone="accent"
           icon={Repeat}
@@ -132,10 +122,8 @@ export default async function CashPage({ searchParams }: { searchParams: Promise
             ? "لا توجد مصروفات متكررة مسجّلة، فالأيام أعلاه تعرض دفعات المورّدين والرواتب والضريبة. سجّل الإيجار وما يتكرر كل شهر مع يومه ليدخل في الجواب."
             : "لا توجد مصروفات متكررة مسجّلة، فالأيام أعلاه تعرض دفعات المورّدين فقط. سجّل ما يتكرر كل شهر مع يومه ليدخل في الجواب."}
         </Callout>
-      )}
-
-      {/* ── ما بعد الأفق: يُجنَّب له ولا يُطرح ── */}
-      {ahead > 0 && (
+      );
+  const aheadSection = ahead > 0 && (
         <Section title="خصّص له مبلغاً" icon={PiggyBank} hint="موعده بعد الفترة أعلاه فلا يُطرح منها، لكنه سيُدفع.">
           <ul className="divide-y divide-line-soft overflow-hidden rounded-2xl border border-line bg-raised shadow-raised">
             {o.vatAhead.map((v) => (
@@ -160,10 +148,8 @@ export default async function CashPage({ searchParams }: { searchParams: Promise
             <p className="mt-3 text-xs text-muted"><T s="ومحجوز {0} إلى أن تصل الفواتير الصحيحة، ولا يُحسب هنا." a={[<Money key="0" minor={o.heldMinor} />]} /></p>
           )}
         </Section>
-      )}
-
-      {/* ── ماذا لو أجّلت؟ — أداةٌ لا جواب، فتُطوى حتى تُطلب ── */}
-      {o.buckets.length > 0 && (
+      );
+  const whatIf = o.buckets.length > 0 && (
         <details className="group mt-10 rounded-2xl border border-line bg-raised shadow-raised">
           <summary className="flex min-h-14 cursor-pointer list-none items-center gap-3 rounded-2xl px-4 py-3 transition-colors hover:bg-hover sm:px-5 [&::-webkit-details-marker]:hidden">
             <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-info-bg text-info"><FlaskConical className="h-4 w-4" strokeWidth={2} aria-hidden /></span>
@@ -177,25 +163,85 @@ export default async function CashPage({ searchParams }: { searchParams: Promise
             <CashTimeline buckets={buckets} balanceMinor={o.balanceMinor} runMonth={o.runMonth} canPay={canPay} />
           </div>
         </details>
+      );
+  const floor = (
+    <section id="floor" className="mt-10 scroll-mt-24 rounded-2xl border border-line bg-raised p-4 shadow-raised sm:p-5">
+      <h2 className="text-base font-bold">الحد الأدنى للرصيد</h2>
+      <p className="mt-1 max-w-2xl text-xs leading-relaxed text-muted">
+        {o.floorMinor === null
+          ? "لم تحدد حداً أدنى للرصيد. اكتب الرصيد الذي لا تريد أن ينزل حسابك تحته، وسيسمّي الجواب أعلاه أول يوم ينزل فيه عنه."
+          : !balanceKnown
+            ? "حددت حداً أدنى، لكن الرصيد غير معروف، فلا يمكن تقييم الوضع. استورد كشفاً فيه الرصيد."
+            : answer.firstBelowFloor
+              ? <>ينزل الرصيد تحته <bdi>{dayLabel(answer.firstBelowFloor.day)}</bdi>، والتفاصيل في أعلى الصفحة.</>
+              : "المبالغ المعروفة لن تنزل بالرصيد تحت الحد الأدنى حتى آخر الشهر القادم، علماً أنها لا تشمل المصروفات غير المسجّلة."}
+      </p>
+      <div className="mt-4">
+        {can(user.role, "bank:edit")
+          ? <CashFloor floorMinor={o.floorMinor} />
+          : <p className="text-xs text-muted">{o.floorMinor === null ? "يحدده المالك أو المحاسب." : <><T s="الحد الحالي {0}." a={[<Money key="0" minor={o.floorMinor} />]} /></>}</p>}
+      </div>
+    </section>
+  );
+
+  const design = await currentDesign();
+  if (design) {
+    const incoming = hasStream(design) ? await loadIncoming(user.role, today) : [];
+    return (
+      <PageShell user={user} width="wide" title="النقد القادم" intro="ما سيخرج يوماً بيوم مقابل آخر رصيد معروف: هل يكفي، ومتى يضيق." actions={actions}>
+        <CashDesign
+          design={design}
+          answer={answer}
+          stream={hasStream(design) && balanceKnown ? buildStream({ answer, today, hrefFor, incoming }) : null}
+          confidence={CONFIDENCE[answer.confidence]}
+          runway={balanceKnown ? runway : null}
+          dayTitle={dayTitle}
+          vatToggle={vatToggle}
+          vatNote={withVat ? null : dayHint}
+          days={dayList(!hasStream(design) || !balanceKnown)}
+          notices={recurringNote}
+          ahead={aheadSection}
+          whatIf={whatIf}
+          floor={floor}
+        />
+      </PageShell>
+    );
+  }
+
+  return (
+    <PageShell
+      user={user}
+      width="wide"
+      title="النقد القادم"
+      intro="ما سيخرج يوماً بيوم مقابل آخر رصيد معروف: هل يكفي، ومتى يضيق."
+      actions={actions}
+    >
+      <CashAnswerHero a={answer} canImport={can(user.role, "bank:edit")} />
+
+      {/* أيّامُ النقد الباقية بمعدّل الصرف — سطرٌ يُحسب بعد الرسم، وعطبُه لا يُسقط الصفحة */}
+      {balanceKnown && (
+        <div className="mt-3 px-1">
+          {runway}
+        </div>
       )}
 
-      <section id="floor" className="mt-10 scroll-mt-24 rounded-2xl border border-line bg-raised p-4 shadow-raised sm:p-5">
-        <h2 className="text-base font-bold">الحد الأدنى للرصيد</h2>
-        <p className="mt-1 max-w-2xl text-xs leading-relaxed text-muted">
-          {o.floorMinor === null
-            ? "لم تحدد حداً أدنى للرصيد. اكتب الرصيد الذي لا تريد أن ينزل حسابك تحته، وسيسمّي الجواب أعلاه أول يوم ينزل فيه عنه."
-            : !balanceKnown
-              ? "حددت حداً أدنى، لكن الرصيد غير معروف، فلا يمكن تقييم الوضع. استورد كشفاً فيه الرصيد."
-              : answer.firstBelowFloor
-                ? <>ينزل الرصيد تحته <bdi>{dayLabel(answer.firstBelowFloor.day)}</bdi>، والتفاصيل في أعلى الصفحة.</>
-                : "المبالغ المعروفة لن تنزل بالرصيد تحت الحد الأدنى حتى آخر الشهر القادم، علماً أنها لا تشمل المصروفات غير المسجّلة."}
-        </p>
-        <div className="mt-4">
-          {can(user.role, "bank:edit")
-            ? <CashFloor floorMinor={o.floorMinor} />
-            : <p className="text-xs text-muted">{o.floorMinor === null ? "يحدده المالك أو المحاسب." : <><T s="الحد الحالي {0}." a={[<Money key="0" minor={o.floorMinor} />]} /></>}</p>}
-        </div>
-      </section>
+      {/* ── يوماً بيوم ── */}
+      <Section
+        title={dayTitle}
+        icon={CalendarClock}
+        action={vatToggle}
+        hint={dayHint}
+      >
+        {dayList(true)}
+      </Section>
+
+      {recurringNote}
+
+      {aheadSection}
+
+      {whatIf}
+
+      {floor}
     </PageShell>
   );
 }

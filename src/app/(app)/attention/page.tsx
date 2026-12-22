@@ -1,3 +1,5 @@
+import { currentDesign } from "@/lib/design-server";
+import { AttentionDesign } from "@/components/design/pages/attention";
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { CircleCheck } from "lucide-react";
@@ -155,6 +157,45 @@ export default async function AttentionPage({
       <PurchaseReturnedWorkspace canEdit={canEdit} />
     ) : undefined;
 
+  const notes = (
+    <>
+      {resolved && (
+        <p role="status" className="mb-3 flex animate-rise items-center gap-2 rounded-xl border border-ok/25 bg-ok-bg px-4 py-2.5 text-xs font-bold text-ok">
+          <T s="{0}تمّ البتّ في البند السابق وخرج من القائمة، وهذا هو البند التالي." a={[<CircleCheck key="0" className="h-4 w-4 shrink-0" strokeWidth={2.25} aria-hidden />]} /></p>
+      )}
+      {gone && (
+        <p role="status" className="mb-3 flex items-center gap-2 rounded-xl border border-line bg-sunken/60 px-4 py-2.5 text-xs font-bold text-ink-soft">
+          <T s="{0}البند الذي فتحته لم يعد ينتظر شيئاً. هذا أهم ما بقي." a={[<CircleCheck key="0" className="h-4 w-4 shrink-0" strokeWidth={2.25} aria-hidden />]} /></p>
+      )}
+    </>
+  );
+  const detail = selected ? (
+    <ItemDetail
+      key={selected.id}
+      item={selected}
+      list={list}
+      lens={lens}
+      extraAction={canEdit ? <SnoozeControl itemId={selected.id} options={snoozeOptions(todayInRiyadh())} after={afterSnooze} /> : undefined}
+      workspace={
+        workspace ? (
+          /* اللوحُ يُقرأ من القاعدة — لا ينتظره ما فوقه */
+          <SectionBoundary key={selected.id} what="تفاصيل هذا البند">
+            <Suspense fallback={<WorkspaceSkeleton />}>
+              {workspace}
+            </Suspense>
+          </SectionBoundary>
+        ) : undefined
+      }
+    />
+  ) : null;
+
+  const design = await currentDesign();
+  if (design) {
+    return shell(
+      <AttentionDesign design={design} items={items} list={list} lens={lens} selected={selected} picked={picked} notes={notes} detail={detail} empty={<LensEmpty lens={lens} />} outside={outsideCount} />,
+    );
+  }
+
   return shell(
     <>
       {/*
@@ -184,31 +225,8 @@ export default async function AttentionPage({
           </nav>
 
           <div className={`min-w-0 lg:block ${picked || resolved ? "" : "hidden"}`}>
-            {resolved && (
-              <p role="status" className="mb-3 flex animate-rise items-center gap-2 rounded-xl border border-ok/25 bg-ok-bg px-4 py-2.5 text-xs font-bold text-ok">
-                <T s="{0}تمّ البتّ في البند السابق وخرج من القائمة، وهذا هو البند التالي." a={[<CircleCheck key="0" className="h-4 w-4 shrink-0" strokeWidth={2.25} aria-hidden />]} /></p>
-            )}
-            {gone && (
-              <p role="status" className="mb-3 flex items-center gap-2 rounded-xl border border-line bg-sunken/60 px-4 py-2.5 text-xs font-bold text-ink-soft">
-                <T s="{0}البند الذي فتحته لم يعد ينتظر شيئاً. هذا أهم ما بقي." a={[<CircleCheck key="0" className="h-4 w-4 shrink-0" strokeWidth={2.25} aria-hidden />]} /></p>
-            )}
-            <ItemDetail
-              key={selected.id}
-              item={selected}
-              list={list}
-              lens={lens}
-              extraAction={canEdit ? <SnoozeControl itemId={selected.id} options={snoozeOptions(todayInRiyadh())} after={afterSnooze} /> : undefined}
-              workspace={
-                workspace ? (
-                  /* اللوحُ يُقرأ من القاعدة — لا ينتظره ما فوقه */
-                  <SectionBoundary key={selected.id} what="تفاصيل هذا البند">
-                    <Suspense fallback={<WorkspaceSkeleton />}>
-                      {workspace}
-                    </Suspense>
-                  </SectionBoundary>
-                ) : undefined
-              }
-            />
+            {notes}
+            {detail}
           </div>
         </div>
       )}

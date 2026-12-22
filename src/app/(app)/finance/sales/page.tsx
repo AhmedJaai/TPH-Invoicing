@@ -14,6 +14,9 @@ import { currentMonthRiyadh, formatDay, formatMonth, formatWeekday } from "@/lib
 import { loadRevenue } from "@/services/profit.service";
 import { loadSalesAnalysis, type ItemRow } from "@/services/sales-analysis.service";
 import { T } from "@/components/i18n/t";
+import { currentDesign } from "@/lib/design-server";
+import { isWeekend, weekdayDate } from "@/lib/design-stream";
+import { SalesDesign } from "@/components/design/pages/sales";
 import { SalesHeatmap } from "@/components/sales-heatmap";
 import { buildHeatmap, hourLabel } from "@/lib/finance/sales-heatmap";
 
@@ -78,9 +81,132 @@ export default async function FinanceSalesPage({ searchParams }: { searchParams:
   const noRecipeMinor = noRecipe.reduce((s, i) => s + i.salesMinor, 0);
   const busiest = [...a.hours].sort((x, y) => y.paidMinor - x.paidMinor)[0];
 
+  /* القطعُ التي تعرضها كلُّ نسخةٍ بترتيبها — الأرقامُ والروابطُ واحدة */
+  const monthTabs = <MonthTabs base="/finance/sales" months={months} active={month} />;
+  const whenSold = (
+  <Section id="when" title="متى يُباع" icon={Flame} hint="الخريطة متوسط كل ساعة من كل يوم، فيُبنى عليها جدول الدوام. وتحتها مجموع كل ساعة في الشهر، ومتوسط كل يوم من أيام الأسبوع (لأن مجموع الخميس في شهر فيه أربعة أيام خميس لا يُقارن بمجموع الجمعة في شهر فيه خمس جمع).">
+    {heat.peak && <SalesHeatmap view={heat} />}
+    <div className="mt-3 grid grid-cols-[minmax(0,1fr)] gap-3 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+      <ColumnChart
+        unit="money"
+        label="مجموع المبيعات في كل ساعة خلال الشهر"
+        series={[{ name: "ما بيع في هذه الساعة" }]}
+        height={150}
+        summary={<span className="font-bold text-ink">بالساعة، مجموع الشهر</span>}
+        points={a.hours.map((h) => ({
+          key: String(h.hour),
+          label: hourLabel(h.hour),
+          title: `الساعة ${hourLabel(h.hour)}`,
+          values: [h.paidMinor],
+          extra: [{ label: "الطلبات", value: h.orders.toLocaleString("en-US") }],
+        }))}
+      />
+      <ColumnChart
+        unit="money"
+        label="متوسط اليوم الواحد من كل يوم من أيام الأسبوع"
+        series={[{ name: "متوسط اليوم" }]}
+        height={150}
+        summary={<span className="font-bold text-ink">بأيام الأسبوع، متوسط اليوم</span>}
+        points={weekdayAvg.map((w) => ({
+          key: String(w.weekday),
+          label: WEEKDAYS[w.weekday],
+          title: `${WEEKDAYS[w.weekday]} (${countNoun(w.days, DAY)})`,
+          values: [w.days > 0 ? w.avgMinor : null],
+          extra: [{ label: "مجموع الشهر", value: formatRiyalsDisplay(w.paidMinor) }],
+        }))}
+      />
+    </div>
+  </Section>
+  );
+  const methods = (
+  <Section title="طرق الدفع ونوع الطلب" icon={CreditCard}>
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-3 lg:grid-cols-2">
+      <BarList
+        items={a.methods.map((m) => ({
+          key: m.name,
+          label: m.type === 1 ? "نقد" : m.type === 5 ? "مشروبات الموظفين (House Account)" : /^mada$/i.test(m.name) ? "مدى" : m.name,
+          sub: m.type === 5 ? "ليست إيراداً" : methodTotal > 0 ? formatShare(Math.round((m.amountMinor * 10_000) / methodTotal)) : undefined,
+          minor: m.amountMinor,
+        }))}
+      />
+      <BarList
+        items={a.types.map((t) => ({
+          key: `t${t.type}`,
+          label: `طلبات ${t.label}`,
+          sub: countNoun(t.orders, ORDER),
+          minor: t.paidMinor,
+        }))}
+      />
+    </div>
+  </Section>
+  );
+  const risen = <Mover title="ما ارتفع" icon={TrendingUp} items={risers} empty="لم يرتفع أي صنف عن الشهر السابق." />;
+  const fallen = <Mover title="ما انخفض" icon={TrendingDown} items={fallers} empty="لم ينخفض أي صنف عن الشهر السابق." />;
+  const leaks = (
+  <Section title="ما نقص من الإيراد" icon={Info} hint="وصفٌ لما حدث، وليس اتهاماً لأحد.">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <Leak label="خصومات الطلبات" minor={a.leaks.discountMinor} sub={`خصمٌ على ${countNounGen(a.leaks.discountedOrders, ORDER)}.`} />
+      <Leak label="مبالغ أُعيدت للزبائن" minor={a.leaks.refundsMinor} sub={`مرتجعات: ${countNoun(a.leaks.refundOrders, ORDER)}.`} />
+      <div className="rounded-2xl border border-line bg-raised p-4 shadow-raised">
+        <p className="text-[11px] font-bold text-muted">طلبات ملغاة</p>
+        <p className="mt-2 text-lg font-semibold"><span className="nums">{a.leaks.voidOrders}</span></p>
+        <p className="mt-1 text-[11px] leading-relaxed text-muted">لم تُحضَّر ولم يُدفع ثمنها. فودكس لا يحفظ مبلغ الطلب الملغى، لذلك نعرض عددها فقط.</p>
+      </div>
+      <div className="rounded-2xl border border-line bg-raised p-4 shadow-raised">
+        <p className="text-[11px] font-bold text-muted">مشروبات الموظفين</p>
+        <p className="mt-2 text-lg font-semibold"><MaybeMoney minor={a.leaks.staffCostMinor} why="فيها صنف بلا وصفة" /></p>
+        <p className="mt-1 text-[11px] leading-relaxed text-muted"><T s="بتكلفتها، في {0}، وقيمتها بسعر القائمة {1}. هي استهلاك بلا إيراد، وتدخل في تكلفة المبيعات." a={[countNounGen(a.leaks.staffOrders, ORDER), <Money key="1" minor={a.leaks.staffListMinor} />]} /></p>
+      </div>
+    </div>
+  </Section>
+  );
+  const itemsTable = (
+  <Section title="الأصناف" icon={Utensils} count={a.items.length} action={<LinkButton href="/finance/menu" size="sm" variant="quiet">ماذا أفعل بكل صنف؟</LinkButton>} hint="المبيعات بسعر الإيصال شاملة الضريبة وقبل خصم الطلب، والهامش محسوب على السعر بدون ضريبة وبتكلفة الوصفة.">
+    {noRecipe.length > 0 && (
+      <Callout tone="warn" icon={Info} className="mb-3" title={`${noRecipe.length} من الأصناف المباعة تكلفتها غير معروفة`}
+        action={<LinkButton href="/inventory/recipes" size="sm">الوصفات</LinkButton>}>
+        <T s="مبيعاتها {0} هذا الشهر. ليست لها وصفة، أو في وصفتها مكوّن بلا تكلفة، فهامشها {1} وليس صفراً." a={[<strong key="0"><Money minor={noRecipeMinor} /></strong>, <Unknown key="1" />]} /></Callout>
+    )}
+    <DataTable columns={itemColumns} rows={a.items} keyOf={(i) => i.key} sort={q.sort ?? null} searchOf={(i) => i.name} />
+  </Section>
+  );
+
+  const design = await currentDesign();
+  if (design) {
+    return (
+      <PageShell user={user} width="wide" title="المبيعات" intro="ما يُباع ومتى، وما ارتفع وما انخفض، من طلبات فودكس.">
+        <SalesDesign
+          design={design}
+          monthTabs={monthTabs}
+          totalLabel={`ما دفعه الزبائن في ${formatMonth(month)}`}
+          totalMinor={rev ? rev.paidMinor : null}
+          totalDelta={rev ? pctChange(rev.paidMinor, before) : null}
+          netMinor={rev ? rev.paidMinor - rev.vatMinor : null}
+          netHref={`/finance?month=${month}`}
+          days={a.days.map((d) => ({
+            day: d.day, short: String(Number(d.day.slice(8, 10))), title: weekdayDate(d.day), paidMinor: d.paidMinor,
+            orders: countNoun(d.orders, ORDER), avgMinor: d.orders > 0 ? Math.round(d.paidMinor / d.orders) : null,
+            weekend: isWeekend(d.day),
+          }))}
+          facts={[
+            { label: "الطلبات", value: rev ? <span className="nums">{rev.orders.toLocaleString("en-US")}</span> : null, delta: rev && a.previous && !open ? pctChange(rev.orders, a.previous.orders) : null, sub: rev ? `بمعدل ${countNoun(rev.coveredDays > 0 ? Math.round(rev.orders / rev.coveredDays) : 0, ORDER)} يومياً` : null },
+            { label: "متوسط الطلب", value: ticket === null ? null : <Money minor={ticket} />, delta: ticket !== null ? pctChange(ticket, prevTicket) : null, sub: "شاملاً الضريبة" },
+            { label: "أكثر ساعة مبيعاً", value: busiest ? <span className="nums">{hourLabel(busiest.hour)}</span> : null, delta: null, sub: busiest ? <T s="بيع فيها {0} في {1}" a={[<Money key="0" minor={busiest.paidMinor} />, countNounGen(busiest.orders, ORDER)]} /> : null },
+          ]}
+          whenSold={whenSold}
+          methods={methods}
+          risen={risen}
+          fallen={fallen}
+          leaks={leaks}
+          items={itemsTable}
+        />
+      </PageShell>
+    );
+  }
+
   return (
     <PageShell user={user} width="wide" title="المبيعات" intro="ما يُباع ومتى، وما ارتفع وما انخفض، وما نقص من الإيراد، من طلبات فودكس.">
-      <MonthTabs base="/finance/sales" months={months} active={month} />
+      {monthTabs}
 
       <div className="mt-5 grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <KeyFigure
@@ -135,91 +261,18 @@ export default async function FinanceSalesPage({ searchParams }: { searchParams:
 
       {/* «متى يُباع؟» قسمٌ واحد: الخريطةُ (اليومُ بساعاته)، وتحتها هامشاها — الساعاتُ مجموعاً والأيّامُ متوسّطاً.
           كانت ثلاثةَ أقسامٍ بعناوينها، اثنان منها قوائمُ أشرطةٍ أفقيّة تكرّر ما في الخريطة. */}
-      <Section id="when" title="متى يُباع" icon={Flame} hint="الخريطة متوسط كل ساعة من كل يوم، فيُبنى عليها جدول الدوام. وتحتها مجموع كل ساعة في الشهر، ومتوسط كل يوم من أيام الأسبوع (لأن مجموع الخميس في شهر فيه أربعة أيام خميس لا يُقارن بمجموع الجمعة في شهر فيه خمس جمع).">
-        {heat.peak && <SalesHeatmap view={heat} />}
-        <div className="mt-3 grid grid-cols-[minmax(0,1fr)] gap-3 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
-          <ColumnChart
-            unit="money"
-            label="مجموع المبيعات في كل ساعة خلال الشهر"
-            series={[{ name: "ما بيع في هذه الساعة" }]}
-            height={150}
-            summary={<span className="font-bold text-ink">بالساعة، مجموع الشهر</span>}
-            points={a.hours.map((h) => ({
-              key: String(h.hour),
-              label: hourLabel(h.hour),
-              title: `الساعة ${hourLabel(h.hour)}`,
-              values: [h.paidMinor],
-              extra: [{ label: "الطلبات", value: h.orders.toLocaleString("en-US") }],
-            }))}
-          />
-          <ColumnChart
-            unit="money"
-            label="متوسط اليوم الواحد من كل يوم من أيام الأسبوع"
-            series={[{ name: "متوسط اليوم" }]}
-            height={150}
-            summary={<span className="font-bold text-ink">بأيام الأسبوع، متوسط اليوم</span>}
-            points={weekdayAvg.map((w) => ({
-              key: String(w.weekday),
-              label: WEEKDAYS[w.weekday],
-              title: `${WEEKDAYS[w.weekday]} (${countNoun(w.days, DAY)})`,
-              values: [w.days > 0 ? w.avgMinor : null],
-              extra: [{ label: "مجموع الشهر", value: formatRiyalsDisplay(w.paidMinor) }],
-            }))}
-          />
-        </div>
-      </Section>
+      {whenSold}
 
-      <Section title="طرق الدفع ونوع الطلب" icon={CreditCard}>
-        <div className="grid grid-cols-[minmax(0,1fr)] gap-3 lg:grid-cols-2">
-          <BarList
-            items={a.methods.map((m) => ({
-              key: m.name,
-              label: m.type === 1 ? "نقد" : m.type === 5 ? "مشروبات الموظفين (House Account)" : /^mada$/i.test(m.name) ? "مدى" : m.name,
-              sub: m.type === 5 ? "ليست إيراداً" : methodTotal > 0 ? formatShare(Math.round((m.amountMinor * 10_000) / methodTotal)) : undefined,
-              minor: m.amountMinor,
-            }))}
-          />
-          <BarList
-            items={a.types.map((t) => ({
-              key: `t${t.type}`,
-              label: `طلبات ${t.label}`,
-              sub: countNoun(t.orders, ORDER),
-              minor: t.paidMinor,
-            }))}
-          />
-        </div>
-      </Section>
+      {methods}
 
       <div className="mt-10 grid grid-cols-[minmax(0,1fr)] gap-x-6 gap-y-10 lg:grid-cols-2">
-        <Mover title="ما ارتفع" icon={TrendingUp} items={risers} empty="لم يرتفع أي صنف عن الشهر السابق." />
-        <Mover title="ما انخفض" icon={TrendingDown} items={fallers} empty="لم ينخفض أي صنف عن الشهر السابق." />
+        {risen}
+        {fallen}
       </div>
 
-      <Section title="ما نقص من الإيراد" icon={Info} hint="وصفٌ لما حدث، وليس اتهاماً لأحد.">
-        <div className="grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          <Leak label="خصومات الطلبات" minor={a.leaks.discountMinor} sub={`خصمٌ على ${countNounGen(a.leaks.discountedOrders, ORDER)}.`} />
-          <Leak label="مبالغ أُعيدت للزبائن" minor={a.leaks.refundsMinor} sub={`مرتجعات: ${countNoun(a.leaks.refundOrders, ORDER)}.`} />
-          <div className="rounded-2xl border border-line bg-raised p-4 shadow-raised">
-            <p className="text-[11px] font-bold text-muted">طلبات ملغاة</p>
-            <p className="mt-2 text-lg font-semibold"><span className="nums">{a.leaks.voidOrders}</span></p>
-            <p className="mt-1 text-[11px] leading-relaxed text-muted">لم تُحضَّر ولم يُدفع ثمنها. فودكس لا يحفظ مبلغ الطلب الملغى، لذلك نعرض عددها فقط.</p>
-          </div>
-          <div className="rounded-2xl border border-line bg-raised p-4 shadow-raised">
-            <p className="text-[11px] font-bold text-muted">مشروبات الموظفين</p>
-            <p className="mt-2 text-lg font-semibold"><MaybeMoney minor={a.leaks.staffCostMinor} why="فيها صنف بلا وصفة" /></p>
-            <p className="mt-1 text-[11px] leading-relaxed text-muted"><T s="بتكلفتها، في {0}، وقيمتها بسعر القائمة {1}. هي استهلاك بلا إيراد، وتدخل في تكلفة المبيعات." a={[countNounGen(a.leaks.staffOrders, ORDER), <Money key="1" minor={a.leaks.staffListMinor} />]} /></p>
-          </div>
-        </div>
-      </Section>
+      {leaks}
 
-      <Section title="الأصناف" icon={Utensils} count={a.items.length} action={<LinkButton href="/finance/menu" size="sm" variant="quiet">ماذا أفعل بكل صنف؟</LinkButton>} hint="المبيعات بسعر الإيصال شاملة الضريبة وقبل خصم الطلب، والهامش محسوب على السعر بدون ضريبة وبتكلفة الوصفة.">
-        {noRecipe.length > 0 && (
-          <Callout tone="warn" icon={Info} className="mb-3" title={`${noRecipe.length} من الأصناف المباعة تكلفتها غير معروفة`}
-            action={<LinkButton href="/inventory/recipes" size="sm">الوصفات</LinkButton>}>
-            <T s="مبيعاتها {0} هذا الشهر. ليست لها وصفة، أو في وصفتها مكوّن بلا تكلفة، فهامشها {1} وليس صفراً." a={[<strong key="0"><Money minor={noRecipeMinor} /></strong>, <Unknown key="1" />]} /></Callout>
-        )}
-        <DataTable columns={itemColumns} rows={a.items} keyOf={(i) => i.key} sort={q.sort ?? null} searchOf={(i) => i.name} />
-      </Section>
+      {itemsTable}
     </PageShell>
   );
 }

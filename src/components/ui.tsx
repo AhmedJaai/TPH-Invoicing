@@ -107,9 +107,9 @@ export function Section({
 }) {
   /* في شبكةٍ تفصل `gap` بين الأقسام: كان عنوانُ الثاني ينزل أربعين بكسلاً عن جاره */
   return (
-    <section id={id} className={`mt-10 scroll-mt-24 first:mt-0 [.grid>&]:mt-0 ${className}`}>
+    <section id={id} className={`ui-section mt-10 scroll-mt-24 first:mt-0 [.grid>&]:mt-0 ${className}`}>
       <HintScope>
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <div className="ui-section-head mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
           <h2 className="flex items-center gap-2 text-[15px] font-bold leading-tight sm:text-base">
             {Icon && <Icon className="h-[18px] w-[18px] text-muted" strokeWidth={1.75} aria-hidden />}
             {title}
@@ -317,7 +317,7 @@ export function KeyFigure({
       {sub && <span className="mt-3 block text-xs leading-relaxed text-muted">{sub}</span>}
     </>
   );
-  const frame = `group flex flex-col sm:min-h-[9.5rem] rounded-2xl border border-line bg-raised p-4 shadow-raised transition-[border-color,box-shadow,transform] duration-150 sm:p-5 ${className}`;
+  const frame = `ui-figure group flex flex-col sm:min-h-[9.5rem] rounded-2xl border border-line bg-raised p-4 shadow-raised transition-[border-color,box-shadow,transform] duration-150 sm:p-5 ${className}`;
   if (href && !children) {
     return (
       <Link href={href} className={`${frame} hover:-translate-y-px hover:border-accent-line hover:shadow-lifted`}>
@@ -610,7 +610,7 @@ export function Callout({
   className?: string;
 }) {
   return (
-    <div role={tone === "danger" ? "alert" : undefined} className={`flex flex-wrap items-start gap-3 rounded-xl border px-4 py-3 ${TONE_SURFACE[tone]} ${className}`}>
+    <div role={tone === "danger" ? "alert" : undefined} className={`ui-callout flex flex-wrap items-start gap-3 rounded-xl border px-4 py-3 ${TONE_SURFACE[tone]} ${className}`}>
       {Icon && <Icon className={`mt-0.5 h-[18px] w-[18px] shrink-0 ${TONE_TEXT[tone]}`} strokeWidth={2} aria-hidden />}
       {/* `basis-56`: على الجوّال ينزل الفعلُ تحت النصّ بدل أن يعصره عموداً من كلمتين */}
       <div className="min-w-0 flex-1 basis-56 text-xs leading-relaxed text-ink-soft">
@@ -824,7 +824,7 @@ export function LinkTabs({
   label: string;
 }) {
   return (
-    <ScrollStrip aria-label={label} className="-mx-1 flex gap-1 overflow-x-auto px-1 pb-1">
+    <ScrollStrip aria-label={label} className="link-tabs -mx-1 flex gap-1 overflow-x-auto px-1 pb-1">
       {items.map((t) => (
         <Link
           key={t.href}

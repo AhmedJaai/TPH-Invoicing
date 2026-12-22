@@ -6,8 +6,9 @@ import { ChevronDown, CircleAlert, Lightbulb, SkipForward, Store, Wallet } from 
 import { Money } from "./money";
 import { Badge, DoneMark, Meter, Monogram, buttonClass, type Tone } from "./ui";
 import { BusyStatus, toast } from "./ui-client";
-import { countNoun, countNounGen, TRANSACTION } from "@/lib/arabic";
+import { countNoun, countNounGen, TRANSACTION, TRANSFER } from "@/lib/arabic";
 import { postJson } from "@/lib/http-client";
+import { moment } from "@/lib/ui-moment";
 import { suggestSuppliers } from "@/lib/supplier-suggest";
 import { SupplierPicker } from "./supplier-picker";
 import { ACT } from "@/lib/ui-terms";
@@ -219,14 +220,15 @@ export function ReconcileQueue({
       transactionId: group.items[0].id,
       transactionIds: group.items.map((i) => i.id),
       settleSupplier: true,
-    }, (message) =>
+    }, (message) => {
+      moment({ kind: "match", from: single ? "حوالة" : countNoun(group.items.length, TRANSFER), to: group.title, amountMinor: group.totalMinor });
       toast({
         tone: "ok",
         title: message,
         body: single ? undefined : "للتراجع عن أي منها، افتحها في سجل الحركات أدناه ثم اضغط «لماذا؟».",
         undo: single ? undoOne(single.id) : undefined,
-      }),
-    );
+      });
+    });
 
   /** يعرّف المجموعة كلّها — والخادم يعيد التحقّق من أنّها مجموعة. */
   const identify = () =>

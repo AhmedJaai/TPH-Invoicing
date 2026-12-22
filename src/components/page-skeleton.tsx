@@ -1,4 +1,5 @@
 import { frameOf, type ShellWidth } from "./page-shell";
+import { PageStage } from "./design/context";
 import { SkeletonAreaTabs } from "./shell-context";
 import { STAT_GRID_CLASS } from "./ui";
 
@@ -67,10 +68,11 @@ export function PageSkeleton({
 
   const frame = frameOf(width);
   return (
+    <PageStage>
     <main id="main" className={frame.main} aria-busy="true">
-      <header>
-        <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
-          <div className="min-w-0 flex-1">
+      <header className="page-head">
+        <div className="page-head-row flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
+          <div className="page-title min-w-0 flex-1">
             {eyebrow && <p className="mb-1.5 text-xs font-medium text-muted">{eyebrow}</p>}
             <h1
               className={
@@ -90,7 +92,7 @@ export function PageSkeleton({
             )}
           </div>
           {actions > 0 && (
-            <div className="flex max-w-full shrink-0 flex-wrap items-center gap-2">
+            <div className="page-actions flex max-w-full shrink-0 flex-wrap items-center gap-2">
               {Array.from({ length: actions }).map((_, i) => (
                 <div key={i} className={`skeleton h-11 rounded-lg sm:h-10 ${i === actions - 1 ? "w-40" : "w-28"}`} />
               ))}
@@ -98,18 +100,19 @@ export function PageSkeleton({
           )}
         </div>
         {/* ألسنةُ المساحة نفسُها (لا تحتاج بيانات): كان المحتوى ينزل ستّين بكسلاً لحظةَ وصوله */}
-        <div className="mt-5">
+        <div className="page-tabs mt-5">
           <SkeletonAreaTabs />
         </div>
       </header>
 
-      <div className={`@container mt-6 space-y-6 lg:mt-8 ${frame.body}`}>
+      <div className={`page-body @container mt-6 space-y-6 lg:mt-8 ${frame.body}`}>
         {blocks.map((b, i) => (
           <Block key={i} block={b} />
         ))}
       </div>
       <span className="sr-only">يحمّل…</span>
     </main>
+    </PageStage>
   );
 }
 

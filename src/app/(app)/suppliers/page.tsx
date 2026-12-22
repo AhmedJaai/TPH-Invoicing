@@ -32,6 +32,8 @@ import { needsContract, needsPaperUpload } from "@/lib/supplier-policy-rules";
 import { ageOwed, ageTone, type OwedAgeing } from "@/lib/supplier-intel";
 import { txHref } from "@/lib/inspector";
 import { T } from "@/components/i18n/t";
+import { currentDesign } from "@/lib/design-server";
+import { SuppliersDesign } from "@/components/design/pages/suppliers";
 import { pctChange } from "@/lib/changes";
 
 export const dynamic = "force-dynamic";
@@ -349,25 +351,36 @@ export default async function SuppliersPage({
     },
   ];
 
-  return (
-    <PageShell
-      user={user}
-      width="wide"
-      title="حسابات المورّدين"
-      intro={showAmounts
+  /* القطعُ التي تعرضها كلُّ نسخةٍ بترتيبها — الأرقامُ والروابطُ واحدة */
+  const intro = showAmounts
         ? "لمن تدين، وبكم، ومنذ متى، بعد خصم ما دفعته لكل مورّد وما بقي لك عنده."
-        : "المورّدون وفواتيرهم المفتوحة وآخر تعامل معهم. المبالغ لا تظهر لدورك."}
-      actions={
-        showAmounts && can(user.role, "payment:approve") ? (
-          <>
-            <AccountReview />
-            {totals.owedMinor > 0 && <LinkButton href="/payments" variant="primary" icon={Wallet}>خطّط الدفعة</LinkButton>}
-          </>
-        ) : undefined
-      }
-    >
-      {/* ── الأجوبة الثلاثة ── */}
-      {showAmounts && (
+        : "المورّدون وفواتيرهم المفتوحة وآخر تعامل معهم. المبالغ لا تظهر لدورك.";
+  const actions =
+      showAmounts && can(user.role, "payment:approve") ? (
+        <>
+          <AccountReview />
+          {totals.owedMinor > 0 && <LinkButton href="/payments" variant="primary" icon={Wallet}>خطّط الدفعة</LinkButton>}
+        </>
+      ) : undefined;
+  const calmNotes = (overdueMinor === 0 || !creditShown) && (
+    <p className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted">
+      {overdueMinor === 0 && (
+        <span className="inline-flex items-center gap-1.5">
+          <CircleCheck className="h-3.5 w-3.5 shrink-0 text-ok" strokeWidth={2} aria-hidden />
+          لا مبلغ متأخر أكثر من ستين يوماً بعد خصم أرصدتك.
+        </span>
+      )}
+      {!creditShown && (
+        <span className="inline-flex items-center gap-1.5">
+          <CircleCheck className="h-3.5 w-3.5 shrink-0 text-ok" strokeWidth={2} aria-hidden />
+          {totals.creditLeftMinor > 0
+            ? <T s="لا رصيد يُذكر لك عند مورّد: {0} فرق تقريب، لا مبلغ دفعته بلا فاتورة." a={[<Money key="0" minor={totals.creditLeftMinor} />]} />
+            : "لا رصيد لك عند أي مورّد: كل مبلغ دفعته وصلتك فاتورته."}
+        </span>
+      )}
+    </p>
+  );
+  const headline = showAmounts && (
         knows ? (
           <div>
           {/* رقمٌ صفرُه معلوم يُقال سطراً هادئاً لا بطاقةً «٠٫٠٠» (ui-ux.md) — والبطاقاتُ لما فيه جواب */}
@@ -407,24 +420,7 @@ export default async function SuppliersPage({
               />
             )}
           </div>
-          {(overdueMinor === 0 || !creditShown) && (
-            <p className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted">
-              {overdueMinor === 0 && (
-                <span className="inline-flex items-center gap-1.5">
-                  <CircleCheck className="h-3.5 w-3.5 shrink-0 text-ok" strokeWidth={2} aria-hidden />
-                  لا مبلغ متأخر أكثر من ستين يوماً بعد خصم أرصدتك.
-                </span>
-              )}
-              {!creditShown && (
-                <span className="inline-flex items-center gap-1.5">
-                  <CircleCheck className="h-3.5 w-3.5 shrink-0 text-ok" strokeWidth={2} aria-hidden />
-                  {totals.creditLeftMinor > 0
-                    ? <T s="لا رصيد يُذكر لك عند مورّد: {0} فرق تقريب، لا مبلغ دفعته بلا فاتورة." a={[<Money key="0" minor={totals.creditLeftMinor} />]} />
-                    : "لا رصيد لك عند أي مورّد: كل مبلغ دفعته وصلتك فاتورته."}
-                </span>
-              )}
-            </p>
-          )}
+          {calmNotes}
           </div>
         ) : (
           /* مورّدون مسجَّلون ولا فاتورةَ ولا دفعة: «عليك صفر» كذبٌ عن غير علم */
@@ -437,16 +433,16 @@ export default async function SuppliersPage({
             لم تُسجَّل أي فاتورة أو دفعة لأي مورّد. ارفع فواتيرهم واستورد كشف البنك، ليظهر هنا ما عليك وما لك ومنذ متى.
           </Callout>
         )
-      )}
-
-      {showAmounts && knows && (
+      );
+  const leverage = showAmounts && knows && (
         <SectionBoundary what="أرقام التفاوض">
           <Suspense fallback={null}>
             <SupplierLeverage />
           </Suspense>
         </SectionBoundary>
-      )}
-
+      );
+  const notices = (
+    <>
       {showAmounts && unbackedTotal > 0 && !unbackedView && (
         <Callout
           tone="info"
@@ -458,7 +454,10 @@ export default async function SuppliersPage({
       )}
 
       {unbackedView && showAmounts && <UnbackedSection groups={unbackedGroups} count={unbackedPayments.length} canRequest={can(user.role, "supplier:edit")} />}
-
+    </>
+  );
+  const listSection = (
+    <>
       {/* ── القائمة ── */}
       <Section
         title="المورّدون"
@@ -535,7 +534,10 @@ export default async function SuppliersPage({
           }
         />
       </Section>
-
+    </>
+  );
+  const analysis = (
+    <>
       {/* ── اقتراحات التحليل: تُكشَف بقدر، وتُحلَّل بضغطة ── */}
       {showAmounts && (findings.length > 0 || can(user.role, "supplier:edit")) && (
         <Section
@@ -562,6 +564,52 @@ export default async function SuppliersPage({
           )}
         </Section>
       )}
+    </>
+  );
+
+  const design = await currentDesign();
+  if (design) {
+    const owing = rows.filter((r) => r.owedMinor > 0);
+    return (
+      <PageShell user={user} width="wide" title="حسابات المورّدين" intro={intro} actions={actions}>
+        <SuppliersDesign
+          design={design}
+          owed={showAmounts && knows ? {
+            totalMinor: totals.owedMinor,
+            sub: totals.owedMinor > 0
+              ? `${countNoun(totals.owedSuppliers, SUPPLIER)} · عن ${countNounGen(totals.openInvoiceCount, INVOICE)} مفتوحة، بعد خصم ما دفعته لهم`
+              : "كل فاتورة مفتوحة يغطيها ما دفعته.",
+            buckets: allBuckets,
+          } : null}
+          points={owing.flatMap((r) => (r.ageing.oldestOwedDays === null ? [] : [{ id: r.id, name: r.nameAr, href: `/suppliers/${r.slug}`, days: r.ageing.oldestOwedDays, owedMinor: r.owedMinor }]))}
+          facts={[
+            ...(overdueMinor > 0 ? [{ label: "متأخر أكثر من 60 يوماً", value: <Link href="/suppliers?view=overdue" className="hover:underline hover:underline-offset-4"><Money minor={overdueMinor} /></Link>, tone: "danger" as const, sub: `عند ${countNounGen(overdue.length, SUPPLIER)} · أقدمها منذ ${countNounGen(oldestOverdue, DAY)}` }] : []),
+            ...(creditShown ? [{ label: "رصيد لك عندهم", value: <Link href="/suppliers?view=credit" className="hover:underline hover:underline-offset-4"><Money minor={totals.creditLeftMinor} /></Link>, sub: `${countNoun(totals.creditSuppliers, SUPPLIER)} · مبالغ دفعتها ولم تصلك فواتيرها، وستُخصم من فواتيرهم القادمة` }] : []),
+          ]}
+          unknown={headline}
+          calm={calmNotes}
+          leverage={leverage}
+          notices={notices}
+          list={listSection}
+          analysis={analysis}
+        />
+      </PageShell>
+    );
+  }
+
+  return (
+    <PageShell
+      user={user}
+      width="wide"
+      title="حسابات المورّدين"
+      intro={intro}
+      actions={actions}
+    >
+      {headline}
+      {leverage}
+      {notices}
+      {listSection}
+      {analysis}
     </PageShell>
   );
 }

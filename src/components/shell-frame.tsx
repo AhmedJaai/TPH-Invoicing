@@ -11,7 +11,7 @@ const NAV_WIDTHS = [48, 72, 60, 44, 56, 64, 58, 48, 78, 46, 62];
  */
 export function ShellFrame() {
   return (
-    <div className="min-h-screen lg:grid lg:grid-cols-[256px_minmax(0,1fr)]" aria-busy="true">
+    <div className="shell-frame min-h-screen lg:grid lg:grid-cols-[256px_minmax(0,1fr)]" aria-busy="true">
       <p className="sr-only" role="status">يحمّل…</p>
       <div className="app-frame no-print sticky top-0 hidden h-screen bg-frame text-frame-ink lg:block" aria-hidden>
         <div className="flex items-center gap-2.5 px-4 pb-4 pt-5">

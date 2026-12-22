@@ -2,6 +2,10 @@ import { Suspense } from "react";
 import { AppShell } from "@/components/page-shell";
 import { ShellFrame } from "@/components/shell-frame";
 import { currentUser } from "@/lib/session";
+import { currentDesign } from "@/lib/design-server";
+import { designsAllowed } from "@/lib/design-version";
+import { DesignProvider } from "@/components/design/context";
+import { DesignSwitcher } from "@/components/design/switcher";
 
 /**
  * تخطيطُ التطبيق: القشرةُ هنا مرّةً، والصفحاتُ داخلها.
@@ -27,5 +31,11 @@ export default function AppLayout({
 async function SignedInShell({ children, drawer }: { children: React.ReactNode; drawer: React.ReactNode }) {
   const user = await currentUser();
   if (!user) return <>{children}</>;
-  return <AppShell user={user} drawer={drawer}>{children}</AppShell>;
+  const design = await currentDesign();
+  return (
+    <DesignProvider version={design}>
+      <AppShell user={user} drawer={drawer} design={design}>{children}</AppShell>
+      {designsAllowed({ VERCEL_ENV: process.env.VERCEL_ENV }) && <DesignSwitcher version={design} />}
+    </DesignProvider>
+  );
 }

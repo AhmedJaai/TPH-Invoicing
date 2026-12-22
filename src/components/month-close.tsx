@@ -13,6 +13,7 @@ import { BusyStatus, ConfirmAction, ReadySubmit, toast } from "./ui-client";
 import { countNoun, countNounGen, doesNotBlock, mustBeResolved, BLOCKER, CHECK, WARNING } from "@/lib/arabic";
 import { formatMonth } from "@/lib/riyadh-time";
 import { postJson } from "@/lib/http-client";
+import { moment } from "@/lib/ui-moment";
 import { buttonClass } from "./ui-tokens";
 import { T } from "@/components/i18n/t";
 
@@ -89,6 +90,7 @@ export function MonthClose({
           return false;
         }
         setData(r.data);
+        if (action === "close") moment({ kind: "close", month: forMonth });
         if (action === "close") toast({ tone: "ok", title: `أُقفل ${formatMonth(forMonth)}`, body: "وحزمة المحاسب جاهزة أدناه." });
         if (action === "reopen") toast({ tone: "warn", title: `أُعيد فتح ${formatMonth(forMonth)}`, body: "سُجّلت إعادة الفتح في سجل التدقيق باسمك." });
         if (action === "balances") toast({ tone: "ok", title: "حُفظ الرصيدان وأُعيد الفحص" });

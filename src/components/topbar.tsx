@@ -131,7 +131,7 @@ export function Topbar({ role, controls }: { role: Role; controls?: React.ReactN
  * على الجوّال يقول الشريطُ اسمَ المساحة («الموظفون») والعنوانُ تحته («مسيّر الرواتب»)؛
  * فإذا نزلتَ في الصفحة غاب العنوانُ وبقي اسمُ المساحة وحده، وصفحاتُ المساحة كثيرة.
  */
-function useScrolledTitle(pathname: string): string | null {
+export function useScrolledTitle(pathname: string): string | null {
   const [title, setTitle] = useState<string | null>(null);
   useEffect(() => {
     let frame = 0;
