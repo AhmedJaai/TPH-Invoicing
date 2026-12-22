@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { packQuantity, parseLineQuantity, reconcileInvoiceLines, resolveLinePricing, resolveReadLines, unitPriceCandidates } from "./line-pricing";
+import { packQuantity, parseLineQuantity, reconcileInvoiceLines, resolveLinePricing, resolveReadLines, unitPriceCandidates, discountShares } from "./line-pricing";
 
 const r = (quantity: number, unitPriceMinor: number | null, lineTotalMinor: number | null) =>
   resolveLinePricing({ quantity, unitPriceMinor, lineTotalMinor });
@@ -280,5 +280,41 @@ describe("خصمٌ مطبوعٌ صفراً: نقصُ البند كمّيّةٌ �
   it("مجموعٌ ليس عدداً صحيحاً من السعر لا يُخمَّن له كمّيّة", () => {
     const line = resolveReadLines([{ description: "علبة", quantity: "7", unitPrice: "140.00", lineTotal: "885.50" }], 88_550, () => null, 0)[0];
     expect(line).toMatchObject({ qtyText: "7", basis: "DISCOUNTED" });
+  });
+});
+
+describe("بنودٌ طُبعت قبل خصم الفاتورة تُقيَّد بما دُفع", () => {
+  const read = (quantity: string, unitPrice: string, lineTotal: string, lineDiscount = "") => ({ description: "صنف", quantity, unitPrice, lineTotal, lineDiscount });
+  const brief = (l: ReturnType<typeof resolveReadLines>[number]) => [l.effectiveUnitMinor, l.netTotalMinor, l.listUnitMinor, l.discountMinor, l.basis];
+
+  it("قراءةٌ بلا خانات (89052 كما حُفظت): يتوزّع الخصمُ ويبلغ المجموعُ الصافيَ بالهللة", () => {
+    const lines = resolveReadLines([read("8.00", "51.30", "410.40"), read("2.00", "16.52", "33.04")], 33_754, () => null, 10_590);
+    expect(lines.reduce((s, l) => s + l.netTotalMinor, 0)).toBe(33_754);
+    expect(lines.every((l) => l.basis === "DISCOUNTED")).toBe(true);
+  });
+
+  it("وخصمُ السطر المطبوع يُؤخذ كما هو", () => {
+    const lines = resolveReadLines([read("8.00", "51.30", "410.40", "102.60"), read("2.00", "16.52", "33.04", "3.30")], 33_754, () => null, 10_590);
+    expect(lines.map(brief)).toEqual([[3_848, 30_780, 5_130, 10_260, "DISCOUNTED"], [1_487, 2_974, 1_652, 330, "DISCOUNTED"]]);
+  });
+
+  it("ولا يُطرح مرّتين: البنودُ تبلغ الصافيَ أصلاً", () => {
+    const [l] = resolveReadLines([read("3", "51.30", "138.51", "15.39")], 13_851, () => null, 1_539);
+    expect(brief(l)).toEqual([4_617, 13_851, 5_130, 1_539, "DISCOUNTED"]);
+  });
+
+  it("ولا يُخترع خصمٌ: الفرقُ غيرُ الخصم المطبوع، أو لم يُقرأ خصم", () => {
+    expect(resolveReadLines([read("1", "100.00", "100.00")], 8_000, () => null, 500)[0].netTotalMinor).toBe(10_000);
+    expect(resolveReadLines([read("1", "100.00", "100.00")], 8_000, () => null, null)[0].netTotalMinor).toBe(10_000);
+  });
+
+  it("والكمّيّةُ غيرُ المقروءة تبقى غيرَ معروفة", () => {
+    const [l] = resolveReadLines([read("", "100.00", "100.00")], 9_000, () => null, 1_000);
+    expect([l.basis, l.netTotalMinor]).toEqual(["QTY_UNREAD", 9_000]);
+  });
+
+  it("وسطرُ خصمٍ سالبٌ لا يحمل نصيباً", () => {
+    expect(discountShares([10_000, -500, 10_000], [], 2_000)).toEqual([1_000, 0, 1_000]);
+    expect(discountShares([33_333, 33_333, 33_334], [], 1_000).reduce((a, b) => a + b, 0)).toBe(1_000);
   });
 });

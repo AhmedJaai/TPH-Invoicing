@@ -121,13 +121,54 @@ describe("الخصم", () => {
     expect(l.lineDiscount).toBe("");
   });
 
-  it("مود القهوة: البنودُ قبل خصم الفاتورة، ومجموعُها الصافي + الخصم", () => {
+  it("مود القهوة: عمودُ المجموع قبل الخصم، وخصمُ كلّ سطرٍ مطبوع — يُقيَّد ما دُفع (89052)", () => {
+    const lines = solveInvoiceLines(
+      [
+        line({ quantity: "8.00", unitPrice: "51.30", lineDiscount: "102.60", lineVat: "46.17", lineNet: "410.40" }),
+        line({ quantity: "2.00", unitPrice: "16.52", lineDiscount: "3.30", lineVat: "4.46", lineNet: "33.04" }),
+      ],
+      anchor(33_754, 5_063, 38_817, 10_590),
+    );
+    expect(lines.map(brief)).toEqual([["8", "51.30", "307.80", "102.60", "PROVEN"], ["2", "16.52", "29.74", "3.30", "PROVEN"]]);
+  });
+
+  it("وخصمٌ على سطرٍ واحد لا يمسّ جارَه (44302)", () => {
+    const lines = solveInvoiceLines(
+      [
+        line({ quantity: "1.00", unitPrice: "109.00", lineDiscount: "10.90", lineVat: "14.72", lineNet: "109.00" }),
+        line({ quantity: "2.00", unitPrice: "16.52", lineDiscount: "0.00", lineVat: "4.96", lineNet: "33.04" }),
+        line({ quantity: "2.00", unitPrice: "16.52", lineDiscount: "0.00", lineVat: "4.96", lineNet: "33.04" }),
+      ],
+      anchor(16_418, 2_463, 18_881, 1_090),
+    );
+    expect(lines.map((l) => l.lineTotal)).toEqual(["98.10", "33.04", "33.04"]);
+  });
+
+  it("وخصمٌ مطبوعٌ أسفلَ الورقة وحده يتوزّع بنسبة البنود ويبلغ الصافيَ بالهللة (85803)", () => {
+    const lines = solveInvoiceLines(
+      [["1", "164.35", "164.35"], ["1", "164.35", "164.35"], ["4", "51.30", "205.20"], ["1", "110.00", "110.00"], ["1", "110.00", "110.00"], ["1", "95.00", "95.00"]]
+        .map(([quantity, unitPrice, lineNet]) => line({ quantity, unitPrice, lineDiscount: "0.00", lineNet })),
+      anchor(76_401, 11_460, 87_861, 8_489),
+    );
+    expect(lines.map((l) => l.lineTotal)).toEqual(["147.92", "147.92", "184.67", "99.00", "99.00", "85.50"]);
+    expect(lines.reduce((s, l) => s + Math.round(Number(l.lineTotal) * 100), 0)).toBe(76_401);
+  });
+
+  it("وعمودُ الخصم نسبةٌ «10.00» لا مبلغ", () => {
+    const lines = solveInvoiceLines(
+      [line({ quantity: "2", unitPrice: "60.00", lineDiscount: "10.00", lineNet: "120.00" }), line({ quantity: "1", unitPrice: "80.00", lineDiscount: "0.00", lineNet: "80.00" })],
+      anchor(18_800, 2_820, 21_620, 1_200),
+    );
+    expect(lines.map((l) => l.lineTotal)).toEqual(["108.00", "80.00"]);
+  });
+
+  it("وبلا خصمٍ مطبوعٍ في الأسطر يتوزّع بنسبتها", () => {
     const lines = solveInvoiceLines(
       [line({ quantity: "2", unitPrice: "60.00", lineNet: "120.00" }), line({ quantity: "1", unitPrice: "80.00", lineNet: "80.00" })],
       anchor(18_000, 2_700, 20_700, 2_000),
     );
     expect(lines.map((l) => l.status)).toEqual(["PROVEN", "PROVEN"]);
-    expect(lines.map((l) => l.lineTotal)).toEqual(["120.00", "80.00"]);
+    expect(lines.map((l) => l.lineTotal)).toEqual(["108.00", "72.00"]);
   });
 
   it("سطرُ خصمٍ سالبٌ بين البنود يبقى سالباً", () => {

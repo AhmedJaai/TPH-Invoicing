@@ -220,6 +220,32 @@ export function reconcileInvoiceLines<T extends LineToReconcile>(
   return { lines: [...lines], verdict: "UNVERIFIED" };
 }
 
+/* ─────────────────── بنودٌ طُبعت قبل خصم الفاتورة ─────────────────── */
+
+/** فرقُ التقريب المقبول بين مجموع البنود ومرساتها: هللةٌ لكلّ بند وهللة. */
+export const linesSlack = (count: number): number => Math.max(2, count + 1);
+
+/**
+ * نصيبُ كلّ بندٍ من خصمٍ لم يُطرح من مجاميع البنود — ومجموعُ الأنصبة الخصمُ بالهللة.
+ *
+ * «مود القهوة» تطبع عمودَ المجموع **قبل** الخصم: ٨ × ٥١٫٣٠ = ٤١٠٫٤٠ وخصمُها ١٠٢٫٦٠، فقُيّد الكيسُ
+ * بـ٥١٫٣٠ وقد دُفع فيه ٣٨٫٤٨ (ثماني فواتير، ٣٠١٫٧١ ريالاً). فإن طُبع خصمُ كلّ سطرٍ وبلغ مجموعُه
+ * الخصمَ أُخذ كما طُبع، وإلّا وُزّع بنسبة البنود — كما توزّعه ضريبةُ أسطرها.
+ */
+export function discountShares(nets: readonly number[], printed: readonly number[], owedMinor: number): number[] {
+  const largestOf = (xs: readonly number[]) => xs.reduce((best, x, i) => (x > xs[best] ? i : best), 0);
+  const sum = (xs: readonly number[]) => xs.reduce((a, b) => a + b, 0);
+  const asPrinted = printed.length === nets.length && printed.every((p, i) => p >= 0 && p <= Math.max(0, nets[i]));
+  const shares = asPrinted && Math.abs(sum(printed) - owedMinor) <= linesSlack(nets.length)
+    ? [...printed]
+    : (() => {
+      const base = sum(nets.filter((n) => n > 0));
+      return nets.map((n) => (n > 0 && base > 0 ? Math.floor((owedMinor * n) / base) : 0));
+    })();
+  if (shares.length > 0) shares[largestOf(nets)] += owedMinor - sum(shares);
+  return shares;
+}
+
 /* ─────────────────── الكرتونُ والحبّة ─────────────────── */
 
 /**
@@ -374,6 +400,30 @@ export interface ReadLine {
   byHand?: boolean;
 }
 
+/** بنودٌ مجموعُها الصافي + الخصمُ المطبوع: يُطرح من كلٍّ نصيبُه، وسعرُ القائمة يُحفظ. وما سوى ذلك يمرّ كما هو. */
+function afterInvoiceDiscount<T extends LinePricing & { quantity: number }>(
+  lines: readonly T[], printed: readonly number[], subtotalMinor: number | null | undefined, discountMinor: number | null,
+): T[] {
+  const off = Math.abs(discountMinor ?? 0);
+  if (off === 0 || !subtotalMinor || subtotalMinor <= 0 || lines.length === 0) return [...lines];
+  const owed = lines.reduce((s, l) => s + l.netTotalMinor, 0) - subtotalMinor;
+  const slack = linesSlack(lines.length);
+  if (owed <= slack || Math.abs(owed - off) > slack) return [...lines];
+  const shares = discountShares(lines.map((l) => l.netTotalMinor), printed, owed);
+  return lines.map((l, i) => {
+    if (shares[i] === 0) return l;
+    const net = l.netTotalMinor - shares[i];
+    return {
+      ...l,
+      netTotalMinor: net,
+      effectiveUnitMinor: Math.round(net / l.quantity),
+      listUnitMinor: l.listUnitMinor ?? l.effectiveUnitMinor,
+      discountMinor: l.discountMinor + shares[i],
+      basis: l.basis === "QTY_UNREAD" ? l.basis : ("DISCOUNTED" as const),
+    };
+  });
+}
+
 /**
  * بنودُ قراءةٍ كما تُقيَّد: سعرُ الوحدة الفعليّ لكلّ بند، مسوّىً بصافي الفاتورة.
  * بابٌ واحد يقرؤه القيدُ (`replaceLines`) وبطاقةُ المراجعة — فلا تقارن البطاقةُ سعرَ
@@ -388,6 +438,7 @@ export function resolveReadLines(
   printedDiscountMinor: number | null = null,
 ) {
   const resolved: (LinePricing & { description: string; quantity: number; qtyText: string | null })[] = [];
+  const printedOffs: number[] = [];
   for (const l of lines) {
     const description = l.description?.trim();
     if (!description) continue;
@@ -420,6 +471,7 @@ export function resolveReadLines(
     /* بلا كمّيّةٍ لا يُعرف أيّ الرقمين سعرُ الوحدة — فلا يدخل تتبّعَ الأسعار */
     const pricing = qtyText === null ? { ...priced, basis: "QTY_UNREAD" as const } : priced;
     resolved.push({ ...pricing, description, quantity, qtyText });
+    printedOffs.push(pricing.discountMinor > 0 ? 0 : printedOff);
   }
-  return reconcileInvoiceLines(resolved, subtotalMinor).lines;
+  return reconcileInvoiceLines(afterInvoiceDiscount(resolved, printedOffs, subtotalMinor, printedDiscountMinor), subtotalMinor).lines;
 }

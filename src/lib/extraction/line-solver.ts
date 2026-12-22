@@ -15,7 +15,7 @@
 import type { z } from "zod";
 import { latinDigits } from "../digits";
 import { formatRiyals, parseRiyals } from "../money";
-import { parseLineQuantity } from "../line-pricing";
+import { discountShares, linesSlack, parseLineQuantity } from "../line-pricing";
 import { VAT_PERCENT, netInsideGross } from "../vat";
 import type { askedLineSchema, LINE_CHECKS } from "./schema";
 
@@ -312,6 +312,23 @@ function chooseTogether(perLine: Hypothesis[][], targets: number[], slack: numbe
   return { picks: hits.reduce((a, b) => (b.score > a.score ? b : a)).picks, anchored: true };
 }
 
+/**
+ * خصمُ كلّ سطرٍ كما طُبع، بالمعنى الذي يبلغ به مجموعُ العمود `owed`: مبلغٌ للسطر، أو نسبة، أو مبلغٌ للوحدة.
+ * وفارغةٌ إن لم يبلغه أيٌّ منها — والسطرُ الذي طُرح خصمُه في حسمه لا يُطرح منه ثانية.
+ */
+function printedDiscounts(cells: readonly LineCells[], picks: readonly Hypothesis[], owed: number): number[] {
+  const column = (meaning: (amount: number, pick: Hypothesis) => number) => cells.map((c, i) => {
+    const nums = numbersIn(c.lineDiscount ?? "");
+    const amount = nums.length === 1 && picks[i].discountMinor === 0 ? minorOf(nums[0]) : null;
+    return amount === null ? 0 : meaning(Math.abs(amount), picks[i]);
+  });
+  return [
+    column((a) => a),
+    column((a, p) => Math.round((p.netMinor * a) / 10_000)),
+    column((a, p) => (p.qtyMilli === null ? 0 : times(p.qtyMilli, a))),
+  ].find((c) => near(c.reduce((x, y) => x + y, 0), owed, linesSlack(cells.length))) ?? [];
+}
+
 export function solveInvoiceLines(cells: readonly LineCells[], anchor: InvoiceAnchor): SolvedLine[] {
   const { subtotalMinor, vatMinor, totalMinor } = anchor;
   /* مورّدٌ بلا ضريبة (أوراق الزيتون) لا يطبع سطرَها أصلاً — فغيابُها ليس «شاملاً لم يُقرأ» */
@@ -322,9 +339,18 @@ export function solveInvoiceLines(cells: readonly LineCells[], anchor: InvoiceAn
   const solvable = options.map((o, i) => ({ o, i })).filter((x) => x.o.length > 0);
   const targets = subtotal === null ? [] : [subtotal];
   if (subtotal !== null && anchor.discountMinor) targets.push(subtotal + Math.abs(anchor.discountMinor));
-  const { picks, anchored } = chooseTogether(solvable.map((x) => x.o), targets, Math.max(2, cells.length + 1));
+  const slack = linesSlack(cells.length);
+  const { picks, anchored } = chooseTogether(solvable.map((x) => x.o), targets, slack);
 
-  const chosen = new Map(solvable.map((x, k) => [x.i, picks[k]]));
+  /*
+    بلغت الصافيَ + الخصم: مطبوعةٌ قبله، فيُطرح من كلّ سطرٍ نصيبُه — ما دُفع هو سعرُ الصنف. وإن كان في
+    الورقة سطرٌ لا يستقيم بقيت كما نُسخت ليراها من يراجع، ويطرحه القيدُ (`resolveReadLines`).
+  */
+  const owed = anchored && subtotal !== null && picks.every((p) => p.balanced) ? picks.reduce((s, p) => s + p.netMinor, 0) - subtotal : 0;
+  const shares = owed > slack ? discountShares(picks.map((p) => p.netMinor), printedDiscounts(solvable.map((x) => cells[x.i]), picks, owed), owed) : [];
+  const chosen = new Map(solvable.map((x, k) => [x.i, shares.length === 0 ? picks[k] : {
+    ...picks[k], netMinor: picks[k].netMinor - shares[k], discountMinor: picks[k].discountMinor + shares[k],
+  }]));
   return cells.map((c, i) => {
     const h = chosen.get(i);
     const description = (c.description ?? "").trim();
