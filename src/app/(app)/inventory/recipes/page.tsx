@@ -21,6 +21,8 @@ import { declaredCostDisagrees } from "@/lib/inventory/recipe-cost";
 import { addDays, formatDay, todayInRiyadh } from "@/lib/riyadh-time";
 import { GAP_LABEL, recipeCoverage, type RecipeGap, type RecipeGapKind } from "@/lib/inventory/recipe-gaps";
 import { loadSalesImpact } from "@/services/recipe-impact.service";
+import { loadRealUse } from "@/services/real-use.service";
+import { RealUseSection } from "@/components/real-use";
 import { share } from "@/components/loss-trend";
 import { T } from "@/components/i18n/t";
 
@@ -63,7 +65,7 @@ export default async function RecipesPage({
   }
 
   /* استعلاماتٌ مستقلّة — تُطلَب معاً لا واحداً بعد واحد */
-  const [rows, menuProducts, ingredients, impact, batch, applied] = await Promise.all([
+  const [rows, menuProducts, ingredients, impact, batch, applied, realUse] = await Promise.all([
     listRecipes(),
     db
       .select({ id: products.id, nameAr: products.nameAr })
@@ -79,6 +81,7 @@ export default async function RecipesPage({
     loadSalesImpact(addDays(todayInRiyadh(), -IMPACT_DAYS)),
     loadRecipeBatch(),
     loadAppliedBatch(),
+    can(user.role, "amounts:view") ? loadRealUse() : null,
   ]);
 
   /*
@@ -192,6 +195,8 @@ export default async function RecipesPage({
 
           {batch && <ChangedInFoodics batch={batch} />}
           {!batch && applied && <BatchApplied applied={applied} />}
+
+          {realUse && <RealUseSection view={realUse} />}
 
           {coverage.gaps.length > 0 && (
             <Section
@@ -354,7 +359,8 @@ function CoverageAnswer({
     );
   }
   const total = coverage.totalMinor;
-  const outBp = 10_000 - (coverage.coveredBp ?? 0);
+  /* المكتوبان يجتمعان مئة: ما خرج من الحساب متمّمُ ما كُتب لا نسبةٌ تُقرَّب وحدها (٩٩٫٧٪ و٠٫٤٪) */
+  const outBp = 10_000 - Math.round((coverage.coveredBp ?? 0) / 10) * 10;
   return (
     <section aria-labelledby="coverage-title" className="ui-lead rounded-2xl border border-line bg-raised p-5 shadow-raised sm:p-6">
       <p className="text-xs font-bold text-muted">مبيعات {formatDay(since)} حتى اليوم: <Money minor={total} /></p>

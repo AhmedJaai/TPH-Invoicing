@@ -19,6 +19,7 @@ import { decimalToMilli, formatQuantity, milliToDecimal, sameUnitFamily } from "
 import { purchaseQuantity, PURCHASE_GAP_LABEL, type PurchaseGapReason } from "@/lib/inventory/purchases";
 import { guessPackSpec, stockItemSuggester, type PackGuess } from "@/lib/inventory/purchase-link";
 import { isStoredUnit, storedUnitLabel, type StoredUnit } from "@/lib/unit-conversion";
+import { PACK_THEN } from "./pack-history.service";
 import type { Conn } from "./types";
 
 export interface StockItemOption {
@@ -87,15 +88,18 @@ export async function loadPurchaseLinks(
     sp_id: string; supplier_name: string; display_name: string; product_id: string | null; product_name: string | null; stopped: boolean;
     pack_size: string | null; content_quantity: string | null; content_unit: string | null;
     qty: string | null; invoice_number: string; line_total_minor: number;
+    then_size: string | null; then_quantity: string | null; then_unit: string | null;
   }>(sql`
     select sp.id as sp_id, su.name_ar as supplier_name, sp.display_name, sp.product_id, p.name_ar as product_name, (p.is_stock_item and not p.is_active) is true as stopped,
            sp.pack_size::text, sp.content_quantity::text, sp.content_unit::text,
-           il.qty::text, i.invoice_number, il.line_total_minor
+           il.qty::text, i.invoice_number, il.line_total_minor,
+           pk.pack_size::text as then_size, pk.content_quantity::text as then_quantity, pk.content_unit::text as then_unit
       from invoice_lines il
       join invoices i on i.id = il.invoice_id
       join suppliers su on su.id = i.supplier_id
       join supplier_products sp on sp.id = il.supplier_product_id
       left join products p on p.id = sp.product_id
+      ${PACK_THEN}
      where coalesce(i.received_on, to_char(i.invoice_date at time zone 'Asia/Riyadh', 'YYYY-MM-DD'))
            between ${periodStart} and ${periodEnd}
        and not exists (select 1 from inventory_receipts r where r.invoice_line_id = il.id and r.voided_at is null)
@@ -122,7 +126,8 @@ export async function loadPurchaseLinks(
         const q = purchaseQuantity({
           lineId: "", invoiceId: "", invoiceNumber: line.invoice_number, supplierName: r.supplier_name, invoiceDate: "",
           description: r.display_name, productId: product.id, qty: line.qty, lineTotalMinor: Number(line.line_total_minor),
-          packSize: r.pack_size, contentUnit, contentQuantity: r.content_quantity,
+          packSize: line.then_size ?? r.pack_size, contentQuantity: line.then_quantity ?? r.content_quantity,
+          contentUnit: line.then_unit && isStoredUnit(line.then_unit) ? line.then_unit : contentUnit,
         }, product.baseUnit);
         if (q.known) counted += q.canonicalMilli;
         else { reason = q.reason; break; }

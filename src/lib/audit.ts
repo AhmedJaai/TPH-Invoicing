@@ -58,6 +58,7 @@ export type AuditAction =
   | "STATEMENT_RECONCILED"
   | "STATEMENT_LINE_RELEASED"
   | "PRODUCT_LINKED"
+  | "PACK_CHANGED"
   /* ما هو صنفُ المورّد: منظّفٌ أو أداةٌ أو تجهيزٌ أو بضاعةٌ لا تُجرد (١٢٩) */
   | "ITEM_KIND_SET"
   /* صيغةٌ أخرى لصنف المورّد نفسه — بنودُها نُقلت إليه (056) */

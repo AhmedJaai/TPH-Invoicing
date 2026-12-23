@@ -13,6 +13,7 @@ import { formatRiyalsDisplay } from "@/lib/money";
 import { qtyOutlierKey, silencedKeys } from "@/lib/signal-decisions";
 import { todayInRiyadh } from "@/lib/riyadh-time";
 import { isStoredUnit, storedUnitLabel, type StoredUnit } from "@/lib/unit-conversion";
+import { PACK_NOW, PACK_THEN } from "./pack-history.service";
 import type { Conn } from "./types";
 
 /** صيغةُ اسمٍ لصنفٍ معروف — مفتاحُ «علمتُ، لا تُظهرها» بصنف المورّد. */
@@ -111,20 +112,21 @@ export async function loadLineReview(conn: Conn = db): Promise<LineReview> {
     conn.execute<{
       id: string; invoice_id: string; invoice_number: string; supplier_id: string; supplier_name: string; month: string; closed: boolean;
       description: string; qty: string | null; unit: number; total: number; list_unit: number | null; basis: string | null;
-      sp_id: string; product_id: string; product_name: string; pack_size: string; content_quantity: string; content_unit: string; base_unit: string;
+      sp_id: string; product_id: string; product_name: string; pack_size: string; content_quantity: string; content_unit: string; base_unit: string; old_pack: boolean;
     }>(sql`
       select il.id, i.id as invoice_id, i.invoice_number, i.supplier_id, su.name_ar as supplier_name, i.period_month as month,
              exists (select 1 from month_closes mc where mc.month = i.period_month and mc.status = 'CLOSED') as closed,
              il.description, il.qty::text as qty, il.unit_price_minor as unit, il.line_total_minor as total,
              il.list_unit_price_minor as list_unit, il.pricing_basis as basis,
              sp.id as sp_id, p.id as product_id, p.name_ar as product_name,
-             sp.pack_size::text as pack_size, sp.content_quantity::text as content_quantity, sp.content_unit::text as content_unit,
+             ${PACK_NOW}, pk.pack_size is not null as old_pack,
              p.base_unit::text as base_unit
         from invoice_lines il
         join invoices i on i.id = il.invoice_id
         join suppliers su on su.id = i.supplier_id
         join supplier_products sp on sp.id = il.supplier_product_id
         join products p on p.id = sp.product_id and p.is_stock_item
+        ${PACK_THEN}
        where sp.pack_size is not null and sp.content_quantity is not null and sp.content_unit is not null`),
     conn.execute<{ key: string; decision: string }>(sql`
       select key, decision from alert_resolutions where key like 'item-misread:%' or key like 'qty-outlier:%'`),
@@ -190,10 +192,11 @@ export async function loadLineReview(conn: Conn = db): Promise<LineReview> {
           : p.kind === "QTY"
             ? { ...p, text: `الأرجح ${plain(milliToDecimal(p.qtyMilli))} × ${formatRiyalsDisplay(p.unitMinor)} والمجموعُ كما هو` }
             : { ...p, text: `الأرجح أنّ الوحدة ${packText(p.packSizeMilli, p.contentMilli, p.contentUnit)} لا ${packText(s.line.packSizeMilli, s.line.contentMilli, s.line.contentUnit)}` },
-        packApply: p?.kind === "PACK"
+        /* عبوةُ الصنف الآن غيرُ عبوة هذا البند القديم — فلا تُصحَّح به */
+        packApply: p?.kind === "PACK" && !r.old_pack
           ? { ...current, packSize: milliToDecimal(p.packSizeMilli), contentQuantity: milliToDecimal(p.contentMilli), contentUnit: p.contentUnit }
           : null,
-        packUndo: p?.kind === "PACK" ? current : null,
+        packUndo: p?.kind === "PACK" && !r.old_pack ? current : null,
         key: qtyOutlierKey(r.id),
       };
     })

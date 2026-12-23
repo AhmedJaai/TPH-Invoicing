@@ -1,4 +1,4 @@
-import { Fragment } from "react";
+import { Fragment, Suspense } from "react";
 import { notFound, redirect } from "next/navigation";
 import Link from "next/link";
 import { eq } from "drizzle-orm";
@@ -25,8 +25,11 @@ import { formatBp } from "@/lib/inventory/equation";
 import { storedUnitLabel, type StoredUnit } from "@/lib/unit-conversion";
 import { CATEGORY_LABEL, type ProductCategory } from "@/lib/products";
 import { formatDay } from "@/lib/riyadh-time";
+import { readableQuantity } from "@/lib/finance/quantity";
 import { LINE, STOCK_COUNT, countNoun, countNounGen } from "@/lib/arabic";
 import { T } from "@/components/i18n/t";
+import { RealUseLine } from "@/components/real-use";
+import { loadRealUse } from "@/services/real-use.service";
 
 
 /** كم حدثاً يُعرَض قبل «اعرض الأقدم». */
@@ -246,6 +249,7 @@ export async function ItemView({
                 ))}
               </ul>
             )}
+            {usage.length > 0 && <Suspense fallback={null}><ItemRealUse productId={product.id} /></Suspense>}
           </Section>
 
           {finalised.length > 0 && !recurring && <p className="rounded-xl border border-line bg-sunken/60 px-4 py-3 text-[11px] leading-relaxed text-ink-soft">
@@ -254,6 +258,20 @@ export async function ItemView({
         </aside>
       </div>
     </DetailFrame>
+  );
+}
+
+/** ما يخرج منه فعلاً مقابل وصفته، من الجرود — يصل بعد الصفحة، ولا يُقال شيءٌ حتى تُعرف عادتُه. */
+async function ItemRealUse({ productId }: { productId: string }) {
+  const row = (await loadRealUse().catch(() => null))?.rows.find((r) => r.productId === productId);
+  if (!row) return null;
+  return (
+    <p className="mt-3 text-xs leading-relaxed text-ink-soft">
+      <RealUseLine use={row.use} dose={row.verdict === "MATCHES" ? null : row.dose} unit={row.baseUnit} />
+      {row.beyond && (
+        <> <T s="وبين {0} و{1} خرج {2} فوق هذا المعتاد." a={[formatDay(row.beyond.from), formatDay(row.beyond.to), <strong key="2" className="nums">{readableQuantity(row.beyond.milli, row.baseUnit)}</strong>]} /></>
+      )}
+    </p>
   );
 }
 

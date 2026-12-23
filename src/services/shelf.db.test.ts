@@ -6,7 +6,7 @@ import { withRollback } from "@/test/db";
 import { makeStockProduct, isolateProducts } from "@/test/inventory";
 import { addDays, todayInRiyadh } from "@/lib/riyadh-time";
 import type { Tx } from "@/services/types";
-import { checkCountJumps, loadCountJumps } from "./daily-checks.service";
+import { beyondUsual, checkCountJumps, loadBeyondUsual, loadCountJumps, recordDailyCheck } from "./daily-checks.service";
 import { loadLivePnl } from "./profit.service";
 
 /** صنفٌ بكيلو تكلفتُه عشرون ريالاً في الكتالوج، ورمزُه في فودكس. */
@@ -58,9 +58,29 @@ describe("الصنفُ الذي فاته أحد الجردين", () => {
       expect(found).toMatchObject([{ productId: cocoa.id, day: jumped, countedMilli: toCanonical(900_000, "KG"), lastDay: before, lastMilli: toCanonical(2_000, "KG") }]);
       expect(await loadCountJumps(new Date(), tx)).toEqual(found);
       const [row] = await tx.select().from(dailyChecks).where(eq(dailyChecks.kind, "COUNT_JUMP")).orderBy(desc(dailyChecks.checkedAt)).limit(1);
-      expect(row.payload).toEqual({ findings: found });
+      expect(row.payload).toEqual({ findings: found, beyond: [] });
 
       await tx.update(foodicsStockCountItems).set({ quantityMilli: 1_900 }).where(and(eq(foodicsStockCountItems.itemId, cocoa.id), eq(foodicsStockCountItems.quantityMilli, 900_000)));
       expect(await checkCountJumps(tx)).toEqual([]);
     }));
+});
+
+describe("خرج منه أكثرُ من المعتاد", () => {
+  const today = todayInRiyadh();
+  const x = (over: Partial<{ beyondMinor: number | null; to: string; distrusted: string }> = {}) => {
+    const to = over.to ?? addDays(today, -2);
+    return {
+      productId: "p", name: "بن", baseUnit: "G" as const, distrusted: over.distrusted ? { day: over.distrusted, milli: 1 } : null,
+      lastCount: { from: addDays(to, -6), to, counts: 5, leftMilli: 4_444_000, usualMilli: 3_496_500, beyondMilli: 947_500, beyondMinor: over.beyondMinor === undefined ? 83_38 : over.beyondMinor },
+    };
+  };
+  it("يُسأل عمّا له ثمنٌ في جردٍ قريبٍ مُصدَّق وحده", () => {
+    expect(beyondUsual([x()], today)).toHaveLength(1);
+    expect(beyondUsual([x({ beyondMinor: 74_99 }), x({ beyondMinor: null }), x({ to: addDays(today, -11) }), x({ distrusted: addDays(today, -2) })], today)).toEqual([]);
+  });
+  it("ويُقرأ كما حُفظ مع فحص العدّ، وما لا يُفهم منه يسقط", () => withRollback(async (tx) => {
+    const found = beyondUsual([x()], today);
+    await recordDailyCheck("COUNT_JUMP", { findings: [], beyond: [...found, { name: "ناقص" }] }, tx);
+    expect(await loadBeyondUsual(new Date(), tx)).toEqual(found);
+  }));
 });

@@ -10,7 +10,7 @@ import { Money } from "@/components/money";
 import { MaybeMoney } from "@/components/finance-bits";
 import { SignalControls } from "@/components/signal-controls";
 import { Callout, DataTable, EmptyState, KeyFigure, LinkButton, LinkTabs, NoAccess, Section, type Column, Fold } from "@/components/ui";
-import { BALANCE_NOTE_LABEL, COVER_WARN_DAYS, PURCHASE_SOURCE_LABEL, runningOut as runningOutItems, type BalanceItem } from "@/lib/finance/stock-balance";
+import { BALANCE_NOTE_LABEL, COVER_WARN_DAYS, PURCHASE_SOURCE_LABEL, runningOut as runningOutItems, type BalanceItem, type BalanceNote } from "@/lib/finance/stock-balance";
 import { readableQuantity } from "@/lib/finance/quantity";
 import { formatRiyalsDisplay } from "@/lib/money";
 import { formatDay, formatMonth, todayInRiyadh } from "@/lib/riyadh-time";
@@ -67,7 +67,11 @@ export default async function FinanceStockPage({ searchParams }: { searchParams:
   const rows = [...active].sort((a, c) =>
     Math.abs(c.lostMinor ?? 0) - Math.abs(a.lostMinor ?? 0) || Math.abs(c.expectedMinor ?? 0) - Math.abs(a.expectedMinor ?? 0) || (c.purchasedMinor ?? 0) - (a.purchasedMinor ?? 0));
   const qty = (x: BalanceItem, milli: number | null) => readableQuantity(milli, x.baseUnit);
-  const short = active.filter((x) => x.notes.includes("SOLD_MORE_THAN_BOUGHT"));
+  const lacking = (note: BalanceNote) => active.filter((x) => x.notes.includes(note)).sort((a, c) => (c.shortMinor ?? 0) - (a.shortMinor ?? 0));
+  const never = lacking("NEVER_BOUGHT");
+  const short = lacking("SOLD_MORE_THAN_BOUGHT");
+  const minorOf = (xs: readonly BalanceItem[]) => xs.reduce((s, x) => s + (x.shortMinor ?? 0), 0);
+  const linkAction = b.unlinkedInvoiceMinor > 0 ? <LinkButton href="/finance/stock/links" size="sm">اربط البنود</LinkButton> : undefined;
 
   const columns: Column<BalanceItem>[] = [
     {
@@ -113,8 +117,10 @@ export default async function FinanceStockPage({ searchParams }: { searchParams:
     },
     {
       key: "expected", header: "المتوقع بقاؤه", numeric: true,
-      cell: (x) => (x.expectedMilli === null ? <span className="text-[11px] font-bold text-ink-soft">غير معروف</span> : x.expectedMilli < 0 ? (
-        <span className="block text-[11px] text-warn"><span className="font-bold">بيع أكثر مما سُجّل شراؤه</span><span className="nums block"><T s="بزيادة {0}" a={[qty(x, -x.expectedMilli)]} /></span></span>
+      cell: (x) => (x.expectedMilli === null ? <span className="text-[11px] font-bold text-ink-soft">غير معروف</span> : x.expectedMilli < 0 && x.shortMilli === 0 ? (
+        <span className="text-[11px] text-muted">لا يُعرف من الوصفة</span>
+      ) : x.expectedMilli < 0 ? (
+        <span className="block text-[11px] text-warn"><span className="font-bold">بيع أكثر مما سُجّل شراؤه</span><span className="nums block"><T s="بزيادة {0}" a={[qty(x, x.shortMilli)]} /></span></span>
       ) : (
         <span className="block"><span className="nums">{qty(x, x.expectedMilli)}</span><span className="block text-[10px] text-muted"><MaybeMoney minor={x.expectedMinor} /></span></span>
       )),
@@ -221,10 +227,21 @@ export default async function FinanceStockPage({ searchParams }: { searchParams:
       </div>
       )}
 
+      {/* لا «اربط البنود» إلّا وبندٌ ينتظر الربط — والسببُ لكلّ صنفٍ لا جملةٌ واحدة للجميع */}
+      {never.length > 0 && (
+        <Callout tone="warn" icon={Info} className="mt-4"
+          title={`بيع ولم يُسجَّل له شراء قط: ${countNoun(never.length, PRODUCT)}، بتكلفة نحو ${formatRiyalsDisplay(minorOf(never))} ريال`}
+          action={linkAction}>
+          <ShortList items={never} param={param} />
+          <p className="mt-2 text-xs text-ink-soft">إن كان يُشترى فلم تصل فاتورته، أو كُتب فيها باسم آخر. وإن كان يُصنع في المقهى فاكتب مكوّناته في وصفته. وما توقف بيعه لا يحتاج شيئاً الآن.</p>
+        </Callout>
+      )}
       {short.length > 0 && (
-        <Callout tone="warn" icon={Info} className="mt-4" title={`${countNoun(short.length, PRODUCT)} بيع منها أكثر مما سُجّل شراؤه، بقيمة ${formatRiyalsDisplay(t.shortPurchasesMinor)} ريال`}
-          action={<LinkButton href="/finance/stock/links" size="sm">اربط البنود</LinkButton>}>
-          هذا ليس خطأً من المقهى، بل مشتريات لم تدخل الحساب: فاتورة لم تُربط بصنفها، أو لم تُدخل في فودكس، أو بضاعة اشتُريت قبل الافتتاح. اربط بنود الفواتير لتكتمل الصورة.
+        <Callout tone="warn" icon={Info} className="mt-4"
+          title={`بيع أكثر مما سُجّل شراؤه: ${countNoun(short.length, PRODUCT)}، والناقص بتكلفة نحو ${formatRiyalsDisplay(minorOf(short))} ريال`}
+          action={never.length > 0 ? undefined : linkAction}>
+          <ShortList items={short} param={param} />
+          <p className="mt-2 text-xs text-ink-soft">محسوبة بما صُرف فعلاً في فودكس وقت البيع، فليست خطأ وصفة. الأرجح فاتورة لم تصل، أو بضاعة اشتُريت قبل أول فاتورة.</p>
         </Callout>
       )}
 
@@ -261,7 +278,7 @@ export default async function FinanceStockPage({ searchParams }: { searchParams:
               </li>
             ))}
           </ul>
-          <p className="mt-2 text-xs text-ink-soft">تقدير من آخر عدّ لكل صنف: المعدود، وما اشتُري بعده، وما صرفته الوصفات بعده، ومتوسط صرف آخر أربعة أسابيع. فاتورة لم تُربط بصنفها تجعله يبدو أقل مما على الرف.</p>
+          <p className="mt-2 text-xs text-ink-soft">تقدير من آخر عدّ لكل صنف: المعدود، وما اشتُري بعده، وما صُرف بعده، ومتوسط صرف آخر أربعة أسابيع. والصرف من الوصفات مضبوطاً بما خرج فعلاً في الجرود السابقة. فاتورة لم تُربط بصنفها تجعله يبدو أقل مما على الرف.</p>
         </Callout>
       )}
 
@@ -302,6 +319,25 @@ export default async function FinanceStockPage({ searchParams }: { searchParams:
         </ul>
       </Fold>
     </PageShell>
+  );
+}
+
+/** كم صنفاً يُسمّى في التنبيه — والباقي في الجدول بملاحظته. */
+const NAMED = 5;
+
+function ShortList({ items, param }: { items: readonly BalanceItem[]; param: string }) {
+  return (
+    <ul className="mt-1 space-y-0.5">
+      {items.slice(0, NAMED).map((x) => (
+        <li key={x.productId}>
+          <T s="{0}: {1} بقيمة {2}" a={[
+            <Link key="0" href={`/finance/stock/item?id=${x.productId}&month=${param}`} className="font-bold hover:underline">{x.name}</Link>,
+            <span key="1" className="nums">{readableQuantity(x.shortMilli, x.baseUnit)}</span>, <MaybeMoney key="2" minor={x.shortMinor} />,
+          ]} />
+        </li>
+      ))}
+      {items.length > NAMED && <li className="text-xs text-ink-soft"><T s="و{0} غيرها في الجدول." a={[countNoun(items.length - NAMED, PRODUCT)]} /></li>}
+    </ul>
   );
 }
 

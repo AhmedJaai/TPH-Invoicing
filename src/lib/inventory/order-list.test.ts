@@ -35,6 +35,12 @@ describe("قائمة الطلب", () => {
     expect(g.lines[0].packs).toBe(16);
   });
 
+  it("تقول إنّ المقترح بما يخرج فعلاً حيث خالف الوصفة وحده", () => {
+    const line = (factorBp: number) => buildOrderList([item("a", 0, KG, { realUse: { factorBp, counts: 5 } })], new Map())[0].lines[0].realUse;
+    expect(line(13_000)).toEqual({ factorBp: 13_000, counts: 5 });
+    expect(line(10_400)).toBeNull();
+  });
+
   it("ما لا صرفَ له لا يدخل — لا يُعرف متى ينفد", () => {
     expect(buildOrderList([item("a", 0, 0)], new Map())).toEqual([]);
     expect(buildOrderList([{ productId: "b", name: "ب", baseUnit: "G", cover: null }], new Map())).toEqual([]);

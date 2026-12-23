@@ -163,6 +163,8 @@ export interface NewItem {
   /** المباعُ في الأسبوع: أوّلُ أسبوعين، وآخرُ أسبوعين — `null` دون أربعة أسابيع. */
   firstWeeklyMilli: number;
   lastWeeklyMilli: number | null;
+  /** ما بيع بعد آخر أسبوعٍ تامّ — صنفٌ غاب ثمّ عاد هذا الأسبوع لم «يتوقّف». */
+  sinceMilli: number;
 }
 
 /** صنفٌ أوّلُ بيعه في عشرة أسابيع — بعدها ليس جديداً. */
@@ -200,7 +202,7 @@ async function loadItems(now: { from: string; to: string }, before: { from: stri
   const daily = fresh.length === 0 ? [] : (await conn.execute<{ key: string; day: string; qty: string }>(sql`
     select coalesce(l.pos_product_id, 'desc:' || l.description) as key, s.business_date::text as day, sum(l.quantity)::text as qty
       from sale_lines l join sales s on s.id = l.sale_id
-     where s.business_date >= ${newFrom} and s.business_date <= ${now.to} and not s.is_void
+     where s.business_date >= ${newFrom} and not s.is_void
        and not l.is_modifier and not l.is_refund and not l.is_void and not l.is_complimentary
        and coalesce(l.pos_product_id, 'desc:' || l.description) in (${sql.join(fresh.map((f) => sql`${f.key}`), sql`, `)})
      group by 1, 2
@@ -212,6 +214,7 @@ async function loadItems(now: { from: string; to: string }, before: { from: stri
       key: f.key, name: f.name, firstDay: f.firstDay, totalMilli: f.totalMilli, totalMinor: f.totalMinor,
       firstWeeklyMilli: weekly(f.firstDay, addDays(f.firstDay, 13)),
       lastWeeklyMilli: daysBetween(f.firstDay, now.to) + 1 >= 28 ? weekly(addDays(now.to, -13), now.to) : null,
+      sinceMilli: mine.filter((d) => d.day > now.to).reduce((s, d) => s + (decimalToMilli(d.qty) ?? 0), 0),
     };
   }).sort((a, b) => b.totalMinor - a.totalMinor);
 

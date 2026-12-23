@@ -25,7 +25,7 @@ import { loadSilentPush } from "@/services/push.service";
 import { loadCronRuns } from "@/services/job-state.service";
 import { downJobs } from "./cron";
 import { pushFailureText } from "@/lib/push/web-push";
-import { loadCountJumps, loadStaleCostFindings, loadUnitCostFindings } from "@/services/daily-checks.service";
+import { loadBeyondUsual, loadCountJumps, loadStaleCostFindings, loadUnitCostFindings } from "@/services/daily-checks.service";
 import { lateWeeklyCount } from "@/lib/inventory/count-due";
 import { lowSalesDay } from "@/lib/pulse";
 import { loadPulseOnce } from "@/services/pulse.service";
@@ -73,7 +73,7 @@ const builtAttention = cache(async (): Promise<{ items: AttentionItem[]; desk: P
   /* حارسُ الآيبان وقائعُه مستقلّة — تُطلَب مع البقيّة لا بعدها */
   /* تُبدأ الآن وتُنتظر مع البقيّة — لا رحلةٌ بعد رحلة */
   const watchPromise = loadOpenIbanWatch();
-  const [facts, iban, missingSettlements, recurringAnomalies, dueDocs, foodics, proformas, finance, repeats, handDups, payroll, drift, aiLow, dueTasks, backup, unitCosts, budgets, countRows, pulse, growth, equipmentQuestions, countJumps, silent, cronRuns, staleCosts, hasReceiver, alertStates, noFile, settledPaper, monthWarning, dividends] = await Promise.all([
+  const [facts, iban, missingSettlements, recurringAnomalies, dueDocs, foodics, proformas, finance, repeats, handDups, payroll, drift, aiLow, dueTasks, backup, unitCosts, budgets, countRows, pulse, growth, equipmentQuestions, countJumps, beyond, silent, cronRuns, staleCosts, hasReceiver, alertStates, noFile, settledPaper, monthWarning, dividends] = await Promise.all([
     gatherAttentionFacts(), watchPromise.then((w) => w.alerts), loadMissingSettlementFacts(), loadRecurringAnomalies(), loadDueObligations(),
     loadFoodicsAttentionFacts(), loadOrphanProformas(), loadFinanceAttentionFacts(), loadRepeatDeliveries(), loadDuplicateHandPayments(),
     loadPayrollAttentionFacts(todayInRiyadh()),
@@ -98,6 +98,8 @@ const builtAttention = cache(async (): Promise<{ items: AttentionItem[]; desk: P
     loadEquipmentQuestions(),
     /* عدٌّ قفز عن دفتر صنفه — آخرُ ما وجدته المزامنةُ أو الصباح (128) */
     loadCountJumps().catch(() => []),
+    /* وما خرج زيادةً على المعتاد — من الصفّ نفسه */
+    loadBeyondUsual().catch(() => []),
     /* إشعارُ الصباح: أيصل فعلاً؟ */
     loadSilentPush().catch(() => null),
     /* العملُ المجدول: أيجري في مواعيده؟ */
@@ -187,6 +189,10 @@ const builtAttention = cache(async (): Promise<{ items: AttentionItem[]; desk: P
     countJumps: countJumps.flatMap((j) => (isStoredUnit(j.baseUnit) ? [{
       productId: j.productId, name: j.name, day: j.day, lastDay: j.lastDay,
       counted: readableQuantity(j.countedMilli, j.baseUnit), last: readableQuantity(j.lastMilli, j.baseUnit),
+    }] : [])),
+    beyondUsual: beyond.flatMap((b) => (isStoredUnit(b.baseUnit) ? [{
+      productId: b.productId, name: b.name, from: b.from, to: b.to, counts: b.counts, minor: b.beyondMinor,
+      left: readableQuantity(b.leftMilli, b.baseUnit), usual: readableQuantity(b.usualMilli, b.baseUnit), beyond: readableQuantity(b.beyondMilli, b.baseUnit),
     }] : [])),
     lowSalesDay: lowSalesDay(pulse),
     salesSlide: growth?.slide ?? null,

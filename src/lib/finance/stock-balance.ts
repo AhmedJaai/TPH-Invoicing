@@ -16,7 +16,9 @@
  * أُدخلت في فودكس ٢ يوليو لا تُحسَب مرّتين. والرقمان يُعرَضان معاً ويُقال أيُّهما اعتُمد.
  */
 import type { StoredUnit } from "@/lib/unit-conversion";
+import { daysBetween } from "@/lib/riyadh-time";
 import { varianceCostMinor } from "@/lib/inventory/purchases";
+import { realMilli, type LastCount, type RealUse } from "@/lib/inventory/real-use";
 import { SUSPECT_FLOOR_MINOR, SUSPECT_GAP_MULTIPLE } from "./stock-flow";
 
 export type PurchaseSource = "INVOICES" | "FOODICS" | "SAME";
@@ -55,6 +57,11 @@ export interface BalanceItemInput {
   toDate: RangeFigures;
   /** ما زادته الوصفاتُ القديمة على كمّيّاتها اليوم منذ البداية (`withTodaysQuantities`). */
   recipeFixMilli?: number;
+  /**
+   * ما سجّله فودكس مصروفاً منه في وقته حتى آخر المدّة — شاهدٌ لا يُحسب به ربح. وصفةٌ كُتبت في أكتوبر
+   * تُطبَّق على مايو فتقول ١٠٩ كيلو من بنٍّ لم يدخل المقهى إلّا في سبتمبر، وفودكس يقول ٣٧. `null` لا يُعرف.
+   */
+  recordedMilli?: number | null;
   toCount: RangeFigures | null;
   count: { day: string; milli: number; source: "OURS" | "FOODICS" } | null;
   /** عدٌّ أحدثُ منه لا يُصدَّق (قفز عن دفتر الصنف بلا شراء) — استُبعد ويُسمّى. */
@@ -63,10 +70,25 @@ export interface BalanceItemInput {
   recent?: RangeFigures | null;
   /** آخرُ `DORMANT_DAYS` منها — صنفٌ لم يُصرف منه شيءٌ فيها تُرك، ومتوسّطُ الشهر لا يُحييه. */
   lately?: RangeFigures | null;
+  /** عادةُ الصرف من الجرود، وما بيع بكمّيّات الوصفة اليوم في النافذة وبعد العدّ (`real-use.ts`). */
+  use?: { steps: number; learned: RealUse | null; last: LastCount | null; recentMilli: number; sinceCountMilli: number };
+  /** كم يوماً من النافذة كان الصنفُ يُصرف فيها (`coverWindowDays`) — الغائبُ: النافذةُ كلُّها. */
+  recentDays?: number;
 }
 
 /** نافذةُ معدّل الصرف: أربعةُ أسابيع — تحمل أيّامَ الأسبوع كلَّها مرّاتٍ متساوية. */
 export const COVER_WINDOW_DAYS = 28;
+/** صنفٌ بيع يومين لا يُقاس معدّلُه بهما: أسبوعٌ على الأقلّ. */
+const NEW_ITEM_MIN_DAYS = 7;
+
+/**
+ * على كم يومٍ يُقسم صرفُ النافذة: كلُّها، إلّا صنفاً بدأ صرفُه فيها — بنٌّ دخل قبل أسبوعٍ وقُسم على ثمانيةٍ
+ * وعشرين بدا يكفي ٢٦٥ يوماً وهو ربعُها. `firstUse` أوّلُ يومٍ صُرف فيه قطّ.
+ */
+export function coverWindowDays(firstUse: string | null, to: string): number {
+  if (firstUse === null) return COVER_WINDOW_DAYS;
+  return Math.min(COVER_WINDOW_DAYS, Math.max(NEW_ITEM_MIN_DAYS, daysBetween(firstUse, to) + 1));
+}
 /** أسبوعان بلا صرفٍ من صنفٍ كان يُصرف: استُبدل غيرُه به (بنٌّ انتهى موسمُه) — لا يُطلب من جديد. */
 export const DORMANT_DAYS = 14;
 /** يُنبَّه على ما يكفي أقلَّ من هذا — أسبوعٌ يكفي لطلب البنّ ووصوله. */
@@ -78,7 +100,9 @@ export type BalanceNote =
   | "NO_RECIPE"
   /** بِيع منه أكثر ممّا اشتُري — شراءٌ لم يُسجَّل. */
   | "SOLD_MORE_THAN_BOUGHT"
-  /** بدا كذلك بوصفةٍ صُحّحت كمّيّتُها بعده — لا شراءَ ينقص. */
+  /** بيع منه ولم يُسجَّل له شراءٌ قطّ، لا في الفواتير ولا في فودكس. */
+  | "NEVER_BOUGHT"
+  /** بدا كذلك بوصفةٍ صُحّحت بعده، أو طُبّقت على ما قبلها — لا شراءَ ينقص. */
   | "OLD_RECIPE"
   /** الضائعُ فوق عشرة أضعاف ما بِيع — عدٌّ أو كمّيّةُ شراءٍ أُدخلت خطأً. */
   | "SUSPECT_ENTRY";
@@ -87,7 +111,8 @@ export const BALANCE_NOTE_LABEL: Record<BalanceNote, string> = {
   NO_PURCHASES: "لا شراء مسجّل لهذا الصنف، لا في الفواتير المربوطة ولا في فودكس",
   NO_RECIPE: "لا وصفة تستخدم هذا الصنف، فالمباع منه غير معروف",
   SOLD_MORE_THAN_BOUGHT: "المباع منه أكثر من المشتريات المسجّلة، فهناك مشتريات لم تُسجَّل",
-  OLD_RECIPE: "بدا المباع أكثر من المشترى لأن الوصفة القديمة كانت تحسب كمية أكبر، وصُحّحت بعدها",
+  NEVER_BOUGHT: "يُباع ولم يُسجَّل له شراء قط، لا في الفواتير ولا في فودكس",
+  OLD_RECIPE: "بدا المباع أكثر من المشترى لأن الوصفة تُحسب على أيام لم يُصرف فيها هذا القدر، ولا فاتورة تنقصه",
   SUSPECT_ENTRY: "رقم مشكوك فيه: ربما جرد أو كمية شراء أُدخلت خطأً",
 };
 
@@ -122,8 +147,15 @@ export interface BalanceItem {
    * كم يكفي — من آخر عدٍّ لا من «كلّ ما اشتُري»: المعدودُ + ما اشتُري بعده − ما صُرف بعده
    * (`onShelfMilli`)، مقسوماً على صرف اليوم في آخر أربعة أسابيع. `null` بلا عدٍّ أو بلا صرفٍ معروف.
    * تقديرٌ يُسمّى تقديراً — ويُبنى على العدّ لأنّ المشترى منذ البداية ناقصٌ في أصنافٍ كثيرة.
+   * والصرفُ ما يخرج فعلاً إن عُرفت عادتُه من الجرود، وإلّا ما تقوله الوصفات.
    */
-  cover: { onShelfMilli: number; dailyUseMilli: number; daysLeft: number | null } | null;
+  cover: { onShelfMilli: number; onShelfMinor: number | null; dailyUseMilli: number; daysLeft: number | null } | null;
+  /** عادةُ الصرف: كم يخرج فعلاً مقابل الوصفة، وفرقُ آخر أربعة أسابيع — `null` لم تُعرف بعد. */
+  realUse: (RealUse & { recipeMilli: number; realMilli: number; extraMinor: number | null }) | null;
+  /** كم مدّةً بين جردين قيست للصنف في شهرين ونصف — دون `MIN_USE_COUNTS` «لم يكتمل قياسه». */
+  useCounts: number;
+  /** آخرُ جردٍ مقابل العادة قبله — `null` لا عادةَ تُقاس عليها. */
+  lastCount: (LastCount & { beyondMinor: number | null }) | null;
 }
 
 /**
@@ -131,10 +163,39 @@ export interface BalanceItem {
  * «قد ينفد خلال أسبوع» في المشترى والمباع ولقائمة الطلب. وما لا صرفَ معروفاً له
  * (`daysLeft` فارغ) ليس «ينفد»: لا يُعرَف متى.
  */
-export function runningOut<T extends Pick<BalanceItem, "cover">>(items: readonly T[], days: number = COVER_WARN_DAYS): T[] {
+export function runningOut<T extends { cover: Pick<NonNullable<BalanceItem["cover"]>, "daysLeft"> | null }>(items: readonly T[], days: number = COVER_WARN_DAYS): T[] {
   return items
     .filter((x) => x.cover !== null && x.cover.daysLeft !== null && x.cover.daysLeft < days)
     .sort((a, b) => a.cover!.daysLeft! - b.cover!.daysLeft!);
+}
+
+/** ما يكفي أكثرَ من شهرين: مالٌ نائمٌ على الرفّ، ولا يُطلب منه الآن. */
+export const LONG_COVER_DAYS = 60;
+/** دون هذا على الرفّ لا يُذكر — علبةُ شاي تكفي سنةً لا تشغل أحداً. */
+export const LONG_COVER_MIN_MINOR = 200_00;
+
+export interface LongCover {
+  productId: string;
+  name: string;
+  baseUnit: StoredUnit;
+  daysLeft: number;
+  onShelfMilli: number;
+  /** ثمنُ ما على الرفّ، وما زاد منه على شهرين. */
+  onShelfMinor: number;
+  beyondMinor: number;
+}
+
+/** ما يكفي طويلاً، الأكثرُ مالاً بعد الشهرين أوّلاً. وما لا سعرَ له أو لا صرفَ لا يدخل: لا يُعرف كم يكفي ولا بكم. */
+export function longCover(items: readonly Pick<BalanceItem, "productId" | "name" | "baseUnit" | "cover">[], minMinor = LONG_COVER_MIN_MINOR): LongCover[] {
+  return items.flatMap((x): LongCover[] => {
+    const c = x.cover;
+    if (!c || c.daysLeft === null || c.daysLeft < LONG_COVER_DAYS || c.onShelfMinor === null || c.onShelfMinor < minMinor) return [];
+    const beyondMilli = c.onShelfMilli - c.dailyUseMilli * LONG_COVER_DAYS;
+    return [{
+      productId: x.productId, name: x.name, baseUnit: x.baseUnit, daysLeft: c.daysLeft, onShelfMilli: c.onShelfMilli,
+      onShelfMinor: c.onShelfMinor, beyondMinor: Math.round((c.onShelfMinor * beyondMilli) / c.onShelfMilli),
+    }];
+  }).sort((a, b) => b.beyondMinor - a.beyondMinor);
 }
 
 /** ما على الرفّ الآن بتقديره: ما عُرف له كم يكفي، الأقربُ نفاداً أوّلاً. وما لا صرفَ له لا يُرتَّب بأيّامٍ لا تُعرف. */
@@ -180,8 +241,12 @@ export function buildBalanceItem(i: BalanceItemInput): BalanceItem {
   const notes: BalanceNote[] = [];
   if (end === null) notes.push("NO_PURCHASES");
   if (i.toDate.soldMilli === null) notes.push("NO_RECIPE");
-  const shortMilli = expectedMilli === null ? 0 : Math.max(0, -expectedMilli - Math.max(0, i.recipeFixMilli ?? 0));
-  if (shortMilli > 0) notes.push("SOLD_MORE_THAN_BOUGHT");
+  /* الأقلُّ من قولين: وصفاتُنا بعد تصحيحها، وما سجّله فودكس في وقته — لا تُتَّهم فاتورةٌ بوصفةٍ متأخّرة */
+  const byRecipes = expectedMilli === null ? 0 : -expectedMilli - Math.max(0, i.recipeFixMilli ?? 0);
+  const recorded = i.recordedMilli ?? null;
+  const byFoodics = recorded === null || end === null ? byRecipes : recorded + i.toDate.wasteMilli - end.milli;
+  const shortMilli = Math.max(0, Math.min(byRecipes, byFoodics));
+  if (shortMilli > 0) notes.push(end !== null && end.milli === 0 ? "NEVER_BOUGHT" : "SOLD_MORE_THAN_BOUGHT");
   else if (expectedMilli !== null && expectedMilli < 0) notes.push("OLD_RECIPE");
 
   let lostMilli: number | null = null;
@@ -200,15 +265,23 @@ export function buildBalanceItem(i: BalanceItemInput): BalanceItem {
   let cover: BalanceItem["cover"] = null;
   if (i.count !== null && i.toCount !== null && i.recent && i.recent.soldMilli !== null && !notes.includes("SUSPECT_ENTRY")) {
     const boughtSince = end !== null && best(i.toCount) !== null ? end.milli - best(i.toCount)!.milli : null;
-    const usedSince = i.toDate.soldMilli !== null && i.toCount.soldMilli !== null ? i.toDate.soldMilli - i.toCount.soldMilli : null;
+    const known = i.toDate.soldMilli !== null && i.toCount.soldMilli !== null;
+    const usedSince = !known ? null : i.use ? realMilli(i.use.sinceCountMilli, i.use.learned) : i.toDate.soldMilli! - i.toCount.soldMilli!;
     if (boughtSince !== null && usedSince !== null) {
       const onShelfMilli = Math.max(0, i.count.milli + boughtSince - usedSince - (i.toDate.wasteMilli - i.toCount.wasteMilli));
       const dormant = i.lately?.soldMilli === 0;
-      const dailyUseMilli = dormant ? 0 : Math.round(i.recent.soldMilli / COVER_WINDOW_DAYS);
-      cover = { onShelfMilli, dailyUseMilli, daysLeft: dailyUseMilli > 0 ? Math.floor(onShelfMilli / dailyUseMilli) : null };
+      const dailyUseMilli = dormant ? 0 : Math.round((i.use ? realMilli(i.use.recentMilli, i.use.learned) : i.recent.soldMilli) / (i.recentDays ?? COVER_WINDOW_DAYS));
+      cover = { onShelfMilli, onShelfMinor: cost(onShelfMilli), dailyUseMilli, daysLeft: dailyUseMilli > 0 ? Math.floor(onShelfMilli / dailyUseMilli) : null };
     }
   }
+  const learned = i.use?.learned ?? null;
+  const realRecent = i.use ? realMilli(i.use.recentMilli, learned) : 0;
   return {
+    realUse: learned === null ? null : {
+      ...learned, recipeMilli: i.use!.recentMilli, realMilli: realRecent, extraMinor: cost(realRecent - i.use!.recentMilli),
+    },
+    useCounts: i.use?.steps ?? 0,
+    lastCount: i.use?.last ? { ...i.use.last, beyondMinor: cost(i.use.last.beyondMilli) } : null,
     cover, distrusted: i.distrusted ?? null,
     productId: i.productId, name: i.name, baseUnit: i.baseUnit, source,
     invoicesToDateMilli: i.toDate.invoicesMilli, foodicsToDateMilli: i.toDate.foodicsMilli,

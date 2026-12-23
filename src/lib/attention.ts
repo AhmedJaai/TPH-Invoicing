@@ -1,7 +1,7 @@
 import type { MonthWarning } from "./finance/course-words";
 import {
   BLOCKER, DAY, DOCUMENT, INVOICE, ITEM, PAYMENT, PAYMENT_RECORD, PRODUCT, SUPPLIER, TRANSACTION, TRANSFER, countNoun, countNounGen, type NounForms, EMPLOYEE, MONTH, COMPLAINT, MESSAGE, ORDER,
-MORNING, ALERT, RECIPE } from "./arabic";
+MORNING, ALERT, RECIPE, STOCK_COUNT } from "./arabic";
 import { OVERDUE_DAYS } from "./invoice-filter";
 import type { Capability } from "./permissions";
 import type { StaleFoodicsCost } from "./inventory/foodics-cost";
@@ -332,6 +332,8 @@ export interface AttentionFacts {
   foodicsCostStale?: (StaleFoodicsCost & { key: string })[];
   /** آخرُ عدٍّ لصنفٍ قفز عن دفتره بلا شراء — نصوصُه جاهزةٌ للعرض (فحص الصباح والمزامنة، 128). */
   countJumps?: { productId: string; name: string; counted: string; day: string; last: string; lastDay: string }[];
+  /** صنفٌ خرج منه في جرده الأخير أكثرُ من معتاده لمثل ما بيع (`lib/inventory/real-use.ts`، من فحص العدّ نفسِه). */
+  beyondUsual?: { productId: string; name: string; from: string; to: string; counts: number; left: string; usual: string; beyond: string; minor: number }[];
   /** يومُ عملٍ مكتملٌ بيعُه دون معتاد يومه بكثير (`lowSalesDay`). */
   lowSalesDay?: { day: string; paidMinor: number; vsBp: number } | null;
   /** مبيعاتُ آخر أربعة أسابيع أقلُّ ولا تجربةَ قائمة (`growth.service.ts`). */
@@ -855,8 +857,8 @@ export function buildAttention(f: AttentionFacts): AttentionItem[] {
         ? "صنف واحد ارتفع سعره عند مورّده، والأثر محسوب على كمية ما اشتريته منه في آخر سنة."
         : `${countNoun(f.priceRises.length, PRODUCT)} ارتفعت أسعارها عند مورّديها، والأثر محسوب على كمية ما اشتريته منها في آخر سنة.`,
       action: f.priceRises.length === 1
-        ? "تأكّد أولاً أن الوحدة لم تتغيّر في الفاتورة، ثم فاوض المورّد أو اطلب عرض سعر من مورّد بديل ليقوى موقفك."
-        : `تأكّد أولاً أن الوحدة لم تتغيّر في الفواتير، ثم فاوض على ${f.priceRises.length === 2 ? "الصنفين" : "الأصناف الثلاثة الأعلى أثراً"}، واطلب عرض سعر من مورّد بديل ليقوى موقفك.`,
+        ? "إن تغيّر حجم العبوة فسجّله من «تغيّر الحجم؟» بجانب السعر ليُحسب صحيحاً. وإن لم يتغيّر ففاوض المورّد أو اطلب عرض سعر من مورّد بديل."
+        : `إن تغيّر حجم عبوة منها فسجّله من «تغيّر الحجم؟» بجانب السعر ليُحسب صحيحاً. وما لم يتغيّر ففاوض على ${f.priceRises.length === 2 ? "الصنفين" : "الأصناف الثلاثة الأعلى أثراً"}، أو اطلب عرض سعر من مورّد بديل.`,
       actionLabel: "قارن الأسعار",
       /*
         كان يفتح `/analysis` وجدولُ ارتفاع الأسعار في `/performance` —
@@ -1278,6 +1280,34 @@ export function buildAttention(f: AttentionFacts): AttentionItem[] {
       count: cj.length,
       impact: { kind: "UNATTRIBUTED", amountMinor: null },
       evidence: cj.slice(0, 8).map((x) => ({ label: x.name, sub: `عُدّ ${x.counted} في ${formatDay(x.day)}، وكان ${x.last} في ${formatDay(x.lastDay)}`, href: `/inventory/items/${x.productId}` })),
+      needs: "inventory:count",
+    });
+  }
+
+  /*
+    ما خرج من الرفّ زيادةً على العادة — لا على الوصفة: ضبطُ الطحن يزيد عن الوصفة كلَّ أسبوع بالقدر نفسه،
+    والسؤالُ عنه كلَّ أسبوع يُميت التنبيه. فيُقاس الجردُ على ما خرج في الجرود قبله لمثل بيعه.
+  */
+  const bu = f.beyondUsual ?? [];
+  if (bu.length > 0) {
+    out.push({
+      id: "count-beyond-usual",
+      about: about(...bu.map((x) => `${x.productId}|${x.to}`)),
+      area: "DATA",
+      severity: "MEDIUM",
+      title: bu.length === 1
+        ? `خرج ${bu[0].beyond} من «${bu[0].name}» زيادة على المعتاد`
+        : `${countNoun(bu.length, PRODUCT)} خرج منها في الجرد الأخير أكثر من المعتاد`,
+      detail: `الجرعة الزائدة عن الوصفة تتكرر كل أسبوع بالقدر نفسه وهي محسوبة في المعتاد. وهذا زاد عليها بين ${formatDay(bu[0].from)} و${formatDay(bu[0].to)}، فالأرجح هدر لم يُسجَّل، أو كيس خرج أو نُقل إلى صنف آخر، أو خطأ في العدّ.`,
+      action: "اسأل من كان يعمل في تلك الأيام ما دام يتذكر، وأعد عدّ الصنف إن شككت في الرقم.",
+      actionLabel: "افتح الصنف",
+      href: bu.length === 1 ? `/inventory/items/${bu[0].productId}` : "/inventory/recipes#real-use",
+      count: bu.length,
+      impact: { kind: "AT_RISK", amountMinor: bu.reduce((s, x) => s + x.minor, 0) },
+      evidence: bu.slice(0, 8).map((x) => ({
+        label: x.name, sub: `خرج ${x.left}، والمعتاد لمثل ما بيع ${x.usual} (من ${countNounGen(x.counts, STOCK_COUNT)} قبله)`, amountMinor: x.minor,
+        href: `/inventory/items/${x.productId}`,
+      })),
       needs: "inventory:count",
     });
   }

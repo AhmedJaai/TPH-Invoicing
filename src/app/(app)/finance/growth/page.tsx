@@ -48,7 +48,7 @@ function Moves({ title, items }: { title: string; items: readonly ItemMove[] }) 
 /** «يثبت أم يخفت؟» — آخرُ أسبوعين مقابل أوّل أسبوعين. */
 function fate(i: NewItem) {
   if (i.lastWeeklyMilli === null) return <Badge tone="info">ما زال في أسابيعه الأولى</Badge>;
-  if (i.lastWeeklyMilli === 0) return <Badge>توقف بيعه</Badge>;
+  if (i.lastWeeklyMilli === 0) return i.sinceMilli > 0 ? <Badge tone="info">غاب ثم عاد هذا الأسبوع</Badge> : <Badge>توقف بيعه</Badge>;
   const bp = changeBp(i.lastWeeklyMilli, i.firstWeeklyMilli) ?? 0;
   if (bp <= -5_000) return <Badge tone="danger">يخفت</Badge>;
   return bp >= 2_000 ? <Badge tone="ok">يكبر</Badge> : <Badge>ثابت</Badge>;

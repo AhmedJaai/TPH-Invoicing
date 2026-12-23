@@ -45,6 +45,9 @@ import { dividendDues } from "@/lib/dividends";
 import { loadDividends } from "@/services/dividend.service";
 import { loadMonthCourse } from "@/services/month-course.service";
 import { loadPnlSeries } from "@/services/profit.service";
+import { loadStockBalance } from "@/services/stock-balance.service";
+import { loadNotGoodsMinor } from "@/services/non-stock.service";
+import { WHY_RISE_PCT, explainPurchases } from "@/lib/finance/purchase-why";
 import { CourseCard, CourseCardSkeleton } from "@/components/course-card";
 import { loadPulseOnce } from "@/services/pulse.service";
 import { currentDesign } from "@/lib/design-server";
@@ -425,6 +428,12 @@ async function PurchasesFigure({ factsP }: { factsP: Promise<ChangeFacts> }) {
   const pct = facts.purchasesPrevMonth > 0
     ? ((facts.purchasesThisMonth - facts.purchasesPrevMonth) / facts.purchasesPrevMonth) * 100
     : null;
+  const month = currentMonthRiyadh();
+  /* الارتفاعُ يُشرح في مكانه — وتعذّرُ شرحه لا يُسقط الرقم */
+  const why = pct !== null && pct >= WHY_RISE_PCT && facts.thisMonthLabel === month
+    ? await Promise.all([loadStockBalance(month), loadNotGoodsMinor(`${month}-01`, todayInRiyadh())])
+        .then(([b, notGoods]) => explainPurchases(facts.purchasesThisMonth, b.items, notGoods)).catch(() => null)
+    : null;
   return (
     <KeyFigure
       icon={ShoppingBasket}
@@ -440,7 +449,14 @@ async function PurchasesFigure({ factsP }: { factsP: Promise<ChangeFacts> }) {
             : `عن أول ${countNounGen(facts.daysElapsedInMonth, DAY)} من ${formatMonth(facts.prevMonthLabel)}`
       }
       delta={pct}
-    />
+    >
+      {why && (
+        <p className="text-xs leading-relaxed text-ink-soft">
+          {why.stockedUp && <T s="منها نحو {0} بضاعة تكفي أكثر من شهرين، أكبرها {1} ({2}). " a={[<Money key="0" minor={why.stockedUp.minor} />, <bdi key="1">{why.stockedUp.topName}</bdi>, countNoun(why.stockedUp.topDays, DAY)]} />}
+          {why.notGoods !== null && <T s="ومنها {0} تجهيزات وأدوات وخدمات، وليست بضاعة تُباع." a={[<Money key="0" minor={why.notGoods} />]} />}
+        </p>
+      )}
+    </KeyFigure>
   );
 }
 

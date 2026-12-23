@@ -119,7 +119,7 @@ export async function growthFacts(): Promise<Fact[]> {
   f.pct("نسبة الفرق عن أفضل أربعة أسابيع", t.vsBestBp);
   for (const s of t.segments) f.sar(`الفرق في ${s.label} (${countNoun(s.now.orders, ORDER)} بدل ${s.before.orders})`, s.deltaMinor);
   for (const i of [...g.fell, ...g.rose]) f.sar(`تغيّر مبيعات «${i.name}» (بِيع ${Math.round(i.nowMilli / 1000)} بدل ${Math.round(i.beforeMilli / 1000)})`, i.deltaMinor);
-  for (const i of g.newItems) f.sar(`صنف جديد «${i.name}» منذ ${i.firstDay} (بِيع ${Math.round(i.totalMilli / 1000)}، وآخر أسبوعين ${i.lastWeeklyMilli === null ? "لم يكتمل شهره" : `${Math.round(i.lastWeeklyMilli / 1000)} في الأسبوع`})`, i.totalMinor);
+  for (const i of g.newItems) f.sar(`صنف جديد «${i.name}» منذ ${i.firstDay} (بِيع ${Math.round(i.totalMilli / 1000)}، وآخر أسبوعين ${i.lastWeeklyMilli === null ? "لم يكتمل شهره" : `${Math.round(i.lastWeeklyMilli / 1000)} في الأسبوع${i.lastWeeklyMilli === 0 && i.sinceMilli > 0 ? "، ثم عاد بيعه هذا الأسبوع" : ""}`})`, i.totalMinor);
   for (const e of [...g.experiments, ...g.noticed.map((n) => ({ ...n, ...n.scope, title: "بيع في ساعات جديدة لاحظه النظام" }))]) {
     const name = `تجربة «${e.title}» (${scopeLabel(e)}، منذ ${e.startedOn}): ${VERDICT_LABEL[e.measured.verdict]}`;
     if (e.measured.effect) f.sar(`${name} — الزيادة أو النقص في المبيعات كل أسبوع (مبيعات لا ربح)`, e.measured.effect.weeklyMinor);

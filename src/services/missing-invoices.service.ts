@@ -152,7 +152,7 @@ export async function loadStockLeads(): Promise<StockLead[]> {
         from invoice_lines il
         join invoices i on i.id = il.invoice_id
         left join supplier_products sp on sp.id = il.supplier_product_id
-       where sp.product_id is null
+       where sp.product_id is null and sp.purchase_kind is null
        group by i.supplier_id
     `),
   ]);
@@ -161,7 +161,7 @@ export async function loadStockLeads(): Promise<StockLead[]> {
   const unlinkedOf = new Map(unlinked.rows.map((r) => [r.supplier_id, Number(r.minor)] as const));
 
   return balance.items
-    .filter((x) => x.notes.includes("SOLD_MORE_THAN_BOUGHT") && !x.notes.includes("SUSPECT_ENTRY"))
+    .filter((x) => (x.notes.includes("SOLD_MORE_THAN_BOUGHT") || x.notes.includes("NEVER_BOUGHT")) && !x.notes.includes("SUSPECT_ENTRY"))
     .map((x) => {
       const suppliers = sellersOf.get(x.productId) ?? [];
       return {

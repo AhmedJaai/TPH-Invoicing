@@ -2,7 +2,7 @@
  * قائمةُ الطلب — ماذا أطلب هذا الأسبوع، ومن أيّ مورّد، وبكم تقريباً.
  *
  * لا قاعدةَ ثانية لـ«ما ينفد»: المرشَّحون من `runningOut` في `finance/stock-balance.ts`
- * (آخرُ عدٍّ + ما اشتُري بعده − ما صرفته الوصفات، على متوسّط صرف أربعة أسابيع). وهذا
+ * (آخرُ عدٍّ + ما اشتُري بعده − ما صُرف، على متوسّط صرف أربعة أسابيع، وبما يخرج فعلاً لا بما تقوله الوصفة: `real-use.ts`). وهذا
  * الملفّ يضيف ثلاثة أشياء فقط:
  *
  *   ١. الكمّيّة: ما يكفي أيّامَ التوصيل ثمّ **دورةَ شراء الصنف نفسه** (وسيطُ الأيّام بين
@@ -20,6 +20,7 @@ import { daysBetween } from "@/lib/riyadh-time";
 import { runningOut } from "@/lib/finance/stock-balance";
 import { decimalToMilli, MILLI } from "./units";
 import { purchaseQuantity } from "./purchases";
+import { judgeUse } from "./real-use";
 
 /** ما لا تُعرف دورتُه (اشتُري أقلَّ من ثلاث مرّات) يُطلب ما يكفيه أسبوعين. */
 export const ORDER_COVER_DAYS = 14;
@@ -50,6 +51,8 @@ export interface OrderCandidate {
   name: string;
   baseUnit: StoredUnit;
   cover: { onShelfMilli: number; dailyUseMilli: number; daysLeft: number | null } | null;
+  /** عادةُ الصرف من الجرود (`real-use.ts`) — الصرفُ في `cover` محسوبٌ بها، وهنا لتُقال. */
+  realUse?: { factorBp: number; counts: number } | null;
 }
 
 /** آخرُ بند فاتورةٍ مربوطٍ بالصنف — كما يُقرأ من القاعدة. */
@@ -114,6 +117,8 @@ export interface OrderLine {
   daysLeft: number;
   onShelfMilli: number;
   dailyUseMilli: number;
+  /** يخرج منه غيرُ ما في وصفته — `null` يوافقها أو لم يُعرف. */
+  realUse: { factorBp: number; counts: number } | null;
   /** يكفي كم يوماً بعد وصوله، و`rhythm` أهي دورتُه المقيسة أم الأسبوعان. */
   coverDays: number;
   rhythm: boolean;
@@ -209,6 +214,7 @@ export function buildOrderList(
       productId: item.productId, name: item.name, baseUnit: item.baseUnit,
       daysLeft: cover.daysLeft!, onShelfMilli: cover.onShelfMilli, dailyUseMilli: cover.dailyUseMilli,
       coverDays, rhythm: rhythmDays !== null, needMilli, packMilli, packs, orderMilli, packPriceMinor,
+      realUse: item.realUse && judgeUse(item.realUse) !== "MATCHES" ? { factorBp: item.realUse.factorBp, counts: item.realUse.counts } : null,
       costMinor: lineCost(packs, packPriceMinor),
       description: last?.description ?? null, lastDay: last?.day ?? null,
     };

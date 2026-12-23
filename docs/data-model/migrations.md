@@ -2,10 +2,10 @@
 
 الحَكَم هو `src/db/schema.ts` ومجلّد `drizzle/sql/`. **اقرأ هذا** قبل أن تكتب هجرة.
 
-## الجداول — ١١٧
+## الجداول — ١١٨
 
 `users` `accounts` `sessions` `verification_tokens` · `documents` `invoices` `invoice_lines` `issues`
-`suppliers` `supplier_aliases` `supplier_products` `supplier_item_aliases` `supplier_merges` · `payments` `payment_allocations` `payment_hold_overrides`
+`suppliers` `supplier_aliases` `supplier_products` `supplier_pack_history` `supplier_item_aliases` `supplier_merges` · `payments` `payment_allocations` `payment_hold_overrides`
 `bank_imports` `bank_transactions` `bank_held_rows` `bank_rules` · `statements` `statement_lines` · `month_closes` `month_seals` · `experiments` · `job_state` `daily_figures` `daily_checks` `push_subscriptions`
 `products` `recurring_expenses` · `sales` `sale_lines` `sales_sources` `pos_products`
 `audit_logs` `rate_limits` `ai_usage` `expenses` `budget_lines` `profit_distributions` · `obligations` `app_settings`
@@ -183,6 +183,7 @@
 | `132_profit_distributions.sql` | باب `DIVIDEND` لحركة البنك و`profit_distributions` — توزيعُ أرباحٍ أعلنه المالك: مبلغُه ويومُه وموعدُ الباقي إن عُرف، ويُلغى ولا يُحذف. الحوالةُ منه تخرج من البنك بعد الربح فلا تُطرح منه — إضافةٌ خالصة |
 | `133_distribution_sent.sql` | `profit_distributions.sent_on` — يومُ حوّل المالكُ باقي التوزيع قبل أن يصل كشفُه، لا قبل يوم إعلانه. إضافةُ عمودٍ وقيدٍ وحدهما. |
 | `134_alert_about.sql` | `alert_resolutions.about` — عمَّ كان البندُ حين أُجِّل أو أُسكت، بأسمائه لا بعدده. إضافةُ عمودٍ وحدها، والفارغُ قرارٌ قبلها. |
+| `135_supplier_pack_history.sql` | `supplier_pack_history` — كم كان في الوحدة قبل يومٍ بعينه: بندٌ قبله يُقرأ بالعبوة القديمة وما بعده بعبوة `supplier_products`. جدولٌ جديد فارغ لا يغيّر رقماً. |
 
 والمشغّل لا يعيد هجرةً مطبَّقة تغيّر ملفّها إلّا بـ`--reapply <الاسم>`، وبقفلٍ استشاريّ ضدّ تشغيلين.
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildBalanceItem, chooseSource, totalBalance, type BalanceItemInput, type RangeFigures } from "./stock-balance";
+import { buildBalanceItem, chooseSource, coverWindowDays, totalBalance, type BalanceItemInput, type RangeFigures } from "./stock-balance";
 
 const r = (over: Partial<RangeFigures> = {}): RangeFigures => ({
   invoicesMilli: null, invoicesMinor: 0, foodicsMilli: 100_000_000, foodicsMinor: 1_000_000,
@@ -108,7 +108,7 @@ describe("كم يكفي المخزون — من آخر عدّ", () => {
       count: { day: "2026-10-10", milli: 12_000_000, source: "OURS" },
       recent: r({ soldMilli: 28_000_000 }),
     });
-    expect(b.cover).toEqual({ onShelfMilli: 17_000_000, dailyUseMilli: 1_000_000, daysLeft: 17 });
+    expect(b.cover).toEqual({ onShelfMilli: 17_000_000, onShelfMinor: 170_000, dailyUseMilli: 1_000_000, daysLeft: 17 });
   });
 
   it("بلا عدٍّ أو بلا صرفٍ معروف لا يُقال «يكفي»", () => {
@@ -139,3 +139,34 @@ describe("سعر الوحدة من الفواتير يخالف الكتالوج"
   });
 });
 
+describe("ما سجّله فودكس في وقته يحكم مع الوصفة — ولا تُتَّهم فاتورةٌ بوصفةٍ متأخّرة", () => {
+  const over = { ...base, toDate: r({ foodicsMilli: 50_000_000 }) };
+  it("فودكس لم يصرف أكثر ممّا اشتُري: الوصفةُ طُبّقت على ما قبلها", () => {
+    expect(buildBalanceItem({ ...over, recordedMilli: 45_000_000 })).toMatchObject({ notes: ["OLD_RECIPE"], shortMilli: 0 });
+  });
+  it("وصرف أكثر: النقصُ الأقلُّ من القولين", () => {
+    expect(buildBalanceItem({ ...over, recordedMilli: 62_000_000 })).toMatchObject({ notes: ["SOLD_MORE_THAN_BOUGHT"], shortMilli: 12_000_000 });
+  });
+  it("بيع ولم يُشترَ قطّ يُسمّى باسمه", () => {
+    expect(buildBalanceItem({ ...base, toDate: r({ foodicsMilli: 0, foodicsMinor: 0 }) }).notes).toEqual(["NEVER_BOUGHT"]);
+  });
+});
+
+describe("كم يكفي — بما يخرج فعلاً", () => {
+  const learned = { factorBp: 13_000, counts: 6, agreeing: 5, lowBp: 12_500, highBp: 13_400 };
+  const counted: BalanceItemInput = {
+    ...base, toCount: r({ foodicsMilli: 100_000_000, soldMilli: 72_000_000 }), count: { day: "2026-12-19", milli: 26_000_000, source: "FOODICS" },
+    recent: r({ soldMilli: 56_000_000 }),
+  };
+  it("العادةُ تُقصّر الأيّامَ التي تَعِد بها الوصفة، وتقول الفرقَ بالريال", () => {
+    /* بالوصفة: ٢٦ − ٨ = ١٨ كيلو ÷ ٢ = ٩ أيّام */
+    expect(buildBalanceItem(counted).cover).toMatchObject({ onShelfMilli: 18_000_000, dailyUseMilli: 2_000_000, daysLeft: 9 });
+    const real = buildBalanceItem({ ...counted, use: { steps: 6, learned, last: null, recentMilli: 56_000_000, sinceCountMilli: 8_000_000 } });
+    expect(real.cover).toEqual({ onShelfMilli: 15_600_000, onShelfMinor: 156_000, dailyUseMilli: 2_600_000, daysLeft: 6 });
+    expect(real.realUse).toMatchObject({ recipeMilli: 56_000_000, realMilli: 72_800_000, extraMinor: 168_000 });
+  });
+  it("وصنفٌ دخل قبل عشرة أيّام يُقسم صرفُه على عشرة لا على ثمانيةٍ وعشرين", () => {
+    expect([null, "2026-05-01", "2026-12-14", "2026-12-22"].map((d) => coverWindowDays(d, "2026-12-23"))).toEqual([28, 28, 10, 7]);
+    expect(buildBalanceItem({ ...counted, recent: r({ soldMilli: 20_000_000 }), recentDays: 10 }).cover).toMatchObject({ dailyUseMilli: 2_000_000, daysLeft: 9 });
+  });
+});

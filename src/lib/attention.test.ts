@@ -947,3 +947,16 @@ describe("صنفٌ جديد من مورّد المخزون لم يدخل الج�
     expect(item.amountMinor).toBe(8_606_25 + 500_00);
   });
 });
+
+describe("خرج من الرفّ أكثرُ من المعتاد", () => {
+  const x = (productId: string, minor: number, to = "2026-12-19") => ({ productId, name: `بن ${productId}`, from: "2026-12-13", to, counts: 5, left: "4.44 كيلو", usual: "3.5 كيلو", beyond: "0.95 كيلو", minor });
+  const item = (...rows: ReturnType<typeof x>[]) => buildAttention({ ...quiet, beyondUsual: rows })[0];
+  it("واحدٌ يُسمّى ويفتح صفحته، واثنان يُعدّان ويُجمع أثرُهما", () => {
+    expect(ids({ beyondUsual: [] })).toEqual([]);
+    expect(item(x("a", 8_338))).toMatchObject({ id: "count-beyond-usual", title: "خرج 0.95 كيلو من «بن a» زيادة على المعتاد", href: "/inventory/items/a", needs: "inventory:count" });
+    expect(item(x("a", 8_338), x("b", 9_000))).toMatchObject({ title: "صنفان خرج منها في الجرد الأخير أكثر من المعتاد", impact: { kind: "AT_RISK", amountMinor: 17_338 } });
+  });
+  it("و«علمت به» على جردٍ لا تُسكت الجردَ الذي بعده", () => {
+    expect(item(x("a", 8_338)).about).not.toEqual(item(x("a", 8_338, "2026-12-26")).about);
+  });
+});

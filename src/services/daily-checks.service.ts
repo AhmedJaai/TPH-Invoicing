@@ -9,7 +9,10 @@ import { db } from "@/db";
 import { dailyChecks } from "@/db/schema";
 import { balanceIsLow, type AiBalance } from "@/lib/ai/balance";
 import { fetchDeepseekBalance } from "@/lib/ai/deepseek";
+import type { BalanceItem } from "@/lib/finance/stock-balance";
 import type { StaleFoodicsCost } from "@/lib/inventory/foodics-cost";
+import { BEYOND_FRESH_DAYS, BEYOND_NOTICE_MINOR } from "@/lib/inventory/real-use";
+import { addDays, todayInRiyadh } from "@/lib/riyadh-time";
 import type { Conn } from "./types";
 
 export type DailyCheckKind = "SEAL_DRIFT" | "AI_BALANCE" | "UNIT_COST" | "COUNT_JUMP";
@@ -121,7 +124,7 @@ export async function checkCountJumps(conn: Conn = db): Promise<CountJumpFinding
   const found = items.flatMap((x): CountJumpFinding[] => (x.distrusted && x.count && x.distrusted.day > x.count.day
     ? [{ productId: x.productId, name: x.name, baseUnit: x.baseUnit, day: x.distrusted.day, countedMilli: x.distrusted.milli, lastDay: x.count.day, lastMilli: x.count.milli }]
     : []));
-  await recordDailyCheck("COUNT_JUMP", { findings: found }, conn);
+  await recordDailyCheck("COUNT_JUMP", { findings: found, beyond: beyondUsual(items, todayInRiyadh()) }, conn);
   return found;
 }
 
@@ -133,4 +136,34 @@ export async function loadCountJumps(now: Date = new Date(), conn: Conn = db): P
   return raw.filter((f): f is CountJumpFinding =>
     ["productId", "name", "baseUnit", "day", "lastDay"].every((k) => typeof get(f, k) === "string")
     && ["countedMilli", "lastMilli"].every((k) => typeof get(f, k) === "number"));
+}
+
+/** صنفٌ خرج منه في جرده الأخير أكثرُ ممّا يخرج عادةً لمثل ما بيع (`lib/inventory/real-use.ts`). */
+export interface BeyondUsualFinding {
+  productId: string; name: string; baseUnit: string;
+  from: string; to: string; counts: number;
+  leftMilli: number; usualMilli: number; beyondMilli: number; beyondMinor: number;
+}
+
+/** ما يستحقّ السؤال: زيادةٌ لها ثمن، في جردٍ قريب، وعدُّه مُصدَّق — والأغلى أوّلاً. */
+export function beyondUsual(items: readonly Pick<BalanceItem, "productId" | "name" | "baseUnit" | "lastCount" | "distrusted">[], today: string): BeyondUsualFinding[] {
+  return items.flatMap((x): BeyondUsualFinding[] => {
+    const l = x.lastCount;
+    if (!l || l.beyondMinor === null || l.beyondMinor < BEYOND_NOTICE_MINOR || l.to < addDays(today, -BEYOND_FRESH_DAYS) || x.distrusted?.day === l.to) return [];
+    return [{
+      productId: x.productId, name: x.name, baseUnit: x.baseUnit, from: l.from, to: l.to, counts: l.counts,
+      leftMilli: l.leftMilli, usualMilli: l.usualMilli, beyondMilli: l.beyondMilli, beyondMinor: l.beyondMinor,
+    }];
+  }).sort((a, b) => b.beyondMinor - a.beyondMinor);
+}
+
+/** من فحص العدّ نفسِه: الجردُ واحدٌ وقراءتُه واحدة. */
+export async function loadBeyondUsual(now: Date = new Date(), conn: Conn = db): Promise<BeyondUsualFinding[]> {
+  const last = await latestDailyCheck("COUNT_JUMP", conn);
+  if (!last || now.getTime() - last.checkedAt.getTime() > AI_CHECK_FRESH_MS) return [];
+  const raw = get(last.payload, "beyond");
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((f): f is BeyondUsualFinding =>
+    ["productId", "name", "baseUnit", "from", "to"].every((k) => typeof get(f, k) === "string")
+    && ["counts", "leftMilli", "usualMilli", "beyondMilli", "beyondMinor"].every((k) => typeof get(f, k) === "number"));
 }

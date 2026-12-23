@@ -10,7 +10,9 @@ import { DAY, PRODUCT, countNoun, countNounGen } from "@/lib/arabic";
 import { readableQuantity } from "@/lib/finance/quantity";
 import { buildOrderMessage, lineCost, supplierTotals, type OrderLine, type SupplierOrder } from "@/lib/inventory/order-list";
 import { decimalToMilli, milliToDecimal, fromCanonical, toCanonical, toLatinDigits } from "@/lib/inventory/units";
+import { gapWords } from "@/lib/inventory/real-use";
 import { formatDay } from "@/lib/riyadh-time";
+import { T } from "@/components/i18n/t";
 import { whatsappHref } from "@/lib/supplier-edit";
 import { storedUnitLabel, type StoredUnit } from "@/lib/unit-conversion";
 
@@ -132,6 +134,9 @@ function SupplierCard({ group: g, showMoney }: { group: SupplierOrder; showMoney
                     ? <>تشتريه كل {countNounGen(l.coverDays, DAY)} تقريباً، فالمقترح يكفي حتى موعد شرائه التالي</>
                     : <>لم تُعرف دورة شرائه بعد، فالمقترح يكفي {countNounGen(l.coverDays, DAY)}</>}
                 </p>
+                {l.realUse && (
+                  <p className="mt-0.5 text-xs text-ink-soft"><T s="{0}، فالمقترح محسوب بما يخرج فعلاً" a={[gapWords(l.realUse.factorBp)]} /></p>
+                )}
                 {l.description && (
                   <p className="mt-0.5 truncate text-[11px] text-muted" title={l.description}>
                     {l.lastDay && <>آخر شراء <bdi>{formatDay(l.lastDay)}</bdi>: </>}<bdi>{l.description}</bdi>

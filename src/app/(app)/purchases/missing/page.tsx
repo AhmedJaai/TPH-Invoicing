@@ -315,7 +315,7 @@ async function StockLeads() {
       count={leads.length}
       hint="أصناف صرفت منها الوصفات منذ البداية أكثر مما سُجّل شراؤه. هذه أضعف القرائن ولا تدخل الأرقام أعلاه: قد تكون فاتورة غائبة، أو بند فاتورة لم يُربط بصنفه، أو وصفة تصرف أكثر من الواقع. ابدأ بربط البنود."
       className="mt-8"
-      action={<Link href="/finance/stock/links" className="text-sm font-semibold text-accent underline-offset-4 hover:underline">اربط بنود الفواتير</Link>}
+      action={leads.some((l) => l.suppliersUnlinkedMinor > 0) ? <Link href="/finance/stock/links" className="text-sm font-semibold text-accent underline-offset-4 hover:underline">اربط بنود الفواتير</Link> : undefined}
     >
       <p className="mb-3 text-sm text-ink-soft">
         <T s="قيمة ما صُرف فوق المشترى {0} في {1}." a={[<Money key="0" minor={total} currency />, countNounGen(known.length, PRODUCT)]} />

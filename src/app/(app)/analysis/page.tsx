@@ -15,13 +15,17 @@ import {
 import { Figure } from "@/components/supplier-intel";
 import { PRODUCT, countNoun, TIME } from "@/lib/arabic";
 import { needsLineCheck } from "@/lib/price-watch";
-import { formatDay, isoDay, todayInRiyadh } from "@/lib/riyadh-time";
+import { addDays, formatDay, isoDay, todayInRiyadh } from "@/lib/riyadh-time";
+import { storedUnitLabel } from "@/lib/unit-conversion";
 import { whatsappHref } from "@/lib/supplier-edit";
 import { buildPriceRiseMessage, yearlyQuantity } from "@/lib/supplier-requests";
 import { buttonClass } from "@/components/ui-tokens";
 import { buildDataHealth } from "@/lib/data-health";
 import { gatherHealthFacts } from "@/lib/data-health-facts";
 import { ProductMapping } from "@/components/product-mapping";
+import { PackChangeControl, PackChangeLine } from "@/components/pack-change";
+import { loadPackChanges, loadPackSpecs, loadRepackedLines, packKey, type PackSpec } from "@/services/pack-history.service";
+import { loadStockBalance } from "@/services/stock-balance.service";
 import { listProducts, listSupplierProducts, mappingCoverage } from "@/services/product.service";
 import { suggestMerges, type SupplierItem } from "@/lib/products";
 import { T } from "@/components/i18n/t";
@@ -71,9 +75,10 @@ export default async function ItemsAndPricesPage({
   const wanted = (await searchParams).view;
   const view: View = wanted === "spend" ? "spend" : wanted === "mapping" && canMap ? "mapping" : "prices";
 
-  const [rows, health, mapping, slugRows] = await Promise.all([
+  const [rows, repacked, health, mapping, slugRows] = await Promise.all([
     db
       .select({
+        id: invoiceLines.id,
         normalizedDescription: invoiceLines.normalizedDescription,
         description: invoiceLines.description,
         supplierId: invoiceLines.supplierId,
@@ -92,6 +97,7 @@ export default async function ItemsAndPricesPage({
       /* الأحدثُ أوّلاً: إن بُلغ الحدُّ سقط الأقدمُ لا عشوائيٌّ — ويُقال ذلك في الصفحة */
       .orderBy(desc(invoiceLines.invoiceDate))
       .limit(LINE_LIMIT),
+    loadRepackedLines(),
     gatherHealthFacts().then(buildDataHealth),
     canMap
       ? Promise.all([listSupplierProducts(), listProducts(), mappingCoverage()])
@@ -106,8 +112,9 @@ export default async function ItemsAndPricesPage({
       supplierId: r.supplierId,
       supplierName: r.supplierName,
       invoiceDate: r.invoiceDate,
-      quantity: r.quantity === null ? null : Number(r.quantity),
-      unitPriceMinor: r.unitPriceMinor,
+      /* ما اشتُري بعبوةٍ تغيّر حجمُها يُساوى بالعبوة الحاليّة، وإلّا قُورن كرتونُ ٣٠٠ بكرتون ٥٠٠ */
+      quantity: repacked.has(r.id) ? repacked.get(r.id)!.quantity : r.quantity === null ? null : Number(r.quantity),
+      unitPriceMinor: repacked.get(r.id)?.unitMinor ?? r.unitPriceMinor,
       lineTotalMinor: r.lineTotalMinor,
       invoiceId: r.invoiceId,
       invoiceNumber: r.invoiceNumber,
@@ -150,6 +157,13 @@ export default async function ItemsAndPricesPage({
   const falls = priceMoves.filter((i) => i.priceChange!.direction === "down");
   const maxRise = Math.max(0, ...rises.map((i) => pctOf(i) ?? 0));
 
+  /* «ارتفع أم كبرت العبوة؟» — لا يُسأل إلّا عمّا ارتفع وعُرفت عبوتُه، والجردُ يُقرأ له وحده */
+  const canPack = can(user.role, "inventory:count");
+  const asked = view === "prices" && canPack ? rises.flatMap((i) => (i.supplierId ? [{ supplierId: i.supplierId, normalized: i.normalized, sinceDay: isoDay(i.priceChange!.currentDate) }] : [])) : [];
+  const lostOf = asked.length === 0 ? new Map<string, number>()
+    : await loadStockBalance(null).then((b) => new Map(b.items.map((x) => [x.productId, x.lostMilli ?? 0] as const))).catch(() => new Map<string, number>());
+  const [packs, packChanges] = view === "prices" ? await Promise.all([loadPackSpecs(asked, lostOf), loadPackChanges()]) : [new Map<string, PackSpec>(), []];
+
   const unmapped = mapping ? mapping[2].total - mapping[2].mapped : 0;
 
   const supplierCell = (i: ItemSummary) => {
@@ -158,6 +172,16 @@ export default async function ItemsAndPricesPage({
       <Link href={`/suppliers/${slug}?tab=prices#detail`} className="relative hover:text-accent hover:underline">{i.supplierName}</Link>
     ) : (
       <>{i.supplierName}</>
+    );
+  };
+
+  const packControl = (i: ItemSummary) => {
+    const spec = i.supplierId ? packs.get(packKey(i.supplierId, i.normalized)) : undefined;
+    return spec && (
+      <PackChangeControl
+        supplierProductId={spec.supplierProductId} itemName={i.displayName} packSize={spec.packSize} contentQuantity={spec.contentQuantity}
+        unitLabel={storedUnitLabel(spec.contentUnit)} sinceDay={isoDay(i.priceChange!.currentDate)} today={todayInRiyadh()} countsSay={spec.countsSay}
+      />
     );
   };
 
@@ -290,6 +314,8 @@ export default async function ItemsAndPricesPage({
                   /* ما ارتفع يُسأل عنه مورّدُه — برسالةٍ فيها السعران وتاريخاهما، تُعدَّل قبل الإرسال */
                   key: "ask", header: "", align: "end", reveal: true,
                   cell: (i) => i.priceChange!.direction === "up" ? (
+                    <span className="flex flex-wrap items-center justify-end gap-1">
+                    {packControl(i)}
                     <a
                       href={whatsappHref(i.supplierId ? phoneOf.get(i.supplierId) : null, buildPriceRiseMessage({
                         supplierName: i.supplierName,
@@ -305,11 +331,22 @@ export default async function ItemsAndPricesPage({
                       className={`${buttonClass("quiet", "sm")} relative whitespace-nowrap`}
                     >
                       <T s="{0}اسأل المورّد" a={[<MessageCircle key="0" className="h-3.5 w-3.5" strokeWidth={2} aria-hidden />]} /></a>
+                    </span>
                   ) : null,
                 },
               ]}
             />
           </Section>
+          {packChanges.length > 0 && (
+            <ul className="mt-2 text-[11px] leading-relaxed text-muted">
+              {packChanges.map((c) => (
+                <PackChangeLine
+                  key={`${c.supplierProductId}:${c.untilDay}`} supplierProductId={c.supplierProductId} name={c.name} before={c.before} now={c.now}
+                  unitLabel={storedUnitLabel(c.contentUnit)} untilDay={c.untilDay} dayLabel={formatDay(addDays(c.untilDay, -1))} canEdit={canPack}
+                />
+              ))}
+            </ul>
+          )}
           {pending.length > 0 && (
             <p className="mt-2 flex items-start gap-2 text-[11px] leading-relaxed text-muted">
               <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" strokeWidth={2} aria-hidden />

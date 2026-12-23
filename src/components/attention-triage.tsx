@@ -108,6 +108,7 @@ const GLYPH: Record<AttentionId, LucideIcon> = {
   "jobs-down": CalendarX,
   "unit-cost-suspect": FileQuestion,
   "count-jump": FileQuestion,
+  "count-beyond-usual": Boxes,
   "inventory-count-late": FileQuestion,
   "sales-day-low": FileQuestion,
   "sales-slide": TrendingDown,

@@ -85,6 +85,15 @@ export async function loadNonStockMinor(from: string, to: string, conn: Conn = d
   return Number(rows.rows[0]?.net ?? 0);
 }
 
+/** صافي ما ليس بضاعةً في مدى: أصولٌ ومصروفُ تشغيل، ونصيبُ المنظّفات والأدوات من فواتير البضاعة. */
+export async function loadNotGoodsMinor(from: string, to: string, conn: Conn = db): Promise<number> {
+  const rows = await conn.execute<{ net: string | null }>(sql`
+    select sum(${INVOICE_NET} - case when ${IS_GOODS} then ${goodsOf(INVOICE_NET)} else 0 end)::bigint::text as net
+      from invoices i where ${INVOICE_DAY} >= ${from} and ${INVOICE_DAY} <= ${to}
+  `);
+  return Number(rows.rows[0]?.net ?? 0);
+}
+
 export interface EquipmentQuestion {
   invoiceId: string;
   supplierName: string;

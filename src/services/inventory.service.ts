@@ -35,6 +35,7 @@ import type { SoldLineInput } from "@/lib/inventory/consumption";
 import type { PurchaseLineInput } from "@/lib/inventory/purchases";
 import { purchaseQuantity } from "@/lib/inventory/purchases";
 import { loadRecipeVersions } from "./recipe.service";
+import { PACK_NOW, PACK_THEN } from "./pack-history.service";
 import { isThin, type CoverageFacts } from "@/lib/inventory/coverage";
 import { isInventoryWeek, weekLabel, weekOf } from "@/lib/inventory/week";
 import { addDays } from "@/lib/riyadh-time";
@@ -335,9 +336,7 @@ export async function loadPurchaseLines(
            sp.product_id,
            il.qty,
            il.line_total_minor,
-           sp.pack_size,
-           sp.content_unit,
-           sp.content_quantity,
+           ${PACK_NOW},
            /*
              ── ما ليس بضاعةً لا يُنقص جرداً ──
 
@@ -358,6 +357,7 @@ export async function loadPurchaseLines(
       join suppliers su on su.id = i.supplier_id
       left join supplier_products sp on sp.id = il.supplier_product_id
       left join products p on p.id = sp.product_id
+      ${PACK_THEN}
      where coalesce(i.received_on, to_char(i.invoice_date at time zone 'Asia/Riyadh', 'YYYY-MM-DD')) >= ${from}
        and coalesce(i.received_on, to_char(i.invoice_date at time zone 'Asia/Riyadh', 'YYYY-MM-DD')) <= ${until}
        /*
@@ -634,11 +634,12 @@ export async function invoiceLinesForMatch(
     select il.id as line_id, il.invoice_id, i.invoice_number, su.name_ar as supplier_name,
            coalesce(i.received_on, to_char(i.invoice_date at time zone 'Asia/Riyadh', 'YYYY-MM-DD')) as effective_date,
            il.description, sp.product_id, il.qty, il.line_total_minor,
-           sp.pack_size, sp.content_unit, sp.content_quantity
+           ${PACK_NOW}
       from invoice_lines il
       join invoices i on i.id = il.invoice_id
       join suppliers su on su.id = i.supplier_id
       join supplier_products sp on sp.id = il.supplier_product_id
+      ${PACK_THEN}
      where sp.product_id in (${sql.join(productIds.map((id) => sql`${id}`), sql`, `)})
        and coalesce(i.received_on, to_char(i.invoice_date at time zone 'Asia/Riyadh', 'YYYY-MM-DD')) between ${from} and ${until}
   `);

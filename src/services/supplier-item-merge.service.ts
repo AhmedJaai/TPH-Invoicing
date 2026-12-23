@@ -64,6 +64,8 @@ export async function mergeSupplierItems(
       productId: fromSp.productId, packSize: fromSp.packSize, contentUnit: fromSp.contentUnit,
       contentQuantity: fromSp.contentQuantity, confirmedById: fromSp.confirmedById, confirmedAt: fromSp.confirmedAt,
     }).where(eq(supplierProducts.id, intoSp.id));
+    /* وما كان في وحدته قبل أن تتغيّر — وإلّا حُذف مع الصيغة */
+    await tx.execute(sql`update supplier_pack_history set supplier_product_id = ${intoSp.id} where supplier_product_id = ${fromSp.id}`);
   } else if (!intoSp.productId && !intoSp.purchaseKind && fromSp.purchaseKind) {
     await tx.update(supplierProducts).set({ purchaseKind: fromSp.purchaseKind }).where(eq(supplierProducts.id, intoSp.id));
   }

@@ -925,6 +925,18 @@ export const supplierProducts = pgTable("supplier_products", {
   index("supplier_products_normalized_trgm_idx").using("gin", sql`translate(${t.normalizedDescription}, 'إأآٱىة', 'اااايه') gin_trgm_ops`),
 ]);
 
+/** كم كان في الوحدة قبل يومٍ بعينه (١٣٥) — بندٌ يومُه قبل `untilDay` يُقرأ بهذه العبوة، وما بعده بعبوة الصنف. */
+export const supplierPackHistory = pgTable("supplier_pack_history", {
+  id: id(),
+  supplierProductId: text("supplier_product_id").notNull().references(() => supplierProducts.id, { onDelete: "cascade" }),
+  untilDay: date("until_day", { mode: "string" }).notNull(),
+  packSize: numeric("pack_size", { precision: 12, scale: 3 }).notNull(),
+  contentUnit: baseUnitEnum("content_unit").notNull(),
+  contentQuantity: numeric("content_quantity", { precision: 12, scale: 3 }).notNull(),
+  createdById: text("created_by_id").references(() => users.id),
+  createdAt: now(),
+}, (t) => [uniqueIndex("supplier_pack_history_once").on(t.supplierProductId, t.untilDay)]);
+
 /**
  * صيغةٌ أخرى لاسم صنف المورّد نفسه — يُقرّها إنسانٌ مرّة (056).
  *

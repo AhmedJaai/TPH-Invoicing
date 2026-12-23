@@ -35,7 +35,7 @@ export async function ShelfNow({ showAmounts }: { showAmounts: boolean }) {
   return (
     <Section
       title="على الرف الآن (تقدير)" icon={Package}
-      hint={`من آخر عدّ لكل صنف (آخر جرد ${formatDay(b.countDay)}): المعدود، وما اشتُري بعده، ناقصاً ما صرفته الوصفات. والأيام بمتوسط صرف آخر أربعة أسابيع. فاتورة لم تُربط بصنفها تجعل الصنف يبدو أقل مما على الرف.`}
+      hint={`من آخر عدّ لكل صنف (آخر جرد ${formatDay(b.countDay)}): المعدود، وما اشتُري بعده، ناقصاً ما صُرف بعده. والأيام بمتوسط صرف آخر أربعة أسابيع، من الوصفات مضبوطاً بما خرج فعلاً في الجرود السابقة. فاتورة لم تُربط بصنفها تجعل الصنف يبدو أقل مما على الرف.`}
       action={<LinkButton href="/inventory/order" size="sm" variant="secondary">قائمة الطلب</LinkButton>}
     >
       <DataTable columns={columns} rows={rows.slice(0, SHOWN)} keyOf={(x) => x.productId} hrefOf={(x) => `/inventory/items/${x.productId}`} />

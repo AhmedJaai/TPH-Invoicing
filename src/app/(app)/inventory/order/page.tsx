@@ -1,11 +1,15 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ClipboardList, PackageCheck } from "lucide-react";
 import { currentUser } from "@/lib/session";
 import { can } from "@/lib/permissions";
 import { PageShell } from "@/components/page-shell";
-import { EmptyState, LinkButton, LinkTabs, NoAccess } from "@/components/ui";
+import { DataTable, EmptyState, LinkButton, LinkTabs, NoAccess, Section, type Column } from "@/components/ui";
+import { Money } from "@/components/money";
 import { OrderList } from "@/components/order-list";
 import { DAY, PRODUCT, SUPPLIER, countNoun, countNounGen } from "@/lib/arabic";
+import { readableQuantity } from "@/lib/finance/quantity";
+import type { LongCover } from "@/lib/finance/stock-balance";
 import { ORDER_HORIZONS, ORDER_LEAD_DAYS } from "@/lib/inventory/order-list";
 import { formatDay } from "@/lib/riyadh-time";
 import { loadOrderList } from "@/services/order-list.service";
@@ -47,7 +51,7 @@ export default async function OrderListPage({ searchParams }: { searchParams: Pr
           <EmptyState
             icon={ClipboardList}
             title="لم يُعدّ الرف بعد، فلا يُعرف ما ينفد."
-            hint="تُبنى القائمة على آخر جرد: المعدود، وما اشتُري بعده، وما صرفته الوصفات. ابدأ جرد الأسبوع، أو أدخل جرد فودكس."
+            hint="تُبنى القائمة على آخر جرد: المعدود، وما اشتُري بعده، وما صُرف منه. ابدأ جرد الأسبوع، أو أدخل جرد فودكس."
             action={can(user.role, "inventory:count") ? <LinkButton href="/inventory" size="sm" variant="primary">ابدأ الجرد</LinkButton> : undefined}
           />
         </div>
@@ -68,6 +72,26 @@ export default async function OrderListPage({ searchParams }: { searchParams: Pr
           <OrderList groups={view.groups} showMoney={can(user.role, "amounts:view")} />
         </>
       )}
+
+      {view.enough.length > 0 && <Enough items={view.enough} showMoney={can(user.role, "amounts:view")} />}
     </PageShell>
+  );
+}
+
+/** ما يكفي طويلاً — يُرى قبل الطلب لا بعده: كلُّ عبوةٍ تُزاد عليه مالٌ يقف على الرفّ. */
+function Enough({ items, showMoney }: { items: readonly LongCover[]; showMoney: boolean }) {
+  const columns: Column<LongCover>[] = [
+    { key: "name", header: "الصنف", primary: true, cell: (x) => <Link href={`/inventory/items/${x.productId}`} className="font-bold hover:text-accent"><bdi>{x.name}</bdi></Link> },
+    { key: "days", header: "يكفي", numeric: true, cell: (x) => countNoun(x.daysLeft, DAY) },
+    { key: "left", header: "على الرف", numeric: true, cell: (x) => readableQuantity(x.onShelfMilli, x.baseUnit) },
+    ...(showMoney ? [{ key: "value", header: "قيمته", numeric: true, cell: (x: LongCover) => <Money minor={x.onShelfMinor} /> }] : []),
+  ];
+  return (
+    <Section
+      id="enough" title="يكفي أكثر من شهرين، فلا تطلبه الآن" icon={PackageCheck} count={items.length}
+      hint="بمتوسط صرف آخر أربعة أسابيع. والبن خاصة تقل جودته مع الوقت، فالأفضل أن يُشترى منه ما يكفي أسابيع لا شهوراً."
+    >
+      <DataTable columns={columns} rows={items} keyOf={(x) => x.productId} />
+    </Section>
   );
 }

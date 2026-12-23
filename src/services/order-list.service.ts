@@ -5,6 +5,7 @@
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
 import { buildOrderList, lastPurchaseFromLine, purchaseRhythm, type LastPurchase, type OrderOptions, type SupplierOrder } from "@/lib/inventory/order-list";
+import { longCover, type LongCover } from "@/lib/finance/stock-balance";
 import type { StoredUnit } from "@/lib/unit-conversion";
 import { loadStockBalance } from "./stock-balance.service";
 import type { Conn } from "./types";
@@ -16,6 +17,8 @@ export interface OrderListView {
   groups: SupplierOrder[];
   /** أصنافٌ عُدّت ولها صرف — ما يُقاس عليه «ينفد». */
   measured: number;
+  /** ما يكفي أكثرَ من شهرين — لئلّا يُطلب مع غيره (`longCover`). */
+  enough: LongCover[];
 }
 
 /** آخرُ بند فاتورةٍ مربوطٍ بكلّ صنف — بتاريخ الدخول، والأحدثُ إدخالاً عند التساوي. */
@@ -95,5 +98,6 @@ async function readOrderList(opts: OrderOptions, conn: Conn): Promise<OrderListV
     countDay: balance.countDay,
     groups: buildOrderList(balance.items, last, opts),
     measured: balance.items.filter((x) => x.cover !== null && x.cover.daysLeft !== null).length,
+    enough: longCover(balance.items),
   };
 }
