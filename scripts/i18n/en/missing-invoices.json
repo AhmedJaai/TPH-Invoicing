@@ -15,7 +15,7 @@
 "بمجموع {0}، ومنها {1} شهد عليها شاهدان.": "Totalling {0}; {1} confirmed by two witnesses.",
 "بمجموع {0}، وكل منها شهد عليه شاهد واحد.": "Totalling {0}; each has a single witness.",
 "دفعت ولم تصل الفاتورة": "Paid, invoice not received",
-"{0} لم تفسّرها فاتورة. لا تُجمع إلى الفواتير الغائبة، فقد تكون هي نفسها.": "{0} not explained by an invoice. Not added to missing invoices, since they may be the same thing.",
+"{0} بلا فاتورة. لا يُجمع هذا إلى الفواتير الغائبة، فقد يكون هو نفسه.": "{0} not explained by an invoice. Not added to missing invoices, since they may be the same thing.",
 "كل ما دفعته لمورّد يصدر فواتير تفسّره فاتورة.": "Everything paid to invoice-issuing suppliers is explained by an invoice.",
 "مورّدون لا شاهد عليهم": "Suppliers with no witness",
 "لا كشف حديث ولا ربط بفودكس: لو غابت فاتورة منهم لما ظهرت هنا.": "No recent statement and no Foodics link: a missing invoice from them would not show here.",

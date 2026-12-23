@@ -121,7 +121,7 @@ export default async function MissingInvoicesPage() {
           tone={payments.length > 0 ? "warn" : "ok"}
           value={payments.length > 0 ? <Money minor={board.totals.unbackedMinor} /> : <span className="nums">0</span>}
           sub={payments.length > 0
-            ? <T s="{0} لم تفسّرها فاتورة. لا تُجمع إلى الفواتير الغائبة، فقد تكون هي نفسها." a={[countNoun(payments.length, PAYMENT)]} />
+            ? <T s="{0} بلا فاتورة. لا يُجمع هذا إلى الفواتير الغائبة، فقد يكون هو نفسه." a={[countNoun(payments.length, PAYMENT)]} />
             : "كل ما دفعته لمورّد يصدر فواتير تفسّره فاتورة."}
           href="#payments"
         />
