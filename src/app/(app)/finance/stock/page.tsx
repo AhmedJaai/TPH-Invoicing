@@ -10,7 +10,7 @@ import { Money } from "@/components/money";
 import { MaybeMoney } from "@/components/finance-bits";
 import { SignalControls } from "@/components/signal-controls";
 import { Callout, DataTable, EmptyState, KeyFigure, LinkButton, LinkTabs, NoAccess, Section, type Column, Fold } from "@/components/ui";
-import { BALANCE_NOTE_LABEL, COVER_WARN_DAYS, PURCHASE_SOURCE_LABEL, runningOut as runningOutItems, type BalanceItem, type BalanceNote } from "@/lib/finance/stock-balance";
+import { BALANCE_NOTE_LABEL, COVER_WARN_DAYS, PURCHASE_SOURCE_LABEL, runningOut as runningOutItems, soldPastEmpty, type BalanceItem, type BalanceNote } from "@/lib/finance/stock-balance";
 import { readableQuantity } from "@/lib/finance/quantity";
 import { formatRiyalsDisplay } from "@/lib/money";
 import { formatDay, formatMonth, todayInRiyadh } from "@/lib/riyadh-time";
@@ -155,6 +155,11 @@ export default async function FinanceStockPage({ searchParams }: { searchParams:
         ? <span className="text-[11px] text-muted">{x.count === null ? "لم يُعدّ" : "غير معروف"}</span>
         : x.cover.daysLeft === null
           ? <span className="text-[11px] text-muted">لم يعد يُصرف منه</span>
+          : soldPastEmpty(x.cover)
+          ? <span className="block font-bold text-warn">
+              عُدّه من جديد
+              <span className="block text-[10px] font-normal text-muted">بيع أكثر مما عُدّ واشتُري</span>
+            </span>
           : <span className={`block ${x.cover.daysLeft < COVER_WARN_DAYS ? "font-bold text-warn" : ""}`}>
               {x.cover.daysLeft === 0 ? "نفد أو يكاد" : countNoun(x.cover.daysLeft, DAY)}
               <span className="nums block text-[10px] font-normal text-muted">{qty(x, x.cover.onShelfMilli)}</span>

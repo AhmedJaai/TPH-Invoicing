@@ -2,6 +2,7 @@
  * تنبيهاتُ المشتريات — ما يعالجه مسؤولُ المشتريات في «TPH Team» لا صاحبُ المقهى (أحمد، ٢٢ ديسمبر ٢٠٢٦).
  *
  *   سعرٌ ارتفع · تكلفةٌ في فودكس تخالف الفاتورة · فاتورةٌ لم تدخل فودكس أو مبلغُها فيه غيرُه ·
+ *   وصنفٌ يُباع ورفُّه فارغٌ في الحساب ·
  *   وورقةٌ لم تصل إلى الدرايف (في فودكس، أو في كشف المورّد، أو مبدئيّةٌ بلا أصلها).
  *
  * ما دام في المقهى مستلمٌ للفواتير (`employees.invoices_since`) تخرج هذه من «يحتاج قرارك» وتذهب إلى رابطه.
@@ -13,11 +14,12 @@
  */
 import { formatRiyalsDisplay } from "./money";
 import { addDays, daysBetween, formatDay, formatMonth } from "./riyadh-time";
-import { noFileKey, priceDecisionCovers, proformaKey } from "./signal-decisions";
+import { noFileKey, pastEmptyKey, priceDecisionCovers, proformaKey } from "./signal-decisions";
 import type { StaleFoodicsCost } from "./inventory/foodics-cost";
+import { pastEmptyWords, type PastEmpty } from "./inventory/past-empty";
 
 export const PURCHASE_ALERT_KINDS = [
-  "NOT_IN_FOODICS", "FOODICS_DIFFERS", "FOODICS_COST", "PRICE_RISE", "NOT_IN_DRIVE", "STATEMENT_MISSING", "NO_FILE", "PROFORMA",
+  "NOT_IN_FOODICS", "FOODICS_DIFFERS", "FOODICS_COST", "PRICE_RISE", "SOLD_PAST_EMPTY", "NOT_IN_DRIVE", "STATEMENT_MISSING", "NO_FILE", "PROFORMA",
 ] as const;
 export type PurchaseAlertKind = (typeof PURCHASE_ALERT_KINDS)[number];
 
@@ -40,6 +42,8 @@ export const PURCHASE_ALERT_TEXT: Record<PurchaseAlertKind, KindText> = {
   FOODICS_DIFFERS: { heading: "مبلغها في فودكس يختلف عن الفاتورة", todo: "قارن الورقة بما في فودكس، وصحّح ما في فودكس. وإن كان الخطأ في قراءتنا فأخبر الإدارة.", done: "صحّحتها في فودكس", graceDays: 3 },
   FOODICS_COST: { heading: "تكلفتها في فودكس قديمة", todo: "في فودكس: المخزون ← الأصناف، افتح الصنف واكتب سعر آخر فاتورة في تكلفته.", done: "حدّثتها في فودكس", graceDays: 3 },
   PRICE_RISE: { heading: "أسعار ارتفعت عند المورّد", todo: "تأكد أن العبوة لم تتغيّر، ثم كلّم المورّد أو اسأل غيره عن سعره.", done: "كلّمت المورّد", graceDays: null },
+  /* ثلاثةُ أيّام: فاتورةٌ صُوّرت تُعتمد وتُربط فيها، وعدٌّ جديد يُنهي السؤال من نفسه */
+  SOLD_PAST_EMPTY: { heading: "تُباع ورفها فارغ في الحساب", todo: "إن وصل منها شيء ولم تُصوَّر فاتورته فصوّرها الآن. وإن لم يصل فالعدّ السابق ناقص: عُدّها اليوم.", done: "صوّرت فاتورتها أو عددتها", graceDays: 3 },
   NOT_IN_DRIVE: { heading: "في فودكس وفاتورتها ليست عندنا", todo: "صوّر الفاتورة وأرسلها من «صوّر فاتورة»، أو اطلبها من المورّد.", done: "أرسلتها أو طلبتها", graceDays: 7 },
   STATEMENT_MISSING: { heading: "في كشف المورّد وليست عندنا", todo: "اطلب ورقتها من المورّد وصوّرها. وإن لم تكن لنا فأخبر الإدارة.", done: "أرسلتها أو طلبتها", graceDays: 7 },
   NO_FILE: { heading: "سُجّلت بلا ورقة", todo: "سجّلناها من كشف المورّد، وورقتها لم تصل. اطلبها منه وصوّرها.", done: "أرسلتها أو طلبتها", graceDays: 7 },
@@ -67,6 +71,7 @@ export interface PurchaseAlertFacts {
   foodicsOnly: readonly { key: string; supplierName: string; invoiceNumber: string | null; totalMinor: number; day: string; nearInvoiceNumber: string | null }[];
   notInFoodics: readonly { key: string; invoiceId: string; supplierName: string; invoiceNumber: string; totalMinor: number; day: string }[];
   staleCosts: readonly (StaleFoodicsCost & { key: string })[];
+  pastEmpty: readonly PastEmpty[];
   statementMissing: readonly { key: string; supplierName: string; slug: string; ref: string | null; day: string; amountMinor: number; unclear: boolean }[];
   noFile: readonly { invoiceId: string; supplierName: string; slug: string; invoiceNumber: string; totalMinor: number; day: string }[];
   proformas: readonly { documentId: string; supplierName: string; supplierSlug: string; number: string | null; periodMonth: string | null }[];
@@ -103,6 +108,10 @@ export function buildPurchaseAlerts(f: PurchaseAlertFacts, today: string): Purch
   }
   for (const p of f.priceMoves) {
     out.push({ id: alertId("PRICE_RISE", p.key), kind: "PRICE_RISE", title: p.itemName, detail: `${p.supplierName} · كان ${formatRiyalsDisplay(p.fromMinor)} وصار ${riyals(p.toMinor)}، زاد ${risePercent(p.fromMinor, p.toMinor)}٪`, signalKey: p.key, href: "/analysis#price-moves" });
+  }
+  for (const x of f.pastEmpty) {
+    const key = pastEmptyKey(x.productId, x.countDay);
+    out.push({ id: alertId("SOLD_PAST_EMPTY", key), kind: "SOLD_PAST_EMPTY", title: x.name, detail: pastEmptyWords(x), signalKey: key, href: `/inventory/items/${x.productId}` });
   }
   for (const p of f.foodicsOnly) {
     const near = p.nearInvoiceNumber ? `. عندنا فاتورة منه بالمبلغ نفسه رقمها ${p.nearInvoiceNumber}، فإن كانت هي فصحّح الرقم في فودكس` : "";

@@ -50,7 +50,7 @@ export interface OrderCandidate {
   productId: string;
   name: string;
   baseUnit: StoredUnit;
-  cover: { onShelfMilli: number; dailyUseMilli: number; daysLeft: number | null } | null;
+  cover: { onShelfMilli: number; dailyUseMilli: number; daysLeft: number | null; beyondMilli: number } | null;
   /** عادةُ الصرف من الجرود (`real-use.ts`) — الصرفُ في `cover` محسوبٌ بها، وهنا لتُقال. */
   realUse?: { factorBp: number; counts: number } | null;
 }

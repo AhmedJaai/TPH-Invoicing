@@ -111,6 +111,7 @@ const GLYPH: Record<AttentionId, LucideIcon> = {
   "unit-cost-suspect": FileQuestion,
   "count-jump": FileQuestion,
   "count-beyond-usual": Boxes,
+  "sold-past-empty": Boxes,
   "inventory-count-late": FileQuestion,
   "sales-day-low": FileQuestion,
   "sales-slide": TrendingDown,

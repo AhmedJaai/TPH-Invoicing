@@ -71,6 +71,7 @@ export const ATTENTION_IDS = [
   "unit-cost-suspect",
   "count-jump",
   "count-beyond-usual",
+  "sold-past-empty",
   "inventory-count-late",
   "sales-day-low",
   "sales-slide",

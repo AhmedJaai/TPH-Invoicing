@@ -6,7 +6,7 @@ import { withRollback } from "@/test/db";
 import { makeStockProduct, isolateProducts } from "@/test/inventory";
 import { addDays, todayInRiyadh } from "@/lib/riyadh-time";
 import type { Tx } from "@/services/types";
-import { beyondUsual, checkCountJumps, loadBeyondUsual, loadCountJumps, recordDailyCheck } from "./daily-checks.service";
+import { beyondUsual, checkCountJumps, loadBeyondUsual, loadCountJumps, loadPastEmpty, recordDailyCheck } from "./daily-checks.service";
 import { loadLivePnl } from "./profit.service";
 
 /** صنفٌ بكيلو تكلفتُه عشرون ريالاً في الكتالوج، ورمزُه في فودكس. */
@@ -58,7 +58,7 @@ describe("الصنفُ الذي فاته أحد الجردين", () => {
       expect(found).toMatchObject([{ productId: cocoa.id, day: jumped, countedMilli: toCanonical(900_000, "KG"), lastDay: before, lastMilli: toCanonical(2_000, "KG") }]);
       expect(await loadCountJumps(new Date(), tx)).toEqual(found);
       const [row] = await tx.select().from(dailyChecks).where(eq(dailyChecks.kind, "COUNT_JUMP")).orderBy(desc(dailyChecks.checkedAt)).limit(1);
-      expect(row.payload).toEqual({ findings: found, beyond: [] });
+      expect(row.payload).toEqual({ findings: found, beyond: [], pastEmpty: [] });
 
       await tx.update(foodicsStockCountItems).set({ quantityMilli: 1_900 }).where(and(eq(foodicsStockCountItems.itemId, cocoa.id), eq(foodicsStockCountItems.quantityMilli, 900_000)));
       expect(await checkCountJumps(tx)).toEqual([]);
@@ -82,5 +82,14 @@ describe("خرج منه أكثرُ من المعتاد", () => {
     const found = beyondUsual([x()], today);
     await recordDailyCheck("COUNT_JUMP", { findings: [], beyond: [...found, { name: "ناقص" }] }, tx);
     expect(await loadBeyondUsual(new Date(), tx)).toEqual(found);
+  }));
+
+  it("وما يُباع ورفُّه فارغٌ يُحفظ معه بآخر شرائه، وفحصٌ قديم أو قبل هذه القاعدة لا يُسأل منه", () => withRollback(async (tx) => {
+    const milk = { productId: "p", name: "حليب", baseUnit: "L", countDay: addDays(today, -9), countedMilli: 21_000, beyondMilli: 18_000, days: 4, last: { day: addDays(today, -9), supplierName: "الألبان", rhythmDays: 6 } };
+    await recordDailyCheck("COUNT_JUMP", { findings: [], beyond: [] }, tx);
+    expect(await loadPastEmpty(new Date(), tx)).toEqual([]);
+    await recordDailyCheck("COUNT_JUMP", { findings: [], beyond: [], pastEmpty: [milk] }, tx);
+    expect(await loadPastEmpty(new Date(), tx)).toEqual([milk]);
+    expect(await loadPastEmpty(new Date(Date.now() + 49 * 60 * 60_000), tx)).toEqual([]);
   }));
 });

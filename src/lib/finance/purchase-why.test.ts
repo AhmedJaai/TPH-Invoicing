@@ -4,7 +4,7 @@ import { longCover } from "./stock-balance";
 
 const item = (name: string, daysLeft: number | null, onShelfMinor: number | null, purchasedMinor: number | null) => ({
   productId: name, name, baseUnit: "PIECE" as const, purchasedMinor,
-  cover: { onShelfMilli: (daysLeft ?? 10) * 1000, onShelfMinor, dailyUseMilli: daysLeft === null ? 0 : 1000, daysLeft },
+  cover: { onShelfMilli: (daysLeft ?? 10) * 1000, onShelfMinor, dailyUseMilli: daysLeft === null ? 0 : 1000, daysLeft, beyondMilli: 0 },
 });
 
 describe("لماذا ارتفعت المشتريات؟", () => {

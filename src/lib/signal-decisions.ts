@@ -42,6 +42,7 @@ export const SIGNAL_PREFIXES = [
   "drive-name",
   "recipe-batch",
   "item-absent",
+  "past-empty",
 ] as const;
 
 export type SignalPrefix = (typeof SIGNAL_PREFIXES)[number];
@@ -78,6 +79,7 @@ export const SIGNAL_LABEL: Record<SignalPrefix, string> = {
   "drive-name": "رقم في اسم الملف يخالف رقم الفاتورة",
   "recipe-batch": "وصفات تغيّرت في فودكس",
   "item-absent": "صنف غاب عن البيع",
+  "past-empty": "صنف يُباع ورفه فارغ في الحساب",
 };
 
 /*
@@ -185,6 +187,11 @@ export function driveNameKey(driveFileId: string, inName: string, recorded: stri
 /** وصفاتٌ تغيّرت في فودكس معاً وقيل «تغيّرت فعلاً ذلك اليوم» — بيومها. */
 export function recipeBatchKey(day: string): string {
   return `recipe-batch:${day}`;
+}
+
+/** صنفٌ يُباع ورفُّه فارغٌ في الحساب — بيوم عدّه: عدٌّ جديد يعيد السؤال إن بقي. */
+export function pastEmptyKey(productId: string, countDay: string): string {
+  return `past-empty:${productId.slice(0, 80)}:${countDay}`;
 }
 
 /** صنفٌ غاب عن البيع — باسمه ليُقرأ في «الاختيارات»، وبيوم آخر بيعٍ له: إن عاد ثمّ غاب ثانيةً فالسؤالُ جديد. */

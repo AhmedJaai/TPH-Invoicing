@@ -6,7 +6,7 @@ import {
 
 const item = (id: string, onShelfMilli: number, dailyUseMilli: number, extra: Partial<OrderCandidate> = {}): OrderCandidate => ({
   productId: id, name: `صنف ${id}`, baseUnit: "G",
-  cover: { onShelfMilli, dailyUseMilli, daysLeft: dailyUseMilli > 0 ? Math.floor(onShelfMilli / dailyUseMilli) : null },
+  cover: { onShelfMilli, dailyUseMilli, daysLeft: dailyUseMilli > 0 ? Math.floor(onShelfMilli / dailyUseMilli) : null, beyondMilli: 0 },
   ...extra,
 });
 
@@ -168,7 +168,7 @@ describe("دورةُ الشراء — الكمّيّةُ على عادة الص�
   });
 
   it("حليبٌ يُشترى كلَّ ستّة أيّام يُطلب له ما يكفيها، وما لا دورةَ له أسبوعان", () => {
-    const milk = { productId: "m", name: "حليب", baseUnit: "ML" as const, cover: { onShelfMilli: 10_060_000, dailyUseMilli: 3_850_000, daysLeft: 2 } };
+    const milk = { productId: "m", name: "حليب", baseUnit: "ML" as const, cover: { onShelfMilli: 10_060_000, dailyUseMilli: 3_850_000, daysLeft: 2, beyondMilli: 0 } };
     const last = (rhythmDays: number | null): LastPurchase => ({
       supplierId: "s", supplierName: "مورّد", supplierSlug: "s", phoneE164: null, description: "حليب", day: "2026-12-17",
       packMilli: 1_500_000, packPriceMinor: 910, rhythmDays,
@@ -176,5 +176,13 @@ describe("دورةُ الشراء — الكمّيّةُ على عادة الص�
     const line = (r: number | null) => buildOrderList([milk], new Map([["m", last(r)]]))[0].lines[0];
     expect(line(6)).toMatchObject({ packs: 14, coverDays: 6, rhythm: true });
     expect(line(null)).toMatchObject({ packs: 35, coverDays: 14, rhythm: false });
+  });
+});
+
+describe("صنفٌ يُباع ورفُّه فارغٌ في الحساب", () => {
+  it("لا تُقترح له كمّيّة: تقديرُه كذّبه البيع — ودون ثلاثة أيّامٍ يبقى «نفد أو يكاد»", () => {
+    const at = (beyondMilli: number) => buildOrderList([item("m", 0, 4_000_000, { cover: { onShelfMilli: 0, dailyUseMilli: 4_000_000, daysLeft: 0, beyondMilli } })], new Map());
+    expect(at(11_999_999)).toHaveLength(1);
+    expect(at(12_000_000)).toEqual([]);
   });
 });

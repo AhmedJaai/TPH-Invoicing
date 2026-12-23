@@ -6,6 +6,7 @@ import { sql } from "drizzle-orm";
 import { db } from "@/db";
 import { buildOrderList, lastPurchaseFromLine, purchaseRhythm, type LastPurchase, type OrderOptions, type SupplierOrder } from "@/lib/inventory/order-list";
 import { longCover, type LongCover } from "@/lib/finance/stock-balance";
+import { findPastEmpty, type PastEmpty } from "@/lib/inventory/past-empty";
 import type { StoredUnit } from "@/lib/unit-conversion";
 import { loadStockBalance } from "./stock-balance.service";
 import type { Conn } from "./types";
@@ -19,6 +20,8 @@ export interface OrderListView {
   measured: number;
   /** ما يكفي أكثرَ من شهرين — لئلّا يُطلب مع غيره (`longCover`). */
   enough: LongCover[];
+  /** بِيعت ورفُّها فارغٌ في الحساب — تُعدّ قبل أن تُطلب: لا كمّيّةَ تُقترح على تقديرٍ كذّبه البيع. */
+  recount: PastEmpty[];
 }
 
 /** آخرُ بند فاتورةٍ مربوطٍ بكلّ صنف — بتاريخ الدخول، والأحدثُ إدخالاً عند التساوي. */
@@ -81,6 +84,14 @@ async function loadPurchaseDays(ids: readonly string[], conn: Conn): Promise<Map
   return new Map(rows.map((r) => [r.product_id, r.days]));
 }
 
+/** آخرُ شراءٍ لكلّ صنفٍ ومعه دورتُه — لقائمة الطلب ولسؤال «يُباع ورفُّه فارغ». */
+export async function loadPurchaseHabits(baseUnitOf: ReadonlyMap<string, StoredUnit>, conn: Conn = db): Promise<Map<string, LastPurchase>> {
+  const last = await loadLastPurchases(baseUnitOf, conn);
+  const days = await loadPurchaseDays([...baseUnitOf.keys()], conn);
+  for (const [id, p] of last) p.rhythmDays = purchaseRhythm(days.get(id) ?? []);
+  return last;
+}
+
 export async function loadOrderList(opts: OrderOptions = {}, conn: Conn = db): Promise<OrderListView> {
   return conn === db ? orderUntilCommit(JSON.stringify(opts)) : readOrderList(opts, conn);
 }
@@ -89,15 +100,12 @@ const orderUntilCommit = untilCommit((opts) => readOrderList(JSON.parse(opts) as
 
 async function readOrderList(opts: OrderOptions, conn: Conn): Promise<OrderListView> {
   const balance = await loadStockBalance(null, {}, conn);
-  const [last, days] = await Promise.all([
-    loadLastPurchases(new Map(balance.items.map((x) => [x.productId, x.baseUnit] as const)), conn),
-    loadPurchaseDays(balance.items.map((x) => x.productId), conn),
-  ]);
-  for (const [id, p] of last) p.rhythmDays = purchaseRhythm(days.get(id) ?? []);
+  const last = await loadPurchaseHabits(new Map(balance.items.map((x) => [x.productId, x.baseUnit] as const)), conn);
   return {
     countDay: balance.countDay,
     groups: buildOrderList(balance.items, last, opts),
     measured: balance.items.filter((x) => x.cover !== null && x.cover.daysLeft !== null).length,
     enough: longCover(balance.items),
+    recount: findPastEmpty(balance.items, last),
   };
 }

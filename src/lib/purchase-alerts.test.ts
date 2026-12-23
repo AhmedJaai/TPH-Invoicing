@@ -3,11 +3,13 @@ import { buildPurchaseAlerts, overdueAlerts, PURCHASE_ALERT_KINDS, PURCHASE_ALER
 import { foodicsCostKey, priceRiseKey, signalPrefix, statementMissingKey } from "./signal-decisions";
 
 const TODAY = "2026-12-22";
-const none: PurchaseAlertFacts = { priceMoves: [], foodicsDiffers: [], foodicsOnly: [], notInFoodics: [], staleCosts: [], statementMissing: [], noFile: [], proformas: [], settledPaper: new Set() };
+const none: PurchaseAlertFacts = { priceMoves: [], foodicsDiffers: [], foodicsOnly: [], notInFoodics: [], staleCosts: [], pastEmpty: [], statementMissing: [], noFile: [], proformas: [], settledPaper: new Set() };
 const build = (f: Partial<PurchaseAlertFacts>) => buildPurchaseAlerts({ ...none, ...f }, TODAY);
 const invoice = (id: string, day: string) => ({ key: `foodics-purchase:inv-${id}`, invoiceId: id, supplierName: "مخبز", invoiceNumber: `INV-${id}`, totalMinor: 7_360, day });
 const move = { key: priceRiseKey("s1", "علب برجر", 21_500), itemName: "علب برجر", supplierName: "تغليف", fromMinor: 15_000, toMinor: 21_500 };
 const state = (over: Partial<PurchaseAlertState> & { alertId: string }): PurchaseAlertState => ({ firstSeenOn: "2026-12-20", answer: null, note: null, answeredOn: null, answeredBy: null, ...over });
+
+const milk = { productId: "0b5c1d9e-1111-4222-8333-944455556666", name: "حليب", baseUnit: "L" as const, countDay: "2026-12-10", countedMilli: 21_000, beyondMilli: 18_000, days: 4, last: { day: "2026-12-09", supplierName: "الألبان", rhythmDays: 6 } };
 
 describe("buildPurchaseAlerts — كلُّ نوعٍ بما يكفي لعلاجه", () => {
   it("يكتب السعرين والرقمين بالهللات الصحيحة، ولكلّ نوعٍ عنوانُه وفعلُه", () => {
@@ -30,6 +32,13 @@ describe("buildPurchaseAlerts — كلُّ نوعٍ بما يكفي لعلاجه
     expect(build({ settledPaper: new Set(["no-file:a"]), notInFoodics: [invoice("a", "2026-10-28")], noFile: [{ invoiceId: "a", supplierName: "مخبز", slug: "bakery", invoiceNumber: "INV-a", totalMinor: 7_360, day: "2026-10-28" }] })).toEqual([]);
   });
 
+  it("صنفٌ يُباع ورفُّه فارغ: يُقال آخرُ عدٍّ وآخرُ شراء، وعدٌّ جديد سؤالٌ جديد", () => {
+    const [a] = build({ pastEmpty: [milk] });
+    expect(a).toMatchObject({ kind: "SOLD_PAST_EMPTY", title: "حليب", href: `/inventory/items/${milk.productId}` });
+    expect(a.detail).toContain("الألبان");
+    expect(build({ pastEmpty: [{ ...milk, countDay: "2026-12-17" }] })[0].id).not.toBe(a.id);
+  });
+
   it("رقمٌ أُدخل خطأً في فودكس: يُقال رقمُ فاتورتنا المشابهة لا «اطلبها»", () => {
     const [a] = build({ foodicsOnly: [{ key: "foodics-purchase:p2", supplierName: "أفال", invoiceNumber: "16608", totalMinor: 5_000, day: "2026-12-10", nearInvoiceNumber: "INV03176" }] });
     expect(a.detail).toContain("INV03176");
@@ -42,6 +51,7 @@ describe("buildPurchaseAlerts — كلُّ نوعٍ بما يكفي لعلاجه
       foodicsDiffers: [{ key: "foodics-purchase:p1", supplierName: "س", invoiceNumber: "9", foodicsMinor: 1, invoiceMinor: 2 }],
       foodicsOnly: [{ key: "foodics-purchase:p2", supplierName: "س", invoiceNumber: null, totalMinor: 1, day: "2026-12-01", nearInvoiceNumber: null }],
       staleCosts: [{ key: foodicsCostKey("p", 18_750, 16_875), productId: "p", name: "كاسات", packUnit: "كرتون", foodicsMinor: 18_750, invoiceMinor: 16_875, monthlyMinor: 12_694 }],
+      pastEmpty: [milk],
       statementMissing: [{ key: statementMissingKey("مورّد بمسافات طويلة جدّاً في اسمه", "فاتورة رقم 12/أ", "2026-12-01", 5_000), supplierName: "س", slug: "x", ref: "12/أ", day: "2026-12-01", amountMinor: 5_000, unclear: true }],
       noFile: [{ invoiceId: "c0ffee", supplierName: "س", slug: "x", invoiceNumber: "1", totalMinor: 1, day: "2026-12-01" }],
       proformas: [{ documentId: "d0c", supplierName: "س", supplierSlug: "x", number: null, periodMonth: null }],

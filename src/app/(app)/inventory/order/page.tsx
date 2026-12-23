@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { ClipboardList, PackageCheck } from "lucide-react";
+import { ClipboardList, PackageCheck, PackageSearch } from "lucide-react";
 import { currentUser } from "@/lib/session";
 import { can } from "@/lib/permissions";
 import { PageShell } from "@/components/page-shell";
@@ -10,6 +10,7 @@ import { OrderList } from "@/components/order-list";
 import { DAY, PRODUCT, SUPPLIER, countNoun, countNounGen } from "@/lib/arabic";
 import { readableQuantity } from "@/lib/finance/quantity";
 import type { LongCover } from "@/lib/finance/stock-balance";
+import { lastBoughtWords, type PastEmpty } from "@/lib/inventory/past-empty";
 import { ORDER_HORIZONS, ORDER_LEAD_DAYS } from "@/lib/inventory/order-list";
 import { formatDay } from "@/lib/riyadh-time";
 import { loadOrderList } from "@/services/order-list.service";
@@ -73,8 +74,28 @@ export default async function OrderListPage({ searchParams }: { searchParams: Pr
         </>
       )}
 
+      {view.recount.length > 0 && <Recount items={view.recount} />}
+
       {view.enough.length > 0 && <Enough items={view.enough} showMoney={can(user.role, "amounts:view")} />}
     </PageShell>
+  );
+}
+
+/** بِيعت ورفُّها فارغٌ في الحساب — لا كمّيّةَ تُقترح لها: تقديرُها كذّبه البيع. وتُرى هنا لئلّا يُظنّ أنّها لا تلزم. */
+function Recount({ items }: { items: readonly PastEmpty[] }) {
+  const columns: Column<PastEmpty>[] = [
+    { key: "name", header: "الصنف", primary: true, cell: (x) => <Link href={`/inventory/items/${x.productId}`} className="font-bold hover:text-accent"><bdi>{x.name}</bdi></Link> },
+    { key: "count", header: "آخر عدّ", numeric: true, cell: (x) => <><span className="nums">{readableQuantity(x.countedMilli, x.baseUnit)}</span> <bdi className="block text-xs text-muted">{formatDay(x.countDay)}</bdi></> },
+    { key: "beyond", header: "بيع فوق ما على الرف", numeric: true, headline: true, cell: (x) => readableQuantity(x.beyondMilli, x.baseUnit) },
+    { key: "last", header: "آخر شراء", wrap: true, cell: (x) => <span className="text-xs text-ink-soft">{lastBoughtWords(x.last)}</span> },
+  ];
+  return (
+    <Section
+      id="recount" title="عُدّها قبل أن تطلبها" icon={PackageSearch} count={items.length}
+      hint="بيع منها أكثر مما عُدّ على الرف وما سُجّل شراؤه بعده. فإما أن شراءً وصل ولم تُسجّل فاتورته، وإما أن آخر عدّ كان ناقصاً. لذلك لا نقترح كمية حتى تُعدّ أو تصل فاتورتها."
+    >
+      <DataTable columns={columns} rows={items} keyOf={(x) => x.productId} />
+    </Section>
   );
 }
 

@@ -5,6 +5,7 @@ MORNING, ALERT, RECIPE, STOCK_COUNT } from "./arabic";
 import { OVERDUE_DAYS } from "./invoice-filter";
 import type { Capability } from "./permissions";
 import type { StaleFoodicsCost } from "./inventory/foodics-cost";
+import { pastEmptyWords, type PastEmpty } from "./inventory/past-empty";
 import type { PriceMove } from "./purchase-alerts";
 import { formatDay, formatMonth, formatWeekday } from "./riyadh-time";
 import { settlementDeadlines } from "./payroll/settlement";
@@ -346,6 +347,8 @@ export interface AttentionFacts {
   /** مبيعاتُ آخر أربعة أسابيع أقلُّ ولا تجربةَ قائمة (`growth.service.ts`). */
   salesSlide?: Trend | null;
   /** أصنافٌ تُباع عادةً ولم تُبع يوماً كاملاً أو أكثر (`lib/growth/absence.ts`). */
+  /** تُباع ورفُّها فارغٌ في الحساب (`lib/inventory/past-empty.ts`) — حين لا مستلمَ للمشتريات في الفريق. */
+  pastEmpty?: readonly (PastEmpty & { key: string })[];
   itemsAbsent?: { key: string; name: string; lastDay: string; missedMilli: number }[];
   /** أنزل السوقُ كلُّه أم المقهى وحده (`lib/market/compare.ts`) — `null` لم يُقرأ تقريرُه. */
   market?: MarketCompare | null;
@@ -1350,6 +1353,26 @@ export function buildAttention(f: AttentionFacts): AttentionItem[] {
         href: `/inventory/items/${x.productId}`,
       })),
       needs: "inventory:count",
+    });
+  }
+
+  /* لا يُباع من رفٍّ فارغ: التقديرُ هو الخطأ — شراءٌ لم يُسجَّل أو عدٌّ ناقص، ويُحسم أمام الرفّ */
+  const pe = f.pastEmpty ?? [];
+  if (pe.length > 0) {
+    out.push({
+      id: "sold-past-empty",
+      about: about(...pe.map((x) => `${x.productId}|${x.countDay}`)),
+      area: "DATA",
+      severity: "MEDIUM",
+      title: pe.length === 1 ? `«${pe[0].name}» يُباع ورفه فارغ في الحساب` : `${countNoun(pe.length, PRODUCT)} تُباع ورفها فارغ في الحساب`,
+      detail: "بيع منها أكثر مما عُدّ على الرف وما سُجّل شراؤه بعده. فإما أن شراءً وصل ولم تُسجّل فاتورته، وإما أن آخر عدّ كان ناقصاً. وحتى يُعرف، لا يُحسب كم يكفي ولا يُقترح طلبها.",
+      action: "إن وصل منها شيء فصوّر فاتورته، وإلا فعُدّها من جديد.",
+      actionLabel: "افتح الصنف",
+      href: pe.length === 1 ? `/inventory/items/${pe[0].productId}` : "/inventory/order#recount",
+      count: pe.length,
+      impact: { kind: "BLOCKED", amountMinor: null },
+      evidence: pe.slice(0, 12).map((x) => ({ label: x.name, sub: pastEmptyWords(x), href: `/inventory/items/${x.productId}`, signalKey: x.key })),
+      needs: "inventory:view",
     });
   }
 

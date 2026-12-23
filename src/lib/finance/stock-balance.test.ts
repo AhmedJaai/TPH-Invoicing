@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildBalanceItem, chooseSource, unbelievableSource, coverWindowDays, totalBalance, type BalanceItemInput, type RangeFigures } from "./stock-balance";
+import { buildBalanceItem, chooseSource, unbelievableSource, coverWindowDays, runningOut, soldPastEmpty, totalBalance, type BalanceItemInput, type RangeFigures } from "./stock-balance";
 
 const r = (over: Partial<RangeFigures> = {}): RangeFigures => ({
   invoicesMilli: null, invoicesMinor: 0, foodicsMilli: 100_000_000, foodicsMinor: 1_000_000,
@@ -131,7 +131,25 @@ describe("كم يكفي المخزون — من آخر عدّ", () => {
       count: { day: "2026-10-10", milli: 12_000_000, source: "OURS" },
       recent: r({ soldMilli: 28_000_000 }),
     });
-    expect(b.cover).toEqual({ onShelfMilli: 17_000_000, onShelfMinor: 170_000, dailyUseMilli: 1_000_000, daysLeft: 17 });
+    expect(b.cover).toEqual({ onShelfMilli: 17_000_000, onShelfMinor: 170_000, dailyUseMilli: 1_000_000, daysLeft: 17, beyondMilli: 0 });
+  });
+
+  it("بيع منه فوق كلّ ما على الرفّ: يُحفظ كم زاد ولا يُقصّ عند الصفر", () => {
+    /* عُدّ كيلو واحد، ولا شراءَ بعده، وصُرف خمسة → أربعةٌ فوق الرفّ بصرف كيلو في اليوم */
+    const at = (countedMilli: number) => buildBalanceItem({
+      ...base,
+      toCount: r({ soldMilli: 75_000_000 }),
+      count: { day: "2026-10-10", milli: countedMilli, source: "OURS" },
+      recent: r({ soldMilli: 28_000_000 }),
+    });
+    expect(at(1_000_000).cover).toEqual({ onShelfMilli: 0, onShelfMinor: 0, dailyUseMilli: 1_000_000, daysLeft: 0, beyondMilli: 4_000_000 });
+    expect(soldPastEmpty(at(1_000_000).cover)).toBe(true);
+    /* يومان فوق الرفّ فرقُ جرعةٍ أو توصيلُ اليوم — «نفد أو يكاد» كما كان */
+    expect(soldPastEmpty(at(3_000_000).cover)).toBe(false);
+    expect(runningOut([at(1_000_000), at(3_000_000)]).map((x) => x.count?.milli)).toEqual([3_000_000]);
+    /* وما لا صرفَ له اليوم لا يُسأل عنه */
+    expect(soldPastEmpty({ dailyUseMilli: 0, beyondMilli: 5_000 })).toBe(false);
+    expect(soldPastEmpty(null)).toBe(false);
   });
 
   it("بلا عدٍّ أو بلا صرفٍ معروف لا يُقال «يكفي»", () => {
@@ -185,7 +203,7 @@ describe("كم يكفي — بما يخرج فعلاً", () => {
     /* بالوصفة: ٢٦ − ٨ = ١٨ كيلو ÷ ٢ = ٩ أيّام */
     expect(buildBalanceItem(counted).cover).toMatchObject({ onShelfMilli: 18_000_000, dailyUseMilli: 2_000_000, daysLeft: 9 });
     const real = buildBalanceItem({ ...counted, use: { steps: 6, learned, last: null, recentMilli: 56_000_000, sinceCountMilli: 8_000_000 } });
-    expect(real.cover).toEqual({ onShelfMilli: 15_600_000, onShelfMinor: 156_000, dailyUseMilli: 2_600_000, daysLeft: 6 });
+    expect(real.cover).toEqual({ onShelfMilli: 15_600_000, onShelfMinor: 156_000, dailyUseMilli: 2_600_000, daysLeft: 6, beyondMilli: 0 });
     expect(real.realUse).toMatchObject({ recipeMilli: 56_000_000, realMilli: 72_800_000, extraMinor: 168_000 });
   });
   it("وصنفٌ دخل قبل عشرة أيّام يُقسم صرفُه على عشرة لا على ثمانيةٍ وعشرين", () => {

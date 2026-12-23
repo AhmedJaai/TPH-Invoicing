@@ -924,6 +924,19 @@ describe("صنفٌ غاب عن البيع", () => {
   });
 });
 
+describe("صنفٌ يُباع ورفُّه فارغٌ في الحساب", () => {
+  const milk = { key: "past-empty:p1:2026-10-24", productId: "p1", name: "حليب", baseUnit: "L" as const, countDay: "2026-10-24", countedMilli: 21_000, beyondMilli: 18_000, days: 4, last: null };
+  it("يُسأل عن فاتورته أو عدّه ولا يُقال «نفد»، ويُسكَت صنفاً صنفاً", () => {
+    expect(ids({ pastEmpty: [] })).not.toContain("sold-past-empty");
+    const [one] = buildAttention({ ...quiet, pastEmpty: [milk] });
+    expect(one).toMatchObject({ id: "sold-past-empty", count: 1, href: "/inventory/items/p1", impact: { kind: "BLOCKED", amountMinor: null } });
+    expect(`${one.title} ${one.detail}`).not.toContain("نفد");
+    expect(one.evidence?.[0].signalKey).toBe(milk.key);
+    const [two] = buildAttention({ ...quiet, pastEmpty: [milk, { ...milk, key: "past-empty:p2:2026-10-24", productId: "p2", name: "سيرب" }] });
+    expect(two).toMatchObject({ count: 2, href: "/inventory/order#recount" });
+  });
+});
+
 describe("تكلفةٌ في فودكس تخالف آخر فاتورة", () => {
   const cups = { productId: "p1", name: "كاسات ١٢ اونص", packUnit: "كرتون", foodicsMinor: 18_750, invoiceMinor: 16_875, monthlyMinor: 12_694, key: "foodics-cost:p1:18750:16875" };
   it("يُقال بالرقمين وأثرِه في الشهر، ويُسكَت صنفاً صنفاً", () => {

@@ -30,7 +30,7 @@ export interface TeamAlerts {
 }
 
 /** ما يُعالَج بتصوير الورقة — زرُّ الماسح في رأس مجموعته. */
-const NEEDS_PAPER: ReadonlySet<PurchaseAlertKind> = new Set(["NOT_IN_DRIVE", "STATEMENT_MISSING", "NO_FILE", "PROFORMA"]);
+const NEEDS_PAPER: ReadonlySet<PurchaseAlertKind> = new Set(["SOLD_PAST_EMPTY", "NOT_IN_DRIVE", "STATEMENT_MISSING", "NO_FILE", "PROFORMA"]);
 
 type Answered = Record<string, { answer: PurchaseAnswer | null; note: string | null }>;
 

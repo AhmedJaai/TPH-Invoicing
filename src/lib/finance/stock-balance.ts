@@ -152,8 +152,11 @@ export interface BalanceItem {
    * (`onShelfMilli`)، مقسوماً على صرف اليوم في آخر أربعة أسابيع. `null` بلا عدٍّ أو بلا صرفٍ معروف.
    * تقديرٌ يُسمّى تقديراً — ويُبنى على العدّ لأنّ المشترى منذ البداية ناقصٌ في أصنافٍ كثيرة.
    * والصرفُ ما يخرج فعلاً إن عُرفت عادتُه من الجرود، وإلّا ما تقوله الوصفات.
+   *
+   * `beyondMilli` ما صُرف **فوق** كلّ ما كان على الرفّ: دفترٌ نزل تحت الصفر. كان يُقصّ عند الصفر فيُقال
+   * «نفد أو يكاد» عن صنفٍ يُباع كلَّ يوم (`soldPastEmpty`).
    */
-  cover: { onShelfMilli: number; onShelfMinor: number | null; dailyUseMilli: number; daysLeft: number | null } | null;
+  cover: { onShelfMilli: number; onShelfMinor: number | null; dailyUseMilli: number; daysLeft: number | null; beyondMilli: number } | null;
   /** عادةُ الصرف: كم يخرج فعلاً مقابل الوصفة، وفرقُ آخر أربعة أسابيع — `null` لم تُعرف بعد. */
   realUse: (RealUse & { recipeMilli: number; realMilli: number; extraMinor: number | null }) | null;
   /** كم مدّةً بين جردين قيست للصنف في شهرين ونصف — دون `MIN_USE_COUNTS` «لم يكتمل قياسه». */
@@ -163,13 +166,23 @@ export interface BalanceItem {
 }
 
 /**
+ * صنفٌ بِيع منه فوق كلّ ما كان على رفّه بصرف ثلاثة أيّامٍ فأكثر: **الرفُّ لا يُباع منه وهو فارغ**، فالتقديرُ هو
+ * الخطأ لا الرفّ — شراءٌ لم يُسجَّل أو عدٌّ ناقص. قيس على ٨٥ يوماً: ١٥٣ من ٢٤٦ مرّةً قيل فيها «نفد أو يكاد»
+ * كان الصنفُ يُباع بعدها، والأسئلةُ بهذا الحدّ تسعة. ودونه فرقُ جرعةٍ أو يومُ توصيل.
+ */
+export const PAST_EMPTY_DAYS = 3;
+export function soldPastEmpty(cover: Pick<NonNullable<BalanceItem["cover"]>, "dailyUseMilli" | "beyondMilli"> | null): boolean {
+  return cover !== null && cover.dailyUseMilli > 0 && cover.beyondMilli >= cover.dailyUseMilli * PAST_EMPTY_DAYS;
+}
+
+/**
  * ما قد ينفد: يكفي أقلَّ من `days` يوماً، الأقربُ نفاداً أوّلاً — القاعدةُ الواحدة لتنبيه
  * «قد ينفد خلال أسبوع» في المشترى والمباع ولقائمة الطلب. وما لا صرفَ معروفاً له
- * (`daysLeft` فارغ) ليس «ينفد»: لا يُعرَف متى.
+ * (`daysLeft` فارغ) ليس «ينفد»: لا يُعرَف متى. وكذلك ما كذّب البيعُ تقديرَه: يُعدّ أوّلاً.
  */
-export function runningOut<T extends { cover: Pick<NonNullable<BalanceItem["cover"]>, "daysLeft"> | null }>(items: readonly T[], days: number = COVER_WARN_DAYS): T[] {
+export function runningOut<T extends { cover: Pick<NonNullable<BalanceItem["cover"]>, "daysLeft" | "dailyUseMilli" | "beyondMilli"> | null }>(items: readonly T[], days: number = COVER_WARN_DAYS): T[] {
   return items
-    .filter((x) => x.cover !== null && x.cover.daysLeft !== null && x.cover.daysLeft < days)
+    .filter((x) => x.cover !== null && x.cover.daysLeft !== null && x.cover.daysLeft < days && !soldPastEmpty(x.cover))
     .sort((a, b) => a.cover!.daysLeft! - b.cover!.daysLeft!);
 }
 
@@ -303,10 +316,11 @@ export function buildBalanceItem(input: BalanceItemInput): BalanceItem {
     const known = i.toDate.soldMilli !== null && i.toCount.soldMilli !== null;
     const usedSince = !known ? null : i.use ? realMilli(i.use.sinceCountMilli, i.use.learned) : i.toDate.soldMilli! - i.toCount.soldMilli!;
     if (boughtSince !== null && usedSince !== null) {
-      const onShelfMilli = Math.max(0, i.count.milli + boughtSince - usedSince - (i.toDate.wasteMilli - i.toCount.wasteMilli));
+      const bookMilli = i.count.milli + boughtSince - usedSince - (i.toDate.wasteMilli - i.toCount.wasteMilli);
+      const onShelfMilli = Math.max(0, bookMilli);
       const dormant = i.lately?.soldMilli === 0;
       const dailyUseMilli = dormant ? 0 : Math.round((i.use ? realMilli(i.use.recentMilli, i.use.learned) : i.recent.soldMilli) / (i.recentDays ?? COVER_WINDOW_DAYS));
-      cover = { onShelfMilli, onShelfMinor: cost(onShelfMilli), dailyUseMilli, daysLeft: dailyUseMilli > 0 ? Math.floor(onShelfMilli / dailyUseMilli) : null };
+      cover = { onShelfMilli, onShelfMinor: cost(onShelfMilli), dailyUseMilli, daysLeft: dailyUseMilli > 0 ? Math.floor(onShelfMilli / dailyUseMilli) : null, beyondMilli: Math.max(0, -bookMilli) };
     }
   }
   const learned = i.use?.learned ?? null;

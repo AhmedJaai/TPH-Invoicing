@@ -4,7 +4,7 @@ import { DataTable, LinkButton, Section, type Column } from "./ui";
 import { T } from "@/components/i18n/t";
 import { countNoun, DAY } from "@/lib/arabic";
 import { readableQuantity } from "@/lib/finance/quantity";
-import { COVER_WARN_DAYS, shelfNow, type BalanceItem } from "@/lib/finance/stock-balance";
+import { COVER_WARN_DAYS, shelfNow, soldPastEmpty, type BalanceItem } from "@/lib/finance/stock-balance";
 import { formatDay } from "@/lib/riyadh-time";
 import { loadStockBalance } from "@/services/stock-balance.service";
 
@@ -22,12 +22,14 @@ export async function ShelfNow({ showAmounts }: { showAmounts: boolean }) {
   if (rows.length === 0 || !b.countDay) return null;
   const columns: readonly Column<BalanceItem>[] = [
     { key: "name", header: "الصنف", primary: true, cell: (x) => <Link href={`/inventory/items/${x.productId}`} className="font-bold hover:text-accent"><bdi>{x.name}</bdi></Link> },
-    { key: "left", header: "على الرف", numeric: true, cell: (x) => readableQuantity(x.cover!.onShelfMilli, x.baseUnit) },
+    { key: "left", header: "على الرف", numeric: true, cell: (x) => (soldPastEmpty(x.cover) ? <span className="text-muted">غير معروف</span> : readableQuantity(x.cover!.onShelfMilli, x.baseUnit)) },
     { key: "use", header: "يُصرف يومياً", numeric: true, secondary: true, cell: (x) => <span className="text-muted">{readableQuantity(x.cover!.dailyUseMilli, x.baseUnit)}</span> },
     {
       key: "days", header: "يكفي", numeric: true,
       cell: (x) => {
         const d = x.cover!.daysLeft!;
+        /* يُباع كلَّ يوم: ليس «نفد»، بل عدٌّ أو شراءٌ ناقص */
+        if (soldPastEmpty(x.cover)) return <span className="font-bold text-warn">عُدّه من جديد</span>;
         return <span className={d < COVER_WARN_DAYS ? "font-bold text-warn" : ""}>{d === 0 ? "نفد أو يكاد" : countNoun(d, DAY)}</span>;
       },
     },

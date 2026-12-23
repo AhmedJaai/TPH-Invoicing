@@ -5,14 +5,17 @@
  * البنودَ في كلّ رسم. فيجري مرّةً في الصباح (`/api/cron/daily`)، ويُقرأ آخرُ ما وجده.
  */
 import { desc, eq } from "drizzle-orm";
+import { z } from "zod";
 import { db } from "@/db";
 import { dailyChecks } from "@/db/schema";
 import { balanceIsLow, type AiBalance } from "@/lib/ai/balance";
 import { fetchDeepseekBalance } from "@/lib/ai/deepseek";
 import type { BalanceItem } from "@/lib/finance/stock-balance";
 import type { StaleFoodicsCost } from "@/lib/inventory/foodics-cost";
+import { findPastEmpty, type PastEmpty } from "@/lib/inventory/past-empty";
 import { BEYOND_FRESH_DAYS, BEYOND_NOTICE_MINOR } from "@/lib/inventory/real-use";
 import { addDays, todayInRiyadh } from "@/lib/riyadh-time";
+import { STORED_UNITS } from "@/lib/unit-conversion";
 import type { Conn } from "./types";
 
 export type DailyCheckKind = "SEAL_DRIFT" | "AI_BALANCE" | "UNIT_COST" | "COUNT_JUMP" | "ABSENT";
@@ -124,8 +127,29 @@ export async function checkCountJumps(conn: Conn = db): Promise<CountJumpFinding
   const found = items.flatMap((x): CountJumpFinding[] => (x.distrusted && x.count && x.distrusted.day > x.count.day
     ? [{ productId: x.productId, name: x.name, baseUnit: x.baseUnit, day: x.distrusted.day, countedMilli: x.distrusted.milli, lastDay: x.count.day, lastMilli: x.count.milli }]
     : []));
-  await recordDailyCheck("COUNT_JUMP", { findings: found, beyond: beyondUsual(items, todayInRiyadh()) }, conn);
+  await recordDailyCheck("COUNT_JUMP", { findings: found, beyond: beyondUsual(items, todayInRiyadh()), pastEmpty: await pastEmpty(items, conn) }, conn);
   return found;
+}
+
+/** ما بيع ورفُّه فارغٌ في الحساب — وآخرُ شرائه لما وُجد وحده: استعلامٌ لا يُدفع كلَّ ساعةٍ عن لا شيء. */
+async function pastEmpty(items: readonly BalanceItem[], conn: Conn): Promise<PastEmpty[]> {
+  const found = findPastEmpty(items);
+  if (found.length === 0) return [];
+  const { loadPurchaseHabits } = await import("./order-list.service");
+  return findPastEmpty(items, await loadPurchaseHabits(new Map(found.map((x) => [x.productId, x.baseUnit] as const)), conn));
+}
+
+const pastEmptySchema = z.array(z.object({
+  productId: z.string(), name: z.string(), baseUnit: z.enum(STORED_UNITS), countDay: z.string(), countedMilli: z.number(), beyondMilli: z.number(), days: z.number(),
+  last: z.object({ day: z.string(), supplierName: z.string(), rhythmDays: z.number().nullable() }).nullable(),
+}));
+
+/** من فحص العدّ نفسِه — وفحصٌ أقدم من يومين لا يُسأل منه. */
+export async function loadPastEmpty(now: Date = new Date(), conn: Conn = db): Promise<PastEmpty[]> {
+  const last = await latestDailyCheck("COUNT_JUMP", conn);
+  if (!last || now.getTime() - last.checkedAt.getTime() > AI_CHECK_FRESH_MS) return [];
+  const read = pastEmptySchema.safeParse(get(last.payload, "pastEmpty"));
+  return read.success ? read.data : [];
 }
 
 export async function loadCountJumps(now: Date = new Date(), conn: Conn = db): Promise<CountJumpFinding[]> {

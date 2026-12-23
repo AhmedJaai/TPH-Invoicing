@@ -25,7 +25,7 @@ import { loadSilentPush } from "@/services/push.service";
 import { loadCronRuns } from "@/services/job-state.service";
 import { downJobs } from "./cron";
 import { pushFailureText } from "@/lib/push/web-push";
-import { loadBeyondUsual, loadCountJumps, loadStaleCostFindings, loadUnitCostFindings } from "@/services/daily-checks.service";
+import { loadBeyondUsual, loadCountJumps, loadPastEmpty, loadStaleCostFindings, loadUnitCostFindings } from "@/services/daily-checks.service";
 import { lateWeeklyCount } from "@/lib/inventory/count-due";
 import { lowSalesDay } from "@/lib/pulse";
 import { loadPulseOnce } from "@/services/pulse.service";
@@ -42,7 +42,7 @@ import { partitionSnoozed, type SnoozedItem } from "./attention-snooze";
 import { buildPurchaseAlerts, overdueAlerts, routePurchaseAlerts, type PurchaseDesk } from "./purchase-alerts";
 import { hasPurchaseReceiver, loadInvoicesWithoutFile, loadPurchaseAlertStates, loadSettledPaperKeys } from "@/services/purchase-desk.service";
 import { snapshotMemo } from "./snapshot-memo";
-import { foodicsCostKey, itemAbsentKey, proformaKey, silencedKeys } from "./signal-decisions";
+import { foodicsCostKey, itemAbsentKey, pastEmptyKey, proformaKey, silencedKeys } from "./signal-decisions";
 import { addDays, formatDay, formatMoment, todayInRiyadh } from "./riyadh-time";
 import { areaCounts, tabCounts } from "./nav";
 import { can, type Capability, type Role } from "./permissions";
@@ -76,7 +76,7 @@ const builtAttention = cache(async (): Promise<{ items: AttentionItem[]; desk: P
   /* حارسُ الآيبان وقائعُه مستقلّة — تُطلَب مع البقيّة لا بعدها */
   /* تُبدأ الآن وتُنتظر مع البقيّة — لا رحلةٌ بعد رحلة */
   const watchPromise = loadOpenIbanWatch();
-  const [facts, iban, missingSettlements, recurringAnomalies, dueDocs, foodics, proformas, finance, repeats, handDups, payroll, drift, aiLow, dueTasks, backup, unitCosts, budgets, countRows, pulse, growth, market, equipmentQuestions, countJumps, beyond, silent, cronRuns, staleCosts, hasReceiver, alertStates, noFile, settledPaper, monthWarning, dividends, itemsAbsent] = await Promise.all([
+  const [facts, iban, missingSettlements, recurringAnomalies, dueDocs, foodics, proformas, finance, repeats, handDups, payroll, drift, aiLow, dueTasks, backup, unitCosts, budgets, countRows, pulse, growth, market, equipmentQuestions, countJumps, beyond, silent, cronRuns, staleCosts, hasReceiver, alertStates, noFile, settledPaper, monthWarning, dividends, itemsAbsent, pastEmpty] = await Promise.all([
     gatherAttentionFacts(), watchPromise.then((w) => w.alerts), loadMissingSettlementFacts(), loadRecurringAnomalies(), loadDueObligations(),
     loadFoodicsAttentionFacts(), loadOrphanProformas(), loadFinanceAttentionFacts(), loadRepeatDeliveries(), loadDuplicateHandPayments(),
     loadPayrollAttentionFacts(todayInRiyadh()),
@@ -117,6 +117,8 @@ const builtAttention = cache(async (): Promise<{ items: AttentionItem[]; desk: P
     loadMonthWarning().catch(() => null), loadDividends().catch(() => null),
     /* ما غاب عن البيع — آخرُ ما وجدته المزامنة (139) */
     loadItemsAbsent().catch(() => []),
+    /* تُباع ورفُّها فارغٌ في الحساب — من صفّ فحص العدّ نفسِه */
+    loadPastEmptyOpen().catch(() => []),
   ]);
   const { first } = await watchPromise;
   const misreadIds = new Set((facts.itemMisreads ?? []).map((m) => m.supplierProductId));
@@ -133,6 +135,7 @@ const builtAttention = cache(async (): Promise<{ items: AttentionItem[]; desk: P
     /* فودكس لم يُقرأ منذ يوم؟ «ليست فيه» لا تُعرف — فلا تُقال */
     notInFoodics: finance.foodicsStaleHours === null ? foodics.notInFoodics : [],
     staleCosts,
+    pastEmpty,
     statementMissing: (facts.statementMissing ?? []).flatMap((m) => (m.key ? [{ ...m, key: m.key }] : [])),
     noFile,
     proformas: orphanProformas,
@@ -193,6 +196,7 @@ const builtAttention = cache(async (): Promise<{ items: AttentionItem[]; desk: P
     } : null,
     unitCostSuspects: unitCosts ? unitCosts.findings.map((f) => ({ name: f.name, ratio: f.invoiceRate / f.catalogRate })) : [],
     foodicsCostStale: desk ? [] : staleCosts,
+    pastEmpty: desk ? [] : pastEmpty,
     countJumps: countJumps.flatMap((j) => (isStoredUnit(j.baseUnit) ? [{
       productId: j.productId, name: j.name, day: j.day, lastDay: j.lastDay,
       counted: readableQuantity(j.countedMilli, j.baseUnit), last: readableQuantity(j.lastMilli, j.baseUnit),
@@ -228,6 +232,13 @@ const builtAttention = cache(async (): Promise<{ items: AttentionItem[]; desk: P
   });
   return { items, desk };
 });
+
+async function loadPastEmptyOpen() {
+  const now = (await loadPastEmpty()).map((x) => ({ ...x, key: pastEmptyKey(x.productId, x.countDay) }));
+  if (now.length === 0) return [];
+  const silenced = await loadSilenced("past-empty");
+  return now.filter((x) => !silenced.has(x.key));
+}
 
 async function loadItemsAbsent() {
   const now = (await loadAbsences())?.now ?? [];
