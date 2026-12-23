@@ -85,6 +85,43 @@ describe("مسارُ الشهر", () => {
   });
 });
 
+describe("مزامنةٌ وقفت أيّاماً", () => {
+  /* مبيعاتُ نوفمبر قُرئت حتى ٢٢ منه، ونحن في ٢ ديسمبر */
+  const stopped = () => buildMonthCourse(input({ daily: steady("2026-08-01", "2026-11-22"), today: "2026-12-02" }))!;
+
+  it("ما لم يُقرأ يُحسب بمعتاده ولا يُقال صفراً، والشهرُ لا يُحكم عليه", () => {
+    const c = stopped();
+    expect(c.ended).toBe(false);
+    expect(c.unread).toEqual({ from: "2026-11-23", to: "2026-11-30", days: 8 });
+    expect(c.days.filter((d) => d.unread).every((d) => d.paidMinor === null && (d.expectedMinor ?? 0) > 0)).toBe(true);
+    expect(c.salesLanding.expectedMinor).toBe(38_000_00);
+    expect(daysLeft(c)).toBe(0);
+    expect(monthWarning(c)).toBeNull();
+  });
+
+  it("ولا يُقال «لم تغطِّ» عن شهرٍ ناقص القراءة", () => {
+    const c = buildMonthCourse(input({
+      daily: steady("2026-08-01", "2026-11-22"), today: "2026-12-02", costs: [{ id: "x", label: "x", amountMinor: 60_000_00, kind: "KNOWN" }],
+    }))!;
+    expect(courseHeadline(c)).toContain("أيام لم تُقرأ");
+  });
+
+  it("ويومُ إغلاقٍ بين يومين مقروءين صفرٌ صحيح، والشهرُ المقروءُ كلُّه ينتهي", () => {
+    const daily = steady("2026-08-01", "2026-12-01");
+    daily.delete("2026-11-10");
+    const c = buildMonthCourse(input({ daily, today: "2026-12-02" }))!;
+    expect(c.ended).toBe(true);
+    expect(c.unread).toBeNull();
+    expect(c.days[9]).toMatchObject({ day: "2026-11-10", paidMinor: 0, unread: false });
+  });
+
+  it("وفي وسط الشهر: ما لم يُقرأ ليس من «الباقي»", () => {
+    const c = buildMonthCourse(input({ daily: steady("2026-08-01", "2026-11-12"), today: "2026-11-16" }))!;
+    expect(c.unread?.days).toBe(3);
+    expect(daysLeft(c)).toBe(14);
+  });
+});
+
 describe("بكلماته", () => {
   it("المقدَّرُ لا يُكتب بهللاته", () => {
     expect(roughMinor(26_409_93)).toBe(26_400_00);

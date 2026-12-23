@@ -6,6 +6,7 @@
  */
 import { db } from "@/db";
 import { auditLogs } from "@/db/schema";
+import { parseRiyals } from "./money";
 import { previewAllowed } from "./preview-mode";
 import { systemActorLabel } from "./actor-context";
 
@@ -289,20 +290,31 @@ export function tagAuditAfter(after: unknown, tags: Record<string, unknown>): un
   return { ...base, ...tags };
 }
 
+const AMOUNT_FIELDS: ReadonlySet<string> = new Set(["totalAmount", "vatAmount", "subtotalAmount"]);
+
 /**
  * يقارن ما استُخرج آلياً بما اعتمده الإنسان، ويرجع الحقول المعدَّلة فقط.
  * هذا هو ما يجيب سؤال «أي حقل عُدّل يدوياً ومن عدّله».
+ *
+ * والمبلغُ يُقارَن قيمةً لا نصّاً: «SR 1,059.44» و«1059.44» رقمٌ واحد كتبه النموذجُ بعملته والشاشةُ بلاها؛ وإجماليُّ
+ * كشف الحساب هو رصيدُه الختاميّ. كان الاثنان يُعدّان «تصحيحاً» فبدا أنّ كلَّ كشفٍ يُكتب إجماليُّه بيد (٢٣ ديسمبر ٢٠٢٦).
  */
 export function diffCorrections(
   extracted: Record<string, unknown>,
   confirmed: Record<string, unknown>,
 ): Record<string, { from: unknown; to: unknown }> {
   const changes: Record<string, { from: unknown; to: unknown }> = {};
+  const normalize = (v: unknown) => (v === undefined || v === null ? "" : String(v).trim());
   for (const key of Object.keys(confirmed)) {
-    const before = extracted[key];
+    const before = key === "totalAmount" && normalize(extracted[key]) === "" ? extracted.closingBalance : extracted[key];
     const after = confirmed[key];
-    const normalize = (v: unknown) => (v === undefined || v === null ? "" : String(v).trim());
-    if (normalize(before) !== normalize(after)) changes[key] = { from: before ?? null, to: after };
+    const [was, is] = [normalize(before), normalize(after)];
+    if (was === is) continue;
+    if (AMOUNT_FIELDS.has(key)) {
+      const minor = parseRiyals(was);
+      if (minor !== null && minor === parseRiyals(is)) continue;
+    }
+    changes[key] = { from: before ?? null, to: after };
   }
   return changes;
 }

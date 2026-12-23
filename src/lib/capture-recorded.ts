@@ -15,8 +15,9 @@
  * دالّةٌ خالصة — والمالُ بالهللات.
  */
 import { matchSupplier, type SupplierRecord } from "./supplier-match";
-import { normalizeInvoiceNumber, sameInvoiceNumber } from "./invoice-number";
+import { normalizeInvoiceNumber, renumbered, sameInvoiceNumber } from "./invoice-number";
 import { parseRiyals } from "./money";
+import { normalizeDocumentDate } from "./document-date";
 
 export type RecordedKind = "RECORDED" | "STATEMENT_NO_FILE" | "LIKELY" | "TWIN";
 
@@ -36,6 +37,8 @@ export interface CaptureReading {
   supplierNameAr: string;
   supplierNameEn: string;
   invoiceNumber: string;
+  /** YYYY-MM-DD كما قُرئ */
+  invoiceDate: string;
   totalAmount: string;
 }
 
@@ -44,6 +47,8 @@ export interface RecordedInvoice {
   supplierId: string;
   supplierName: string;
   invoiceNumber: string;
+  /** YYYY-MM-DD */
+  invoiceDate: string;
   totalMinor: number;
   /** قُيِّدت من كشف المورّد ولا ملفَّ لها بعد */
   fromStatement: boolean;
@@ -75,7 +80,9 @@ export function labelRecorded(
     });
 
     if (match.supplier) {
-      const hit = (bySupplier.get(match.supplier.id) ?? []).find((inv) => sameInvoiceNumber(inv.invoiceNumber, number));
+      const paper = { date: normalizeDocumentDate(c.invoiceDate), totalMinor: parseRiyals(c.totalAmount) };
+      const hit = (bySupplier.get(match.supplier.id) ?? [])
+        .find((inv) => sameInvoiceNumber(inv.invoiceNumber, number) && !renumbered(inv.invoiceNumber, { date: inv.invoiceDate, totalMinor: inv.totalMinor }, paper));
       if (hit) {
         out.set(c.id, {
           kind: hit.fromStatement ? "STATEMENT_NO_FILE" : "RECORDED",

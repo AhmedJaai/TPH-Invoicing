@@ -99,8 +99,10 @@ export interface CourseInput {
 
 export interface CourseDay {
   day: string;
-  /** ما بيع فعلاً — `null` لم يأتِ بعد. */
+  /** ما بيع فعلاً — `null` لم يأتِ بعد، أو مضى ولم يُقرأ (`unread`). */
   paidMinor: number | null;
+  /** مضى ولم تصل مبيعاتُه. */
+  unread: boolean;
   /** اليومُ لم يكتمل. */
   partial: boolean;
   /** معتادُه — للأيّام التي لم تكتمل. */
@@ -117,7 +119,10 @@ export interface Landing { expectedMinor: number; lowMinor: number | null; highM
 
 export interface MonthCourse {
   month: string;
+  /** انتهى الشهرُ وقُرئت مبيعاتُه كلُّها — شهرٌ بقي منه يومٌ لم يُقرأ مصيرُه تقديرٌ لا حكم. */
   ended: boolean;
+  /** أيّامٌ مضت ولم تصل مبيعاتُها من فودكس، أوّلُها وآخرُها — تُحسب بمعتادها ولا تُقرأ صفراً. */
+  unread: { from: string; to: string; days: number } | null;
   days: CourseDay[];
   costs: readonly CourseCost[];
   /** مصاريفُ المقهى الثابتة للشهر كلِّه. */
@@ -151,15 +156,23 @@ const share = (total: number, part: number, whole: number): number => (whole > 0
 export function buildMonthCourse(i: CourseInput): MonthCourse | null {
   if (i.paidMinor <= 0 || i.paidNetMinor <= 0 || i.usualVariableBp >= 10_000) return null;
   const end = monthEndDay(i.month);
-  const ended = i.today > end;
+  /*
+    ما بعد آخر يومٍ قُرئ وقبل اليوم لم يصل، لا «بيع فيه صفر»: وقفت المزامنةُ أسبوعاً فقال الشهرُ
+    «لم تغطِّ مبيعاتُه مصاريفَه» وكلُّ يومٍ منها أحمر بصفر. ويومُ الإغلاق بين يومين مقروءين صفرٌ صحيح.
+  */
+  const readThrough = [...i.daily].reduce((last, [d, v]) => (v > 0 && d > last ? d : last), "");
+  const isUnread = (day: string) => day > readThrough && day < i.today;
   const all = Array.from({ length: daysInMonth(i.month) }, (_, k) => addDays(`${i.month}-01`, k));
-  const through = ended ? end : addDays(i.today, -1);
+  const unreadDays = all.filter(isUnread);
+  const ended = i.today > end && unreadDays.length === 0;
+  const lastPast = i.today > end ? end : addDays(i.today, -1);
+  const through = readThrough !== "" && readThrough < lastPast ? readThrough : lastPast;
 
   /* الأيّامُ الباقية: معتادُها، واليومُ ما بقي من معتاده بعد ما بيع فيه */
   let restMinor = 0;
   const plan = all.map((day) => {
     const sold = i.daily.get(day) ?? 0;
-    if (day < i.today || ended) return { day, sold: sold as number | null, partial: false, expected: null as number | null };
+    if (day < i.today && !isUnread(day)) return { day, sold: sold as number | null, partial: false, expected: null as number | null };
     const usual = usualOf(i.daily, day, through);
     const expected = usual === null ? null : Math.max(usual, sold);
     restMinor += Math.max(0, (expected ?? 0) - (day === i.today ? sold : 0));
@@ -212,7 +225,7 @@ export function buildMonthCourse(i: CourseInput): MonthCourse | null {
     if (!coveredDay && cumulativeMinor >= fixedMinor) coveredDay = { day: p.day, estimated };
     if (!coveredOwner && cumulativeMinor >= fixedMinor + i.ownerMinor) coveredOwner = { day: p.day, estimated };
     return {
-      day: p.day, paidMinor: p.sold, partial: p.partial, expectedMinor: p.expected,
+      day: p.day, paidMinor: p.sold, unread: isUnread(p.day), partial: p.partial, expectedMinor: p.expected,
       needMinor: share(needMonthMinor, weights[k], weightTotal),
       needWithOwnerMinor: share(needWithOwnerMonthMinor, weights[k], weightTotal),
       cumulativeMinor,
@@ -220,7 +233,9 @@ export function buildMonthCourse(i: CourseInput): MonthCourse | null {
   });
 
   return {
-    month: i.month, ended, days, costs: i.costs, fixedMinor, ownerMinor: i.ownerMinor,
+    month: i.month, ended,
+    unread: unreadDays.length > 0 ? { from: unreadDays[0], to: unreadDays[unreadDays.length - 1], days: unreadDays.length } : null,
+    days, costs: i.costs, fixedMinor, ownerMinor: i.ownerMinor,
     keepBp: share(10_000, keptTotal, netTotal),
     keptSoFarMinor,
     needMonthMinor, needPerDayMinor: Math.round(needMonthMinor / all.length),

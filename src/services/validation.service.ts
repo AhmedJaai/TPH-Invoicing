@@ -8,7 +8,8 @@
  * ومخرجات النموذج تُعامَل معاملة مُدخَل غير موثوق مثلها مثل المتصفّح:
  * تُقرأ، وتُفحص، ولا يُبنى عليها قرار مالي بلا إعادة حساب.
  */
-import { sameInvoiceNumber } from "@/lib/invoice-number";
+import { renumbered, sameInvoiceNumber } from "@/lib/invoice-number";
+import { isoDay } from "@/lib/riyadh-time";
 import { Conflict } from "@/lib/domain-error";
 import { and, eq, isNull } from "drizzle-orm";
 import { db } from "@/db";
@@ -111,12 +112,13 @@ export async function reviewForArchive(fields: ConfirmedFields, acknowledged: re
     Boolean(fields.supplierId && trimmedNumber) &&
     (
       await db
-        .select({ number: invoices.invoiceNumber })
+        .select({ number: invoices.invoiceNumber, at: invoices.invoiceDate, totalMinor: invoices.totalMinor })
         .from(invoices)
         /* فاتورةٌ قُيِّدت من الكشف بلا ملفّ ليست أصلاً يُكرَّر — ملفُّها حين يصل يتبنّاها (057) */
         .innerJoin(documents, and(eq(documents.id, invoices.documentId), isNull(documents.origin)))
         .where(eq(invoices.supplierId, fields.supplierId!))
-    ).some((r) => sameInvoiceNumber(r.number, trimmedNumber));
+    ).some((r) => sameInvoiceNumber(r.number, trimmedNumber)
+      && !renumbered(r.number, { date: isoDay(r.at), totalMinor: r.totalMinor }, { date: fields.invoiceDate, totalMinor: fields.totalMinor }));
 
   const review = reviewConfirmed(fields, {
     companyVat: companyConfig.vatNumber,

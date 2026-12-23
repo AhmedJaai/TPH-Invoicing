@@ -78,9 +78,12 @@ export default async function SupplierStatementPage({
   ]);
 
   const year = today.slice(0, 4);
+  const lastYear = `${Number(year) - 1}`;
   const presets = [
     { label: "كل فترة التعامل", from: first ?? today, to: today },
     { label: "هذه السنة", from: `${year}-01-01`, to: today },
+    /* كشفُ آخر السنة يُطلب في يناير — و«هذه السنة» فيه أيّامٌ معدودة */
+    ...(first !== null && first < `${year}-01-01` ? [{ label: `سنة ${lastYear}`, from: `${lastYear}-01-01`, to: `${lastYear}-12-31` }] : []),
     { label: "آخر 90 يوماً", from: addDays(today, -89), to: today },
     { label: "آخر 30 يوماً", from: addDays(today, -29), to: today },
   ];

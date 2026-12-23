@@ -8,6 +8,7 @@
  */
 import { formatRiyalsDisplay, parseRiyals, TOTAL_ROUNDING_TOLERANCE_MINOR } from "@/lib/money";
 import { unreverseInvoiceNumber } from "@/lib/invoice-number";
+import { formatDay } from "@/lib/riyadh-time";
 import { sumLineTotals } from "./auto-archive";
 
 /** أقدمُ من هذا عن يوم وصول الورقة يُسأل عنه — سنةٌ خاطئة أو يومٌ وشهرٌ مقلوبان. */
@@ -66,6 +67,30 @@ export function linesFitInvoice(
     .some((h) => Math.abs(h - linesMinor) <= TOTAL_ROUNDING_TOLERANCE_MINOR);
 }
 
+/** ورقةٌ تصل عادةً في هذا المدى من يومها — فسنةٌ تضعها فيه أرجحُ من سنةٍ تُبعدها عنه. */
+const USUAL_ARRIVAL_DAYS = 45;
+
+/**
+ * اليومُ والشهرُ نفساهما بالسنة التي توافق وصول الورقة — أو `null` إن لم توافق سنة. القارئُ يُخطئ
+ * السنة وحدها (نادك مرّتين: ٢٠٢٥ مكان ٢٠٢٦)، وفي يناير يطبعها المورّدُ نفسُه بالسنة الماضية.
+ */
+export function likelyYear(date: string, arrivedOn: string): string | null {
+  const y = Number(arrivedOn.slice(0, 4));
+  return [y, y - 1].map((v) => `${v}${date.slice(4)}`).find((d) => {
+    const age = Math.round((Date.parse(arrivedOn) - Date.parse(d)) / 86_400_000);
+    return d !== date && age >= 0 && age <= USUAL_ARRIVAL_DAYS;
+  }) ?? null;
+}
+
+/** أيُسأل عن تاريخ الفاتورة؟ — بعد وصولها، أو أقدمُ منه بأشهر؛ ومعه التاريخُ الأرجح إن كانت السنةُ وحدها خطأً. */
+export function dateDoubt(date: string, arrivedOn: string): string | null {
+  const days = Math.round((Date.parse(arrivedOn) - Date.parse(date)) / 86_400_000);
+  if (days >= 0 && days <= STALE_DAYS) return null;
+  const likely = likelyYear(date, arrivedOn);
+  const what = days < 0 ? `تاريخ الفاتورة ${formatDay(date)} بعد يوم وصولها` : `تاريخ الفاتورة ${formatDay(date)} أقدم من وصولها بأشهر`;
+  return likely ? `${what}. الأرجح أنه ${formatDay(likely)}، فراجع السنة على الورقة` : `${what}. راجع السنة واليوم والشهر على الورقة`;
+}
+
 export function readingSuspicions(f: SuspicionFacts): string[] {
   const out: string[] = [];
 
@@ -76,9 +101,8 @@ export function readingSuspicions(f: SuspicionFacts): string[] {
   }
 
   if (f.invoiceDate && f.arrivedOn) {
-    const days = Math.round((Date.parse(f.arrivedOn) - Date.parse(f.invoiceDate)) / 86_400_000);
-    if (days < 0) out.push(`تاريخ الفاتورة ${f.invoiceDate} بعد يوم وصولها`);
-    else if (days > STALE_DAYS) out.push(`تاريخ الفاتورة ${f.invoiceDate} أقدمُ من وصولها بأشهر — راجع السنة واليوم والشهر`);
+    const doubt = dateDoubt(f.invoiceDate, f.arrivedOn);
+    if (doubt) out.push(doubt);
   }
 
   /* المجموعُ قد يصحّ والكمّيّةُ خطأ: سطرٌ واحد لم يُحسَم يُسأل عنه باسمه */

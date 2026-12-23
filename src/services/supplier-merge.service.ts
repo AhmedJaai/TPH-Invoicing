@@ -119,13 +119,14 @@ export async function previewMerge(sourceId: string, targetId: string, conn: Con
           and exists (select 1 from supplier_item_aliases b where b.supplier_id = ${targetId} and b.alias_normalized = a.alias_normalized)) as item_aliases
     `),
     /*
-      رقمُ فاتورةٍ واحد عند المورّدَين: الفهرسُ الفريد (المورّد، الرقم) يرفض النقل فيسقط الدمجُ برسالة
+      رقمُ فاتورةٍ واحد عند المورّدَين: الفهرسُ الفريد (المورّد، الرقم، السنة) يرفض النقل فيسقط الدمجُ برسالة
       «حدّث الصفحة» (F9). فيُسمّى قبل أن يُحاوَل — وغالباً هي الفاتورةُ نفسها سُجّلت مرّتين.
     */
     conn.execute<{ number: string; source_total: number; target_total: number }>(sql`
       select a.invoice_number as number, a.total_minor as source_total, b.total_minor as target_total
         from invoices a
         join invoices b on b.supplier_id = ${targetId} and b.invoice_number = a.invoice_number
+          and extract(year from b.invoice_date at time zone 'UTC') = extract(year from a.invoice_date at time zone 'UTC')
        where a.supplier_id = ${sourceId}
        order by a.invoice_number
        limit 20

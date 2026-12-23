@@ -8,13 +8,17 @@ const oska: SupplierRecord = {
 };
 const reading = (over: Partial<CaptureReading>): CaptureReading => ({
   id: "c1", sellerVatNumber: "310506047200003", supplierNameAr: "شركة المشروبات النقية", supplierNameEn: "",
-  invoiceNumber: "IN003215-04637", totalAmount: "476.10", ...over,
+  invoiceNumber: "IN003215-04637", invoiceDate: "2026-10-04", totalAmount: "476.10", ...over,
 });
 const invoice = (over: Partial<RecordedInvoice>): RecordedInvoice => ({
-  id: "i1", supplierId: "s-oska", supplierName: oska.nameAr, invoiceNumber: "IN003215-04637", totalMinor: 47_610, fromStatement: false, ...over,
+  id: "i1", supplierId: "s-oska", supplierName: oska.nameAr, invoiceNumber: "IN003215-04637", invoiceDate: "2026-10-04", totalMinor: 47_610, fromStatement: false, ...over,
 });
 
 describe("صورُ الفريق المسجّلة من قبل", () => {
+  it("رقمٌ عاد في سنةٍ جديدة بمبلغٍ آخر ليس تكراراً", () => {
+    expect(labelRecorded([reading({ invoiceDate: "2027-03-02", totalAmount: "300.00" })], [oska], [invoice({})]).size).toBe(0);
+  });
+
   it("قُيِّدت بملفّها: تكرارٌ يُترك", () => {
     const m = labelRecorded([reading({})], [oska], [invoice({})]);
     expect(m.get("c1")).toMatchObject({ kind: "RECORDED", invoiceId: "i1" });

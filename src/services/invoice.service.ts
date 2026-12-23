@@ -6,12 +6,13 @@
  * حساب السعر أنتج «ارتفاع أسعار ١٥٪» لم يقع.
  */
 import { reconcileAndPersist } from "./statement-reconcile.service";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { documents, invoiceLines, invoices, issues, statements, supplierItemAliases, suppliers } from "@/db/schema";
 import { ISSUE, ISSUE_TEXT } from "@/lib/issue-codes";
 import { findStatementTwin } from "@/lib/statement-twin";
-import { formatDay, todayInRiyadh } from "@/lib/riyadh-time";
+import { formatDay, isoDay, todayInRiyadh } from "@/lib/riyadh-time";
 import { invoiceNumberKey } from "@/lib/invoice-twin";
+import { renumbered, type NumberedPaper } from "@/lib/invoice-number";
 import { normalizeItem } from "@/lib/items";
 import { resolveReadLines } from "@/lib/line-pricing";
 import { usualUnitLookup } from "@/lib/price-at-review";
@@ -80,14 +81,15 @@ export const STATEMENT_LINE_ORIGIN = "STATEMENT_LINE";
  * بالرقم نفسه، ولا يضيع ما خُصّص عليها من سداد.
  */
 async function adoptStatementInvoice(tx: Tx, input: CreateInvoiceInput, periodMonth: string): Promise<string | null> {
-  const candidates = (await tx.execute<{ id: string; invoice_number: string; document_id: string; period_month: string }>(sql`
-    select i.id, i.invoice_number, i.document_id, i.period_month
+  const candidates = (await tx.execute<{ id: string; invoice_number: string; document_id: string; period_month: string; day: string; total_minor: number }>(sql`
+    select i.id, i.invoice_number, i.document_id, i.period_month, to_char(i.invoice_date at time zone 'UTC', 'YYYY-MM-DD') as day, i.total_minor
       from invoices i join documents d on d.id = i.document_id
      where i.supplier_id = ${input.supplierId} and d.origin = ${STATEMENT_LINE_ORIGIN}
        and i.document_id <> ${input.documentId}
   `)).rows;
   const key = invoiceNumberKey(input.invoiceNumber);
-  const twin = candidates.find((c) => invoiceNumberKey(c.invoice_number) === key);
+  const paper = { date: Number.isNaN(input.invoiceDate.getTime()) ? null : isoDay(input.invoiceDate), totalMinor: input.totalMinor };
+  const twin = candidates.find((c) => invoiceNumberKey(c.invoice_number) === key && !renumbered(c.invoice_number, { date: c.day, totalMinor: Number(c.total_minor) }, paper));
   if (!twin) return null;
   await assertMonthsOpen(tx, [twin.period_month]);
 
@@ -119,14 +121,16 @@ export interface AwaitingFileInvoice {
 }
 
 /** فاتورةُ هذا المورّد بهذا الرقم المقيَّدةُ من كشفه بلا ملفّ — أو `null`. */
-export async function invoiceAwaitingFile(conn: Conn, supplierId: string, invoiceNumber: string): Promise<AwaitingFileInvoice | null> {
-  const rows = (await conn.execute<{ id: string; invoice_number: string; document_id: string; period_month: string; total_minor: number }>(sql`
-    select i.id, i.invoice_number, i.document_id, i.period_month, i.total_minor
+export async function invoiceAwaitingFile(
+  conn: Conn, supplierId: string, invoiceNumber: string, paper: NumberedPaper,
+): Promise<AwaitingFileInvoice | null> {
+  const rows = (await conn.execute<{ id: string; invoice_number: string; document_id: string; period_month: string; day: string; total_minor: number }>(sql`
+    select i.id, i.invoice_number, i.document_id, i.period_month, to_char(i.invoice_date at time zone 'UTC', 'YYYY-MM-DD') as day, i.total_minor
       from invoices i join documents d on d.id = i.document_id
      where i.supplier_id = ${supplierId} and d.origin = ${STATEMENT_LINE_ORIGIN}
   `)).rows;
   const key = invoiceNumberKey(invoiceNumber);
-  const twin = rows.find((r) => invoiceNumberKey(r.invoice_number) === key);
+  const twin = rows.find((r) => invoiceNumberKey(r.invoice_number) === key && !renumbered(r.invoice_number, { date: r.day, totalMinor: Number(r.total_minor) }, paper));
   return twin
     ? { id: twin.id, documentId: twin.document_id, periodMonth: twin.period_month, totalMinor: Number(twin.total_minor), invoiceNumber: twin.invoice_number }
     : null;
@@ -162,6 +166,7 @@ export async function findInvoiceConflict(
     .select({ id: invoices.id, invoiceNumber: invoices.invoiceNumber })
     .from(invoices)
     .where(and(eq(invoices.supplierId, input.supplierId), eq(invoices.invoiceNumber, input.invoiceNumber)))
+    .orderBy(desc(invoices.invoiceDate))
     .limit(1);
   return byNumber ? { ...byNumber, by: "NUMBER" } : null;
 }

@@ -5,9 +5,10 @@ import { formatRiyalsDisplay, formatWholeRiyals } from "@/lib/money";
 import { formatWeekday } from "@/lib/riyadh-time";
 import { Rough } from "./course-bar";
 
-type State = "over" | "cafe" | "under" | "ahead";
+type State = "over" | "cafe" | "under" | "ahead" | "unread";
 const stateOf = (d: CourseDay, owner: boolean): State =>
-  d.paidMinor === null || d.partial ? "ahead"
+  d.unread ? "unread"
+  : d.paidMinor === null || d.partial ? "ahead"
   : d.paidMinor >= d.needWithOwnerMinor && owner ? "over"
   : d.paidMinor >= d.needMinor ? (owner ? "cafe" : "over")
   : "under";
@@ -16,8 +17,9 @@ const LOOK: Record<State, string> = {
   cafe: "border-accent-line bg-accent-soft/70",
   under: "border-danger/30 bg-danger-bg",
   ahead: "border-dashed border-line bg-transparent",
+  unread: "border-dashed border-warn/50 bg-warn-bg",
 };
-const SAY: Record<State, string> = { over: "غطّى نصيبه ونصيب التحويلات", cafe: "غطّى نصيبه من مصاريف المقهى", under: "لم يغطِّ نصيبه", ahead: "لم يكتمل" };
+const SAY: Record<State, string> = { over: "غطّى نصيبه ونصيب التحويلات", cafe: "غطّى نصيبه من مصاريف المقهى", under: "لم يغطِّ نصيبه", ahead: "لم يكتمل", unread: "لم تُقرأ مبيعاته، والرقم معتاده" };
 
 /**
  * أيّامُ الشهر بأسابيعها: كم بيع في كلّ يوم وهل حمل نصيبَه. نصيبُ اليوم بوزن يومه — الأحدُ لا يُحاسَب بنصيب
@@ -39,8 +41,8 @@ export function CourseCalendar({ course: c }: { course: MonthCourse }) {
             <div key={d.day} role="listitem" className={`flex min-w-0 flex-col items-center rounded-lg border px-0.5 py-1.5 sm:py-2 ${LOOK[s]}`}
               title={`${formatWeekday(d.day)}: يلزم ${formatRiyalsDisplay(d.needMinor)}`}>
               <span className={`text-[10px] leading-none ${d.partial ? "font-bold text-accent" : "text-muted"}`}>{Number(d.day.slice(8))}{d.partial && <span className="sr-only"> (اليوم)</span>}</span>
-              <span className={`mt-1 text-[11px] leading-none sm:text-[13px] ${s === "ahead" ? "text-muted" : "font-bold text-ink"}`}>
-                {shown === null ? "؟" : s === "ahead" ? <Rough minor={shown} /> : <bdi dir="ltr" className="nums">{formatWholeRiyals(shown)}</bdi>}
+              <span className={`mt-1 text-[11px] leading-none sm:text-[13px] ${s === "ahead" || s === "unread" ? "text-muted" : "font-bold text-ink"}`}>
+                {shown === null ? "؟" : s === "ahead" || s === "unread" ? <Rough minor={shown} /> : <bdi dir="ltr" className="nums">{formatWholeRiyals(shown)}</bdi>}
               </span>
               <span className="sr-only">{SAY[s]}</span>
             </div>
@@ -48,7 +50,7 @@ export function CourseCalendar({ course: c }: { course: MonthCourse }) {
         })}
       </div>
       <p className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-ink-soft">
-        {(["over", "cafe", "under", "ahead"] as const).filter((s) => used.has(s)).map((s) => (
+        {(["over", "cafe", "under", "unread", "ahead"] as const).filter((s) => used.has(s)).map((s) => (
           <span key={s} className="inline-flex items-center gap-1.5"><span className={`h-3 w-3 rounded border ${LOOK[s]}`} aria-hidden />{s === "over" && !owner ? "غطّى نصيبه" : s === "ahead" ? <T s="لم يكتمل، والرقم معتاده" /> : SAY[s]}</span>
         ))}
       </p>

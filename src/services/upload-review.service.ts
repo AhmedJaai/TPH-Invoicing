@@ -10,7 +10,8 @@
  */
 import { and, asc, eq, gt, inArray } from "drizzle-orm";
 import { db } from "@/db";
-import { todayInRiyadh } from "@/lib/riyadh-time";
+import { isoDay, todayInRiyadh } from "@/lib/riyadh-time";
+import type { RecordedNumber } from "@/lib/invoice-number";
 import { documents, extractionCache, invoices, statementLines, statements, supplierAliases, suppliers } from "@/db/schema";
 import { STATEMENT_LINE_ORIGIN } from "./invoice.service";
 import { companyConfig } from "@/config/drive";
@@ -52,16 +53,17 @@ export async function loadSupplierRecords(): Promise<SupplierRecord[]> {
  * أرقامُ فواتير المورّد: ما له ملفٌّ (تكرارُه يُمنع) وما قُيِّد من كشفه بلا ملفّ (ينتظر ملفَّه،
  * فيتبنّاه — 057). بابٌ واحد للرفع ولمراجعته، وحكمُ الخادم (`validation.service`) بالقسمة نفسها.
  */
-export async function invoiceNumbersOf(supplierId: string | undefined): Promise<{ existing: string[]; awaitingFile: string[] }> {
+export async function invoiceNumbersOf(supplierId: string | undefined): Promise<{ existing: RecordedNumber[]; awaitingFile: RecordedNumber[] }> {
   if (!supplierId) return { existing: [], awaitingFile: [] };
   const rows = await db
-    .select({ n: invoices.invoiceNumber, origin: documents.origin })
+    .select({ n: invoices.invoiceNumber, at: invoices.invoiceDate, total: invoices.totalMinor, origin: documents.origin })
     .from(invoices)
     .innerJoin(documents, eq(documents.id, invoices.documentId))
     .where(eq(invoices.supplierId, supplierId));
+  const recorded = (r: (typeof rows)[number]): RecordedNumber => ({ number: r.n, date: isoDay(r.at), totalMinor: r.total });
   return {
-    existing: rows.filter((r) => r.origin !== STATEMENT_LINE_ORIGIN).map((r) => r.n),
-    awaitingFile: rows.filter((r) => r.origin === STATEMENT_LINE_ORIGIN).map((r) => r.n),
+    existing: rows.filter((r) => r.origin !== STATEMENT_LINE_ORIGIN).map(recorded),
+    awaitingFile: rows.filter((r) => r.origin === STATEMENT_LINE_ORIGIN).map(recorded),
   };
 }
 

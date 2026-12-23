@@ -12,7 +12,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { and, desc, eq, inArray, isNull, lt, ne, notInArray, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { captureLinks, captures, documents, employees, extractionCache, invoices, suppliers as suppliers_ } from "@/db/schema";
-import { todayInRiyadh } from "@/lib/riyadh-time";
+import { isoDay, todayInRiyadh } from "@/lib/riyadh-time";
 import { labelRecorded, type RecordedLabel } from "@/lib/capture-recorded";
 import type { ExtractionResult } from "@/lib/extraction/schema";
 import { recordAudit } from "@/lib/audit";
@@ -484,6 +484,7 @@ async function labelRecordedCaptures(
         supplierId: invoices.supplierId,
         supplierName: suppliers_.nameAr,
         invoiceNumber: invoices.invoiceNumber,
+        invoiceDate: invoices.invoiceDate,
         totalMinor: invoices.totalMinor,
         origin: documents.origin,
       })
@@ -498,11 +499,12 @@ async function labelRecordedCaptures(
       supplierNameAr: r.reading!.supplierNameAr,
       supplierNameEn: r.reading!.supplierNameEn,
       invoiceNumber: r.reading!.invoiceNumber,
+      invoiceDate: r.reading!.invoiceDate,
       totalAmount: r.reading!.totalAmount,
     })),
     suppliers,
     recorded.map((i) => ({
-      id: i.id, supplierId: i.supplierId, supplierName: i.supplierName, invoiceNumber: i.invoiceNumber,
+      id: i.id, supplierId: i.supplierId, supplierName: i.supplierName, invoiceNumber: i.invoiceNumber, invoiceDate: isoDay(i.invoiceDate),
       totalMinor: Number(i.totalMinor), fromStatement: i.origin !== null,
     })),
   );

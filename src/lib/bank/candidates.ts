@@ -15,7 +15,7 @@
 import type { Outcome } from "./taxonomy";
 import { MAX_FEE_MINOR, MAX_FEE_RATIO, splitBankFee } from "./fees";
 import { fitToProfile, type SupplierProfile } from "./supplier-profile";
-import { DAY, INVOICE, countNoun, countNounGen } from "@/lib/arabic";
+import { countNoun, countNounGen, DAY, INVOICE, OPEN_INVOICE } from "@/lib/arabic";
 import { formatRiyalsDisplay } from "@/lib/money";
 import { riyadhDayNumber } from "@/lib/riyadh-time";
 
@@ -519,7 +519,7 @@ export function searchCandidates(
       if (!all || u.n >= all.total) continue;
       /* المرجعُ عيّن المأخوذَ كلَّه ولم يبقَ مرجعٌ خارجه — فلا التباس */
       if (u.preferred === u.n && all.preferred === u.n) continue;
-      return `${countNoun(all.total, INVOICE)} مفتوحة بالمبلغ نفسه (${formatRiyalsDisplay(amount)}) ولا دليل يميّز بينها. اقترحنا الأقدم، فأكّدها أو اختر غيرها`;
+      return `${countNoun(all.total, OPEN_INVOICE)} بالمبلغ نفسه (${formatRiyalsDisplay(amount)}) ولا دليل يميّز بينها. اقترحنا الأقدم، فأكّدها أو اختر غيرها`;
     }
     return undefined;
   };

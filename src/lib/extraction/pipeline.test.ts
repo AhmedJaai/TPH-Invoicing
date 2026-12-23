@@ -41,6 +41,9 @@ const run = (x: Partial<ExtractionResult>, opts: Partial<Parameters<typeof runPi
     ...opts,
   });
 
+/** فاتورةٌ في الدفتر بهذا الرقم، بيوم الورقة ومبلغها. */
+const recorded = (number: string, date = "2026-08-17", totalMinor = 130_00) => ({ number, date, totalMinor });
+
 const codes = (r: ReturnType<typeof runPipeline>) => r.findings.map((f) => f.code);
 
 describe("فاتورة ضريبية سليمة وصلت باسم عشوائي", () => {
@@ -93,7 +96,7 @@ describe("رقم ضريبي لمنشأة أخرى", () => {
   });
 
   it("ولا يُتجاوز إن صحبه مانعٌ آخر — المكرَّرةُ لا تُقرّ", () => {
-    const r = run({ buyerVatNumber: "310999999900003" }, { existingInvoiceNumbers: ["260302"] });
+    const r = run({ buyerVatNumber: "310999999900003" }, { existingInvoiceNumbers: [recorded("260302")] });
     expect(codes(r)).toContain(ISSUE.DUPLICATE_INVOICE);
     expect(r.canArchiveWithAck).toBe(false);
   });
@@ -101,9 +104,21 @@ describe("رقم ضريبي لمنشأة أخرى", () => {
 
 describe("التكرار", () => {
   it("يمنع نفس رقم الفاتورة لنفس المورد", () => {
-    const r = run({}, { existingInvoiceNumbers: ["260302"] });
+    const r = run({}, { existingInvoiceNumbers: [recorded("260302")] });
     expect(codes(r)).toContain(ISSUE.DUPLICATE_INVOICE);
     expect(r.canArchive).toBe(false);
+  });
+
+  it("مورّدٌ بدأ ترقيمَه من جديد في السنة التالية: لا تُمنع، ويُقال إنّ الرقم سبق", () => {
+    const r = run({ invoiceDate: "2027-02-10" }, { existingInvoiceNumbers: [recorded("260302", "2026-02-14", 95_00)] });
+    expect(codes(r)).not.toContain(ISSUE.DUPLICATE_INVOICE);
+    expect(r.canArchive).toBe(true);
+    expect(r.findings.some((f) => f.severity === "WARN" && f.message.includes("فاتورة سابقة بالرقم 260302"))).toBe(true);
+  });
+
+  it("والمبلغُ نفسُه في سنةٍ أخرى يبقى تكراراً — الأقربُ أنّ السنة قُرئت خطأً", () => {
+    const r = run({ invoiceDate: "2027-08-17" }, { existingInvoiceNumbers: [recorded("260302")] });
+    expect(codes(r)).toContain(ISSUE.DUPLICATE_INVOICE);
   });
 
   it("يمنع رفع نفس الملف مرة ثانية", () => {
@@ -224,18 +239,18 @@ describe("الصورة تحتفظ بامتدادها", () => {
 
 describe("فاتورةٌ قُيِّدت من كشف المورّد بلا ملفّ ثمّ وصل ملفُّها", () => {
   it("لا تُمنع «مكرّرة» — هذا ملفُّها، ويُقال إنّه سيُربط بقيدها", () => {
-    const r = run({}, { existingInvoiceNumbers: [], awaitingFileNumbers: ["260302"] });
+    const r = run({}, { existingInvoiceNumbers: [], awaitingFileNumbers: [recorded("260302")] });
     expect(codes(r)).not.toContain("DUPLICATE_INVOICE");
     expect(r.completesStatementInvoice).toBe("260302");
     expect(r.canArchive).toBe(true);
   });
 
   it("والرقمُ نفسُه بأصفارٍ مختلفة هو هي", () => {
-    expect(run({ invoiceNumber: "0260302" }, { awaitingFileNumbers: ["260302"] }).completesStatementInvoice).toBe("260302");
+    expect(run({ invoiceNumber: "0260302" }, { awaitingFileNumbers: [recorded("260302")] }).completesStatementInvoice).toBe("260302");
   });
 
   it("وما له ملفٌّ فعلاً يبقى تكراراً يُمنع", () => {
-    const r = run({}, { existingInvoiceNumbers: ["260302"], awaitingFileNumbers: [] });
+    const r = run({}, { existingInvoiceNumbers: [recorded("260302")], awaitingFileNumbers: [] });
     expect(codes(r)).toContain("DUPLICATE_INVOICE");
     expect(r.completesStatementInvoice).toBeUndefined();
   });

@@ -60,6 +60,35 @@ describe("فاتورة مصحّحة تحلّ محلّ المقيّدة", () => {
     }));
 });
 
+describe("مورّدٌ يبدأ ترقيمَه من جديد مع السنة", () => {
+  const bill = async (tx: Tx, s: string, date: string, totalMinor: number) => createInvoice(tx, {
+    documentId: await makeDocument(tx, s, date), supplierId: s, invoiceNumber: "85", invoiceDate: day(date), periodMonth: date.slice(0, 7),
+    subtotalMinor: totalMinor, vatMinor: 0, totalMinor, taxStatus: "INVALID", inputVatStatus: "NOT_ELIGIBLE", isFixedAsset: false,
+  });
+
+  it("الرقمُ نفسُه في سنتين فاتورتان، وفي سنةٍ واحدة لا يُقيَّد مرّتين", () =>
+    withRollback(async (tx) => {
+      const s = await makeSupplier(tx);
+      expect(await bill(tx, s, "2026-12-02", 400_00)).not.toBeNull();
+      expect(await bill(tx, s, "2027-02-20", 520_00)).not.toBeNull();
+      expect(await bill(tx, s, "2027-03-05", 610_00)).toBeNull();
+      expect(await tx.select({ id: invoices.id }).from(invoices).where(eq(invoices.supplierId, s))).toHaveLength(2);
+    }));
+
+  it("وفاتورةُ السنة الجديدة لا تحلّ محلّ القديمة", () =>
+    withRollback(async (tx) => {
+      const s = await makeSupplier(tx);
+      const oldId = await bill(tx, s, "2026-12-02", 400_00);
+      const newDoc = await makeDocument(tx, s, "2027-02-20");
+      await tx.update(documents).set({
+        status: "NEEDS_REVIEW",
+        extractionJson: { invoiceNumber: "85", invoiceDate: "2027-02-20", subtotalAmount: "520.00", vatAmount: "0", totalAmount: "520.00", lines: [] } as never,
+      }).where(eq(documents.id, newDoc));
+      expect(await caught(replaceWithCorrectedInvoice(tx, newDoc, await someone(tx)))).toBeInstanceOf(ReplaceRefused);
+      expect((await tx.select({ t: invoices.totalMinor }).from(invoices).where(eq(invoices.id, oldId!)))[0].t).toBe(400_00);
+    }));
+});
+
 describe("بندٌ صحّحه إنسانٌ في المراجعة", () => {
   it("يُقيَّد بكمّيّته كما كتبها، والمقروءُ وحده يُصحَّح بالسعر المعتاد", () =>
     withRollback(async (tx) => {

@@ -60,6 +60,7 @@ const GLYPH: Record<AttentionId, LucideIcon> = {
   "open-blockers": Ban,
   "vat-at-risk": Percent,
   "vat-return-due": CalendarClock,
+  "year-end": CalendarClock,
   "vat-cash-unentered": Banknote,
   "vat-return-unrecorded": CalendarClock,
   "customer-refund-unchosen": Undo2,

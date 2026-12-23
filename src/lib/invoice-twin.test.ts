@@ -35,6 +35,18 @@ describe("findInvoiceTwin — لا يقيّد ما قيّد", () => {
     })).toBeNull();
   });
 
+  it("الرقم نفسه في سنةٍ جديدة بمبلغٍ آخر — ترقيمٌ بدأ من جديد لا نسخة", () => {
+    const feb = { ...atlas, invoiceNumber: "85", invoiceDate: "2026-02-11", totalMinor: 40_000 };
+    const next = { supplierId: "atlas", invoiceNumber: "85", invoiceDate: "2027-02-20", totalMinor: 52_000 };
+    expect(findInvoiceTwin([feb], next)).toBeNull();
+    /* والآلةُ لا تقيّدها وحدها: قد يكون اليومُ قُرئ خطأً */
+    const refused = autoRecordRefusal({
+      blockers: [], supplier: { id: "atlas", nameAr: "أطلس" }, recorded: [feb],
+      invoiceNumber: next.invoiceNumber, invoiceDate: next.invoiceDate, totalMinor: next.totalMinor,
+    });
+    expect(refused[0]).toContain("إن بدأ المورّد ترقيمه من جديد فسجّلها بيدك");
+  });
+
   it("المجهول لا يطابق: بلا رقم ولا مبلغ فلا توأم", () => {
     expect(findInvoiceTwin([atlas], { supplierId: "atlas", invoiceNumber: null, invoiceDate: "2026-08-13", totalMinor: null })).toBeNull();
   });

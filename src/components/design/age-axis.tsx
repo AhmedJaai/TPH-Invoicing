@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { Money } from "@/components/money";
 import { axisLabel, niceScale, topPct } from "@/lib/chart-scale";
-import { DAY, countNounGen } from "@/lib/arabic";
+import { countNounGen, DAY, sinceDays } from "@/lib/arabic";
 
 export interface AgePoint { id: string; name: string; href: string; days: number; owedMinor: number }
 
@@ -46,7 +46,7 @@ export function AgeAxis({ points, className = "h-56" }: { points: readonly AgePo
               <Link
                 key={p.id}
                 href={p.href}
-                aria-label={`${p.name}، منذ ${countNounGen(p.days, DAY)}`}
+                aria-label={`${p.name}، ${sinceDays(p.days)}`}
                 onPointerEnter={() => setOn(p.id)}
                 onFocus={() => setOn(p.id)}
                 className="absolute bottom-0 flex w-6 translate-x-1/2 justify-center rounded-sm ltr:-translate-x-1/2"

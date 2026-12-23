@@ -30,4 +30,15 @@ describe("رصد التصحيحات اليدوية", () => {
     const d = diffCorrections({}, { a: "x" });
     expect(d.a).toEqual({ from: null, to: "x" });
   });
+
+  it("المبلغُ بعملته وفاصلته هو المبلغُ نفسه، والمبلغُ المختلف تصحيح", () => {
+    expect(diffCorrections({ totalAmount: "SR 1,059.44", vatAmount: "138.19 ر.س" }, { totalAmount: "1059.44", vatAmount: "138.19" })).toEqual({});
+    expect(diffCorrections({ totalAmount: "153.90" }, { totalAmount: "159.29" }).totalAmount).toEqual({ from: "153.90", to: "159.29" });
+    expect(Object.keys(diffCorrections({ totalAmount: "15,8O" }, { totalAmount: "15.80" }))).toEqual(["totalAmount"]);
+  });
+
+  it("إجماليُّ الكشف رصيدُه الختاميّ كما قُرئ — لا كتابةَ بيد", () => {
+    expect(diffCorrections({ totalAmount: "", closingBalance: "SR 2,624.88" }, { totalAmount: "2624.88" })).toEqual({});
+    expect(diffCorrections({ totalAmount: "", closingBalance: "565.00" }, { totalAmount: "600" }).totalAmount).toEqual({ from: "565.00", to: "600" });
+  });
 });

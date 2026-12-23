@@ -7,13 +7,14 @@ import { MonthTabs } from "@/components/finance-bits";
 import { T } from "@/components/i18n/t";
 import { Money } from "@/components/money";
 import { PageShell } from "@/components/page-shell";
-import { Badge, Card, DataTable, EmptyState, KeyFigure, LinkButton, Meter, NoAccess, Section, type Column } from "@/components/ui";
+import { Badge, Callout, Card, DataTable, EmptyState, KeyFigure, LinkButton, Meter, NoAccess, Section, type Column } from "@/components/ui";
 import { WhatIf } from "@/components/what-if";
-import { courseHeadline, courseMood, coverShift, daysLeft, shiftWords } from "@/lib/finance/course-words";
+import { countNoun, DAY } from "@/lib/arabic";
+import { courseHeadline, courseMood, coverShift, daysLeft, monthPassed, shiftWords } from "@/lib/finance/course-words";
 import { formatShare } from "@/lib/finance/format";
 import type { MonthCourse } from "@/lib/finance/month-course";
 import { can } from "@/lib/permissions";
-import { currentMonthRiyadh, formatMonth, formatWeekday } from "@/lib/riyadh-time";
+import { currentMonthRiyadh, formatMonth, formatRange, formatWeekday } from "@/lib/riyadh-time";
 import { currentUser } from "@/lib/session";
 import { loadCourseView } from "@/services/month-course.service";
 import { loadRevenue } from "@/services/profit.service";
@@ -80,6 +81,11 @@ export default async function TargetPage({ searchParams }: { searchParams: Promi
         </p>
         <CourseBar course={c} />
       </Card>
+      {c.unread && (
+        <Callout tone="warn" className="mt-4" title={`لم تصل من فودكس مبيعات ${countNoun(c.unread.days, DAY)}`} action={<LinkButton href="/money/foodics" size="sm">اقرأها من فودكس</LinkButton>}>
+          <T s="{0}. حُسبت هنا بمعتاد أيامها، فالحكم على الشهر تقدير حتى تُقرأ." a={[<bdi key="0">{formatRange(c.unread.from, c.unread.to)}</bdi>]} />
+        </Callout>
+      )}
 
       <div className="ui-figures mt-4 grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-2 xl:grid-cols-3">
         {today ? (
@@ -95,10 +101,10 @@ export default async function TargetPage({ searchParams }: { searchParams: Promi
         ) : (
           <KeyFigure icon={Goal} label="كان يلزم في اليوم" value={<Money minor={c.needPerDayMinor} currency />} sub="متوسط ما يغطّي مصاريف المقهى، شاملاً الضريبة." />
         )}
-        <KeyFigure icon={TrendingUp} tone={c.landing.expectedMinor < 0 ? "danger" : undefined} label={c.ended ? "ربح الشهر قبل تحويلاتك" : "يتّجه الشهر إلى"}
+        <KeyFigure icon={TrendingUp} tone={c.landing.expectedMinor < 0 ? "danger" : undefined} label={c.ended ? "ربح الشهر قبل تحويلاتك" : monthPassed(c) ? "ربح الشهر تقديراً" : "يتّجه الشهر إلى"}
           value={c.ended ? <Money minor={c.landing.expectedMinor} currency signed /> : <Rough minor={c.landing.expectedMinor} />}
           sub={c.ended ? undefined : <>
-            <T s="ربح قبل تحويلاتك، إن بقيت الأيام الـ{0} الباقية كمعتادها." a={[left]} />
+            {monthPassed(c) ? "ربح قبل تحويلاتك، والأيام التي لم تُقرأ بمعتادها." : <T s="ربح قبل تحويلاتك، إن بقيت الأيام الـ{0} الباقية كمعتادها." a={[left]} />}
             {c.landing.lowMinor !== null && c.landing.highMinor !== null && <> <T s="والمدى من {0} إلى {1}." a={[<Rough key="0" minor={c.landing.lowMinor} />, <Rough key="1" minor={c.landing.highMinor} />]} /></>}
           </>}>
           {c.ownerMinor > 0 && <p className="text-xs text-ink-soft"><T s="وبعد تحويلاتك {0}" a={[<strong key="0" className={c.landingAfterOwner.expectedMinor < 0 ? "text-danger" : "text-ink"}>{c.ended ? <Money minor={c.landingAfterOwner.expectedMinor} signed /> : <Rough minor={c.landingAfterOwner.expectedMinor} />}</strong>]} /></p>}

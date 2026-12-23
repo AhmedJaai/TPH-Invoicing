@@ -36,6 +36,7 @@ export function nounForm(n: number, f: NounForms): string {
  * («مرّتين» · «يومين») يبقى كما هو.
  */
 export function genitiveDual(two: string): string {
+  if (/^\S+ان( \S+ان)*$/.test(two)) return two.replace(/ان(?= |$)/g, "ين");
   if (/ان$/.test(two)) return two.replace(/ان$/, "ين");
   return two.replace(/^(\S+)ا(?= )/, "$1ي");
 }
@@ -46,6 +47,11 @@ export function genitiveDual(two: string): string {
  */
 export function countNounGen(n: number, f: NounForms): string {
   return countNoun(n, { ...f, two: genitiveDual(f.two) });
+}
+
+/** «منذ ثلاثة أيام» — وما كان اليومَ «اليوم» لا «منذ لا أيّام». */
+export function sinceDays(n: number): string {
+  return n <= 0 ? "اليوم" : `منذ ${countNounGen(n, DAY)}`;
 }
 
 /**
@@ -122,6 +128,15 @@ export const INVOICE: NounForms = {
   few: "فواتير",
   many: "فاتورة",
   zero: "لا فواتير",
+};
+
+/** «فاتورتان مفتوحتان» لا «فاتورتان مفتوحة»: الصفةُ تتبع العددَ كموصوفها. */
+export const OPEN_INVOICE: NounForms = {
+  one: "فاتورة مفتوحة",
+  two: "فاتورتان مفتوحتان",
+  few: "فواتير مفتوحة",
+  many: "فاتورة مفتوحة",
+  zero: "لا فواتير مفتوحة",
 };
 
 export const ALERT: NounForms = {

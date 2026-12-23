@@ -27,6 +27,7 @@ import { reissueOf } from "@/lib/statement-why";
 import { invoicesAgainstStatements, lineReversedBySupplier, refreshStatementFindings } from "./statement-reconcile.service";
 import type { Tx } from "./types";
 import { MS_PER_DAY, isoDay } from "@/lib/riyadh-time";
+import { renumbered } from "@/lib/invoice-number";
 import { amountAgrees, MISREAD_REF_EVIDENCE, STATEMENT_DATE_WINDOW_DAYS } from "@/lib/statement-match";
 
 /** فاتورةٌ عندنا بمبلغ السطر نفسه في هذه الأيّام قد تكون هي برقمٍ آخر — فلا يُقيَّد السطرُ فاتورةً جديدة. */
@@ -103,7 +104,10 @@ export async function recordStatementOnlyInvoices(
     id: invoices.id, n: invoices.invoiceNumber, date: invoices.invoiceDate, total: invoices.totalMinor,
     sub: invoices.subtotalMinor, docStatus: documents.status,
   }).from(invoices).innerJoin(documents, eq(documents.id, invoices.documentId)).where(eq(invoices.supplierId, st.supplierId));
-  const known = new Set(ours.map((r) => invoiceNumberKey(r.n ?? "")));
+  const known = ours.map((r) => ({ number: r.n ?? "", key: invoiceNumberKey(r.n ?? ""), date: isoDay(r.date), totalMinor: r.total }));
+  /* رقمُ السطر مسجّلٌ عندنا — إلّا إن كان من سنةٍ أخرى بمبلغٍ آخر (`renumbered`) */
+  const isKnown = (key: string, l: { date: Date; debitMinor: number }) =>
+    known.some((r) => r.key === key && !renumbered(r.number, r, { date: isoDay(l.date), totalMinor: l.debitMinor }));
 
   /*
     ── أمراجعُ هذا الكشف أرقامُ فواتيرنا؟ ──
@@ -149,7 +153,7 @@ export async function recordStatementOnlyInvoices(
   const contested = new Map<string, number>();
   for (const [lineId, c] of sameDay) {
     const l = lines.find((x) => x.id === lineId)!;
-    if (known.has(invoiceNumberKey(statementRefNumber(l.ref!)))) continue;
+    if (isKnown(invoiceNumberKey(statementRefNumber(l.ref!)), l)) continue;
     for (const o of c) contested.set(o.id, (contested.get(o.id) ?? 0) + 1);
   }
 
@@ -160,7 +164,7 @@ export async function recordStatementOnlyInvoices(
   for (const l of lines) {
     const number = statementRefNumber(l.ref!);
     const key = invoiceNumberKey(number);
-    if (!key || known.has(key)) { out.alreadyRecorded++; continue; }
+    if (!key || isKnown(key, l)) { out.alreadyRecorded++; continue; }
     /*
       رقمٌ داخل رقم فاتورةٍ جامعة — هنقري مان: «INVA-02527-02717-02751-02781» عندنا، وفي
       كشفه «INVA/2026/02717»: لا يحتوي أحدُهما الآخرَ حرفاً، ويجمعهما المقطعُ «02717».
@@ -226,7 +230,7 @@ export async function recordStatementOnlyInvoices(
     });
     if (!invoiceId) { out.alreadyRecorded++; continue; }
     await tx.update(statementLines).set({ matchedInvoiceId: invoiceId, matchStatus: "MATCHED" }).where(eq(statementLines.id, l.id));
-    known.add(key);
+    known.push({ number, key, date: isoDay(l.date), totalMinor: l.debitMinor });
     out.created.push({ number, date: day, amountMinor: l.debitMinor });
   }
 

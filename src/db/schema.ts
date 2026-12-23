@@ -367,7 +367,8 @@ export const invoices = pgTable("invoices", {
   createdAt: now(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [
-  uniqueIndex("invoice_supplier_number_uniq").on(t.supplierId, t.invoiceNumber),
+  /* والسنةُ معهما (137): مورّدٌ يبدأ ترقيمَه من جديد في يناير فاتورتُه «85» غيرُ «85» السنةِ الماضية */
+  uniqueIndex("invoice_supplier_number_year_uniq").on(t.supplierId, t.invoiceNumber, sql`(extract(year from ${t.invoiceDate} at time zone 'UTC'))`),
   index("invoices_period_idx").on(t.periodMonth),
   index("invoices_date_idx").on(t.invoiceDate),
   index("invoices_posted_idx").on(t.postedToAccounting),

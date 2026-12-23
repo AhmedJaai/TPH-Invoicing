@@ -169,7 +169,7 @@
 | `documents_sha_uniq` (جزئي، يستثني المحجور) | دخول الملف نفسه مرّتين |
 | `bank_tx_external_uniq` | تكرار حركة بنكية عبر الاستيرادات |
 | `bank_imports_file_sha_uniq` | تكرار سجلّ استيراد الملف نفسه |
-| `invoice_supplier_number_uniq` | فاتورتان برقم واحد لمورّد واحد |
+| `invoice_supplier_number_year_uniq` | فاتورتان برقم واحد لمورّد واحد في سنة واحدة |
 | `payment_allocation_uniq` | تخصيصان للفاتورة نفسها من دفعة واحدة |
 | مشغّلات `audit_logs` | تعديل السجل أو حذفه أو إفراغه |
 | `supplier_products_uniq` | صنفان لمورّد واحد بالوصف نفسه |

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Money } from "@/components/money";
-import { DAY, countNounGen } from "@/lib/arabic";
+import { sinceDays } from "@/lib/arabic";
 import type { AgePoint } from "./age-axis";
 
 /** «لمن أدين بأكثر؟» — كلُّ مورّدٍ شريطٌ بقدر ما له، ولونُه عمرُ أقدم فاتورةٍ عليه مكتوباً بجانبه. */
@@ -21,7 +21,7 @@ export function OwedBars({ points, max = 6 }: { points: readonly AgePoint[]; max
               <span className="absolute inset-0 rounded-full bg-sunken/70" />
               <span className={`grow-x absolute inset-y-0 start-0 min-w-[3px] rounded-full ${fill}`} style={{ width: `${(p.owedMinor / most) * 100}%`, animationDelay: `${i * 40}ms` }} />
             </span>
-            <span className={`text-end text-[11px] ${late} ${p.days > 60 ? "font-bold" : ""}`}>منذ {countNounGen(p.days, DAY)}</span>
+            <span className={`text-end text-[11px] ${late} ${p.days > 60 ? "font-bold" : ""}`}>{sinceDays(p.days)}</span>
           </li>
         );
       })}

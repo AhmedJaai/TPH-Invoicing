@@ -137,7 +137,7 @@ export interface Reconciliation {
 
 import { reconcile, type Claim } from "./bank/optimizer";
 import { latinDigits } from "./digits";
-import { unreverseInvoiceNumber } from "./invoice-number";
+import { renumbered, unreverseInvoiceNumber } from "./invoice-number";
 import { INVOICE, countNoun } from "./arabic";
 
 /** توحيد رقم الفاتورة للمقارنة: بلا رموز ولا فراغ، بحروف كبيرة. */
@@ -296,6 +296,12 @@ export function reconcileStatement(
         Math.abs(o.invoice.invoiceDate.getTime() - line.date.getTime()) <= windowMs;
 
       if (!byRef && !(amountClose && dateClose)) continue;
+      /* سطرُ ٢٠٢٧ برقمٍ من ٢٠٢٦ بمبلغٍ آخر: بدأ المورّدُ ترقيمَه من جديد، وفاتورتُه لم تصل */
+      if (!amountClose && renumbered(
+        o.invoice.invoiceNumber,
+        { date: isoDay(line.date), totalMinor: line.debitMinor },
+        { date: isoDay(o.invoice.invoiceDate), totalMinor: o.invoice.totalMinor },
+      )) continue;
       /*
         رقمان مقروءان مختلفان ليسا فاتورةً واحدة لأنّ المبلغ واحد: كلُّ فواتير غاناش ٤٥٥٫٤٠
         أو ١٬٠٣٠٫٤٠، فطابق «CIV-008578381» فاتورتَنا «CIV-008599396» بالمبلغ وغاب أصلُه.

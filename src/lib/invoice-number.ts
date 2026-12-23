@@ -12,6 +12,7 @@
  * و«SI0051»=«SI-51».
  */
 import { latinDigits } from "./digits";
+import { daysBetween } from "./riyadh-time";
 /**
  * رقمٌ قُرئ مقلوباً من ورقةٍ عربيّة — «0059-SI» وهو «SI-0059» (لوريفا، سبتمبر ٢٠٢٦):
  * اتّجاهُ السطر من اليمين قدّم الأرقامَ على الحروف، فلم يطابق الرقمُ سطرَه في كشف
@@ -54,4 +55,34 @@ export function normalizeInvoiceNumber(raw: string | null | undefined): string {
 export function sameInvoiceNumber(a: string | null | undefined, b: string | null | undefined): boolean {
   const x = normalizeInvoiceNumber(a);
   return x !== "" && x === normalizeInvoiceNumber(b);
+}
+
+/** ما يُعرف به أنّ رقمين متساويين لفاتورتين: اليومُ (YYYY-MM-DD) والإجماليّ. */
+export interface NumberedPaper {
+  date: string | null | undefined;
+  totalMinor: number | null | undefined;
+}
+
+/** فاتورةٌ في الدفتر برقمها — لسؤال «أمسجّلةٌ من قبل؟». */
+export interface RecordedNumber extends NumberedPaper {
+  number: string;
+}
+
+/** أدنى ما بين فاتورتين برقمٍ واحد ليُقال «بدأ ترقيمَه من جديد»: دونه يومٌ قُرئ خطأً حول رأس السنة. */
+const RENUMBER_MIN_DAYS = 60;
+
+/**
+ * الرقمُ نفسُه والفاتورةُ غيرُها: المورّدُ بدأ العدَّ من جديد مع سنةٍ جديدة.
+ *
+ * رقمُ «85» من فبراير ٢٠٢٦ ورقمُ «85» من فبراير ٢٠٢٧ ورقتان، وكان الثاني يُردّ «مسجّلة مسبقاً»
+ * بلا مخرج، ويُعرض أن يحلّ محلَّ الأوّل فيمحوه. ولا يُقال إلّا بثلاثٍ معاً: سنتان، وشهران بينهما
+ * على الأقلّ، ومبلغان. ما تساوى مبلغُه أو جُهل يومُه يبقى تكراراً يراه إنسان. ورقمٌ يحمل سنتَه
+ * («INV/2026/00294») لا يعود في غيرها: هي نفسُها عُدّلت وأُعيد إصدارُها.
+ */
+export function renumbered(number: string | null | undefined, a: NumberedPaper, b: NumberedPaper): boolean {
+  if (/(^|\D)20\d{2}(\D|$)/.test(latinDigits(number ?? ""))) return false;
+  if (!a.date || !b.date || a.totalMinor == null || b.totalMinor == null) return false;
+  return a.date.slice(0, 4) !== b.date.slice(0, 4)
+    && Math.abs(daysBetween(a.date, b.date)) >= RENUMBER_MIN_DAYS
+    && a.totalMinor !== b.totalMinor;
 }

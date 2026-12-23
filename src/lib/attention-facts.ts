@@ -20,6 +20,7 @@ import { pendingDecision } from "./bank/pending";
 import { needsContractSql } from "./supplier-policy-rules";
 import { loadOverdueBalances } from "@/services/supplier-balance.service";
 import { loadTaxPaymentEvidence, loadUnfiledPastQuarters } from "@/services/vat-return.service";
+import { loadYearEndNow } from "@/services/year-close.service";
 import { loadFinishedUnenteredCash } from "@/services/vat-cash.service";
 import { DAY, TIME, countNoun, countNounGen } from "./arabic";
 import { invoiceHref } from "./invoice-profile";
@@ -189,8 +190,9 @@ export async function gatherAttentionFacts(): Promise<AttentionFacts> {
     loadLineReview(),
     unchosenCustomerRefunds(),
     loadFinishedUnenteredCash(today),
+    loadYearEndNow(today),
   ]);
-  const [[q0, q1, q2, q3, q4, q5, q6, q7, q8, q9, q10, q11, q12, q13, q14, q15], [silencedRows, supplierNameRows, unrecorded, settlements, vatDue, statementMissing, statementGaps, monthsLeftOpen, qtyMisreads, foodicsUnconsumed, openBlocker, misplaced, missingFiles, futureInvoices, lineReview, customerRefunds, vatCashUnentered]] = await Promise.all([Promise.all([
+  const [[q0, q1, q2, q3, q4, q5, q6, q7, q8, q9, q10, q11, q12, q13, q14, q15], [silencedRows, supplierNameRows, unrecorded, settlements, vatDue, statementMissing, statementGaps, monthsLeftOpen, qtyMisreads, foodicsUnconsumed, openBlocker, misplaced, missingFiles, futureInvoices, lineReview, customerRefunds, vatCashUnentered, yearEnd]] = await Promise.all([Promise.all([
     db.execute<Row>(sql`
         select
           (select count(*)::int from issues where status='OPEN' and severity='BLOCKER')      as open_blockers,
@@ -650,6 +652,7 @@ export async function gatherAttentionFacts(): Promise<AttentionFacts> {
     bankLastDay,
     bankStaleDays,
     vatReturnsDue: vatDue,
+    yearEnd,
     vatCashUnentered,
     customerRefundsUnchosen: customerRefunds,
     openBlockers: Number(counts?.open_blockers ?? 0),

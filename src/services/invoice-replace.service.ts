@@ -18,6 +18,7 @@ import { parseRiyals } from "@/lib/money";
 import { companyConfig } from "@/config/drive";
 import { recordAudit } from "@/lib/audit";
 import { invoiceNumberKey } from "@/lib/invoice-twin";
+import { renumbered } from "@/lib/invoice-number";
 import { amountAgrees } from "@/lib/statement-match";
 import { assertMonthsOpen } from "./month-guard";
 import { postVatOf, replaceLines } from "./invoice.service";
@@ -72,7 +73,7 @@ export async function replaceWithCorrectedInvoice(tx: Tx, documentId: string, ac
   }).from(invoices)
     .innerJoin(documents, and(eq(documents.id, invoices.documentId), isNull(documents.origin)))
     .where(eq(invoices.supplierId, doc.supplierId)))
-    .find((o) => invoiceNumberKey(o.number) === key);
+    .find((o) => invoiceNumberKey(o.number) === key && !renumbered(o.number, { date: isoDay(o.date), totalMinor: o.total }, { date, totalMinor }));
   if (!old) throw new ReplaceRefused("لا فاتورة مسجّلة بهذا الرقم لهذا المورّد، فسجّلها فاتورة جديدة");
   if (old.total === totalMinor) throw new ReplaceRefused("المبلغ نفسه، فهذه نسخة مكررة لا تصحيح. ارفضها");
 

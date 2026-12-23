@@ -9,7 +9,7 @@ import {
 } from "lucide-react";
 import { CATEGORY_LABEL, type TxCategory } from "@/lib/bank/rules";
 import { postJson, request } from "@/lib/http-client";
-import { DAY, INVOICE, TRANSACTION, countNoun, GROUP } from "@/lib/arabic";
+import { countNoun, DAY, GROUP, INVOICE, OPEN_INVOICE, TRANSACTION } from "@/lib/arabic";
 import { formatDay } from "@/lib/riyadh-time";
 import { Money } from "./money";
 import { Badge, buttonClass } from "./ui";
@@ -415,7 +415,7 @@ export function BankImport({
       */}
       <p className="flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-line-soft bg-sunken/40 px-4 py-3 text-xs text-muted sm:px-5">
         <T s="{0}دفعت نقداً أو من حسابك الشخصي؟ سجّل ذلك لكل فاتورة وحدها من قائمة الفواتير.{1}" a={[<Info key="0" className="h-3.5 w-3.5 shrink-0" strokeWidth={2} aria-hidden />, <Link key="1" href="/purchases/invoices?paid=OPEN" className="inline-flex min-h-11 items-center font-bold text-accent hover:underline sm:min-h-0">
-          {openInvoiceCount > 0 ? `${countNoun(openInvoiceCount, INVOICE)} مفتوحة` : "قائمة الفواتير"}
+          {openInvoiceCount > 0 ? countNoun(openInvoiceCount, OPEN_INVOICE) : "قائمة الفواتير"}
           <ArrowLeft className="ms-0.5 h-3.5 w-3.5" strokeWidth={2} aria-hidden />
         </Link>]} /></p>
     </div>

@@ -15,7 +15,7 @@ import {
   Badge, Callout, Card, DataTable, Delta, EmptyState, LinkButton, LinkTabs, Monogram, Section, type Column,
 } from "@/components/ui";
 import { AgeingBar, Figure } from "@/components/supplier-intel";
-import { SUPPLIER, countNoun, countNounGen, INVOICE, PAYMENT_RECORD, DAY } from "@/lib/arabic";
+import { countNoun, countNounGen, DAY, INVOICE, OPEN_INVOICE, PAYMENT_RECORD, sinceDays, SUPPLIER } from "@/lib/arabic";
 import { buildInvoiceRequest, groupUnbackedBySupplier, invoiceRequestKey } from "@/lib/supplier-requests";
 import { loadInvoiceRequestMarks, loadUnbackedPayments } from "@/services/supplier-followups.service";
 import { RequestInvoiceLink } from "@/components/request-invoice-link";
@@ -207,7 +207,7 @@ export default async function SuppliersPage({
               {r.idle
                 ? "لا فاتورة ولا دفعة بعد"
                 : r.openCount > 0
-                  ? `${countNoun(r.openCount, INVOICE)} مفتوحة`
+                  ? countNoun(r.openCount, OPEN_INVOICE)
                   : !r.issuesInvoices ? "لا يصدر فواتير، ويُسدَّد له عند الشراء"
                   : r.invoiceCount > 0 ? "فواتيره مسدّدة" : "دفعات بلا فواتير"}
               {r.contract && <Badge tone="warn">يحتاج عقد توريد</Badge>}
@@ -328,7 +328,7 @@ export default async function SuppliersPage({
                 <span className="text-muted">لا مستحق</span>
               ) : (
                 <Badge tone={ageTone(r.ageing.oldestOwedDays) === "muted" ? undefined : ageTone(r.ageing.oldestOwedDays)} dot>
-                  <T s="منذ {0}" a={[countNounGen(r.ageing.oldestOwedDays, DAY)]} /></Badge>
+                  {sinceDays(r.ageing.oldestOwedDays)}</Badge>
               ),
           },
         ] satisfies Column<Row>[])
@@ -393,7 +393,7 @@ export default async function SuppliersPage({
               tone={totals.owedMinor > 0 ? "warn" : undefined}
               value={<Money minor={totals.owedMinor} currency />}
               sub={totals.owedMinor > 0
-                ? `${countNoun(totals.owedSuppliers, SUPPLIER)} · عن ${countNounGen(totals.openInvoiceCount, INVOICE)} مفتوحة، بعد خصم ما دفعته لهم`
+                ? `${countNoun(totals.owedSuppliers, SUPPLIER)} · عن ${countNounGen(totals.openInvoiceCount, OPEN_INVOICE)}، بعد خصم ما دفعته لهم`
                 : "كل فاتورة مفتوحة يغطيها ما دفعته."}
             >
               <AgeingBar buckets={allBuckets} />
@@ -577,7 +577,7 @@ export default async function SuppliersPage({
           owed={showAmounts && knows ? {
             totalMinor: totals.owedMinor,
             sub: totals.owedMinor > 0
-              ? `${countNoun(totals.owedSuppliers, SUPPLIER)} · عن ${countNounGen(totals.openInvoiceCount, INVOICE)} مفتوحة، بعد خصم ما دفعته لهم`
+              ? `${countNoun(totals.owedSuppliers, SUPPLIER)} · عن ${countNounGen(totals.openInvoiceCount, OPEN_INVOICE)}، بعد خصم ما دفعته لهم`
               : "كل فاتورة مفتوحة يغطيها ما دفعته.",
             buckets: allBuckets,
           } : null}

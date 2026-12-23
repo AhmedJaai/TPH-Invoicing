@@ -68,6 +68,7 @@
 | `src/lib/bank/match.ts` | ربط الحركة بمورّد — حدود الكلمات، لا احتواء نصّي |
 | `src/lib/statement-match.ts` | مطابقة كشوف المورّدين |
 | `src/lib/month-close.ts` | الإقفال: `BLOCK` يمنع، `WARN` لا يمنع |
+| `src/lib/finance/year-close.ts` · `year-close.service.ts` · `/close/year` | **إقفالُ السنة**: خطواتُه بمواعيدها وحالُها من الدفاتر، والسنةُ شهراً بشهر، وأرصدةُ آخرها |
 | `src/lib/month-seal.ts` | أرقامُ الشهر المختومة وما تغيّر منها بعد إقفاله (`diffSealedFigures`) |
 | `src/services/month-seal.service.ts` | ختمُ الشهر عند إقفاله، وفحصُ الصباح يقارن كلَّ شهرٍ مقفل بختمه |
 | `src/services/daily-checks.service.ts` | ما وجده فحصُ الصباح (`daily_checks`)، ورصيدُ القراءة الذكيّة |

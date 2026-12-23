@@ -2,7 +2,7 @@
  * مسارُ الشهر بجملةٍ تُقرأ — واحدةٌ للرئيسيّة والصفحة والإشعار، فلا تقول كلٌّ منها قولاً (`month-course.ts`).
  */
 import { DAY, countNoun } from "@/lib/arabic";
-import { daysBetween, formatMonth, formatWeekday } from "@/lib/riyadh-time";
+import { formatMonth, formatWeekday } from "@/lib/riyadh-time";
 import type { MonthCourse } from "./month-course";
 
 /** المقدَّرُ لا يُكتب بهللاته: دقّةٌ لا نملكها. لأقرب مئة ريال، ودون الألف لأقرب عشرة. */
@@ -22,10 +22,14 @@ export function courseMood(c: MonthCourse): CourseMood {
   return (c.cushionBp ?? 0) < TIGHT_CUSHION_BP ? "tight" : "good";
 }
 
+/** لم يبقَ من الشهر يومٌ يأتي — ولو بقي منه ما لم يُقرأ. */
+export const monthPassed = (c: MonthCourse): boolean => c.days.every((d) => !d.partial && (d.paidMinor !== null || d.unread));
+
 export function courseHeadline(c: MonthCourse): string {
   const m = monthName(c.month);
   if (c.covered && !c.covered.estimated) return `غطّى المقهى مصاريف ${m} يوم ${formatWeekday(c.covered.day)}`;
   if (c.covered) return `يغطّي المقهى مصاريف ${m} نحو يوم ${formatWeekday(c.covered.day)}`;
+  if (monthPassed(c) && !c.ended) return `مبيعات ${m} المقروءة لا تغطّي مصاريفه، وفيه أيام لم تُقرأ`;
   return c.ended ? `لم تغطِّ مبيعات ${m} مصاريفه` : `مبيعات ${m} لا تكفي مصاريفه إن بقيت كما هي`;
 }
 
@@ -41,10 +45,9 @@ export function shiftWords(days: number, before: MonthCourse): string {
   return days > 0 ? `متأخراً ${countNoun(days, DAY)} عن ${m}` : `أبكر من ${m} بـ${countNoun(-days, DAY)}`;
 }
 
-/** الأيّامُ الباقية من الشهر بعد يوم العمل الجاري. */
+/** الأيّامُ الباقية من الشهر بعد يوم العمل الجاري — وما مضى ولم يُقرأ ليس منها. */
 export function daysLeft(c: MonthCourse): number {
-  const next = c.days.find((d) => d.paidMinor === null);
-  return next ? daysBetween(next.day, c.days[c.days.length - 1].day) + 1 : 0;
+  return c.days.filter((d) => d.paidMinor === null && !d.unread).length;
 }
 
 /** قبل هذا العدد من الأيّام لا يُحكم على الشهر: يومان هادئان ليسا شهراً خاسراً. */

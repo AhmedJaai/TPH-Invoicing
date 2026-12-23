@@ -31,8 +31,12 @@ export interface HourWorthView {
 
 /** `null` لا يُعرف ما يكفي: لا مبيعات، أو لا شهرَ تُعرف منه كلفةُ ما يُباع، أو لا دوامَ مكتوب. */
 export async function loadHourWorth(): Promise<HourWorthView | null> {
-  const [cube, course, everyone] = await Promise.all([loadCube(), loadCourseView(currentMonthRiyadh()), loadEmployees()]);
-  if (!cube || !course || course.base.salesMinor <= 0) return null;
+  const [cube, everyone] = await Promise.all([loadCube(), loadEmployees()]);
+  if (!cube) return null;
+  /* شهرٌ لم تُقرأ منه بيعةٌ بعد (أوّلُ يومٍ فيه، أو يومٌ مغلق، أو وقفت القراءة): ما يبقى من الريال من آخر شهرٍ بيع فيه */
+  const lastSold = cube.cells[cube.cells.length - 1].day;
+  const course = await loadCourseView(currentMonthRiyadh()) ?? await loadCourseView(lastSold.slice(0, 7));
+  if (!course || course.base.salesMinor <= 0) return null;
   const today = todayInRiyadh();
   const month = currentMonthRiyadh();
   const staff = everyone.filter((e) => e.kind === "MONTHLY" && (e.leftOn === null || e.leftOn >= today) && e.hiredOn <= today);

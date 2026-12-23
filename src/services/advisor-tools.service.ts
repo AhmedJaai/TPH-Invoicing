@@ -14,7 +14,7 @@ import { advisorPlanItems, suppliers } from "@/db/schema";
 import { FactList, type Fact } from "@/lib/finance/reading";
 import { BENCHMARKS, verdictOf, type BenchmarkKey } from "@/lib/finance/performance";
 import { opexLabel } from "@/lib/finance/pnl";
-import { DAY, INVOICE, ORDER, PAYMENT, SUPPLIER, countNoun, countNounGen } from "@/lib/arabic";
+import { countNoun, countNounGen, DAY, OPEN_INVOICE, ORDER, PAYMENT, SUPPLIER } from "@/lib/arabic";
 import { addDays, currentMonthRiyadh, formatDay, formatMonth, formatRange, isoDay, todayInRiyadh } from "@/lib/riyadh-time";
 import { VERDICT_LABEL, causeOf, headline, latestLine, scopeLabel } from "@/lib/growth/words";
 import { marketVerdict, sinceBestLine } from "@/lib/market/words";
@@ -393,7 +393,7 @@ const TOOLS = [
       const nameOf = new Map(names.map((n) => [n.id, n.name]));
       const f = new FactList();
       for (const r of top) {
-        f.sar(`عليك لـ${nameOf.get(r.supplierId) ?? "مورّد"} (${countNoun(r.openCount, INVOICE)} مفتوحة)`, r.owedMinor);
+        f.sar(`عليك لـ${nameOf.get(r.supplierId) ?? "مورّد"} (${countNoun(r.openCount, OPEN_INVOICE)})`, r.owedMinor);
         f.sar(`ما سدّدته لـ${nameOf.get(r.supplierId) ?? "مورّد"} منذ البداية`, r.paidNetMinor);
       }
       return { facts: f.facts, label: "يراجع حسابات المورّدين" };

@@ -733,6 +733,17 @@ describe("ملاحظات الشبكة والمتكرّر", () => {
     expect(buildAttention({ ...base(), dividendMissing: missing, dividendSuspects: [{ day: "2026-12-28", amountMinor: 80_000_00 }] }).some((i) => i.id === "dividend-missing")).toBe(false);
   });
 
+  it("آخرُ السنة: قبلها تذكيرٌ، وليلتَها أوّلُ خطوةٍ في العنوان، ويعود إن حانت بعد أن أُجِّل", () => {
+    const steps = [{ id: "foodics-count", title: "اطلب العدّ" }, { id: "till", title: "عُدّ النقد" }];
+    const at = (daysLeft: number) => buildAttention({ ...base(), yearEnd: { year: 2026, daysLeft, steps } }).find((i) => i.id === "year-end");
+    expect(at(2)).toMatchObject({ severity: "MEDIUM", href: "/close/year", needs: "month:close", count: 2 });
+    expect(at(2)?.title).toContain("بعد يومين");
+    expect(at(0)).toMatchObject({ severity: "HIGH", title: "إقفال سنة 2026: اطلب العدّ" });
+    expect(at(0)?.detail).toContain("عُدّ النقد");
+    expect(at(0)?.about).not.toEqual(at(2)?.about);
+    expect(buildAttention({ ...base(), yearEnd: null }).some((i) => i.id === "year-end")).toBe(false);
+  });
+
   it("المتكرّر: ما خصم مرّتين يستردّ بمبلغه، والارتفاع وحده بلا مبلغ يستردّ", () => {
     const twice = buildAttention({ ...base(), recurringAnomalies: [{ label: "إنترنت", kind: "TWICE", amountMinor: 460_00, day: "2026-08-09" }] })
       .find((i) => i.id === "recurring-anomalies");

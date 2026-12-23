@@ -29,6 +29,8 @@ import { recordAudit } from "@/lib/audit";
 import type { StoredReading } from "@/services/document-backlog.service";
 import type { Conn } from "@/services/types";
 import { invoiceNumberKey } from "@/lib/invoice-twin";
+import { renumbered } from "@/lib/invoice-number";
+import { isoDay } from "@/lib/riyadh-time";
 
 export interface RecordByHandInput {
   documentId: string;
@@ -125,11 +127,11 @@ export async function recordDocumentByHand(
   /* الرقمُ نفسه بأيّ صيغة — «INV/2026/05297» هو «INV-2026-05297» */
   const key = number ? invoiceNumberKey(number) : "";
   const dupe = key
-    ? (await conn.select({ id: invoices.id, number: invoices.invoiceNumber }).from(invoices)
+    ? (await conn.select({ id: invoices.id, number: invoices.invoiceNumber, at: invoices.invoiceDate, totalMinor: invoices.totalMinor }).from(invoices)
         /* فاتورةٌ قُيِّدت من الكشف بلا ملفّ ليست أصلاً يُكرَّر — ملفُّها حين يصل يتبنّاها (057) */
         .innerJoin(documents, and(eq(documents.id, invoices.documentId), isNull(documents.origin)))
         .where(eq(invoices.supplierId, supplier.id)))
-        .find((r) => invoiceNumberKey(r.number ?? "") === key)
+        .find((r) => invoiceNumberKey(r.number ?? "") === key && !renumbered(number, { date: isoDay(r.at), totalMinor: r.totalMinor }, { date, totalMinor }))
     : undefined;
 
   /* الخصمُ من القراءة المحفوظة لا من المتصفّح — ويُقبل إن سدّ فرقَ ما كُتب وحده */

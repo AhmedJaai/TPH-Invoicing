@@ -322,7 +322,7 @@ async function archive(request: Request, staged: (url: string) => void): Promise
     */
     const isInvoiceKind = body.documentKind !== "STATEMENT" && !PAYMENT_KINDS.has(body.documentKind);
     const awaiting = isInvoiceKind && body.supplierId && body.invoiceNumber?.trim()
-      ? await invoiceAwaitingFile(db, body.supplierId, body.invoiceNumber.trim())
+      ? await invoiceAwaitingFile(db, body.supplierId, body.invoiceNumber.trim(), { date: body.invoiceDate, totalMinor })
       : null;
     const attachOnly = awaiting && (await firstClosedMonth(db, [awaiting.periodMonth])) ? awaiting : null;
     if (attachOnly) {

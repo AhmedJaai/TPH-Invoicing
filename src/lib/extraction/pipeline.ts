@@ -4,7 +4,7 @@
  *
  * دالة خالصة عمداً — لا تلمس الشبكة ولا قاعدة البيانات، فتُختبر كلها.
  */
-import { sameInvoiceNumber, unreverseInvoiceNumber } from "@/lib/invoice-number";
+import { renumbered, sameInvoiceNumber, unreverseInvoiceNumber, type RecordedNumber } from "@/lib/invoice-number";
 import { OVERRIDABLE_BLOCKERS } from "@/lib/confirm";
 import { notSupplierInvoiceNumber } from "@/lib/supplier-numbering";
 import { isFutureLine } from "./statement-extras";
@@ -25,7 +25,9 @@ import { SERVICE_FOLDERS } from "@/config/drive";
 import type { ExtractionResult } from "./schema";
 import type { SupplierMatch, SupplierRecord } from "@/lib/supplier-match";
 import { isCalendarDate } from "./validate-extraction";
+import { formatDay } from "@/lib/riyadh-time";
 import { settlePreVatDiscount, type PreVatDiscount } from "./discount";
+import { dateDoubt } from "./suspicion";
 
 export interface PipelineInput {
   extraction: ExtractionResult;
@@ -33,12 +35,12 @@ export interface PipelineInput {
   companyVat: string;
   originalFileName: string;
   /** أرقام فواتير هذا المورد الموجودة مسبقاً، لكشف التكرار */
-  existingInvoiceNumbers?: string[];
+  existingInvoiceNumbers?: readonly RecordedNumber[];
   /**
    * أرقامُ فواتيره المقيَّدة من كشفه بلا ملفّ (057) — ليست تكراراً: هذا الملفُّ ملفُّها،
    * يتبنّى قيدَها عند الأرشفة (`createInvoice`). فلا تُمنع، ويُقال إنّها ستُربط.
    */
-  awaitingFileNumbers?: string[];
+  awaitingFileNumbers?: readonly RecordedNumber[];
   /** يومُ وصول الورقة (YYYY-MM-DD) — ما بعده من أسطر الكشف قُرئ خطأً */
   arrivedOn?: string;
   /** مراجعُ فواتيره في أسطر كشوفه المدينة — صيغةُ أرقامه (`supplier-numbering.ts`) */
@@ -194,15 +196,27 @@ export function runPipeline(input: PipelineInput): PipelineResult {
     findings.push({ code: ISSUE.UNKNOWN_DOCUMENT_KIND, ...ISSUE_TEXT.UNKNOWN_DOCUMENT_KIND });
   }
 
-  const completesStatementInvoice = invoiceNumber
-    ? input.awaitingFileNumbers?.find((n) => sameInvoiceNumber(n, invoiceNumber))
-    : undefined;
+  /* الرقمُ نفسُه من سنةٍ أخرى بمبلغٍ آخر فاتورةٌ أخرى (`renumbered`) */
+  const isThisPaper = (r: RecordedNumber) =>
+    sameInvoiceNumber(r.number, invoiceNumber) && !renumbered(r.number, r, { date: invoiceDate, totalMinor });
+  const olderWithNumber = [...(input.existingInvoiceNumbers ?? []), ...(input.awaitingFileNumbers ?? [])]
+    .find((r) => sameInvoiceNumber(r.number, invoiceNumber) && !isThisPaper(r));
+  const completesStatementInvoice = invoiceNumber ? input.awaitingFileNumbers?.find(isThisPaper)?.number : undefined;
 
-  if (!completesStatementInvoice && invoiceNumber && input.existingInvoiceNumbers?.some((n) => sameInvoiceNumber(n, invoiceNumber))) {
+  if (!completesStatementInvoice && invoiceNumber && input.existingInvoiceNumbers?.some(isThisPaper)) {
     findings.push({
       code: ISSUE.DUPLICATE_INVOICE,
       ...ISSUE_TEXT.DUPLICATE_INVOICE,
       message: `الفاتورة رقم ${invoiceNumber} مسجّلة مسبقاً لهذا المورد`,
+    });
+  }
+
+  /* ستُسجَّل فاتورةً جديدة — ويُقال، فيومٌ قُرئ خطأً يُرى قبل أن يصير ديناً ثانياً */
+  if (olderWithNumber?.date) {
+    findings.push({
+      code: ISSUE.LOW_CONFIDENCE_FIELD,
+      severity: "WARN",
+      message: `للمورّد فاتورة سابقة بالرقم ${olderWithNumber.number} بتاريخ ${formatDay(olderWithNumber.date)} وبمبلغ آخر. تُسجَّل هذه فاتورة جديدة إن كان تاريخها صحيحاً`,
     });
   }
 
@@ -315,6 +329,10 @@ export function runPipeline(input: PipelineInput): PipelineResult {
       severity: "BLOCKER",
       message: "لم يُقرأ تاريخ المستند — لا يمكن تحديد الشهر بدونه",
     });
+  } else if (input.arrivedOn && x.documentKind !== "STATEMENT") {
+    /* الكشفُ يصل بعد فترته بأشهرٍ أحياناً — والفاتورةُ لا */
+    const doubt = dateDoubt(invoiceDate, input.arrivedOn);
+    if (doubt) findings.push({ code: ISSUE.LOW_CONFIDENCE_FIELD, severity: "WARN", message: `${doubt}.` });
   }
   if (amountForName === undefined && x.documentKind !== "STATEMENT") {
     findings.push({

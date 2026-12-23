@@ -206,6 +206,15 @@ const ACTIONS: readonly Command[] = [
     needs: "month:close",
     keywords: ["ضريبه", "اقرار", "هيئه", "زكاه", "قيمه", "مضافه", "ربع", "vat", "zatca", "tax", "return"],
   },
+  {
+    id: "year-close",
+    label: "أقفل السنة",
+    hint: "ما تعمله ليلة آخر السنة وبعدها، وكم كان ربحها",
+    group: "ACTION",
+    href: "/close/year",
+    needs: "month:close",
+    keywords: ["سنه", "سنوي", "نهايه", "ديسمبر", "يناير", "زكاه", "year", "annual"],
+  },
 ];
 
 /** أفعالُ الواجهة — لا صفحة لها. */

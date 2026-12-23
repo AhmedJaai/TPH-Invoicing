@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { readingSuspicions, suspicionFactsOfRead, type SuspicionFacts } from "./suspicion";
+import { dateDoubt, likelyYear, readingSuspicions, suspicionFactsOfRead, type SuspicionFacts } from "./suspicion";
 
 const long = ["CIV-008456572", "CIV-008486532", "CIV-008758649", "CIV-008352558", "CIV-008232080"];
 const base: SuspicionFacts = {
@@ -7,6 +7,24 @@ const base: SuspicionFacts = {
   subtotalMinor: 26400, totalMinor: 30360, linesTotalMinor: 26400,
 };
 const doubts = (over: Partial<SuspicionFacts>) => readingSuspicions({ ...base, ...over });
+
+describe("سنةٌ قُرئت خطأً", () => {
+  it("اليومُ والشهرُ بالسنة التي توافق وصولها — وفي يناير السنةُ الماضية مكان الجديدة", () => {
+    expect(likelyYear("2025-12-17", "2026-12-18")).toBe("2026-12-17");
+    expect(likelyYear("2026-01-05", "2027-01-06")).toBe("2027-01-05");
+    /* وصلت في يناير وهي من آخر ديسمبر، وقُرئت بالسنة الجديدة */
+    expect(likelyYear("2027-12-30", "2027-01-02")).toBe("2026-12-30");
+  });
+  it("لا يُقترح ما لا يوافق وصولها بسنةٍ أخرى", () => {
+    expect(likelyYear("2025-06-10", "2026-12-18")).toBeNull();
+    expect(dateDoubt("2025-06-10", "2026-12-18")).toContain("راجع السنة واليوم والشهر");
+  });
+  it("تُسمّى السنةُ الأرجح، والتاريخُ المعقول لا يُسأل عنه", () => {
+    expect(dateDoubt("2025-12-17", "2026-12-18")).toContain("الأرجح أنه 17 ديسمبر 2026");
+    expect(dateDoubt("2026-11-20", "2026-12-18")).toBeNull();
+    expect(dateDoubt("2026-12-30", "2027-01-02")).toBeNull();
+  });
+});
 
 describe("readingSuspicions", () => {
   it("السليمةُ لا يُسأل عنها — ولو كانت بنودُها شاملةً الضريبة", () => {

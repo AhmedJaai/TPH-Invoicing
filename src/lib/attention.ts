@@ -442,6 +442,8 @@ export interface AttentionFacts {
   /** كلُّ ربعٍ انقضى ولم يُسجَّل تقديمُه — الأقدمُ أوّلاً (F4). */
   /** شهرٌ انقضى ونقدُه في فودكس لم يُكتب في إقراره — فضريبتُه خارجه حتى يُقدَّم ناقصاً. */
   vatCashUnentered?: { month: string; periodKey: string; foodicsCashMinor: number; vatMinor: number }[];
+  /** أعمالُ ليلة آخر السنة التي لا تُستدرك بعدها، ومن ينقص كشفُه (`yearEndNow`). وغيابُه: ليس موسمَها أو عُملت. */
+  yearEnd?: { year: number; /** كم بقي على ٣١ ديسمبر — `0` أو سالبٌ حان. */ daysLeft: number; steps: { id: string; title: string }[] } | null;
   vatReturnsDue?: { periodKey: string; label: string; deadline: string; daysLeft: number; paid?: { day: string; amountMinor: number } | null }[];
 
   /**
@@ -606,6 +608,29 @@ export function buildAttention(f: AttentionFacts): AttentionItem[] {
         evidence: [],
       });
     }
+  }
+
+  if (f.yearEnd && f.yearEnd.steps.length > 0) {
+    const { year, daysLeft, steps } = f.yearEnd;
+    out.push({
+      id: "year-end",
+      about: about(...steps.map((s) => `${year}:${s.id}:${daysLeft > 0 ? "قادم" : "حان"}`)),
+      area: "DATA",
+      severity: daysLeft > 0 ? "MEDIUM" : "HIGH",
+      title: daysLeft > 0
+        ? `تنتهي سنة ${year} بعد ${countNounGen(daysLeft, DAY)}: جهّز ما يُعدّ ليلتها`
+        : `إقفال سنة ${year}: ${steps[0].title}`,
+      detail: daysLeft > 0
+        ? "عدّ البضاعة ونقد الصندوق ليلة 31 ديسمبر يفصل ربح السنة عن السنة الجديدة، ولا يُعرف بعد أيام إلا تقديراً."
+        : steps.length > 1 ? `وبعده: ${steps.slice(1).map((s) => s.title).join("، ثم ")}.` : "بقيت هذه الخطوة وحدها مما لا يُستدرك بعد أيام.",
+      action: "افتح إقفال السنة وامشِ على خطواته بمواعيدها.",
+      actionLabel: "افتح إقفال السنة",
+      href: "/close/year",
+      needs: "month:close",
+      count: steps.length,
+      impact: { kind: "BLOCKED", amountMinor: null },
+      evidence: steps.map((s) => ({ label: s.title })),
+    });
   }
 
   /*

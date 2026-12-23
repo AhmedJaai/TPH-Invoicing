@@ -1,14 +1,15 @@
 /**
  * أهذا المستندُ فاتورةٌ مقيَّدةٌ من قبل؟ — السؤالُ قبل كلّ قيدٍ آليّ.
  *
- * القاعدةُ تمنع (المورّد، الرقم) مكرَّراً حرفاً بحرف (`invoice_supplier_number_uniq`)،
+ * القاعدةُ تمنع (المورّد، الرقم) مكرَّراً حرفاً بحرف (`invoice_supplier_number_year_uniq`)،
  * لكنّ الرقم نفسه يُقرأ بصيغٍ: «INV-2026-05297» و«INV/2026/05297» و«inv 2026 05297».
  * فيُقارَن بمفتاحٍ لا يعرف الفواصل ولا حالة الحروف. ونسخةٌ رقمُها لم يُقرأ
  * كما قُرئ في أختها تُعرف بيومها ومبلغها معاً — فتُترك للإنسان ولا تُقيَّد.
  */
 import { latinDigits } from "./digits";
-import { unreverseInvoiceNumber } from "./invoice-number";
+import { renumbered, unreverseInvoiceNumber } from "./invoice-number";
 import { readingSuspicions, type SuspicionFacts } from "./extraction/suspicion";
+import { formatDay } from "./riyadh-time";
 
 export interface RecordedInvoice {
   id: string;
@@ -38,7 +39,8 @@ export function findInvoiceTwin(
   const mine = recorded.filter((r) => r.supplierId === candidate.supplierId);
   const key = candidate.invoiceNumber ? invoiceNumberKey(candidate.invoiceNumber) : "";
   if (key) {
-    const hit = mine.find((r) => invoiceNumberKey(r.invoiceNumber) === key);
+    const paper = { date: candidate.invoiceDate, totalMinor: candidate.totalMinor };
+    const hit = mine.find((r) => invoiceNumberKey(r.invoiceNumber) === key && !renumbered(r.invoiceNumber, { date: r.invoiceDate, totalMinor: r.totalMinor }, paper));
     if (hit) return { kind: "same-number", invoice: hit };
   }
   if (candidate.invoiceDate && candidate.totalMinor !== null) {
@@ -78,6 +80,12 @@ export function autoRecordRefusal(input: {
     supplierId: input.supplier.id, invoiceNumber: input.invoiceNumber, invoiceDate: input.invoiceDate, totalMinor: input.totalMinor,
   });
   if (twin) return [twinReason(twin)];
+  /* الرقمُ نفسُه من سنةٍ أخرى: ترقيمٌ جديد أو يومٌ قُرئ خطأً — يفصل فيه إنسانٌ والورقةُ أمامه */
+  const key = input.invoiceNumber ? invoiceNumberKey(input.invoiceNumber) : "";
+  const older = key ? input.recorded.find((r) => r.supplierId === input.supplier.id && invoiceNumberKey(r.invoiceNumber) === key) : undefined;
+  if (older) {
+    return [`الرقم ${older.invoiceNumber} مسجّل لفاتورة أخرى من ${input.supplier.nameAr}${older.invoiceDate ? ` بتاريخ ${formatDay(older.invoiceDate)}` : ""}. إن بدأ المورّد ترقيمه من جديد فسجّلها بيدك`];
+  }
   return readingSuspicions({
     ...input.reading,
     invoiceNumber: input.invoiceNumber,

@@ -32,7 +32,7 @@ import {
   type Grade,
 } from "@/lib/supplier-health";
 import { buildSupplierAccount, describeAccount } from "@/lib/supplier-account";
-import { countNoun, countNounGen, DAY, INVOICE, LINE, MONTH, PAYMENT, PRODUCT, TIME } from "@/lib/arabic";
+import { countNoun, countNounGen, DAY, INVOICE, LINE, MONTH, OPEN_INVOICE, PAYMENT, PRODUCT, sinceDays, TIME } from "@/lib/arabic";
 import { loadOpenInvoiceAges, loadSupplierBalances } from "@/services/supplier-balance.service";
 import { SupplierItemMerge, SupplierItemUnmerge } from "@/components/supplier-item-merge";
 import { SupplierItemRename } from "@/components/supplier-item-rename";
@@ -491,7 +491,7 @@ export async function SupplierView({
             </p>
             <p className="mt-2.5 text-xs leading-relaxed text-muted">
               {balance > 0
-                ? `عن ${countNounGen(bal?.openCount ?? 0, INVOICE)} مفتوحة، بعد خصم ما دفعته له.`
+                ? `عن ${countNounGen(bal?.openCount ?? 0, OPEN_INVOICE)}، بعد خصم ما دفعته له.`
                 : creditLeft > 0
                   ? "مبلغ دفعته له ولم تصلك فاتورته، وسيُخصم من فواتيره القادمة."
                   : !s.issuesInvoices && paidNet > 0
@@ -521,7 +521,7 @@ export async function SupplierView({
                   : pastDue.count === 0 ? "كل فواتيره في أجلها"
                   : `${countNoun(pastDue.count, INVOICE)}، أقدمها بـ${countNounGen(pastDue.oldestDays, DAY)}`
                 }
-                foot={ageing.oldestOwedDays !== null ? `أقدم مستحق منذ ${countNounGen(ageing.oldestOwedDays, DAY)}` : undefined}
+                foot={ageing.oldestOwedDays ? `أقدم مستحق منذ ${countNounGen(ageing.oldestOwedDays, DAY)}` : undefined}
               />
               <Fact3
                 label="آخر دفعة له"
@@ -878,7 +878,7 @@ export async function SupplierView({
                               <span className="inline-flex flex-col items-end">
                                 <span className="font-bold"><Money minor={rem} tone="warn" /></span>
                                 {age !== undefined && (
-                                  <span className={`text-[10px] ${TONE_TEXT[ageTone(age)]}`}><T s="منذ {0}" a={[countNounGen(age, DAY)]} /></span>
+                                  <span className={`text-[10px] ${TONE_TEXT[ageTone(age)]}`}>{sinceDays(age)}</span>
                                 )}
                               </span>
                             );
