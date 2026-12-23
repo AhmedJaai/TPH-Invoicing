@@ -12,6 +12,7 @@ import {
   ACTIVE_WINDOW_DAYS, buildMissingBoard,
   type FoodicsWitness, type MissingBoard, type PaymentWitness, type StatementWitness, type SupplierFacts,
 } from "@/lib/missing-invoices";
+import { likelySeller, type PaidWithoutInvoice } from "@/lib/no-invoice-seller";
 import { addDays, todayInRiyadh } from "@/lib/riyadh-time";
 import type { StoredUnit } from "@/lib/unit-conversion";
 import { purchaseSignalKey } from "./foodics-attention.service";
@@ -137,10 +138,28 @@ export interface StockLead {
   suppliers: { id: string; name: string; slug: string }[];
   /** بنودُ فواتير هؤلاء المورّدين التي لم تُربط بصنف — قيمتُها. */
   suppliersUnlinkedMinor: number;
+  /** لا بندَ له في فواتيرنا، ومورّدٌ يشبه اسمُه الصنفَ دُفع له بلا فاتورة — قرينة. */
+  seller: PaidWithoutInvoice | null;
+}
+
+/** ما دُفع لمورّدٍ لا يعطي فواتير ولم يُنسب إلى شيء. */
+async function loadPaidWithoutInvoice(): Promise<PaidWithoutInvoice[]> {
+  const { rows } = await db.execute<{ id: string; name_ar: string; slug: string; paid: string; n: number; first_day: string; last_day: string }>(sql`
+    select s.id, s.name_ar, s.slug, sum(p.amount_minor - p.fee_minor - coalesce(a.used, 0))::bigint as paid, count(*)::int as n,
+           to_char(min(p.paid_at at time zone 'Asia/Riyadh'), 'YYYY-MM-DD') as first_day,
+           to_char(max(p.paid_at at time zone 'Asia/Riyadh'), 'YYYY-MM-DD') as last_day
+      from payments p
+      join suppliers s on s.id = p.supplier_id
+      left join lateral (select sum(pa.amount_minor) as used from payment_allocations pa where pa.payment_id = p.id) a on true
+     where s.issues_invoices = false and s.merged_into_id is null and p.reversed_at is null
+       and p.amount_minor - p.fee_minor > coalesce(a.used, 0)
+     group by s.id
+  `);
+  return rows.map((r) => ({ supplierId: r.id, name: r.name_ar, slug: r.slug, paidMinor: Number(r.paid), transfers: r.n, firstDay: r.first_day, lastDay: r.last_day }));
 }
 
 export async function loadStockLeads(): Promise<StockLead[]> {
-  const [balance, sellers, unlinked] = await Promise.all([
+  const [balance, sellers, unlinked, paid] = await Promise.all([
     loadStockBalance(null),
     db.execute<{ product_id: string; id: string; name_ar: string; slug: string }>(sql`
       select distinct sp.product_id, s.id, s.name_ar, s.slug
@@ -155,6 +174,7 @@ export async function loadStockLeads(): Promise<StockLead[]> {
        where sp.product_id is null and sp.purchase_kind is null
        group by i.supplier_id
     `),
+    loadPaidWithoutInvoice(),
   ]);
   const sellersOf = new Map<string, StockLead["suppliers"]>();
   for (const r of sellers.rows) sellersOf.set(r.product_id, [...(sellersOf.get(r.product_id) ?? []), { id: r.id, name: r.name_ar, slug: r.slug }]);
@@ -170,6 +190,7 @@ export async function loadStockLeads(): Promise<StockLead[]> {
         shortMinor: x.shortMinor,
         suppliers,
         suppliersUnlinkedMinor: suppliers.reduce((s, sup) => s + (unlinkedOf.get(sup.id) ?? 0), 0),
+        seller: suppliers.length === 0 ? likelySeller(x.name, paid) : null,
       };
     })
     .sort((a, b) => (b.shortMinor ?? -1) - (a.shortMinor ?? -1) || a.name.localeCompare(b.name, "ar"));

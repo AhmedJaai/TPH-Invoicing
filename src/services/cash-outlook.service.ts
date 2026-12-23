@@ -212,7 +212,8 @@ async function readCashOutlook(opts: Required<CashOutlookOptions>): Promise<Cash
     today: todayInRiyadh(),
     runMonth,
     overdueRun: dues(overdue),
-    heldMinor: overdue.heldTotalMinor,
+    /* محجوزُ الدفعتين معاً — كان محجوزُ الشهر الماضي وحده، فقالت الشاشة «١٠» والمحجوزُ ١٬١٩٣ */
+    heldMinor: overdue.heldTotalMinor + next.heldTotalMinor,
     nextRun: dues(next),
     recurring: withoutPayrollDuplicates(recurring, payroll),
     paidThisMonth,

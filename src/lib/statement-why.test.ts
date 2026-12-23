@@ -28,6 +28,7 @@ describe("سببُ فرق الكشف: القيدُ الواحد الذي يسا�
     const c = explainGap(880_04, [], [old, inv("INV/2026/00295", "2026-12-17", 857_04), inv("INV/2026/00276", "2026-12-06", 708_40)]);
     expect(c).toMatchObject({ kind: "INVOICE", invoice: { invoiceNumber: "INV/2026/00294" }, reissuedAs: { invoiceNumber: "INV/2026/00295" } });
     expect(gapCauseLine(c!)).toContain("الشراء واحد");
+    expect(gapCauseLine(c!)).toContain("بقي منها 857.04 بعد إشعار دائن");
     /* والفرقُ بعد الإشعار سببُه نفسُه */
     expect(explainGap(857_04, [], [old, inv("INV/2026/00295", "2026-12-17", 857_04)])).toMatchObject({ kind: "INVOICE" });
   });

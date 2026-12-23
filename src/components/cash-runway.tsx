@@ -20,7 +20,9 @@ export async function RunwayLine() {
         <span className="text-muted"><T s="أيام النقد الباقية: {0}." a={[r.blocked ? RUNWAY_BLOCK_LABEL[r.blocked] : "لا يمكن حسابها"]} /></span>
       ) : (
         <span>
-          <T s="يكفي الرصيد نحو {0} من المصروفات، بمعدل {1} يومياً في آخر {2} من الكشف، على افتراض أنه لن يدخل مال. الداخل غير محسوب." a={[<span key="0" className="font-bold text-ink">{r.days === 0 ? "صفر أيام" : countNounGen(r.days, DAY)}</span>, <Money key="1" minor={r.dailyOutflowMinor} />, countNounGen(r.basisDays, DAY)]} /></span>
+          <T s="يكفي الرصيد نحو {0} من المصروفات، بمعدل {1} يومياً في آخر {2} من الكشف، على افتراض أنه لن يدخل مال. الداخل غير محسوب." a={[<span key="0" className="font-bold text-ink">{r.days === 0 ? "صفر أيام" : countNounGen(r.days, DAY)}</span>, <Money key="1" minor={r.dailyOutflowMinor} />, countNounGen(r.basisDays, DAY)]} />
+          {r.sentMinor > 0 && <T s=" حُسب بعد طرح {0} أرباحاً حوّلتها ولم يصل كشفها." a={[<Money key="0" minor={r.sentMinor} />]} />}
+        </span>
       )}
     </p>
   );

@@ -105,7 +105,9 @@ export type BalanceNote =
   /** بدا كذلك بوصفةٍ صُحّحت بعده، أو طُبّقت على ما قبلها — لا شراءَ ينقص. */
   | "OLD_RECIPE"
   /** الضائعُ فوق عشرة أضعاف ما بِيع — عدٌّ أو كمّيّةُ شراءٍ أُدخلت خطأً. */
-  | "SUSPECT_ENTRY";
+  | "SUSPECT_ENTRY"
+  /** كمّيّةُ أحد المصدرين لا يصدّقها العدُّ ويصدّق الآخر (`unbelievableSource`) — فحُسب بالآخر. */
+  | "FOODICS_NOT_BELIEVED" | "INVOICES_NOT_BELIEVED";
 
 export const BALANCE_NOTE_LABEL: Record<BalanceNote, string> = {
   NO_PURCHASES: "لا شراء مسجّل لهذا الصنف، لا في الفواتير المربوطة ولا في فودكس",
@@ -114,6 +116,8 @@ export const BALANCE_NOTE_LABEL: Record<BalanceNote, string> = {
   NEVER_BOUGHT: "يُباع ولم يُسجَّل له شراء قط، لا في الفواتير ولا في فودكس",
   OLD_RECIPE: "بدا المباع أكثر من المشترى لأن الوصفة تُحسب على أيام لم يُصرف فيها هذا القدر، ولا فاتورة تنقصه",
   SUSPECT_ENTRY: "رقم مشكوك فيه: ربما جرد أو كمية شراء أُدخلت خطأً",
+  FOODICS_NOT_BELIEVED: "كمية الشراء في فودكس لا يصدّقها آخر جرد، فحُسب بالفواتير وحدها. صحّح الكمية في فودكس",
+  INVOICES_NOT_BELIEVED: "كمية الشراء في الفواتير لا يصدّقها آخر جرد، فحُسب بفودكس وحده. راجع حجم العبوة في بنود الفواتير",
 };
 
 export interface BalanceItem {
@@ -225,20 +229,51 @@ export function chooseSource(toDate: RangeFigures): PurchaseSource | null {
   return theirs > ours ? "FOODICS" : "INVOICES";
 }
 
+/** المصدران متباعدان بهذا فأكثر: خطأُ إدخالٍ لا فاتورةٌ سقطت من أحدهما. */
+export const SOURCES_APART_RATIO = 5;
+
+/** أيفوق الضائعُ عشرةَ أضعاف ما بِيع وبألف ريالٍ فأكثر؟ */
+const beyondBelief = (lostMilli: number, lostMinor: number | null, soldMilli: number) =>
+  lostMinor !== null && Math.abs(lostMinor) >= SUSPECT_FLOOR_MINOR && Math.abs(lostMilli) > Math.max(0, soldMilli) * SUSPECT_GAP_MULTIPLE;
+
+/**
+ * «الأكملُ هو الأدقّ» إلّا رقماً كُتب خطأً: كاساتُ ١٢ أونص ٥٣٬٠٠٠ في فودكس و٥٬٠٠٠ في الفاتورة، والمعدودُ ٦٩٠ —
+ * فزاد «المتوقَّع بقاؤه» ٨٬٥٢٣ ريالاً لا وجودَ لها. لا يُستبعد مصدرٌ إلّا والعدُّ يكذّبه ويصدّق الآخرَ معاً.
+ */
+export function unbelievableSource(toCount: RangeFigures | null, countMilli: number | null, cost: (milli: number) => number | null): "FOODICS" | "INVOICES" | null {
+  if (toCount === null || countMilli === null || toCount.soldMilli === null) return null;
+  const { invoicesMilli: ours, foodicsMilli: theirs, soldMilli, wasteMilli } = toCount;
+  if (ours === null || theirs === null) return null;
+  const small = Math.min(ours, theirs);
+  if (small <= 0 || Math.max(ours, theirs) < small * SOURCES_APART_RATIO) return null;
+  const lost = (bought: number) => bought - soldMilli - wasteMilli - countMilli;
+  const wrong = (bought: number) => beyondBelief(lost(bought), cost(lost(bought)), soldMilli);
+  if (!wrong(Math.max(ours, theirs)) || wrong(small) || small - soldMilli - wasteMilli < 0) return null;
+  return theirs > ours ? "FOODICS" : "INVOICES";
+}
+
+const without = <R extends RangeFigures | null | undefined>(r: R, dropped: "FOODICS" | "INVOICES" | null): R =>
+  !r || dropped === null ? r : dropped === "FOODICS" ? { ...r, foodicsMilli: null, foodicsMinor: 0 } : { ...r, invoicesMilli: null, invoicesMinor: 0 };
+
 const remaining = (r: RangeFigures): number | null => {
   const b = best(r);
   return b === null || r.soldMilli === null ? null : b.milli - r.soldMilli - r.wasteMilli;
 };
 
-export function buildBalanceItem(i: BalanceItemInput): BalanceItem {
+export function buildBalanceItem(input: BalanceItemInput): BalanceItem {
+  const cost = (milli: number | null) => varianceCostMinor(milli, input.rateMilliMinor, input.baseUnit);
+  const dropped = unbelievableSource(input.toCount, input.count?.milli ?? null, cost);
+  const i: BalanceItemInput = dropped === null ? input : {
+    ...input, period: without(input.period, dropped), before: without(input.before, dropped),
+    toDate: without(input.toDate, dropped), toCount: without(input.toCount, dropped),
+  };
   const source = chooseSource(i.toDate);
-  const cost = (milli: number | null) => varianceCostMinor(milli, i.rateMilliMinor, i.baseUnit);
   /* مشترى المدّة = الأكملُ حتى آخرها − الأكملُ حتى عشيّتها: تراكميٌّ فلا يُحسَب شراءٌ مرّتين */
   const end = best(i.toDate);
   const start = i.before === null ? { milli: 0, minor: 0 } : best(i.before) ?? { milli: 0, minor: 0 };
   const period = end === null ? { milli: null, minor: null } : { milli: end.milli - start.milli, minor: end.minor - start.minor };
   const expectedMilli = remaining(i.toDate);
-  const notes: BalanceNote[] = [];
+  const notes: BalanceNote[] = dropped === null ? [] : [dropped === "FOODICS" ? "FOODICS_NOT_BELIEVED" : "INVOICES_NOT_BELIEVED"];
   if (end === null) notes.push("NO_PURCHASES");
   if (i.toDate.soldMilli === null) notes.push("NO_RECIPE");
   /* الأقلُّ من قولين: وصفاتُنا بعد تصحيحها، وما سجّله فودكس في وقته — لا تُتَّهم فاتورةٌ بوصفةٍ متأخّرة */
@@ -257,7 +292,7 @@ export function buildBalanceItem(i: BalanceItemInput): BalanceItem {
   }
   let lostMinor = cost(lostMilli);
   const soldToCount = i.toCount?.soldMilli ?? 0;
-  if (lostMilli !== null && lostMinor !== null && Math.abs(lostMinor) >= SUSPECT_FLOOR_MINOR && Math.abs(lostMilli) > Math.max(0, soldToCount) * SUSPECT_GAP_MULTIPLE) {
+  if (lostMilli !== null && beyondBelief(lostMilli, lostMinor, soldToCount)) {
     lostMilli = null; lostMinor = null;
     notes.push("SUSPECT_ENTRY");
   }
@@ -284,7 +319,8 @@ export function buildBalanceItem(i: BalanceItemInput): BalanceItem {
     lastCount: i.use?.last ? { ...i.use.last, beyondMinor: cost(i.use.last.beyondMilli) } : null,
     cover, distrusted: i.distrusted ?? null,
     productId: i.productId, name: i.name, baseUnit: i.baseUnit, source,
-    invoicesToDateMilli: i.toDate.invoicesMilli, foodicsToDateMilli: i.toDate.foodicsMilli,
+    /* الرقمان كما سُجّلا — والمستبعَدُ منهما يُرى ليُصحَّح في مصدره */
+    invoicesToDateMilli: input.toDate.invoicesMilli, foodicsToDateMilli: input.toDate.foodicsMilli,
     purchasedMilli: period.milli, purchasedMinor: period.minor,
     soldMilli: i.period.soldMilli, soldMinor: cost(i.period.soldMilli),
     staffMilli: i.period.staffMilli, wasteMilli: i.period.wasteMilli,

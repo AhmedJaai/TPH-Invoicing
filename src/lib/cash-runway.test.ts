@@ -39,4 +39,13 @@ describe("أيّام النقد الباقية", () => {
   it("رصيد مكشوف يغطّي صفر يوم — صفر معلوم", () => {
     expect(buildRunway({ ...base, balanceMinor: -5_00 }).days).toBe(0);
   });
+
+  it("ما حُوّل ولم يصل كشفُه يُطرح من الرصيد قبل القسمة ويُقال", () => {
+    const whole = buildRunway(base);
+    const r = buildRunway({ ...base, sentMinor: Math.floor(base.balanceMinor! / 2) });
+    expect(r.sentMinor).toBe(Math.floor(base.balanceMinor! / 2));
+    expect(r.days).toBe(Math.floor(whole.days! / 2));
+    expect(buildRunway({ ...base, sentMinor: base.balanceMinor! + 1 }).days).toBe(0);
+    expect(whole.sentMinor).toBe(0);
+  });
 });

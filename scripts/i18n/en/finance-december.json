@@ -1136,5 +1136,18 @@
   "أُلغيت هذه الدفعة من قبل. حدّث الصفحة": "This payment was already cancelled. Refresh the page",
   "لهذه الدفعة حركة في كشف البنك، فقد خرج مالها. افصلها من صفحة الحركة إن كانت لغير هذه الفاتورة": "The bank statement shows this payment, so the money left. If it belongs to another invoice, detach it on the transaction page",
   "لهذه الدفعة إيصال محفوظ. راجع الإيصال أولاً": "This payment has a saved receipt. Check the receipt first",
-  "{0} — نصيب {1} من {2}": "{0} — share of {1} out of {2}"
+  "{0} — نصيب {1} من {2}": "{0} — share of {1} out of {2}",
+  "حتى أمس، عن الأيام نفسها من الشهر السابق.": "through yesterday, against the same days of last month.",
+  "والمقارنة حتى أمس، بالأيام نفسها من الشهر السابق.": "Compared through yesterday with the same days of last month.",
+  "بمعدل {0} يومياً في {1} انتهت.": "An average of {0} a day over {1} that have ended.",
+  "الفرق بالريال عن الشهر السابق، وفي الشهر الجاري حتى أمس عن الأيام نفسها منه. وتحته ما بيع من الصنف مقابل ما بيع منه حينها.": "The difference in riyals from last month. In the current month it runs through yesterday, against the same days. Below it, how many were sold now and then.",
+  "جديد، يُباع منذ {0}": "New, on sale since {0}",
+  "لم يُبَع منها شيء في آخر أسبوعين فلم تُحسب: {0}.": "Nothing sold in the last two weeks, so left out: {0}.",
+  "لا فاتورة له، ودُفع إلى {0} بلا فاتورة {1} ({2}).": "It has no invoice, and {0} was paid {1} without an invoice ({2}).",
+  "لو كان كله ثمنه فالواحد بنحو {0}، والمحسوب في الربح {1}.": "If all of it paid for this item, one unit costs about {0}. The profit page uses {1}.",
+  "حُسب بعد طرح {0} أرباحاً حوّلتها ولم يصل كشفها.": "Counted after taking out {0} of profit you transferred that is not on a statement yet.",
+  "كمية الشراء في فودكس لا يصدّقها آخر جرد، فحُسب بالفواتير وحدها. صحّح الكمية في فودكس": "The last count contradicts the quantity bought in Foodics, so only the invoices are used. Correct the quantity in Foodics",
+  "كمية الشراء في الفواتير لا يصدّقها آخر جرد، فحُسب بفودكس وحده. راجع حجم العبوة في بنود الفواتير": "The last count contradicts the quantity on the invoices, so only Foodics is used. Check the pack size on the invoice lines",
+  "(بقي منها {0} بعد إشعار دائن)": "({0} of it left after a credit note)",
+  "الفرق يساوي فاتورة {0} بمبلغ {1}{2} يوم {3}، وليست في كشفه": "The difference equals invoice {0} for {1}{2} on {3}, which is not in his statement"
 }

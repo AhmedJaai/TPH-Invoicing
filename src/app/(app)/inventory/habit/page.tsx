@@ -4,7 +4,7 @@ import { currentUser } from "@/lib/session";
 import { can } from "@/lib/permissions";
 import { PageShell } from "@/components/page-shell";
 import { DataTable, EmptyState, Fold, LinkButton, LinkTabs, NoAccess, Section, type Column } from "@/components/ui";
-import { formatRange, todayInRiyadh } from "@/lib/riyadh-time";
+import { formatDay, formatRange, todayInRiyadh } from "@/lib/riyadh-time";
 import {
   HABIT_MIN_DAYS_PER_WEEK, HABIT_MIN_WEEKS, HABIT_WEEKS, WEEKDAY_LABEL, unitsText, weekdayOf, type ItemHabit,
 } from "@/lib/sales/weekday-habit";
@@ -44,7 +44,7 @@ export default async function HabitPage({
   const canImport = can(user.role, "inventory:count");
 
   const columns: readonly Column<ItemHabit>[] = [
-    { key: "item", header: "الصنف", primary: true, cell: (i) => <span className="break-words font-bold">{i.itemName}</span> },
+    { key: "item", header: "الصنف", primary: true, cell: (i) => <><span className="break-words font-bold">{i.itemName}</span>{i.since && <span className="block text-[11px] font-normal text-muted"><T s="جديد، يُباع منذ {0}" a={[formatDay(i.since)]} /></span>}</> },
     ...WEEKDAY_LABEL.map((label, wd): Column<ItemHabit> => ({
       key: `d${wd}`,
       header: wd === today ? `${label} (اليوم)` : label,
@@ -113,7 +113,7 @@ export default async function HabitPage({
                     const s = i.byWeekday[day];
                     return (
                       <li key={i.itemId} className="flex items-baseline gap-3 rounded-xl border border-line bg-raised px-3.5 py-2.5 shadow-raised">
-                        <span className="min-w-0 flex-1 break-words text-sm font-bold">{i.itemName}</span>
+                        <span className="min-w-0 flex-1 break-words text-sm font-bold">{i.itemName}{i.since && <span className="block text-[11px] font-normal text-muted"><T s="جديد، يُباع منذ {0}" a={[formatDay(i.since)]} /></span>}</span>
                         <span className="text-end">
                           <span className="nums block text-base font-bold">{unitsText(s.medianMilli!)}</span>
                           {s.minMilli !== null && s.maxMilli !== null && (
@@ -126,6 +126,9 @@ export default async function HabitPage({
                 </ol>
               );
             })()}
+            {h.stopped.length > 0 && (
+              <p className="mt-3 text-[11px] leading-relaxed text-muted"><T s="لم يُبَع منها شيء في آخر أسبوعين فلم تُحسب: {0}." a={[h.stopped.slice(0, 8).join("، ") + (h.stopped.length > 8 ? "…" : "")]} /></p>
+            )}
           </Section>
 
           {/* جوابُ الصفحة اليومُ أعلاه؛ والأسبوعُ كلُّه (١٤ شاشة على الجوّال) مرجعٌ يُفتح بضغطة */}

@@ -2,7 +2,9 @@
  * أيّامُ النقد الباقية — «الرصيدُ يغطّي نحو كم يوماً من الصادر؟»
  *
  * الرصيدُ المعروف ÷ متوسّطِ الصادر اليوميّ الفعليّ في آخر ستّين يوماً من الكشف
- * (بلا الحركة بين حسابَي المنشأة، وبلا ما خرج ثمّ عاد). رقمٌ واحد يقول كم يعيش
+ * (بلا الحركة بين حسابَي المنشأة، وبلا ما خرج ثمّ عاد، وبلا توزيع الأرباح: ليس صرفاً يتكرّر).
+ * وما قال صاحبُه إنّه حوّله ولم يصل كشفُه يُطرح من الرصيد: خمسةٌ وثمانون ألفاً خرجت وكان السطرُ
+ * يَعِد بها أيّاماً. رقمٌ واحد يقول كم يعيش
  * المقهى على رصيده إن لم يدخل شيء — **والواردُ غير محسوب، فهو حدٌّ أدنى لا توقّع**.
  *
  * ولا يُقال رقمٌ على أساسٍ ناقص: رصيدٌ مجهول، أو كشفٌ واقف أكثر من أسبوع، أو تاريخٌ
@@ -24,8 +26,10 @@ export interface RunwayInput {
   /** يومُ الرصيد `YYYY-MM-DD`. */
   balanceAsOf: string | null;
   today: string;
-  /** صادرُ النافذة المنتهية بيوم الرصيد — مستبعَداً منه الداخليّ والمرتدّ. */
+  /** صادرُ النافذة المنتهية بيوم الرصيد — مستبعَداً منه الداخليّ والمرتدّ وتوزيعُ الأرباح. */
   outflowMinor: number;
+  /** ما حُوّل بقول صاحبه ولا يعرفه الرصيدُ بعد. */
+  sentMinor?: number;
   /** أوّلُ يومٍ في الكشوف داخل النافذة — `null` لا حركةَ فيها. */
   firstDay: string | null;
 }
@@ -40,10 +44,13 @@ export interface Runway {
   dailyOutflowMinor: number | null;
   /** أيّامُ النافذة التي بُني عليها المعدّل. */
   basisDays: number;
+  /** ما طُرح من الرصيد لأنّه خرج ولم يصل كشفُه — يُقال بجانب الرقم. */
+  sentMinor: number;
 }
 
 export function buildRunway(input: RunwayInput): Runway {
-  const none = (blocked: RunwayBlock, basisDays = 0): Runway => ({ days: null, blocked, dailyOutflowMinor: null, basisDays });
+  const sentMinor = Math.max(0, input.sentMinor ?? 0);
+  const none = (blocked: RunwayBlock, basisDays = 0): Runway => ({ days: null, blocked, dailyOutflowMinor: null, basisDays, sentMinor });
   if (input.balanceMinor === null || input.balanceAsOf === null) return none("NO_BALANCE");
   if (daysBetween(input.balanceAsOf, input.today) > RUNWAY_STALE_DAYS) return none("STALE");
   if (input.firstDay === null) return none("SHORT_HISTORY");
@@ -51,11 +58,12 @@ export function buildRunway(input: RunwayInput): Runway {
   const basisDays = Math.min(RUNWAY_WINDOW_DAYS, daysBetween(input.firstDay, input.balanceAsOf) + 1);
   if (basisDays < RUNWAY_MIN_DAYS) return none("SHORT_HISTORY", basisDays);
   if (input.outflowMinor <= 0) return none("NO_OUTFLOW", basisDays);
+  const left = input.balanceMinor - sentMinor;
   return {
-    days: input.balanceMinor <= 0 ? 0 : Math.floor((input.balanceMinor * basisDays) / input.outflowMinor),
+    days: left <= 0 ? 0 : Math.floor((left * basisDays) / input.outflowMinor),
     blocked: null,
     dailyOutflowMinor: Math.round(input.outflowMinor / basisDays),
-    basisDays,
+    basisDays, sentMinor,
   };
 }
 

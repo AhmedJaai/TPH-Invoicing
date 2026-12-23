@@ -12,6 +12,8 @@ export interface SalesProps {
   totalLabel: string;
   totalMinor: number | null;
   totalDelta: number | null;
+  /** بماذا يُقارَن: الشهرُ كلُّه، أو حتى أمس بالأيّام نفسها */
+  deltaNote: string;
   netMinor: number | null;
   netHref: string;
   days: readonly ScrubDay[];
@@ -28,7 +30,7 @@ export interface SalesProps {
 export function SalesDesign(p: SalesProps) {
   const under = (
     <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
-      {p.totalDelta !== null && <><Delta pct={p.totalDelta} favourable={p.totalDelta >= 0} /><span>عن الشهر السابق.</span></>}
+      {p.totalDelta !== null && <><Delta pct={p.totalDelta} favourable={p.totalDelta >= 0} /><span>{p.deltaNote}</span></>}
       {p.netMinor !== null && <span><T s="بدون الضريبة {0}" a={[<Link key="0" href={p.netHref} className="relative font-bold text-ink after:absolute after:-inset-2 hover:text-accent"><Money minor={p.netMinor} /></Link>]} /></span>}
     </p>
   );

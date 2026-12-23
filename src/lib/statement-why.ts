@@ -74,7 +74,9 @@ export function gapCauseLine(c: GapCause): string {
       ? `${what}. خرجت من البنك ولم يحسبها في كشفه، فأرسل له إيصالها.`
       : `${what}، ولا حركة لها في كشف البنك. إن لم تدفعها فألغِها من صفحة الفاتورة، وإن دفعتها فأرسل له إيصالها.`;
   }
-  const what = `الفرق يساوي فاتورة ${c.invoice.invoiceNumber} بمبلغ ${formatRiyalsDisplay(c.invoice.totalMinor)} يوم ${formatDay(c.invoice.day)}، وليست في كشفه`;
+  /* بعد إشعارٍ دائن يصير الفرقُ ما بقي منها — فيُقال الرقمان وإلّا بدا «يساوي» خطأً */
+  const left = c.invoice.creditedMinor > 0 ? ` (بقي منها ${formatRiyalsDisplay(c.invoice.totalMinor - c.invoice.creditedMinor)} بعد إشعار دائن)` : "";
+  const what = `الفرق يساوي فاتورة ${c.invoice.invoiceNumber} بمبلغ ${formatRiyalsDisplay(c.invoice.totalMinor)}${left} يوم ${formatDay(c.invoice.day)}، وليست في كشفه`;
   return c.reissuedAs
     ? `${what}. وفي كشفه ${c.reissuedAs.invoiceNumber} بمبلغ ${formatRiyalsDisplay(c.reissuedAs.totalMinor)} يوم ${formatDay(c.reissuedAs.day)}، فالأرجح أنها صدرت بدلاً عنها والشراء واحد. اسأله، ثم احذف القيد القديم.`
     : `${what}. اسأله هل ألغاها، أو أرسلها له ليحسبها.`;

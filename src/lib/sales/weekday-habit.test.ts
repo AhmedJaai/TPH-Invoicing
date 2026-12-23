@@ -69,6 +69,25 @@ describe("عادةُ يوم الأسبوع", () => {
     expect(cake?.totalMilli).toBe(4_000);
   });
 
+  it("صنفٌ دخل القائمةَ قبل ثلاثة أسابيع: عادتُه منها لا من أيّامٍ لم يكن فيها موجوداً", () => {
+    const newcomer = [0, 1, 2].flatMap((i) => Array.from({ length: 7 }, (_, d): DaySale => ({ day: add(LAST, -7 * i + d), itemId: "pistachio", itemName: "بستاشيو", quantityMilli: 6_000 })));
+    const sales = [...weeks(8, () => 40), ...newcomer];
+    const without = buildWeekdayHabit(sales, LAST).items.find((i) => i.itemId === "pistachio");
+    expect(without?.byWeekday[2].medianMilli).toBe(0);
+    const h = buildWeekdayHabit(sales, LAST, new Map([["pistachio", add(LAST, -14)], ["latte", "2026-04-01"]]));
+    const item = h.items.find((i) => i.itemId === "pistachio");
+    expect(item).toMatchObject({ since: add(LAST, -14) });
+    expect(item?.byWeekday[2]).toEqual({ medianMilli: 6_000, minMilli: 6_000, maxMilli: 6_000, samples: 3 });
+    expect(h.items.find((i) => i.itemId === "latte")?.since).toBeNull();
+  });
+
+  it("وصنفٌ لم يُبَع أسبوعين يخرج من العادة ويُسمّى", () => {
+    const old = [2, 3, 4, 5, 6, 7].flatMap((i) => Array.from({ length: 7 }, (_, d): DaySale => ({ day: add(LAST, -7 * i + d), itemId: "tiramisu", itemName: "تيراميسو", quantityMilli: 5_000 })));
+    const h = buildWeekdayHabit([...weeks(8, () => 40), ...old], LAST);
+    expect(h.items.map((i) => i.itemId)).toEqual(["latte"]);
+    expect(h.stopped).toEqual(["تيراميسو"]);
+  });
+
   it("ما بعد آخر أسبوعٍ اكتمل لا يدخل", () => {
     const h = buildWeekdayHabit([...weeks(8, () => 40), { day: add(LAST, 8), itemId: "latte", itemName: "لاتيه", quantityMilli: 900_000 }], LAST);
     expect(h.items[0].byWeekday[1].maxMilli).toBe(20_000);

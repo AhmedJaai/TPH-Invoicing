@@ -8,14 +8,15 @@ import { PageShell } from "@/components/page-shell";
 import { Money } from "@/components/money";
 import { Badge, Callout, DataTable, EmptyState, KeyFigure, NoAccess, Section } from "@/components/ui";
 import { T } from "@/components/i18n/t";
-import { DAY, INVOICE, PAYMENT, PRODUCT, SUPPLIER, countNoun, countNounGen } from "@/lib/arabic";
+import { DAY, INVOICE, PAYMENT, PRODUCT, SUPPLIER, TRANSFER, countNoun, countNounGen } from "@/lib/arabic";
 import { formatDay } from "@/lib/riyadh-time";
 import { readableQuantity } from "@/lib/finance/quantity";
 import {
   ACTIVE_WINDOW_DAYS, STALE_STATEMENT_DAYS, WITNESS_LABEL,
   type MissingInvoice, type StatementCover, type SupplierFacts,
 } from "@/lib/missing-invoices";
-import { loadMissingInvoices, loadStockLeads } from "@/services/missing-invoices.service";
+import { impliedUnitMinor, type PaidWithoutInvoice } from "@/lib/no-invoice-seller";
+import { loadMissingInvoices, loadStockLeads, type StockLead } from "@/services/missing-invoices.service";
 import { inArray } from "drizzle-orm";
 import { db } from "@/db";
 import { suppliers } from "@/db/schema";
@@ -298,6 +299,24 @@ export default async function MissingInvoicesPage() {
   );
 }
 
+/** «لا بند فاتورة» ليس آخرَ الكلام: دُفع لمن يشبه اسمُه الصنفَ بلا فاتورة — وكم تكون كلفةُ الحبّة منه. */
+function SellerClue({ lead, seller }: { lead: StockLead; seller: PaidWithoutInvoice }) {
+  /* ما بِيع بلا شراء بوحدةٍ تُقرأ: الحبّةُ حبّة، والجرامُ والمليلترُ بالكيلو واللتر */
+  const per = lead.baseUnit === "PIECE" ? 1_000 : 1_000_000;
+  const implied = impliedUnitMinor(seller.paidMinor, lead.shortMilli, per);
+  const booked = lead.shortMinor === null ? null : impliedUnitMinor(lead.shortMinor, lead.shortMilli, per);
+  return (
+    <span className="text-ink-soft">
+      <T s="لا فاتورة له، ودُفع إلى {0} بلا فاتورة {1} ({2})." a={[<Link key="0" href={`/suppliers/${seller.slug}`} className="font-semibold text-accent underline-offset-4 hover:underline">{seller.name}</Link>, <Money key="1" minor={seller.paidMinor} />, countNoun(seller.transfers, TRANSFER)]} />
+      {implied !== null && booked !== null && (
+        <span className="mt-0.5 block text-[11px] text-muted">
+          <T s="لو كان كله ثمنه فالواحد بنحو {0}، والمحسوب في الربح {1}." a={[<Money key="0" minor={implied} />, <Money key="1" minor={booked} />]} />
+        </span>
+      )}
+    </span>
+  );
+}
+
 /**
  * قرينةُ المخزون — تُحمَّل بعد ما فوقها (تمرّ على كلّ المبيعات منذ البداية) ولا تدخل مجموعَ
  * اللوحة: أضعفُ الشهود، ويُقال ذلك فوقها.
@@ -330,7 +349,9 @@ async function StockLeads() {
           { key: "short", header: "صُرف فوق المشترى", cell: (l) => <span className="nums whitespace-nowrap">{readableQuantity(l.shortMilli, l.baseUnit)}</span> },
           {
             key: "suppliers", header: "مورّدوه في فواتيرك", wrap: true,
-            cell: (l) => l.suppliers.length === 0
+            cell: (l) => l.seller !== null
+              ? <SellerClue lead={l} seller={l.seller} />
+              : l.suppliers.length === 0
               ? <span className="text-muted">لا بند فاتورة مربوط به</span>
               : <span className="text-ink-soft">{l.suppliers.map((s) => s.name).join("، ")}</span>,
           },

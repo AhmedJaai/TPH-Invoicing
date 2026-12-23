@@ -46,6 +46,9 @@ export interface ItemRow {
   /** مبيعاتُ الشهر السابق وكمّيّتُه — `null` لم يُبَع فيه. */
   previousSalesMinor: number | null;
   previousQuantityMilli: number | null;
+  /** ما يُقابَل بالسابق: في الشهر الجاري **بلا اليوم الذي لم ينتهِ** — سابقُه ينتهي بالأمس كذلك. */
+  comparedSalesMinor: number;
+  comparedQuantityMilli: number;
   /** مشروباتُ موظّفين من هذا الصنف (كمّيّة) — لا إيرادَ لها. */
   staffMilli: number;
 }
@@ -54,8 +57,12 @@ export interface SalesAnalysis {
   month: string;
   revenue: MonthRevenue | null;
   previous: MonthRevenue | null;
-  /** أيّامُ الشهر السابق حتى اليوم نفسه — للمقارنة العادلة بشهرٍ لم ينتهِ. */
-  previousToDatePaidMinor: number | null;
+  /**
+   * الشهرُ الجاري حتى الأمس وما يقابله من سابقه بالأيّام نفسها. كان الجاري يُقابَل ومعه يومُه الناقص والسابقُ
+   * بلا يومه المقابل: أيّامٌ ثلاثةٌ وعشرون أمام اثنين وعشرين، فيصغر النزولُ ويكبر الصعود. `null` في شهرٍ انتهى،
+   * أو في أوّل يومٍ منه.
+   */
+  sameDays: { days: number; paidMinor: number; orders: number; previousPaidMinor: number; previousOrders: number } | null;
   days: { day: string; paidMinor: number; orders: number }[];
   hours: { hour: number; paidMinor: number; orders: number }[];
   weekdays: { weekday: number; paidMinor: number; orders: number; days: number }[];
@@ -140,8 +147,8 @@ async function readSalesAnalysis(month: string, conn: Conn): Promise<SalesAnalys
     `),
     loadRecipeVersions(conn),
     conn.select({ id: products.id, baseUnit: products.baseUnit }).from(products).where(eq(products.isStockItem, true)),
-    dayOfMonth === null ? Promise.resolve(null) : conn.execute<{ paid: string }>(sql`
-      select coalesce(sum(p.amount_minor) filter (where p.method_type <> 5), 0)::bigint as paid
+    dayOfMonth === null ? Promise.resolve(null) : conn.execute<{ paid: string; orders: number }>(sql`
+      select coalesce(sum(p.amount_minor) filter (where p.method_type <> 5), 0)::bigint as paid, ${CUSTOMER_ORDERS} as orders
         from foodics_orders o join foodics_order_payments p on p.order_id = o.id
        where o.status in (4, 5) and o.business_date >= ${prevFrom} and o.business_date < ${`${prev}-${dayOfMonth}`}
     `),
@@ -150,7 +157,7 @@ async function readSalesAnalysis(month: string, conn: Conn): Promise<SalesAnalys
   const baseUnitOf = new Map(stock.map((p) => [p.id, p.baseUnit]));
   const rates = await loadRates(to < today ? to : today, baseUnitOf, conn);
   const index = indexRecipeVersions(versions);
-  const [lines, prevLines, pnl] = await Promise.all([
+  const [lines, prevLines, pnl, todayLines] = await Promise.all([
     loadSoldForReport(from, to, versions, conn),
     /*
       الشهرُ الجاري يُقارَن صنفاً صنفاً بالأيّام نفسها من سابقه لا بكلّه — كما يُقارَن مجموعُه. كان
@@ -158,17 +165,23 @@ async function readSalesAnalysis(month: string, conn: Conn): Promise<SalesAnalys
     */
     loadSoldForReport(prevFrom, prevItemsTo, versions, conn),
     loadPnl(month, conn),
+    dayOfMonth === null ? Promise.resolve([]) : loadSoldForReport(today, today, versions, conn),
   ]);
 
   /* الصنفُ بمفتاح رمزه في نقاط البيع، وإلّا باسمه */
   const keyOf = (l: { posProductExternalId: string | null; posProductName: string }) => l.posProductExternalId ?? `NAME:${l.posProductName}`;
-  const previousOf = new Map<string, { sales: number; qty: number }>();
-  for (const l of prevLines) {
-    if (l.isVoid || l.isRefund || l.isComplimentary || l.isModifier) continue;
-    const acc = previousOf.get(keyOf(l)) ?? { sales: 0, qty: 0 };
-    acc.sales += l.lineTotalMinor; acc.qty += l.quantityMilli;
-    previousOf.set(keyOf(l), acc);
-  }
+  const soldByItem = (of: typeof prevLines) => {
+    const by = new Map<string, { sales: number; qty: number }>();
+    for (const l of of) {
+      if (l.isVoid || l.isRefund || l.isComplimentary || l.isModifier) continue;
+      const acc = by.get(keyOf(l)) ?? { sales: 0, qty: 0 };
+      acc.sales += l.lineTotalMinor; acc.qty += l.quantityMilli;
+      by.set(keyOf(l), acc);
+    }
+    return by;
+  };
+  const previousOf = soldByItem(prevLines);
+  const todayOf = soldByItem(todayLines);
   const groups = new Map<string, typeof lines>();
   for (const l of lines) {
     /* خيارُ الإضافة ليس صنفاً يُباع — يُحسَب في الاستهلاك لا في قائمة الأصناف */
@@ -199,9 +212,11 @@ async function readSalesAnalysis(month: string, conn: Conn): Promise<SalesAnalys
     const net = netInsideGross(salesMinor);
     const shortRecipe = recipeLooksShort(net, costMinor);
     const before = previousOf.get(key);
+    const quantityMilli = sold.reduce((s, l) => s + l.quantityMilli, 0);
     return {
       key, name: group[0].posProductName,
-      quantityMilli: sold.reduce((s, l) => s + l.quantityMilli, 0),
+      quantityMilli,
+      comparedSalesMinor: salesMinor - (todayOf.get(key)?.sales ?? 0), comparedQuantityMilli: quantityMilli - (todayOf.get(key)?.qty ?? 0),
       salesMinor, costMinor, shortRecipe,
       marginBp: costMinor !== null && net > 0 && !shortRecipe ? Math.round(((net - costMinor) * 10_000) / net) : null,
       previousSalesMinor: before?.sales ?? null, previousQuantityMilli: before?.qty ?? null,
@@ -221,9 +236,13 @@ async function readSalesAnalysis(month: string, conn: Conn): Promise<SalesAnalys
   }
   const mine = revenue.get(month) ?? null;
   const leak = leakRows.rows[0];
+  const done = days.rows.filter((r) => r.day < today);
   return {
     month, revenue: mine, previous: revenue.get(prev) ?? null,
-    previousToDatePaidMinor: prevToDate ? Number(prevToDate.rows[0]?.paid ?? 0) : null,
+    sameDays: prevToDate && done.length > 0 ? {
+      days: done.length, paidMinor: done.reduce((s, r) => s + Number(r.paid), 0), orders: done.reduce((s, r) => s + r.orders, 0),
+      previousPaidMinor: Number(prevToDate.rows[0]?.paid ?? 0), previousOrders: prevToDate.rows[0]?.orders ?? 0,
+    } : null,
     days: days.rows.map((r) => ({ day: r.day, paidMinor: Number(r.paid), orders: r.orders })),
     /* بترتيب يوم العمل (يفتح السابعة ويغلق الثالثة فجراً) — منتصفُ الليل آخرُ اليوم لا أوّلُه */
     hours: [...hourAcc].map(([hour, v]) => ({ hour, ...v })).sort((a, b) => businessHourOrder(a.hour) - businessHourOrder(b.hour)),

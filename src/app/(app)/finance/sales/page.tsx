@@ -35,7 +35,7 @@ const itemColumns: Column<ItemRow>[] = [
   { key: "name", header: "الصنف", primary: true, cell: (i) => i.name, sortBy: (i) => i.name },
   { key: "qty", header: "الكمية", numeric: true, cell: (i) => <span className="nums">{formatUnits(i.quantityMilli)}</span>, sortBy: (i) => i.quantityMilli },
   { key: "sales", header: "المبيعات (بالضريبة)", numeric: true, cell: (i) => <Money minor={i.salesMinor} />, sortBy: (i) => i.salesMinor },
-  { key: "change", header: "عن الشهر السابق", cell: (i) => (i.previousSalesMinor === null ? <span className="text-[11px] text-muted">جديد</span> : <Delta pct={pctChange(i.salesMinor, i.previousSalesMinor)} />), sortBy: (i) => (i.previousSalesMinor === null ? null : i.salesMinor - i.previousSalesMinor), secondary: true },
+  { key: "change", header: "عن الشهر السابق", cell: (i) => (i.previousSalesMinor === null ? <span className="text-[11px] text-muted">جديد</span> : <Delta pct={pctChange(i.comparedSalesMinor, i.previousSalesMinor)} />), sortBy: (i) => (i.previousSalesMinor === null ? null : i.comparedSalesMinor - i.previousSalesMinor), secondary: true },
   { key: "cost", header: "تكلفة الوصفة", numeric: true, cell: (i) => <MaybeMoney minor={i.costMinor} />, sortBy: (i) => i.costMinor, secondary: true },
   { key: "margin", header: "الهامش", numeric: true, cell: (i) => (i.marginBp === null ? <span className="text-[11px] text-muted">{i.shortRecipe ? "وصفته ناقصة" : "لا وصفة"}</span> : <span className={i.marginBp < 5_000 ? "font-bold text-warn" : ""}>{formatShare(i.marginBp)}</span>), sortBy: (i) => i.marginBp },
 ];
@@ -66,15 +66,20 @@ export default async function FinanceSalesPage({ searchParams }: { searchParams:
   const a = await loadSalesAnalysis(month);
   const rev = a.revenue;
   const open = month === current;
-  /* شهرٌ جارٍ يُقارَن بما مضى من سابقه حتى اليوم نفسه لا بكلّه */
-  const before = open ? a.previousToDatePaidMinor : a.previous?.paidMinor ?? null;
+  /* شهرٌ جارٍ يُقارَن حتى الأمس بالأيّام نفسها من سابقه — لا بكلّه، ولا بيومٍ لم ينتهِ */
+  const same = a.sameDays;
+  const paidChange = open ? (same ? pctChange(same.paidMinor, same.previousPaidMinor) : null) : rev ? pctChange(rev.paidMinor, a.previous?.paidMinor ?? null) : null;
+  const ordersChange = open ? (same ? pctChange(same.orders, same.previousOrders) : null) : rev && a.previous ? pctChange(rev.orders, a.previous.orders) : null;
+  /* معدّلُ اليوم من الأيّام التي انتهت */
+  const full = same ?? (rev ? { days: rev.coveredDays, orders: rev.orders } : null);
+  const ordersPerDay = full && full.days > 0 ? Math.round(full.orders / full.days) : null;
   const ticket = rev && rev.orders > 0 ? Math.round(rev.paidMinor / rev.orders) : null;
   const prevTicket = a.previous && a.previous.orders > 0 ? Math.round(a.previous.paidMinor / a.previous.orders) : null;
   const heat = buildHeatmap(a.heat, new Map(a.weekdays.map((w) => [w.weekday, w.days])));
   const weekdayAvg = a.weekdays.map((w) => ({ ...w, avgMinor: w.days > 0 ? Math.round(w.paidMinor / w.days) : 0 }));
   const methodTotal = a.methods.filter((m) => m.type !== 5).reduce((s, m) => s + m.amountMinor, 0);
-  const movers = a.items.filter((i) => i.previousSalesMinor !== null && Math.max(i.salesMinor, i.previousSalesMinor ?? 0) >= MOVE_FLOOR_MINOR)
-    .map((i) => ({ ...i, delta: i.salesMinor - (i.previousSalesMinor ?? 0) }));
+  const movers = a.items.filter((i) => i.previousSalesMinor !== null && Math.max(i.comparedSalesMinor, i.previousSalesMinor ?? 0) >= MOVE_FLOOR_MINOR)
+    .map((i) => ({ ...i, delta: i.comparedSalesMinor - (i.previousSalesMinor ?? 0) }));
   const risers = [...movers].filter((i) => i.delta > 0).sort((x, y) => y.delta - x.delta).slice(0, 5);
   const fallers = [...movers].filter((i) => i.delta < 0).sort((x, y) => x.delta - y.delta).slice(0, 5);
   const noRecipe = a.items.filter((i) => i.costMinor === null && i.salesMinor > 0);
@@ -180,7 +185,8 @@ export default async function FinanceSalesPage({ searchParams }: { searchParams:
           monthTabs={monthTabs}
           totalLabel={`ما دفعه الزبائن في ${formatMonth(month)}`}
           totalMinor={rev ? rev.paidMinor : null}
-          totalDelta={rev ? pctChange(rev.paidMinor, before) : null}
+          totalDelta={rev ? paidChange : null}
+          deltaNote={open ? "حتى أمس، عن الأيام نفسها من الشهر السابق." : "عن الشهر السابق."}
           netMinor={rev ? rev.paidMinor - rev.vatMinor : null}
           netHref={`/finance?month=${month}`}
           days={a.days.map((d) => ({
@@ -189,7 +195,7 @@ export default async function FinanceSalesPage({ searchParams }: { searchParams:
             weekend: isWeekend(d.day),
           }))}
           facts={[
-            { label: "الطلبات", value: rev ? <span className="nums">{rev.orders.toLocaleString("en-US")}</span> : null, delta: rev && a.previous && !open ? pctChange(rev.orders, a.previous.orders) : null, sub: rev ? `بمعدل ${countNoun(rev.coveredDays > 0 ? Math.round(rev.orders / rev.coveredDays) : 0, ORDER)} يومياً` : null },
+            { label: "الطلبات", value: rev ? <span className="nums">{rev.orders.toLocaleString("en-US")}</span> : null, delta: ordersChange, sub: ordersPerDay === null ? null : `بمعدل ${countNoun(ordersPerDay, ORDER)} يومياً` },
             { label: "متوسط الطلب", value: ticket === null ? null : <Money minor={ticket} />, delta: ticket !== null ? pctChange(ticket, prevTicket) : null, sub: "شاملاً الضريبة" },
             { label: "أكثر ساعة مبيعاً", href: "#when", value: busiest ? <span className="nums">{hourLabel(busiest.hour)}</span> : null, delta: null, sub: busiest ? <T s="بيع فيها {0} في {1}" a={[<Money key="0" minor={busiest.paidMinor} />, countNounGen(busiest.orders, ORDER)]} /> : null },
           ]}
@@ -212,17 +218,17 @@ export default async function FinanceSalesPage({ searchParams }: { searchParams:
         <KeyFigure
           icon={ShoppingBag}
           label={`ما دفعه الزبائن في ${formatMonth(month)}`}
-          delta={rev ? pctChange(rev.paidMinor, before) : undefined}
+          delta={rev ? paidChange : undefined}
           value={rev ? <Money minor={rev.paidMinor} currency /> : <span className="text-xl text-muted">غير معروف</span>}
-          sub={rev ? <><T s="شاملاً الضريبة. وبدون الضريبة {0}، وهو إيراد قائمة الدخل.{1}" a={[<strong key="0" className="text-ink"><Money minor={rev.paidMinor - rev.vatMinor} /></strong>, open && before !== null && " مقارنةً بالفترة نفسها من الشهر السابق."]} /></> : undefined}
+          sub={rev ? <><T s="شاملاً الضريبة. وبدون الضريبة {0}، وهو إيراد قائمة الدخل.{1}" a={[<strong key="0" className="text-ink"><Money minor={rev.paidMinor - rev.vatMinor} /></strong>, open && paidChange !== null && " والمقارنة حتى أمس، بالأيام نفسها من الشهر السابق."]} /></> : undefined}
           href={`/finance?month=${month}`}
         />
         <KeyFigure
           icon={Utensils}
           label="الطلبات"
-          delta={rev && a.previous && !open ? pctChange(rev.orders, a.previous.orders) : undefined}
+          delta={ordersChange ?? undefined}
           value={rev ? <span className="nums">{rev.orders.toLocaleString("en-US")}</span> : <span className="text-xl text-muted">غير معروف</span>}
-          sub={rev ? <><T s="في {0}، بمعدل {1} يومياً." a={[countNounGen(rev.coveredDays, DAY), countNoun(rev.coveredDays > 0 ? Math.round(rev.orders / rev.coveredDays) : 0, ORDER)]} /></> : undefined}
+          sub={rev && ordersPerDay !== null ? (open && same ? <T s="بمعدل {0} يومياً في {1} انتهت." a={[countNoun(ordersPerDay, ORDER), countNounGen(same.days, DAY)]} /> : <T s="في {0}، بمعدل {1} يومياً." a={[countNounGen(rev.coveredDays, DAY), countNoun(ordersPerDay, ORDER)]} />) : undefined}
         />
         <KeyFigure
           icon={CreditCard}
@@ -279,7 +285,7 @@ export default async function FinanceSalesPage({ searchParams }: { searchParams:
 
 function Mover({ title, icon, items, empty }: { title: string; icon: typeof TrendingUp; items: readonly (ItemRow & { delta: number })[]; empty: string }) {
   return (
-    <Section title={title} icon={icon} hint="الفرق بالريال عن الشهر السابق، وفي الشهر الجاري عن الأيام نفسها منه. وتحته ما بيع من الصنف مقابل ما بيع منه حينها.">
+    <Section title={title} icon={icon} hint="الفرق بالريال عن الشهر السابق، وفي الشهر الجاري حتى أمس عن الأيام نفسها منه. وتحته ما بيع من الصنف مقابل ما بيع منه حينها.">
       {items.length === 0 ? <p className="rounded-xl border border-line bg-raised px-4 py-3 text-xs text-muted shadow-raised">{empty}</p> : (
         <ul className="divide-y divide-line-soft rounded-2xl border border-line bg-raised px-4 shadow-raised">
           {items.map((i) => (
@@ -291,7 +297,7 @@ function Mover({ title, icon, items, empty }: { title: string; icon: typeof Tren
               {/* الفرقُ بالريال لا يقول سببه: أكوابٌ أقلّ أم سعرٌ تغيّر؟ — الكمّيّتان تقولانه */}
               {i.previousQuantityMilli !== null && (
                 <span className="mt-0.5 block text-[11px] text-muted">
-                  <T s="بيع {0} مقابل {1}" a={[<span key="0" className="nums">{formatUnits(i.quantityMilli)}</span>, <span key="1" className="nums">{formatUnits(i.previousQuantityMilli)}</span>]} />
+                  <T s="بيع {0} مقابل {1}" a={[<span key="0" className="nums">{formatUnits(i.comparedQuantityMilli)}</span>, <span key="1" className="nums">{formatUnits(i.previousQuantityMilli)}</span>]} />
                 </span>
               )}
             </li>

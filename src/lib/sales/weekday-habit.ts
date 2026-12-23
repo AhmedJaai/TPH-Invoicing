@@ -17,6 +17,8 @@ export const HABIT_WEEKS = 8;
 export const HABIT_MIN_WEEKS = 6;
 /** أقلُّ أيّامٍ بمبيعاتٍ في الأسبوع ليُحسب — يومُ إغلاقٍ واحد لا يُسقطه. */
 export const HABIT_MIN_DAYS_PER_WEEK = 6;
+/** أسبوعان بلا بيعةٍ من صنفٍ كان يُباع: توقّف — لا يُحضَّر له بعادةٍ مضت. */
+export const HABIT_STOPPED_DAYS = 14;
 
 export interface DaySale {
   /** `YYYY-MM-DD` */
@@ -43,6 +45,8 @@ export interface ItemHabit {
   byWeekday: WeekdayStat[];
   /** مجموعُ ما بيع في الأسابيع الصالحة — للترتيب. */
   totalMilli: number;
+  /** أوّلُ يومٍ بيع فيه إن دخل القائمةَ داخل النافذة — عادتُه منه لا من قبله. `null` أقدمُ من النافذة. */
+  since: string | null;
 }
 
 export interface WeekdayHabit {
@@ -53,6 +57,8 @@ export interface WeekdayHabit {
   /** `false` دون ستّة أسابيع صالحة — و`items` فارغة. */
   ready: boolean;
   items: ItemHabit[];
+  /** أصنافٌ بيعت في النافذة ثمّ لم تُبَع في آخر أسبوعين منها — خرجت من العادة وتُسمّى. */
+  stopped: string[];
 }
 
 
@@ -69,8 +75,10 @@ export function medianInt(values: readonly number[]): number | null {
 
 /**
  * @param lastWeekStart بدايةُ آخر أسبوعٍ اكتمل (أحد) — النافذةُ ثمانيةُ أسابيع تنتهي به.
+ * @param firstSold أوّلُ يومٍ بيع فيه كلُّ صنفٍ قطّ. صنفٌ دخل القائمةَ قبل ثلاثة أسابيع لم يكن يُباع قبلها صفراً،
+ *   بل لم يكن موجوداً — وخمسةُ أصفارٍ منها كانت تجعل وسيطَه صفراً وهو يُباع كلَّ يوم.
  */
-export function buildWeekdayHabit(sales: readonly DaySale[], lastWeekStart: string): WeekdayHabit {
+export function buildWeekdayHabit(sales: readonly DaySale[], lastWeekStart: string, firstSold: ReadonlyMap<string, string> = new Map()): WeekdayHabit {
   const weekStarts = Array.from({ length: HABIT_WEEKS }, (_, i) => addDays(lastWeekStart, -7 * (HABIT_WEEKS - 1 - i)));
   const windowStart = weekStarts[0];
   const windowEnd = addDays(lastWeekStart, 6);
@@ -83,7 +91,7 @@ export function buildWeekdayHabit(sales: readonly DaySale[], lastWeekStart: stri
     const covered = Array.from({ length: 7 }, (_, i) => addDays(start, i)).filter((d) => soldDays.has(d)).length;
     (covered >= HABIT_MIN_DAYS_PER_WEEK ? usableWeeks : droppedWeeks).push(start);
   }
-  if (usableWeeks.length < HABIT_MIN_WEEKS) return { usableWeeks, droppedWeeks, ready: false, items: [] };
+  if (usableWeeks.length < HABIT_MIN_WEEKS) return { usableWeeks, droppedWeeks, ready: false, items: [], stopped: [] };
 
   /* الأيّامُ الصالحة: يومٌ فيه بيعٌ ما، داخل أسبوعٍ صالح */
   const usableDays = usableWeeks.flatMap((start) => Array.from({ length: 7 }, (_, i) => addDays(start, i))).filter((d) => soldDays.has(d));
@@ -99,18 +107,23 @@ export function buildWeekdayHabit(sales: readonly DaySale[], lastWeekStart: stri
     perItemDay.set(s.itemId, days);
   }
 
-  const items: ItemHabit[] = [...perItemDay].map(([itemId, days]) => {
+  const stoppedFrom = addDays(windowEnd, -(HABIT_STOPPED_DAYS - 1));
+  const alive = [...perItemDay].filter(([, days]) => [...days].some(([d, milli]) => d >= stoppedFrom && milli > 0));
+  const stopped = [...perItemDay.keys()].filter((id) => !alive.some(([a]) => a === id)).map((id) => names.get(id) ?? id).sort((a, b) => a.localeCompare(b, "ar"));
+  const items: ItemHabit[] = alive.map(([itemId, days]) => {
+    const first = firstSold.get(itemId);
+    const since = first !== undefined && first > windowStart ? first : null;
     const byWeekday: WeekdayStat[] = Array.from({ length: 7 }, (_, wd) => {
       /* يومٌ صالح لم يُبع فيه هذا الصنف: صفرٌ حقيقيّ يدخل الوسيط */
-      const values = usableDays.filter((d) => weekdayOf(d) === wd).map((d) => days.get(d) ?? 0);
+      const values = usableDays.filter((d) => weekdayOf(d) === wd && (since === null || d >= since)).map((d) => days.get(d) ?? 0);
       return values.length === 0
         ? { medianMilli: null, minMilli: null, maxMilli: null, samples: 0 }
         : { medianMilli: medianInt(values), minMilli: Math.min(...values), maxMilli: Math.max(...values), samples: values.length };
     });
-    return { itemId, itemName: names.get(itemId) ?? itemId, byWeekday, totalMilli: [...days.values()].reduce((s, v) => s + v, 0) };
+    return { itemId, itemName: names.get(itemId) ?? itemId, byWeekday, totalMilli: [...days.values()].reduce((s, v) => s + v, 0), since };
   }).sort((a, b) => b.totalMilli - a.totalMilli || a.itemId.localeCompare(b.itemId));
 
-  return { usableWeeks, droppedWeeks, ready: true, items };
+  return { usableWeeks, droppedWeeks, ready: true, items, stopped };
 }
 
 export const WEEKDAY_LABEL: readonly string[] = ["الأحد", "الإثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"];

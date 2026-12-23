@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildBalanceItem, chooseSource, coverWindowDays, totalBalance, type BalanceItemInput, type RangeFigures } from "./stock-balance";
+import { buildBalanceItem, chooseSource, unbelievableSource, coverWindowDays, totalBalance, type BalanceItemInput, type RangeFigures } from "./stock-balance";
 
 const r = (over: Partial<RangeFigures> = {}): RangeFigures => ({
   invoicesMilli: null, invoicesMinor: 0, foodicsMilli: 100_000_000, foodicsMinor: 1_000_000,
@@ -60,6 +60,29 @@ describe("المشترى والمباع والمتوقّع — بلا اشترا
     const b = buildBalanceItem({ ...base, toCount: r({ foodicsMilli: 600_000_000, soldMilli: 1_000_000 }), count: { day: "2026-10-10", milli: 500_000, source: "FOODICS" } });
     expect(b.lostMilli).toBeNull();
     expect(b.notes).toContain("SUSPECT_ENTRY");
+  });
+});
+
+describe("رقمُ شراءٍ لا يصدّقه العدّ ويصدّق الآخر", () => {
+  /* كاساتُ ١٢ أونص: ٥٣٬٠٠٠ في فودكس و٥٬٠٠٠ في الفاتورة، بيع ٢٬٨٦٤ وعُدّ ٦٩٠ */
+  const cup = (over: Partial<RangeFigures> = {}) => r({ invoicesMilli: 5_000_000, invoicesMinor: 850_00, foodicsMilli: 53_000_000, foodicsMinor: 9_937_50, soldMilli: 2_864_000, staffMilli: 0, ...over });
+  const cups: BalanceItemInput = { ...base, baseUnit: "PIECE", rateMilliMinor: 17_000, period: cup(), before: null, toDate: cup(), toCount: cup(), count: { day: "2026-12-19", milli: 690_000, source: "OURS" } };
+
+  it("يُحسب بالفاتورة، ويُسمّى المستبعَدُ برقمه ليُصحَّح، ولا يبقى في «المتوقَّع بقاؤه» مالٌ لا وجود له", () => {
+    const b = buildBalanceItem(cups);
+    expect(b).toMatchObject({ source: "INVOICES", purchasedMilli: 5_000_000, purchasedMinor: 850_00, expectedMilli: 2_136_000, lostMilli: 1_446_000, foodicsToDateMilli: 53_000_000 });
+    expect(b.notes).toEqual(["FOODICS_NOT_BELIEVED"]);
+  });
+  it("والفاتورةُ كذلك إن كانت هي المنفوخة", () => {
+    const swapped = cup({ invoicesMilli: 53_000_000, foodicsMilli: 5_000_000 });
+    expect(buildBalanceItem({ ...cups, period: swapped, toDate: swapped, toCount: swapped }).notes).toEqual(["INVOICES_NOT_BELIEVED"]);
+  });
+  it("بلا عدٍّ لا يُكذَّب أحد، ولا حين يبيع المقهى أكثر ممّا يقوله الأصغر، ولا حين يتقاربان", () => {
+    const cost = (m: number) => Math.round(m / 60);
+    expect(buildBalanceItem({ ...cups, toCount: null, count: null }).source).toBe("FOODICS");
+    expect(unbelievableSource(cup({ soldMilli: 5_100_000, foodicsMilli: 90_000_000 }), 690_000, cost)).toBeNull();
+    expect(unbelievableSource(cup({ foodicsMilli: 20_000_000 }), 690_000, cost)).toBeNull();
+    expect(unbelievableSource(cup({ invoicesMilli: null }), 690_000, cost)).toBeNull();
   });
 });
 
