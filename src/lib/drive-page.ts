@@ -50,6 +50,8 @@ export interface RenameBlocked {
   reason: string;
   /** عرضُ سعرٍ أو عقد: لا صيغةَ له عمداً، ولا شيء مطلوب. */
   byDesign: boolean;
+  /** يُحسم بـ«الرقم المسجّل صحيح» — `null`: نقصٌ يُكمَل لا اختيار. */
+  settleKey: string | null;
 }
 
 export interface RenamePreview {
@@ -61,18 +63,18 @@ export interface RenamePreview {
 const NAMED_KINDS = new Set(["TAX_INVOICE", "SIMPLIFIED_INVOICE", "STATEMENT"]);
 
 /** المعتمدُ أوّلاً (يُسمّى في الدورة القادمة)، ثمّ ما ينتظر اعتماده. */
-export function renamePreview(docs: readonly NamedForPreview[]): RenamePreview {
+export function renamePreview(docs: readonly NamedForPreview[], settled: ReadonlySet<string> = new Set()): RenamePreview {
   const proposals: RenameProposal[] = [];
   const cannot: RenameBlocked[] = [];
   let off = 0;
   for (const d of docs) {
     const v = canonicalName(d);
-    if (v.status === "OK") continue;
+    if (v.status === "OK" || (v.status === "CANNOT" && v.settleKey !== undefined && settled.has(v.settleKey))) continue;
     off++;
     if (v.status === "RENAME") {
       proposals.push({ fileId: d.driveFileId, documentId: d.documentId, current: d.fileName, proposed: v.proposed, reason: v.reason, pending: d.pending });
     } else {
-      cannot.push({ documentId: d.documentId, current: d.fileName, reason: v.reason, byDesign: !NAMED_KINDS.has(d.kind) });
+      cannot.push({ documentId: d.documentId, current: d.fileName, reason: v.reason, byDesign: !NAMED_KINDS.has(d.kind), settleKey: v.settleKey ?? null });
     }
   }
   proposals.sort((a, b) => Number(a.pending) - Number(b.pending));

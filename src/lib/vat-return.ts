@@ -455,3 +455,11 @@ export function untypedFoodicsCash(
     return [{ month: t.month, foodicsCashMinor: cash, vatMinor: vatInsideGross(cash) }];
   });
 }
+
+/** ما لم يُكتب له شيءٌ بعد — والصفرُ المكتوب بيد صاحبه جوابٌ («أودعتُه») لا غياب. */
+export function unenteredFoodicsCash(
+  typed: readonly { month: string; grossMinor: number | null }[],
+  foodicsCash: ReadonlyMap<string, number>,
+): UntypedCash[] {
+  return untypedFoodicsCash(typed.filter((t) => t.grossMinor === null), foodicsCash);
+}

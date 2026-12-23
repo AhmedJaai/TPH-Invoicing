@@ -10,6 +10,7 @@ import { documentHref } from "@/lib/document-labels";
 import type { RenameBlocked, RenamePreview, RenameProposal } from "@/lib/drive-page";
 import { buttonClass } from "./ui-tokens";
 import { toast } from "./ui-client";
+import { PostAction } from "./post-action";
 import { T } from "@/components/i18n/t";
 
 /**
@@ -127,8 +128,13 @@ export function DriveRename({
                   <span dir="ltr" className="block break-all text-end text-xs font-bold">{c.current}</span>
                   <span className="mt-0.5 block text-[11px] text-muted">{c.reason}</span>
                 </span>
+                {c.settleKey && canApply && (
+                  <PostAction url="/api/signal" body={{ key: c.settleKey, action: "dismiss" }} variant="quiet" done="بقي الاسم كما هو" undo={{ body: { key: c.settleKey, action: "reopen" } }}>
+                    المسجّل صحيح، أخفه
+                  </PostAction>
+                )}
                 <Link href={documentHref(c.documentId, "fix")} className={buttonClass("secondary", "sm")}>
-                  أكمل بياناته <ArrowLeft className="h-3.5 w-3.5" strokeWidth={2} aria-hidden />
+                  {c.settleKey ? "راجع المستند" : "أكمل بياناته"} <ArrowLeft className="h-3.5 w-3.5" strokeWidth={2} aria-hidden />
                 </Link>
               </li>
             ))}

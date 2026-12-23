@@ -23,7 +23,7 @@ export function SnoozedList({ snoozed, canEdit }: { snoozed: readonly SnoozedIte
               <span className="block text-[13px] font-bold leading-snug">{item.title}</span>
               <span className="mt-0.5 block text-[11px] leading-relaxed text-muted">
                 {until === null
-                  ? <T s="علمت به، ويعود إن تغيّر مبلغه أو عدده{0}" a={[note ? ` — «${note}»` : ""]} />
+                  ? <T s="علمت به، ويعود إن استجدّ فيه شيء{0}" a={[note ? ` — «${note}»` : ""]} />
                   : <T s="يعود {0}{1}" a={[formatDay(until), note ? ` — «${note}»` : ""]} />}</span>
             </span>
             {item.amountMinor !== undefined && <span className="text-sm font-bold"><Money minor={item.amountMinor} /></span>}

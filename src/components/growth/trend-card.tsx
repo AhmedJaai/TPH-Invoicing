@@ -66,7 +66,7 @@ export function Versus({ label, minor, bp, window: w }: { label: string; minor: 
         <Delta pct={bp === null ? null : bp / 100} favourable={minor === 0 ? null : minor > 0} />
       </dd>
       <dd className="mt-0.5 text-[11px] leading-relaxed text-muted">
-        <T s="كان {0} في {1}" a={[<Money key="0" minor={w.paidMinor} />, formatRange(w.from, w.to)]} />
+        <T s="كان {0} {1}" a={[<Money key="0" minor={w.paidMinor} />, formatRange(w.from, w.to)]} />
       </dd>
     </div>
   );

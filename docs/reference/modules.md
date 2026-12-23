@@ -103,6 +103,7 @@
 | `src/services/briefing.service.ts` | إحاطةُ الصباح: آخرُ رصيدٍ معروف (`null` مجهول)، وتقدّمُ الإقفال، والتحيّةُ بساعة الرياض |
 | `src/services/payment-run.service.ts` | **دفعةُ الشهر من القاعدة في موضعٍ واحد** — للصفحة والملفّ والرئيسية والنقد القادم؛ ويقبل رصيداً ممرَّراً كي لا يُخصم مرّتين |
 | `src/lib/cash-outlook.ts` · `cash-outlook.service.ts` | **النقد القادم** (`/cash`): الدفعتان والمتكرّرُ بيومه إن عُرف، والواردُ غير محسوب فالرصيدُ بعده حدٌّ أدنى |
+| `src/lib/finance/safe-draw.ts` · `safe-draw.service.ts` · `components/safe-draw.tsx` | **«كم تستطيع أن تسحب بأمان؟»** في `/cash` و`/money/owner`: الرصيدُ ناقصاً خطّةَ الأشهر الثلاثة والحدَّ الأدنى، بلا مبيعاتٍ قادمة |
 | `src/lib/bank/pos-watch.ts` · `pos-watch.service.ts` | **تسوياتُ الشبكة** (`/money/pos`): الرسمُ الفعليّ شهراً بشهر، وأيّامُ بيعٍ لم تصل تسويتُها — تستدعي `groupBatches` |
 | `src/lib/recurring-detect.ts` · `recurring-watch.service.ts` | **الاشتراكات والمتكرّر** (`/money/recurring`): سلاسلُ الخصم الشهريّ من الكشف، وما تكرّر أو ارتفع أو غاب — اقتراحٌ لا قيد |
 | `src/lib/owner-account.ts` · `owner-account.service.ts` | **بينك وبين المقهى** (`/money/owner`): دفعاتُ `OWNER_ACCOUNT` وحركاتُ `PERSONAL` برصيدٍ جارٍ |
@@ -110,11 +111,13 @@
 | `src/lib/obligations.ts` · `obligation.service.ts` | **الوثائق والتراخيص** (`/settings/obligations`): تواريخُ الانتهاء ومهلةُ التذكير |
 | `src/lib/commitments.ts` | **تقويمُ الالتزامات** (`/cash/calendar`): من وقائع «النقد القادم» والوثائق يوماً بيوم |
 | `src/lib/signal-decisions.ts` · `/api/signal` | إسكاتُ ملاحظةٍ محسوبة أو تأجيلُها — بمفتاحٍ من الحدث |
+| `src/services/signals.service.ts` | ما أُسكت من نوعٍ بعينه (`loadSilenced`)، واسمُ ما تتحدّث عنه كلُّ ملاحظةٍ من معرّفها — لـ«ما قرّرته» |
 | `src/lib/purchase-alerts.ts` · `purchase-desk.service.ts` · `purchase-announce.service.ts` · `/api/team/purchase-alerts` · `/api/purchase-alerts` | **تنبيهاتُ المشتريات عند مسؤولها**: ما ينتظره وما عالجه وما أعاده بسببه؛ تُوجَّه في `lib/work.ts` (`purchaseDesk`) وتُعرض في رابطه وفي آخر `/attention` |
 | `src/services/mark-paid-undo.service.ts` · `/api/mark-paid/undo` | التراجعُ عن إقرار السداد من الإشعار: إلغاءٌ (`VOID`) لا حذف، خلال ثلاثين دقيقة، بلا حركة بنك، في شهرٍ مفتوح |
 | `src/components/pay-run-planner.tsx` | مخطِّطُ الدفعة: اختيارٌ مورّداً مورّداً يغيّر المجموع والملفّ (`/api/payment-run?suppliers=`)، وما يبقى لكلٍّ بعده |
 | `src/lib/accountant-pack.ts` · `/api/export/accountant` · `/close/pack` | **حزمةُ المحاسب**: Excel بستّ أوراق لشهرٍ واحد، وورقةٌ تُطبَع PDF بالأرقام نفسها (`summarize` · `vatByStatus` · `outflowByCategory` · `expensesByCategory`)، والمجهولُ «غير معروف» لا صفر. و«صادرٌ بلا تفسير» (`unexplained`) لا «لم يُطابَق»: رسومُ الشبكة مفسَّرةٌ ببابها |
 | `src/lib/vat-return.ts` · `vat-return.service.ts` · `/api/vat-choice` · `/close/vat` | **إقرارُ الضريبة**: المخرجاتُ من وارد البنك، والمدخلاتُ من الفواتير `ELIGIBLE` وضريبة الرسوم وما يختاره صاحبُه من الصادر (`vat_tx_choices`) وما يُقرّ أنّه ضريبيٌّ من الفواتير (`vat_invoice_choices`)؛ والفترةُ ربعٌ أو شهر وآخرُ موعدها (`filingDeadline`) |
+| `src/services/vat-cash.service.ts` | نقدُ فودكس لشهرٍ انتهى ولم يدخل الإقرار: تنبيهُه وإدخالُه بضغطة |
 | `src/lib/audit-kinds.ts` | أبوابُ سجلّ التدقيق بنمطٍ يقرؤه JavaScript وPostgres معاً، والتعلّمُ الآليّ مخفيٌّ افتراضاً |
 | `src/lib/attention-triage.ts` | فرزُ «يحتاج قرارك»: الإشاراتُ في المال، وما يُحسم في موضعه، والمعلَّقُ بنوعه لا مجموعاً |
 | `src/lib/layout-guards.test.ts` | الشبكةُ المتجاوبة لها عمودٌ أساسيّ صريح — العمودُ الضمنيّ `auto` يفيض على الجوّال |
@@ -194,7 +197,7 @@
 | `src/components/retire-item.tsx` | الصنفُ **يُخرَج ولا يُحذَف** — بنودُ فواتيره وأسطرُ جرده المقفَل تبقى |
 | `src/lib/bank/iban-guard.ts` · `iban-guard.service.ts` · `/api/iban-guard` | **حارسُ الآيبان**: حوالةٌ لمورّدٍ إلى حسابٍ غير المكتوب في ملفّه أو غير ما حُوِّل له مرّتين، وأوّلُ حوالةٍ فوق ٥٠٠ ريال إلى آيبانٍ جديد — تنبيهٌ يُغلق بـ«أعرفه» (`alert_resolutions`)، لا منع |
 | `src/lib/choices.ts` · `choices.service.ts` · `/settings/choices` | **«ما قرّرتَه»**: كلُّ اختيارٍ بيد صاحبه بحاله (يعمل · لا يُطبَّق بسببه · مقفل) وأثره وزرّ سحبه عبر المسارات القائمة — وحكمُ الإقرار من `loadVatReturn` نفسها |
-| `src/lib/attention-snooze.ts` · `/api/attention-snooze` | **«أجِّله»**: بندُ الطابور يخرج من العدّ إلى يومه؛ المفتاحُ فيه مبلغُه وعددُه فيعود إن تغيّرا. `attentionSplit` في `work.ts` مصدرُ المفتوح والمؤجَّل |
+| `src/lib/attention-snooze.ts` · `/api/attention-snooze` | **«أجِّله» و«علمت به»**: بندُ الطابور يخرج من العدّ إلى يومه أو حتى يستجدّ فيه شيء؛ يُحفظ معه ما كان فيه بأسمائه (`aboutOf` · `coversNow`، 134). `attentionSplit` في `work.ts` مصدرُ المفتوح والمؤجَّل |
 | `src/lib/finance/pnl.ts` · `profit.service.ts` · `/finance` | **قائمةُ الدخل الصادقة** — الموضعُ الواحد لـ«كم ربحتُ؟»: إيرادُ ما دفعه الزبائن، تكلفةُ المبيعات بالجرد (أو المشتريات حين لا عدّ)، المصروفاتُ وإقراراتُ المالك؛ والرقمُ يُسمّى بما يشمله. `/finance/rows` الصفوفُ التي كوّنته، `/finance/report` ورقةُ المحاسب، `/finance/inputs` ما لا يراه الكشف |
 | `src/lib/finance/month-course.ts` · `course-words.ts` · `month-course.service.ts` · `/finance/target` · `course-*.tsx` · `what-if.tsx` | **مسارُ الشهر**: نصيبُ كلّ يومٍ من المصاريف، ويومُ التغطية، وأين يستقرّ الشهر بمداه، و«ماذا لو؟» |
 | `src/lib/finance/salary-accrual.ts` · `payroll-dues.service.ts` · `profit-after.tsx` | **رواتبُ ما مضى من الشهر في الربح** قبل صرفها، وما بقي منها لـ«النقد القادم»، وبطاقةُ «الربح بعد كل ما عليك» |
@@ -212,6 +215,7 @@
 | `finance-position.service.ts` · `/finance/position` | **الوضع الآن**: رصيدُ البنك، المستحقُّ للمورّدين، ضريبةُ الإقرار، النقدُ والصندوق — كلٌّ من مصدره القائم |
 | `src/lib/finance/reading.ts` · `finance-reading.service.ts` | **القراءةُ الذكيّة**: حقائقُ مرقَّمة يحسبها الخادم، ويُتحقَّق أنّ كلَّ رقمٍ ذكره النموذج منها؛ تُحفَظ بمدخلاتها (`npm run finance:reading-eval`) |
 | `src/lib/payroll/calc.ts` · `attendance.ts` · `saudi-rules.ts` · `deductions.ts` · `payroll.service.ts` · `/payroll` · `/a/[token]` | **الموظّفون**: الراتبُ بشهره، المسيّرُ محسوباً (`payslip`)، حاسبةُ التأخير وجزاءاتُ لائحة تنظيم العمل بحدود نظام العمل (`saudi-rules.ts`)، توزيعُ الحوالة بغرضها وأثرُه في قائمة الدخل (`payrollReclass`)، الحضورُ برابطٍ وموقعٍ وشبكة، قسيمةُ الراتب، ملفُّ CSV (`/api/payroll/export`) |
+| `src/lib/payroll/payday-match.ts` | حوالةٌ لحساب المالك تساوي ما بقي لموظّفين بعينهم وحدهم — اقتراحٌ يُوزَّع بضغطة (`/payroll#payday`) |
 | `src/lib/finance/stock-gaps.ts` · `finance-attention.service.ts` | بنودُ المالية في «يحتاج قرارك»: إيجارٌ لم يُوزَّع، ربطٌ جاهز، صندوقٌ فرقُه ظاهر، مزامنةٌ وقفت، صنفٌ تكرّر فرقُه |
 | `src/lib/foodics/stock.ts` | شاهدُ المخزون من فودكس: عدُّ الرفّ، وصرفُ الأصناف مجموعاً يوماً بصنف (`foodics:sync -- --moves`) |
 | `src/lib/sales/witness.ts` · `sales-witness.service.ts` | ملفُّ فودكس **شاهداً** على ضريبة مبيعات الإقرار والنقد المكتوب بيد — يُعرض الفرقُ والتغطية ولا يدخل الحساب |

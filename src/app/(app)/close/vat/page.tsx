@@ -15,7 +15,9 @@ import { VatBulk, VatCashField, VatFilePanel, VatTxToggle, VatVoidFiling } from 
 import { SalesWitnessPanel, SalesWitnessSkeleton } from "@/components/sales-witness";
 import { loadFoodicsCashByMonth } from "@/services/sales-witness.service";
 import { loadCashCustody } from "@/services/app-settings.service";
+import { loadFinishedUnenteredCash, loadUnenteredCash } from "@/services/vat-cash.service";
 import { SectionBoundary } from "@/components/ui-client";
+import { PostAction } from "@/components/post-action";
 import { WhyNumber } from "@/components/why-number";
 import { FiledQuartersSection } from "@/components/vat-compare";
 import { VatCorrectionsSection } from "@/components/vat-corrections";
@@ -93,6 +95,11 @@ export default async function VatPage({ searchParams }: { searchParams: Promise<
   /* نقدُ فودكس الذي لم يُكتب — يُقال قبل التقديم وبعده، لا «للمقارنة» في آخر الصفحة وحدها */
   const [foodicsCashBy, custody] = await Promise.all([loadFoodicsCashByMonth(view.cash.map((c) => c.month)), loadCashCustody()]);
   const cashGaps = untypedFoodicsCash(view.cash, foodicsCashBy);
+  const today = todayInRiyadh();
+  /* قبل التقديم: ما لم يُكتب نقدُه، والمنقضي منه يُدخَل بضغطة — والجاري يُنتظر آخرُه */
+  const [unentered, finished] = filing ? [[], []] : await Promise.all([loadUnenteredCash(view.cash), loadFinishedUnenteredCash(today)]);
+  const toEnter = finished.filter((c) => unentered.some((u) => u.month === c.month));
+  const unenteredVat = unentered.reduce((sum, c) => sum + c.vatMinor, 0);
   const cashGapVat = cashGaps.reduce((sum, g) => sum + g.vatMinor, 0);
   const cashGapText = cashGaps.map((g) => `${formatMonth(g.month)} ${riyalsText(g.foodicsCashMinor)}`).join(" · ");
   /* الإقرارُ ربعيّ: موعدُ الشهر موعدُ ربعه، لا آخرُ الشهر التالي له */
@@ -100,7 +107,6 @@ export default async function VatPage({ searchParams }: { searchParams: Promise<
   const daysLeft = -daysSinceRiyadh(deadline);
   const label = period.kind === "quarter" ? quarterLabel(period) : formatMonth(period.month);
   const whole = period.kind === "quarter";
-  const today = todayInRiyadh();
   const quarterEnded = today >= periodBounds(quarter).until;
   const locked = filing ? `قُدّم إقرار ${quarterLabel(quarter)}، واختياراته مقفلة` : undefined;
   /* فرقُ ريالاتٍ بين ما قُدّم وما يُحسب اليوم يُقال ولا يُنذَر به — والكبيرُ وحده يحتاج المحاسب */
@@ -293,6 +299,27 @@ export default async function VatPage({ searchParams }: { searchParams: Promise<
               <Callout tone="warn" icon={TriangleAlert} title={`قُدّم الإقرار بلا نقد فودكس: ضريبة نحو ${riyalsText(cashGapVat)} خارجه`}>
                 <T s="سجّل فودكس مبيعات نقدية لم تُكتب في «نقد لم يُودَع»: {0}. إن لم تودعها في الحساب فضريبتها مستحقة. راجع المحاسب لتصحيحها في الإقرار القادم أو بإقرار معدّل." a={[cashGapText]} />
                 {correctLink}
+              </Callout>
+            )}
+            {unentered.length > 0 && (
+              <Callout
+                tone={toEnter.length > 0 ? "warn" : "info"}
+                icon={Banknote}
+                title={`نقد لم يدخل هذا الإقرار: ضريبته نحو ${riyalsText(unenteredVat)}`}
+                action={toEnter.length > 0 ? (
+                  <span className="flex flex-wrap gap-2">
+                    {toEnter.map((c) => (
+                      <PostAction key={c.month} url="/api/vat-return" body={{ action: "cash-foodics", month: c.month }} variant="primary" undo={{ body: { action: "cash", month: c.month, amount: null } }}>
+                        <T s="أدخل نقد {0}: {1}" a={[formatMonth(c.month), riyalsText(c.foodicsCashMinor)]} />
+                      </PostAction>
+                    ))}
+                  </span>
+                ) : undefined}
+              >
+                <T s="قبض فودكس نقداً لا يظهر في كشف البنك: {0}. «النقد القادم» يحسب ضريبته من الآن، وهي لا تدخل الإقرار إلا بعد أن تُدخل المبلغ هنا.{1} وما أودعته في الحساب محسوب فيه، فاكتب مكانه صفراً." a={[
+                  unentered.map((c) => `${formatMonth(c.month)} ${riyalsText(c.foodicsCashMinor)}`).join(" · "),
+                  unentered.length > toEnter.length ? " الشهر الجاري يُدخَل بعد آخر يوم فيه." : "",
+                ]} />
               </Callout>
             )}
             {whole && !filing && quarterEnded && (

@@ -12,13 +12,16 @@
 import { and, eq, gt, inArray, isNull } from "drizzle-orm";
 import { invoices, statementLines, statements } from "@/db/schema";
 import { reconcileStatement, refsNameInvoices, type StatementLineInput } from "@/lib/statement-match";
-import { refreshStatementFindings } from "./statement-reconcile.service";
+import { refreshStatementFindings, releaseMisnumberedLines } from "./statement-reconcile.service";
 import type { Tx } from "./types";
 
 export async function matchLateInvoice(
   tx: Tx,
   invoice: { id: string; supplierId: string; invoiceNumber: string; invoiceDate: Date; totalMinor: number; subtotalMinor?: number | null },
 ): Promise<number> {
+  /* سطرُها قد يكون محجوزاً لغيرها من مطابقةٍ قبل القاعدة (غاناش) — فيُفكّ أوّلاً */
+  await releaseMisnumberedLines(tx, invoice.supplierId);
+
   /* الفاتورةُ سطرٌ واحد في كشوف مورّدها — فإن طوبقت بسطرٍ فلا تُطابَق بثانٍ (غاناش) */
   const [already] = await tx.select({ id: statementLines.id }).from(statementLines)
     .where(eq(statementLines.matchedInvoiceId, invoice.id)).limit(1);

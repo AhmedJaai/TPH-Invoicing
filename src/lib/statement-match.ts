@@ -191,6 +191,40 @@ function nearRef(a: string, b: string): boolean {
   return true;
 }
 
+/** رقمان مقروءان، كلٌّ منهما رقمُ فاتورة، وليسا واحداً ولا واحداً أُخطئت قراءتُه. */
+function differentNumbers(theirs: string, ours: string): boolean {
+  const looksNumbered = (r: string) => r.length >= 4 && /\d{3}/.test(r);
+  return !refMatches(theirs, ours) && looksNumbered(theirs) && looksNumbered(ours) && !nearRef(theirs, ours);
+}
+
+export interface MatchedLine {
+  ref: string | null;
+  description: string | null;
+  date: Date;
+  invoiceId: string | null;
+  invoiceNumber: string | null;
+  invoiceDate: Date | null;
+}
+
+/**
+ * أسطرٌ محفوظةٌ «مطابَقة» لفاتورةٍ رقمُها غيرُ رقم السطر، في كشفٍ مراجعُه أرقامُ فواتيرنا.
+ *
+ * القاعدةُ في `reconcileStatement` تمنعها اليوم، وبقي ما طُوبق قبلها: كشفُ غاناش ٢٨ نوفمبر ٢٠٢٦ أخذ
+ * سطرَ CIV-009001195 لفاتورة CIV-009014859 (٣ ديسمبر، المبلغُ نفسُه)، فقال «طوبق ٩ من ٩» وغاب أنّ الأولى
+ * لم تصل، وبقي في الدفتر فرقٌ ٣٠٣٫٦٠ بلا سبب. فما خالف القاعدةَ يُقرأ «غير مطابَق».
+ * ولا يدخلها ما ثبت من غير الرقم: يومُه يومُ الفاتورة (مرجعٌ قُرئ خطأً)، أو فاتورةٌ جامعة لأسطر.
+ */
+export function misnumberedMatches<T extends MatchedLine>(lines: readonly T[]): Set<T> {
+  const matched = lines.filter((l) => l.invoiceId && l.invoiceNumber && l.invoiceDate);
+  const theirs = (l: T) => normalizeRef(l.ref ?? l.description);
+  const ours = (l: T) => normalizeRef(l.invoiceNumber);
+  if (!matched.some((l) => refMatches(theirs(l), ours(l)))) return new Set();
+  return new Set(matched.filter((l) =>
+    differentNumbers(theirs(l), ours(l))
+    && isoDay(l.date) !== isoDay(l.invoiceDate!)
+    && matched.filter((o) => o.invoiceId === l.invoiceId).length === 1));
+}
+
 export interface ReconcileOptions {
   /** تسامح فرق المبلغ بالهللات */
   toleranceMinor?: number;
@@ -266,8 +300,7 @@ export function reconcileStatement(
         رقمان مقروءان مختلفان ليسا فاتورةً واحدة لأنّ المبلغ واحد: كلُّ فواتير غاناش ٤٥٥٫٤٠
         أو ١٬٠٣٠٫٤٠، فطابق «CIV-008578381» فاتورتَنا «CIV-008599396» بالمبلغ وغاب أصلُه.
       */
-      const looksNumbered = (r: string) => r.length >= 4 && /\d{3}/.test(r);
-      if (refsAreOurNumbers && !byRef && looksNumbered(theirRef) && looksNumbered(o.ref) && !nearRef(theirRef, o.ref)) continue;
+      if (refsAreOurNumbers && differentNumbers(theirRef, o.ref)) continue;
 
       /*
         المرجع أوثق دليل: المورّد كتب رقم فاتورتنا بنفسه. والمبلغ

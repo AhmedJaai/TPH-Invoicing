@@ -43,6 +43,8 @@ export interface FinanceAttentionFacts {
   tillGaps: { id: string; day: string; userName: string | null; varianceMinor: number; uncounted: boolean }[];
   /** ساعاتٌ منذ آخر مزامنةٍ ناجحة — `null` لا يُنبَّه (غير موصول، أو حديث). */
   foodicsStaleHours: number | null;
+  /** يومُ آخر مزامنةٍ ناجحة — `null` لم تنجح قطّ. */
+  foodicsLastSync: string | null;
   foodicsLastError: string | null;
   recurring: RecurringGap[];
 }
@@ -141,6 +143,7 @@ export async function loadFinanceAttentionFacts(): Promise<FinanceAttentionFacts
       .map((t) => ({ id: t.id, day: t.day, userName: t.user_name, varianceMinor: Number(t.variance_minor ?? 0), uncounted: Number(t.closing_minor ?? 0) === 0 && Number(t.estimated_cash_minor ?? 0) > 0 })),
     /* لا يُنبَّه على قاعدةٍ لم تُقرأ قطّ ولا على مفتاحٍ غير مضبوط: ذاك إعدادٌ لا عطل */
     foodicsStaleHours: foodicsConfigured() && (s?.orders ?? 0) > 0 && staleHours !== null && staleHours >= FOODICS_STALE_HOURS ? staleHours : null,
+    foodicsLastSync: lastOk ? todayInRiyadh(lastOk) : null,
     foodicsLastError: s?.last_error ?? null,
     recurring: stored.filter((g) => !silenced.has(stockGapKey(g.productId, g.kind))),
   };

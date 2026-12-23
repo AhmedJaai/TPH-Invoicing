@@ -30,6 +30,7 @@ import { loadNamedDocuments } from "@/services/drive-status.service";
 import { recordAudit } from "@/lib/audit";
 import { refreshTokenFor } from "@/services/drive.service";
 import { DRIVE_READONLY_MESSAGE, driveWritesAllowed } from "@/lib/drive-readonly";
+import { loadSilenced } from "@/services/signals.service";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -66,7 +67,7 @@ async function handle(request: Request) {
   const docs = await loadNamedDocuments();
 
   /* المعاينةُ بالحكم الواحد الذي تعرضه صفحةُ الدرايف (`renamePreview`) — لا نسخةٌ ثانية */
-  const preview = renamePreview(docs);
+  const preview = renamePreview(docs, await loadSilenced("drive-name"));
   /*
     ── «لا يُبنى له اسم» كان طريقاً مسدوداً ──
 

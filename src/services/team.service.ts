@@ -96,12 +96,12 @@ export async function loadTeamMessages(conn: Conn = db): Promise<{ open: TeamMes
 }
 
 /** رسائلُ لم تُقرأ، ومنها الشكاوى — بندُ «يحتاج قرارك». الجدولُ قبل هجرته لا رسائلَ فيه، لا خطأ. */
-export async function unreadTeamMessages(conn: Conn = db): Promise<{ count: number; complaints: number }> {
+export async function unreadTeamMessages(conn: Conn = db): Promise<{ count: number; complaints: number; newest: string | null }> {
   try {
-    const r = await conn.execute<{ n: number; c: number }>(sql`select count(*)::int as n, count(*) filter (where kind = 'COMPLAINT')::int as c from team_messages where read_at is null and closed_at is null`);
-    return { count: Number(r.rows[0]?.n ?? 0), complaints: Number(r.rows[0]?.c ?? 0) };
+    const r = await conn.execute<{ n: number; c: number; newest: string | null }>(sql`select count(*)::int as n, count(*) filter (where kind = 'COMPLAINT')::int as c, max(created_at)::text as newest from team_messages where read_at is null and closed_at is null`);
+    return { count: Number(r.rows[0]?.n ?? 0), complaints: Number(r.rows[0]?.c ?? 0), newest: r.rows[0]?.newest ?? null };
   } catch (e) {
-    if (pgErrorCode(e) === "42P01") return { count: 0, complaints: 0 };
+    if (pgErrorCode(e) === "42P01") return { count: 0, complaints: 0, newest: null };
     throw e;
   }
 }

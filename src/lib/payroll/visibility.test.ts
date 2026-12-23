@@ -124,10 +124,11 @@ describe("أبوابُ الرواتب محروسة", () => {
 
   it("بنودُ الرواتب في «يحتاج قرارك» تحمل payroll:view", () => {
     const src = readFileSync("src/lib/attention.ts", "utf8");
-    for (const id of ["payroll-owed", "payroll-checkins", "payroll-open"]) {
+    for (const id of ["payroll-owed", "payroll-checkins", "payroll-open", "payroll-payday"]) {
       const at = src.indexOf(`id: "${id}"`);
       expect(at, id).toBeGreaterThan(-1);
-      expect(src.slice(at, at + 1200)).toContain(`needs: "payroll:view"`);
+      /* البندُ كلُّه حتى الذي يليه — لا عددَ حروفٍ يقصر عنه حين يطول */
+      expect(src.slice(at, src.indexOf("out.push({", at))).toContain(`needs: "payroll:view"`);
     }
   });
 });

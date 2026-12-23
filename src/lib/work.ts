@@ -35,7 +35,7 @@ import { cache } from "react";
 import { databaseSnapshot } from "./until-commit";
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
-import { buildAttention, type AttentionItem } from "./attention";
+import { buildAttention, type AboutEntry, type AttentionItem } from "./attention";
 import { gatherAttentionFacts } from "./attention-facts";
 import { partitionSnoozed, type SnoozedItem } from "./attention-snooze";
 import { buildPurchaseAlerts, overdueAlerts, routePurchaseAlerts, type PurchaseDesk } from "./purchase-alerts";
@@ -133,7 +133,7 @@ const builtAttention = cache(async (): Promise<{ items: AttentionItem[]; desk: P
     ...facts,
     ...(desk ? {
       priceRises: [], priceRiseAnnualMinor: 0, statementMissing: [],
-      purchaseWithOwner: { returned: desk.returned.length, overdue: overdueAlerts(desk, today).length },
+      purchaseWithOwner: { returned: desk.returned.length, overdue: overdueAlerts(desk, today).length, ids: [...desk.returned, ...overdueAlerts(desk, today)].map((a) => a.id) },
     } : {}),
     missingSettlements,
     orphanProformas: desk ? [] : orphanProformas,
@@ -156,6 +156,7 @@ const builtAttention = cache(async (): Promise<{ items: AttentionItem[]; desk: P
     stockLinksNew: finance.newUnlinked.filter((n) => !misreadIds.has(n.supplierProductId)).map((n) => ({ supplierName: n.supplierName, displayName: n.displayName, firstDay: n.firstDay, invoiceNumber: n.invoiceNumber, valueMinor: n.valueMinor })),
     foodicsTillGaps: finance.tillGaps,
     foodicsStaleHours: finance.foodicsStaleHours,
+    foodicsStaleSince: finance.foodicsLastSync,
     stockRecurringGaps: finance.recurring.map((g) => ({ productId: g.productId, name: g.name, kind: g.kind, months: g.months.length, totalMinor: g.totalMinor, byWitness: g.byWitness })),
     recurringAnomalies,
     expiringObligations: dueDocs.map((o) => ({ title: o.title, kindLabel: OBLIGATION_KIND_LABEL[o.kind], expiresOn: o.expiresOn, daysLeft: o.daysLeft })),
@@ -178,6 +179,7 @@ const builtAttention = cache(async (): Promise<{ items: AttentionItem[]; desk: P
       display: formatAiBalance({ known: true, cents: aiLow.cents, currency: aiLow.currency, available: aiLow.available }),
       available: aiLow.available,
       checkedAt: formatMoment(aiLow.checkedAt),
+      cents: aiLow.cents,
     } : null,
     unitCostSuspects: unitCosts ? unitCosts.findings.map((f) => ({ name: f.name, ratio: f.invoiceRate / f.catalogRate })) : [],
     foodicsCostStale: desk ? [] : staleCosts,
@@ -201,7 +203,7 @@ const builtAttention = cache(async (): Promise<{ items: AttentionItem[]; desk: P
       reportedAt: formatMoment(new Date(backup.hb.at)),
       failed: backup.hb.failed,
     } : null,
-    jobsDown: downJobs(cronRuns).flatMap((d) => d.job === "drive" || d.job === "daily" ? [{ job: d.job, why: d.why, at: formatMoment(d.at), result: d.result }] : []),
+    jobsDown: downJobs(cronRuns).flatMap((d) => d.job === "drive" || d.job === "daily" ? [{ job: d.job, why: d.why, at: formatMoment(d.at), result: d.result, month: todayInRiyadh(d.at).slice(0, 7) }] : []),
     silentPush: silent && {
       failures: silent.failures,
       lastSentAt: silent.lastSentAt ? formatDay(silent.lastSentAt) : null,
@@ -233,13 +235,13 @@ function groupBySupplier(list: readonly { supplierId: string; supplierName: stri
 
 /**
  * المفتوحُ والمؤجَّل («أجِّله إلى…»، `attention-snooze.ts`). المؤجَّلُ يخرج من العدّ
- * ولا يُخفى: تعرضه `/attention` في سطرٍ يُفتح، ويعود في يومه أو إن تغيّر مبلغُه.
+ * ولا يُخفى: تعرضه `/attention` في سطرٍ يُفتح، ويعود في يومه أو إن استجدّ فيه شيء.
  */
 async function computeSplit(): Promise<{ active: AttentionItem[]; snoozed: SnoozedItem[]; desk: PurchaseDesk | null }> {
   const [{ items, desk }, rows] = await Promise.all([
     builtAttention(),
-    db.execute<{ key: string; decision: string; note: string | null }>(sql`
-      select key, decision, note from alert_resolutions where key like 'attn:%'
+    db.execute<{ key: string; decision: string; note: string | null; about: AboutEntry[] | null; at: string }>(sql`
+      select key, decision, note, about, at from alert_resolutions where key like 'attn:%'
     `),
   ]);
   return { ...partitionSnoozed(items, rows.rows, todayInRiyadh()), desk };

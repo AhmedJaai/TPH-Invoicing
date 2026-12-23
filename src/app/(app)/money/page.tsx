@@ -176,7 +176,8 @@ export default async function MoneyPage({
                   key: b.key,
                   label: b.label,
                   minor: b.minor,
-                  href: b.href,
+                  /* المسيّرُ لصاحبه وحده — ولغيره المبلغُ بلا بابٍ يُغلق في وجهه */
+                  href: b.href.startsWith("/payroll") && !can(user.role, "payroll:view") ? undefined : b.href,
                   sub: `${countNoun(b.count, TRANSACTION)} · ${share(b.minor, v.outMinor)}`,
                 }))}
               />

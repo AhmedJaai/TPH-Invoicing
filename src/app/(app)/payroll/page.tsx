@@ -2,7 +2,7 @@ import Link from "next/link";
 import { DownloadButton } from "@/components/download-button";
 import { deductionPeriod, PAYDAY } from "@/lib/payroll/period";
 import { redirect } from "next/navigation";
-import { ArrowLeftRight, CircleCheck, Info, Link2, ReceiptText, UserPlus, Users } from "lucide-react";
+import { ArrowLeftRight, CircleCheck, HandCoins, Info, Link2, ReceiptText, UserPlus, Users } from "lucide-react";
 import { currentUser } from "@/lib/session";
 import { can } from "@/lib/permissions";
 import { PageShell } from "@/components/page-shell";
@@ -19,7 +19,7 @@ import { countNoun, countNounGen, DAY, EMPLOYEE, TRANSFER } from "@/lib/arabic";
 import { payrollTotals, PURPOSE_LABEL, suggestedPayMonth } from "@/lib/payroll/calc";
 import { currentMonthRiyadh, formatDay, formatMonth, todayInRiyadh } from "@/lib/riyadh-time";
 import { loadStartState } from "@/services/start.service";
-import { loadBankPayees, loadEmployees, loadPayrollMonth, loadPayrollMonths, loadOpenTransfers, transfersSince, type TransferView } from "@/services/payroll.service";
+import { loadBankPayees, loadEmployees, loadPayrollMonth, loadPayrollMonths, loadOpenTransfers, loadPaydayProposals, transfersSince, type TransferView } from "@/services/payroll.service";
 
 export const dynamic = "force-dynamic";
 
@@ -48,12 +48,13 @@ export default async function PayrollPage({ searchParams }: { searchParams: Prom
   const month = chosen
     ?? (payMonth !== current && payrollTotals((await loadPayrollMonth(payMonth)).rows.map((r) => r.slip)).remainingMinor > 0 ? payMonth : current);
 
-  const [sheet, open, payees, staff, start] = await Promise.all([
+  const [sheet, open, payees, staff, start, payday] = await Promise.all([
     loadPayrollMonth(month),
     loadOpenTransfers(transfersSince(month)),
     loadBankPayees(),
     loadEmployees(),
     loadStartState(),
+    loadPaydayProposals(),
   ]);
   const totals = payrollTotals(sheet.rows.map((r) => r.slip));
   /* الأشهرُ من أوّل مباشرةٍ مسجّلة — لا من تاريخٍ مكتوب في الشيفرة */
@@ -124,6 +125,35 @@ export default async function PayrollPage({ searchParams }: { searchParams: Prom
       }
     >
       <MonthTabs base="/payroll" months={months} active={month} />
+
+      {payday.length > 0 && (
+        <Section id="payday" className="mt-5" title="رواتب دفعتها من تحويلك لحسابك" icon={HandCoins} count={payday.length}
+          hint="المبلغ يساوي بالهللة مجموع ما بقي لهؤلاء وحدهم. وزّعه عليهم فلا يُحسب تحويلاً أخذته لنفسك، ولا تبقى رواتبهم غير مدفوعة.">
+          <ul className="space-y-2">
+            {payday.map((p) => (
+              <li key={p.txId} className="rounded-xl border border-line bg-raised px-4 py-3 shadow-raised">
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
+                  <span className="min-w-0 flex-1 basis-56">
+                    <span className="block text-sm font-bold">تحويل لحسابك <Money minor={p.amountMinor} currency /></span>
+                    <span className="block text-[11px] text-muted">{formatDay(p.day)} · رواتب {formatMonth(p.month)} لـ{countNounGen(p.parts.length, EMPLOYEE)}</span>
+                  </span>
+                  {canEdit && (
+                    <PostAction url="/api/payroll/link" body={{ action: "payday", txId: p.txId }} variant="primary" done="وُزّعت"
+                      undo={{ body: { action: "payday-undo", txId: p.txId } }}>
+                      وزّعه عليهم
+                    </PostAction>
+                  )}
+                </div>
+                <ul className="mt-2 divide-y divide-line-soft border-t border-line-soft text-xs">
+                  {p.parts.map((x) => (
+                    <li key={x.employeeId} className="flex items-center justify-between gap-3 py-2"><span className="min-w-0 truncate">{x.name}</span><Money minor={x.amountMinor} /></li>
+                  ))}
+                </ul>
+              </li>
+            ))}
+          </ul>
+        </Section>
+      )}
 
       {sheet.rows.length === 0 ? (
         <div className="mt-6">

@@ -8,9 +8,9 @@ import { readJson } from "@/lib/request-body";
 import { isPurpose } from "@/lib/payroll/calc";
 import { Id, Month, Note, positiveMinor } from "@/lib/payroll/request";
 import { formatRiyalsDisplay } from "@/lib/money";
-import { countNoun, TRANSFER } from "@/lib/arabic";
+import { countNoun, countNounGen, EMPLOYEE, TRANSFER } from "@/lib/arabic";
 import { failWith, guard } from "@/services/guard";
-import { linkSuggested, linkTransfer, PayrollRefused, splitTransfer, transfersSince, unlinkTransfer, type LinkPart } from "@/services/payroll.service";
+import { linkPayday, linkSuggested, linkTransfer, PayrollRefused, splitTransfer, transfersSince, unlinkLastSplit, unlinkTransfer, type LinkPart } from "@/services/payroll.service";
 
 export const runtime = "nodejs";
 
@@ -27,6 +27,8 @@ const Body = z.discriminatedUnion("action", [
     }).strict()).min(1).max(40),
   }).strict(),
   z.object({ action: z.literal("unlink"), id: Id }).strict(),
+  z.object({ action: z.literal("payday"), txId: Id }).strict(),
+  z.object({ action: z.literal("payday-undo"), txId: Id }).strict(),
   z.object({ action: z.literal("suggested"), month: Month, txIds: z.array(Id).min(1).max(200) }).strict(),
 ]);
 
@@ -55,6 +57,14 @@ export async function POST(request: Request) {
       const amounts = await splitTransfer(b.bankTransactionId, parts, user.id);
       const total = amounts.reduce((s, a) => s + a, 0);
       return NextResponse.json({ ok: true, message: amounts.length === 1 ? `وُزّع ${formatRiyalsDisplay(total)} ريال من الحوالة` : `وُزّع ${formatRiyalsDisplay(total)} ريال على ${amounts.length === 2 ? "جزأين" : `${amounts.length} أجزاء`}` });
+    }
+    if (b.action === "payday") {
+      const p = await linkPayday(b.txId, user.id);
+      return NextResponse.json({ ok: true, message: `وُزّع ${formatRiyalsDisplay(p.amountMinor)} ريال رواتب على ${countNounGen(p.parts.length, EMPLOYEE)}` });
+    }
+    if (b.action === "payday-undo") {
+      const n = await unlinkLastSplit(b.txId, user.id);
+      return NextResponse.json({ ok: true, message: n > 0 ? "فُكّ التوزيع، وعادت الحوالة غير موزّعة" : "فُكّ من قبل" });
     }
     if (b.action === "suggested") {
       const r = await linkSuggested(b.txIds, transfersSince(b.month), user.id);

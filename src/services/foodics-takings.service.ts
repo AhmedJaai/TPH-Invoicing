@@ -9,21 +9,12 @@ import {
   compareCardTakings, possibleCashDeposit, summariseCash, REFUND_BATCH_AFTER_DAYS,
   type CardComparison, type CashMonth, type CashMonthInput,
 } from "@/lib/foodics/takings";
-import { silencedKeys } from "@/lib/signal-decisions";
-import { addDays, todayInRiyadh } from "@/lib/riyadh-time";
+import { addDays } from "@/lib/riyadh-time";
 import { loadSettlementDays } from "./pos-watch.service";
 
 /** مفتاحُ قرار الإنسان في دفعةٍ فرقُها ظاهر — يُشتقّ من تاريخها ولا يُولَّد. */
 export function cardGapKey(day: string): string {
   return `foodics-card:${day}`;
-}
-
-/** ما أسكته صاحبُه من ملاحظات فودكس ببادئتها. */
-export async function loadFoodicsSilenced(prefix: "foodics-card" | "foodics-purchase"): Promise<Set<string>> {
-  const rows = (await db.execute<{ key: string; decision: string }>(sql`
-    select key, decision from alert_resolutions where key like ${`${prefix}:%`}
-  `)).rows;
-  return silencedKeys(rows, todayInRiyadh());
 }
 
 export interface FoodicsTakings {

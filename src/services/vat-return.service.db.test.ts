@@ -1,12 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { eq, sql } from "drizzle-orm";
-import { bankImports, bankTransactions, documents, invoices, users, vatFilings } from "@/db/schema";
+import { appSettings, bankImports, bankTransactions, documents, foodicsOrderPayments, foodicsOrders, invoices, users, vatFilings } from "@/db/schema";
 import { caught, day, makeInvoice, makeSupplier, withRollback } from "@/test/db";
 import { parseVatPeriod } from "@/lib/vat-return";
 import { allocate, createPayment } from "./payment.service";
 import {
   chooseVatInvoices, chooseVatTxs, fileVatReturn, loadVatReturn, setVatCashSales, VatChoiceRefused, voidVatFiling,
 } from "./vat-return.service";
+import { enterFoodicsCash, loadFinishedUnenteredCash, loadUnenteredCash } from "./vat-cash.service";
 import type { Tx } from "./types";
 
 /*
@@ -162,6 +163,41 @@ describe("النقد ولقطة التقديم", () => {
       await setVatCashSales("2098-08", null, actor, tx);
       view = await loadVatReturn(Q, tx);
       expect(view.cash.find((c) => c.month === "2098-08")?.grossMinor).toBeNull();
+    }));
+
+  it("نقدُ فودكس لشهرٍ منقضٍ يُقترح ويُدخَل بضغطة — ولا يُقترح ما كُتب ولا الجاري ولا قبل أن يقول أين نقدُه", () =>
+    withRollback(async (tx) => {
+      const actor = await someone(tx);
+      const sale = async (businessDate: string, amountMinor: number) => {
+        const id = `t-${businessDate}-${Math.random()}`;
+        await tx.insert(foodicsOrders).values({ id, reference: 1, businessDate, status: 4, type: 1, source: 1, totalMinor: amountMinor, sourceUpdatedAt: new Date() });
+        await tx.insert(foodicsOrderPayments).values({ id: `${id}-p`, orderId: id, methodType: 1, methodName: "نقد", amountMinor, businessDate });
+      };
+      await sale("2098-07-10", 230_00);
+      await sale("2098-08-10", 1150_00);
+      const waiting = async () => (await loadFinishedUnenteredCash("2098-09-02", tx)).filter((c) => c.periodKey === "2098-Q3");
+
+      /* لم يقل أين النقد: قد يكون في الحساب محسوباً */
+      await tx.delete(appSettings).where(eq(appSettings.key, "cash_custody"));
+      expect(await waiting()).toEqual([]);
+      await tx.insert(appSettings).values({ key: "cash_custody", value: "OWNER_HOLDS", updatedById: actor });
+      /* أغسطس لم يصل طلبٌ بعد آخره: قد ينقصه يوم */
+      expect((await waiting()).map((c) => c.month)).toEqual(["2098-07"]);
+      await sale("2098-09-01", 115_00);
+      expect(await waiting()).toEqual([
+        { month: "2098-07", foodicsCashMinor: 230_00, vatMinor: 30_00, periodKey: "2098-Q3" },
+        { month: "2098-08", foodicsCashMinor: 1150_00, vatMinor: 150_00, periodKey: "2098-Q3" },
+      ]);
+
+      expect(await enterFoodicsCash("2098-08", actor, tx, "2098-09-02")).toBe(1150_00);
+      const view = await loadVatReturn(Q, tx);
+      expect(view.cash.find((c) => c.month === "2098-08")?.grossMinor).toBe(1150_00);
+      /* صفرٌ مكتوب جواب: أودعه في الحساب */
+      await setVatCashSales("2098-07", 0, actor, tx);
+      expect(await waiting()).toEqual([]);
+      /* والجاري يدخل التوقّع ولا يُدخَل في الإقرار */
+      expect((await loadUnenteredCash((await loadVatReturn(Q, tx)).cash, tx)).map((c) => c.month)).toEqual(["2098-09"]);
+      expect(await caught(enterFoodicsCash("2098-09", actor, tx, "2098-09-02"))).toBeInstanceOf(VatChoiceRefused);
     }));
 
   it("ربع لم ينته لا يقدّم", () =>

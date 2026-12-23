@@ -32,8 +32,8 @@ describe("buildOwnerAccount", () => {
       e("c", "2026-06-02", "TOOK_OUT", 100_00),
     ]);
     expect(a.years).toEqual([
-      { year: "2026", paidForCafeMinor: 0, putInMinor: 400_00, tookOutMinor: 100_00, netMinor: 300_00 },
-      { year: "2025", paidForCafeMinor: 0, putInMinor: 0, tookOutMinor: 1000_00, netMinor: -1000_00 },
+      { year: "2026", paidForCafeMinor: 0, putInMinor: 400_00, tookOutMinor: 100_00, passedOnMinor: 0, netMinor: 300_00 },
+      { year: "2025", paidForCafeMinor: 0, putInMinor: 0, tookOutMinor: 1000_00, passedOnMinor: 0, netMinor: -1000_00 },
     ]);
     expect(a.years.reduce((s, y) => s + y.netMinor, 0)).toBe(a.balanceMinor);
   });
@@ -48,5 +48,18 @@ describe("buildOwnerAccount", () => {
     const e = (id: string, day: string, kind: OwnerEntry["kind"], amountMinor: number): OwnerEntry => ({ id, day, kind, amountMinor, label: id, href: "/" });
     const a = buildOwnerAccount([e("a", "2026-10-03", "PUT_IN", 1000), e("b", "2026-10-20", "TOOK_OUT", 300), e("c", "2026-11-02", "TOOK_OUT", 900)]);
     expect(a.months.map((m) => [m.month, m.netMinor, m.endBalanceMinor, m.count])).toEqual([["2026-11", -900, -200, 1], ["2026-10", 700, 700, 2]]);
+  });
+
+  it("ما حوّله لنفسه ثمّ دفعه رواتب لا يُعدّ عليه، ويُقال كم هو", () => {
+    const a = buildOwnerAccount([
+      e("t", "2026-11-27", "TOOK_OUT", 1_500_00),
+      e("s", "2026-11-27", "PASSED_ON", 12_005_61),
+      e("p", "2026-11-28", "PAID_FOR_CAFE", 500_00),
+    ]);
+    expect(a.balanceMinor).toBe(-1_000_00);
+    expect([a.tookOutMinor, a.passedOnMinor]).toEqual([1_500_00, 12_005_61]);
+    expect(a.months[0]).toMatchObject({ tookOutMinor: 1_500_00, passedOnMinor: 12_005_61, netMinor: -1_000_00, endBalanceMinor: -1_000_00, count: 3 });
+    /* سطرُه يُرى في مكانه، والرصيدُ بعده كما كان قبله */
+    expect(a.lines.map((l) => [l.id, l.balanceMinor])).toEqual([["p", -1_000_00], ["t", -1_500_00], ["s", 0]]);
   });
 });

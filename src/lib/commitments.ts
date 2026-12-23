@@ -12,7 +12,7 @@
  *
  * دالّةٌ خالصة.
  */
-import { DIVIDEND_LINE, sentNote, occursIn, PAYDAY, withoutPayrollDuplicates, type PayrollDue, type RecurringInput, type SupplierDue, type VatDue } from "./cash-outlook";
+import { DIVIDEND_LINE, sentNote, vatCashNote, occursIn, PAYDAY, withoutPayrollDuplicates, type PayrollDue, type RecurringInput, type SupplierDue, type VatDue } from "./cash-outlook";
 import { daysInMonth, formatMonth } from "@/lib/riyadh-time";
 import type { DividendDue } from "./dividends";
 import { countNoun, EMPLOYEE, SUPPLIER } from "./arabic";
@@ -157,7 +157,7 @@ export function buildCommitments(input: CommitmentsInput): Commitments {
       label: `آخر موعد لإقرار ${v.label}`,
       sub: v.amountMinor === null ? "المبلغ غير معروف، لأن أحد أشهره بلا كشف بنك"
         : v.amountMinor <= 0 ? "لا مبلغ مستحق السداد الآن، لكن يجب تقديم الإقرار"
-        : v.accruing ? "المبلغ حتى اليوم، وسيزيد" : undefined,
+        : [v.accruing ? "المبلغ حتى اليوم، وسيزيد" : null, vatCashNote(v)].filter(Boolean).join(" · ") || undefined,
       amountMinor: v.amountMinor === null ? null : Math.max(0, v.amountMinor),
       href: `/close/vat?period=${v.periodKey}`,
     });

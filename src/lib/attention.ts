@@ -137,7 +137,23 @@ export interface AttentionItem {
   evidence: AttentionEvidence[];
   /** صلاحيةُ صفحته — لا يُعرض لمن لا يملكها (`work.ts`). */
   needs?: Capability;
+  /**
+   * عمَّ هو بعينه؟ (الربعُ · اليومُ · آخرُ ما وصل) — لما لا تقوله أدلّتُه: «علمت به» يُسكت هذا وحده، وما
+   * استجدّ بعده يظهر (`attention-snooze.ts`). و`a` رقمٌ إن زاد عاد البند.
+   */
+  about?: readonly AboutEntry[];
 }
+
+/** `k` الشيءُ باسمه، و`a` مقدارُه (مبلغٌ أو لحظة) — `null` لا مقدارَ له. */
+export interface AboutEntry { k: string; a: number | null }
+const about = (...keys: (string | null)[]): AboutEntry[] => keys.map((k) => ({ k: k ?? "-", a: null }));
+/** طابورٌ يُعرف بآخر ما وصله وبعدده: ما وصل بعده جديدٌ وإن بقي العددُ نفسه. */
+export const ARRIVED = "آخر ما وصل";
+export const QUEUED = "العدد";
+const upTo = (iso: string | null | undefined, count: number): AboutEntry[] | undefined => {
+  const t = iso ? Date.parse(iso) : NaN;
+  return Number.isFinite(t) ? [{ k: ARRIVED, a: t }, { k: QUEUED, a: count }] : undefined;
+};
 
 export interface AttentionFacts {
   /** تنبيهات مانعة مفتوحة */
@@ -146,6 +162,8 @@ export interface AttentionFacts {
   openBlockerEvidence?: AttentionEvidence[];
   /** مستندات لم يُبتّ فيها */
   pendingDocuments: number;
+  /** متى وصل آخرُ ما في كلّ طابور (ISO) — به يُعرف أجَدَّ شيءٌ بعد «علمت به». */
+  newest?: { documents?: string | null; captures?: string | null; heldRows?: string | null; unclassified?: string | null; withoutLines?: string | null; misplaced?: string | null; missingFiles?: string | null };
   /** صورُ فواتيرٍ ورقيّة أرسلها الفريق من روابطه وتنتظر الاعتماد (081). الغائبُ: لم يُسأل. */
   teamCaptures?: number;
   /**
@@ -284,21 +302,26 @@ export interface AttentionFacts {
     owed?: { month: string; remainingMinor: number; people: number } | null;
     /** رسائلُ «TPH Team» لم تُقرأ، ومنها الشكاوى. */
     unreadMessages?: { count: number; complaints: number };
+    newest?: { checkins: string | null; messages: string | null; requests: string | null; transfers: string | null };
     /** طلباتُ الفريق تنتظر القرار. */
     pendingRequests?: number;
+    /** تحويلُه لنفسه يومَ الراتب يساوي رواتبَ بعينها بالهللة (`payday-match.ts`). */
+    payday?: { count: number; amountMinor: number; people: number } | null;
   };
   stockLinksReady?: { count: number; valueMinor: number };
   /** صنفٌ جديد (آخر ٤٥ يوماً) من مورّدٍ نشتري منه أصنافَ جرد، ولم يُربَط ولم يُقَل «ليس مخزوناً». */
   stockLinksNew?: { supplierName: string; displayName: string; firstDay: string; invoiceNumber: string; valueMinor: number }[];
   foodicsTillGaps?: { day: string; userName: string | null; varianceMinor: number; uncounted: boolean }[];
   foodicsStaleHours?: number | null;
+  /** يومُ آخر مزامنةٍ ناجحة. */
+  foodicsStaleSince?: string | null;
   /**
    * أرقامُ شهرٍ مقفل تغيّرت بعد إقفاله — ما وجده فحصُ الصباح (`month-seal.service.ts`) وما زال
    * قائماً على ختمه. `checkedAt` وقتُ الفحص مكتوباً («اليوم 05:31»).
    */
   sealDrift?: { checkedAt: string; findings: { month: string; figure: string; sealedMinor: number | null; nowMinor: number | null }[] } | null;
   /** رصيدُ القراءة الذكيّة دون حدّه في آخر فحص (`daily-checks.service.ts`). */
-  aiBalanceLow?: { display: string; available: boolean; checkedAt: string } | null;
+  aiBalanceLow?: { display: string; available: boolean; checkedAt: string; cents?: number } | null;
   /** أشهرٌ فيها فواتير قبل آخر شهرٍ مقفل وهي مفتوحة. الغائبُ: لم يُسأل. */
   monthsLeftOpen?: string[];
   /** سعرُ وحدةٍ من الفواتير يخالف كلفةَ الكتالوج أضعافاً — `ratio` الفواتيرُ ÷ الكتالوج (فحص الصباح، 108). */
@@ -328,7 +351,7 @@ export interface AttentionFacts {
   /** النسخةُ الاحتياطيّة على جهاز المالك متأخّرة (`backup-status.service.ts`). الغائبُ: سليمة أو غير معروفة. */
   backupStale?: { core: boolean; lastCore: string | null; lastFull: string | null; reportedAt: string; failed: { part: string; detail: string }[] } | null;
   /** عملٌ مجدولٌ فشل آخرُ تشغيلٍ له أو توقّف (`downJobs`) — والوقتُ مكتوبٌ بتوقيت الرياض. */
-  jobsDown?: { job: "drive" | "daily"; why: "failed" | "late"; at: string; result: string }[];
+  jobsDown?: { job: "drive" | "daily"; why: "failed" | "late"; at: string; result: string; month?: string }[];
   /** إشعارُ الصباح لا يصل إلى جهازٍ فعّله صاحبُه (`loadSilentPush`). الغائبُ: يصل أو لم يُفعَّل. */
   silentPush?: { failures: number; lastSentAt: string | null; why: string } | null;
   stockRecurringGaps?: { productId: string; name: string; kind: "SHORTAGE" | "OVER_AVAILABLE"; months: number; totalMinor: number; byWitness: boolean }[];
@@ -407,6 +430,8 @@ export interface AttentionFacts {
    * `daysLeft` سالبٌ بعد فوات الموعد. وغيابُه: قُدِّم، أو لا بيانات للربع.
    */
   /** كلُّ ربعٍ انقضى ولم يُسجَّل تقديمُه — الأقدمُ أوّلاً (F4). */
+  /** شهرٌ انقضى ونقدُه في فودكس لم يُكتب في إقراره — فضريبتُه خارجه حتى يُقدَّم ناقصاً. */
+  vatCashUnentered?: { month: string; periodKey: string; foodicsCashMinor: number; vatMinor: number }[];
   vatReturnsDue?: { periodKey: string; label: string; deadline: string; daysLeft: number; paid?: { day: string; amountMinor: number } | null }[];
 
   /**
@@ -421,7 +446,7 @@ export interface AttentionFacts {
   /** الارتفاعاتُ بأرقامها لا بجملها — لمسؤول المشتريات (`purchase-alerts.ts`). */
   priceMoves?: PriceMove[];
   /** من تنبيهات المشتريات: ما أعاده مسؤولُها للإدارة، وما مضى عليه أسبوعٌ عنده. الغائبُ: لا مستلمَ لها. */
-  purchaseWithOwner?: { returned: number; overdue: number };
+  purchaseWithOwner?: { returned: number; overdue: number; ids?: readonly string[] };
 }
 
 const RANK: Record<AttentionSeverity, number> = {
@@ -492,6 +517,28 @@ export function buildAttention(f: AttentionFacts): AttentionItem[] {
     });
   }
 
+  if ((f.vatCashUnentered?.length ?? 0) > 0) {
+    const cash = f.vatCashUnentered!;
+    const vat = cash.reduce((s, c) => s + c.vatMinor, 0);
+    out.push({
+      id: "vat-cash-unentered",
+      area: "VAT",
+      severity: "MEDIUM",
+      title: cash.length === 1
+        ? `نقد ${formatMonth(cash[0].month)} لم يدخل الإقرار الضريبي بعد`
+        : `نقد ${countNoun(cash.length, MONTH)} لم يدخل الإقرار الضريبي بعد`,
+      detail: `قبض فودكس ${formatRiyalsDisplay(cash.reduce((s, c) => s + c.foodicsCashMinor, 0))} ريال نقداً لا تظهر في كشف البنك، وضريبتها نحو ${formatRiyalsDisplay(vat)}. وإن قُدّم الإقرار بدونها لزم تصحيحه بعد ذلك.`,
+      action: "أدخلها بضغطة واحدة من صفحة الإقرار. وإن كنت أودعتها في الحساب فاكتب صفراً.",
+      actionLabel: "أدخل النقد",
+      href: `/close/vat?period=${cash[0].periodKey}#cash`,
+      count: cash.length,
+      amountMinor: vat,
+      impact: { kind: "OWED", amountMinor: vat },
+      evidence: cash.map((c) => ({ label: formatMonth(c.month), sub: `ضريبته نحو ${formatRiyalsDisplay(c.vatMinor)}`, amountMinor: c.foodicsCashMinor })),
+      needs: "month:close",
+    });
+  }
+
   /*
     موعدُ الإقرار عند الهيئة: من لم يفتح صفحتَه لا يعلم أنّ الموعد بعد أيّام، والتأخيرُ غرامة.
     يبقى حتى يُسجَّل «قدّمتُه». والمبلغُ في صفحته — لا يُحسب هنا مع كلّ فتح.
@@ -507,6 +554,7 @@ export function buildAttention(f: AttentionFacts): AttentionItem[] {
       /* سُدِّد للهيئة في موعده ولم يُسجَّل «قدّمته»: لا غرامة تُخشى، والناقصُ تسجيلُه وأرقامُه */
       out.push({
         id: "vat-return-unrecorded",
+        about: about(settled.periodKey, ...settledAfter.map((x) => x.periodKey)),
         area: "VAT",
         severity: "MEDIUM",
         title: `إقرار ضريبة ${settled.label} سُدِّد ${formatRiyalsDisplay(settled.paid.amountMinor)} ريالاً يوم ${formatDay(settled.paid.day)} ولم يُسجَّل تقديمه`,
@@ -525,6 +573,7 @@ export function buildAttention(f: AttentionFacts): AttentionItem[] {
       const late = v.daysLeft < 0;
       out.push({
         id: "vat-return-due",
+        about: about(`${v.periodKey}:${late ? "فات" : v.daysLeft <= 10 ? "قرب" : "قادم"}`, ...others.map((o) => o.periodKey)),
         area: "VAT",
         severity: late || v.daysLeft <= 10 ? "HIGH" : "MEDIUM",
         title: late
@@ -551,6 +600,7 @@ export function buildAttention(f: AttentionFacts): AttentionItem[] {
   if (f.bankLastDay && f.bankStaleDays != null && f.bankStaleDays > BANK_STALE_DAYS) {
     out.push({
       id: "bank-stale",
+      about: about(f.bankLastDay),
       area: "BANK",
       severity: "HIGH",
       title: `كشف البنك يقف عند ${formatDay(f.bankLastDay)}`,
@@ -758,6 +808,7 @@ export function buildAttention(f: AttentionFacts): AttentionItem[] {
   if (f.unclassifiedBankTx > 0) {
     out.push({
       id: "unclassified-bank",
+      about: upTo(f.newest?.unclassified, f.unclassifiedBankTx),
       area: "BANK",
       severity: "HIGH",
       title: `${countNoun(f.unclassifiedBankTx, TRANSACTION)} في البنك تنتظر قرارك`,
@@ -776,6 +827,7 @@ export function buildAttention(f: AttentionFacts): AttentionItem[] {
   if (f.heldBankRows > 0) {
     out.push({
       id: "held-bank-rows",
+      about: upTo(f.newest?.heldRows, f.heldBankRows ?? 0),
       area: "BANK",
       severity: "HIGH",
       title: `${countNoun(f.heldBankRows, TRANSACTION)} في البنك تنتظر قرارك، فالأدلة وحدها لا تكفي للبتّ`,
@@ -960,6 +1012,7 @@ export function buildAttention(f: AttentionFacts): AttentionItem[] {
     const waitingText = `${countNoun(back.overdue, ALERT)} ${back.overdue === 1 ? "لم يعالجه" : back.overdue === 2 ? "لم يعالجهما" : "لم يعالجها"} مسؤول المشتريات منذ أسبوع`;
     out.push({
       id: "purchase-returned",
+      about: back.ids ? about(...back.ids) : undefined,
       area: "INVOICES",
       severity: "MEDIUM",
       title: back.returned > 0 ? `مسؤول المشتريات أعاد إليك ${back.returned === 1 ? "تنبيهاً" : countNounGen(back.returned, ALERT)}` : waitingText,
@@ -1014,6 +1067,7 @@ export function buildAttention(f: AttentionFacts): AttentionItem[] {
     const shortMinor = short.reduce((s, g) => s + g.gapMinor, 0);
     out.push({
       id: "foodics-card-gap",
+      about: upTo(gaps.map((g) => g.day).sort().at(-1), gaps.length),
       area: "BANK",
       severity: short.length > 0 ? "HIGH" : "MEDIUM",
       title: gaps.length === 1
@@ -1094,6 +1148,7 @@ export function buildAttention(f: AttentionFacts): AttentionItem[] {
     const days = Math.floor(f.foodicsStaleHours / 24);
     out.push({
       id: "foodics-stale",
+      about: about(f.foodicsStaleSince ?? null),
       area: "DATA",
       severity: days >= 3 ? "HIGH" : "MEDIUM",
       title: days >= 1 ? `لم تُقرأ بيانات فودكس منذ ${countNounGen(days, DAY)}` : "لم تُقرأ بيانات فودكس منذ أكثر من يوم",
@@ -1139,6 +1194,8 @@ export function buildAttention(f: AttentionFacts): AttentionItem[] {
   if (ai) {
     out.push({
       id: "ai-balance-low",
+      /* ينزل كلَّ يوم فلا يعود لنزوله؛ ويعود إن نفد، أو إن شُحن ثمّ قلّ ثانيةً */
+      about: [{ k: ai.available ? "يقلّ" : "نفد", a: ai.cents ?? null }],
       area: "DATA",
       severity: ai.available ? "HIGH" : "CRITICAL",
       title: "رصيد القراءة الذكيّة ينفد",
@@ -1208,6 +1265,7 @@ export function buildAttention(f: AttentionFacts): AttentionItem[] {
   if (cj.length > 0) {
     out.push({
       id: "count-jump",
+      about: about(...cj.map((x) => `${x.name}|${x.day}`)),
       area: "DATA",
       severity: "MEDIUM",
       title: cj.length === 1 ? `عدّ «${cj[0].name}» لا يُصدَّق: ${cj[0].counted}` : `${countNoun(cj.length, PRODUCT)} عدّها الأخير لا يُصدَّق`,
@@ -1230,6 +1288,7 @@ export function buildAttention(f: AttentionFacts): AttentionItem[] {
     const l = f.lowSalesDay;
     out.push({
       id: "sales-day-low",
+      about: about(l.day),
       area: "DATA",
       severity: "MEDIUM",
       title: `مبيعات ${formatWeekday(l.day).split(" ")[0]} ${formatDay(l.day)} أقل من معتادها بـ${Math.abs(Math.round(l.vsBp / 100))}٪`,
@@ -1276,6 +1335,7 @@ export function buildAttention(f: AttentionFacts): AttentionItem[] {
     const lossMinor = Math.abs(w.expectedMinor);
     out.push({
       id: "month-loss",
+      about: about(`${w.month}:${w.kind}`),
       area: "SALES",
       severity: w.kind === "LOSS" ? "HIGH" : "MEDIUM",
       title: w.kind === "LOSS" ? `${formatMonth(w.month)} يتّجه إلى خسارة` : `${formatMonth(w.month)} قد لا يغطّي مصاريفه`,
@@ -1315,6 +1375,7 @@ export function buildAttention(f: AttentionFacts): AttentionItem[] {
     const total = missingSent.reduce((s, x) => s + x.leftMinor, 0);
     out.push({
       id: "dividend-missing",
+      about: about(...missingSent.map((x) => x.sentOn)),
       area: "BANK",
       severity: "MEDIUM",
       title: `قلت إنك حوّلت ${formatRiyalsDisplay(total)} ريال من توزيع الأرباح، ولم تظهر في الكشف`,
@@ -1376,6 +1437,7 @@ export function buildAttention(f: AttentionFacts): AttentionItem[] {
       : `${formatDay(c.weekStart)} – ${formatDay(c.weekEnd)}`;
     out.push({
       id: "inventory-count-late",
+      about: about(c.weekEnd),
       area: "DATA",
       severity: c.daysLate >= 5 ? "HIGH" : "MEDIUM",
       title: c.draft ? `جرد أسبوع ${week} مفتوح ولم يُقفل` : `جرد أسبوع ${week} لم يُبدأ`,
@@ -1419,6 +1481,7 @@ export function buildAttention(f: AttentionFacts): AttentionItem[] {
     const drive = bk.failed.find((x) => x.part === "الدرايف");
     out.push({
       id: "backup-stale",
+      about: about(bk.core ? `القاعدة:${bk.lastCore ?? "-"}` : `الدرايف:${bk.lastFull ?? "-"}`),
       area: "DATA",
       severity: bk.core ? "CRITICAL" : "MEDIUM",
       title: bk.core
@@ -1448,6 +1511,7 @@ export function buildAttention(f: AttentionFacts): AttentionItem[] {
     const first = jd[0];
     out.push({
       id: "jobs-down",
+      about: about(...jd.map((j) => `${j.job}:${j.why}:${j.why === "late" ? j.at : j.month ?? ""}`)),
       area: "DATA",
       severity: "MEDIUM",
       title: jd.length > 1 ? "العمل الآلي متوقف" : first.why === "late" ? `${name[first.job]} متوقفة منذ ${first.at}` : `تعذّرت ${name[first.job]} الآلية`,
@@ -1469,6 +1533,7 @@ export function buildAttention(f: AttentionFacts): AttentionItem[] {
   if (sp) {
     out.push({
       id: "push-silent",
+      about: about(sp.lastSentAt),
       area: "DATA",
       severity: "MEDIUM",
       title: sp.lastSentAt ? `إشعار الصباح لا يصل إلى جوالك منذ ${sp.lastSentAt}` : "إشعار الصباح لم يصل إلى جوالك منذ فعّلته",
@@ -1517,6 +1582,7 @@ export function buildAttention(f: AttentionFacts): AttentionItem[] {
     const o = pay.owed;
     out.push({
       id: "payroll-owed",
+      about: [{ k: o.month, a: o.remainingMinor }],
       area: "PAYMENTS",
       severity: "HIGH",
       title: `رواتب ${formatMonth(o.month)}: باقٍ ${formatRiyalsDisplay(o.remainingMinor)} ريال لم يُحوَّل`,
@@ -1533,6 +1599,7 @@ export function buildAttention(f: AttentionFacts): AttentionItem[] {
   if (pay && pay.unreviewedCheckins > 0) {
     out.push({
       id: "payroll-checkins",
+      about: upTo(pay.newest?.checkins, pay.unreviewedCheckins),
       area: "DATA",
       severity: "MEDIUM",
       title: pay.unreviewedCheckins === 1 ? "تسجيل حضور من خارج المقهى" : `${pay.unreviewedCheckins} تسجيلات حضور من خارج المقهى أو بلا موقع`,
@@ -1551,6 +1618,7 @@ export function buildAttention(f: AttentionFacts): AttentionItem[] {
   if (msgs && msgs.count > 0) {
     out.push({
       id: "team-messages",
+      about: upTo(pay?.newest?.messages, msgs.count),
       area: "DATA",
       severity: msgs.complaints > 0 ? "HIGH" : "MEDIUM",
       title: msgs.count === 1
@@ -1570,6 +1638,7 @@ export function buildAttention(f: AttentionFacts): AttentionItem[] {
     const n = pay.pendingRequests;
     out.push({
       id: "team-requests",
+      about: upTo(pay?.newest?.requests, n),
       area: "DATA",
       severity: "MEDIUM",
       title: n === 1 ? "طلب من الفريق ينتظر قرارك" : n === 2 ? "طلبان من الفريق ينتظران قرارك" : `${n} طلبات من الفريق تنتظر قرارك`,
@@ -1583,9 +1652,29 @@ export function buildAttention(f: AttentionFacts): AttentionItem[] {
       needs: "payroll:view",
     });
   }
+  if (pay?.payday) {
+    out.push({
+      id: "payroll-payday",
+      area: "DATA",
+      severity: "MEDIUM",
+      title: pay.payday.count === 1
+        ? `تحويلك لحسابك (${formatRiyalsDisplay(pay.payday.amountMinor)} ريال) يساوي رواتب ${countNounGen(pay.payday.people, EMPLOYEE)}`
+        : `${countNoun(pay.payday.count, TRANSFER)} لحسابك تساوي رواتب ${countNounGen(pay.payday.people, EMPLOYEE)}`,
+      detail: "المبلغ يساوي بالهللة مجموع ما بقي لهم، ولا يساويه مجموع غيره. وحتى توزّعه يبقى في السجلات تحويلاً أخذته لنفسك، وتبقى رواتبهم غير مدفوعة في المسيّر.",
+      action: "راجع الأسماء ووزّعه عليهم بضغطة واحدة، ويمكنك فكّه بعدها.",
+      actionLabel: "وزّعه",
+      href: "/payroll#payday",
+      count: pay.payday.count,
+      amountMinor: pay.payday.amountMinor,
+      impact: { kind: "UNATTRIBUTED", amountMinor: pay.payday.amountMinor },
+      evidence: [],
+      needs: "payroll:view",
+    });
+  }
   if (pay && (pay.unlinkedSalary.count > 0 || pay.missingRates.length > 0)) {
     out.push({
       id: "payroll-open",
+      about: [...(upTo(pay.newest?.transfers, pay.unlinkedSalary.count) ?? []), ...about(...pay.missingRates)],
       area: "DATA",
       /* عملٌ ناقص لا فرصة: بلا نسبة الحوالة لا يعرف المسيّرُ ما بقي لكلّ موظف */
       severity: "MEDIUM",
@@ -1660,6 +1749,7 @@ export function buildAttention(f: AttentionFacts): AttentionItem[] {
     const uncounted = tills.filter((t) => t.uncounted).length;
     out.push({
       id: "foodics-till-gap",
+      about: upTo(tills.map((t) => t.day).sort().at(-1), tills.length),
       area: "BANK",
       severity: "MEDIUM",
       title: tills.length === 1
@@ -1736,6 +1826,7 @@ export function buildAttention(f: AttentionFacts): AttentionItem[] {
     const soonest = Math.min(...list.map((o) => o.daysLeft));
     out.push({
       id: "obligations-expiring",
+      about: about(...list.map((o) => `${o.title}|${o.expiresOn}|${o.daysLeft < 0 ? "انتهت" : "قريبة"}`)),
       area: "DATA",
       severity: expired > 0 ? "CRITICAL" : soonest <= 7 ? "HIGH" : "MEDIUM",
       title: list.length === 1
@@ -1765,6 +1856,7 @@ export function buildAttention(f: AttentionFacts): AttentionItem[] {
     const late = list.filter((t) => t.level === "OVERDUE").length;
     out.push({
       id: "tasks-due",
+      about: about(...list.map((t) => `${t.title}|${t.dueOn ?? ""}`)),
       area: "DATA",
       severity: late > 0 ? "HIGH" : "MEDIUM",
       title: list.length === 1
@@ -1867,7 +1959,9 @@ export function buildAttention(f: AttentionFacts): AttentionItem[] {
     كشفُ المورّد يخالف دفترَنا: فاتورةٌ حُمّلت علينا ولم تُقيَّد (غاناش ٢٩–٣١ يوليو)، أو
     سدادٌ مقيَّدٌ لم يصله. كان يُكتب تنبيهاً على الكشف وحده، فلا يبلغ هذه الصفحة.
   */
-  const gaps = f.statementGaps ?? [];
+  /* وفرقٌ تفسّره أسطرٌ بعينها بالهللة يقوله البندُ التالي باسم الفاتورة: «اطلب CIV-009001195» لا «يختلف بـ٣٠٣٫٦٠» */
+  const missingOf = (slug: string) => (f.statementMissing ?? []).filter((m) => m.slug === slug).reduce((s, m) => s + m.amountMinor, 0);
+  const gaps = (f.statementGaps ?? []).filter((g) => g.gapMinor + missingOf(g.slug) !== 0);
   if (gaps.length > 0) {
     const total = gaps.reduce((s, g) => s + Math.abs(g.gapMinor), 0);
     out.push({
@@ -1897,7 +1991,7 @@ export function buildAttention(f: AttentionFacts): AttentionItem[] {
   /*
     سطرُ الكشف لا رصيدُه: فاتورةٌ في كشف المورّد ليست عندنا — قد تكون مطالبةً ليست للمقهى.
     كشفُ لوريفا بلا رصيدٍ مقروء فلم يبلغ البندَ السابق، وفيه SI-0106 ليست لنا. وما قاله البندُ
-    السابق عن مورّدٍ لا يُكرَّر هنا.
+    السابق عن مورّدٍ لا يُكرَّر هنا — وهو لا يقول إلّا فرقاً لا تفسّره هذه الأسطرُ وحدها.
   */
   const gapSlugs = new Set(gaps.map((g) => g.slug));
   const missingLines = (f.statementMissing ?? []).filter((m) => !gapSlugs.has(m.slug));
@@ -2119,6 +2213,7 @@ export function buildAttention(f: AttentionFacts): AttentionItem[] {
   if (misplaced.length > 0) {
     out.push({
       id: "files-wrong-month",
+      about: upTo(f.newest?.misplaced, misplaced.length),
       area: "DATA",
       severity: "MEDIUM",
       title: `${countNoun(misplaced.length, DOCUMENT)} في مجلد شهر غير شهر الفاتورة`,
@@ -2154,6 +2249,7 @@ export function buildAttention(f: AttentionFacts): AttentionItem[] {
     const firstEntry = missingFiles.find((m) => m.removable);
     out.push({
       id: "files-missing-in-drive",
+      about: upTo(f.newest?.missingFiles, missingFiles.length),
       area: "DATA",
       severity: "MEDIUM",
       title: missingFilesTitle(missingFiles.length),
@@ -2229,6 +2325,7 @@ export function buildAttention(f: AttentionFacts): AttentionItem[] {
   if (f.invoicesWithoutLines > 0) {
     out.push({
       id: "no-lines",
+      about: upTo(f.newest?.withoutLines, f.invoicesWithoutLines),
       area: "DATA",
       severity: "MEDIUM",
       title: `${countNoun(f.invoicesWithoutLines, INVOICE)} بلا بنود`,
@@ -2250,6 +2347,7 @@ export function buildAttention(f: AttentionFacts): AttentionItem[] {
     const n = f.teamCaptures ?? 0;
     out.push({
       id: "team-captures",
+      about: upTo(f.newest?.captures, f.teamCaptures ?? 0),
       area: "INVOICES",
       severity: "MEDIUM",
       title: n === 1 ? "فاتورة صوّرها الفريق تنتظر اعتمادك" : n === 2 ? "فاتورتان صوّرهما الفريق تنتظران اعتمادك" : `${n} ${n <= 10 ? "فواتير" : "فاتورة"} صوّرها الفريق تنتظر اعتمادك`,
@@ -2266,6 +2364,7 @@ export function buildAttention(f: AttentionFacts): AttentionItem[] {
   if (f.pendingDocuments > 0) {
     out.push({
       id: "pending-documents",
+      about: upTo(f.newest?.documents, f.pendingDocuments),
       area: "INVOICES",
       severity: "MEDIUM",
       title: `${countNoun(f.pendingDocuments, DOCUMENT)} لم يُقرَّر فيه`,

@@ -11,7 +11,7 @@ import {
   type InvoiceSide, type NearMiss, type PurchaseComparison, type PurchaseSide, type SupplierLinkSuggestion,
 } from "@/lib/foodics/purchase-compare";
 import { INVENTORY_TX, INVENTORY_TX_POSTED } from "@/lib/foodics/types";
-import { loadFoodicsSilenced } from "@/services/foodics-takings.service";
+import { loadSilenced } from "@/services/signals.service";
 
 export interface FoodicsSupplierRow {
   id: string;
@@ -58,7 +58,7 @@ async function loadSides() {
              to_char(i.invoice_date at time zone 'Asia/Riyadh', 'YYYY-MM-DD') as day, i.total_minor
         from invoices i join suppliers s on s.id = i.supplier_id
     `),
-    loadFoodicsSilenced("foodics-purchase"),
+    loadSilenced("foodics-purchase"),
   ]);
 
   const posted = purchases.rows.filter((p) => Number(p.status) === INVENTORY_TX_POSTED);

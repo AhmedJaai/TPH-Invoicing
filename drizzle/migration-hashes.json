@@ -131,5 +131,6 @@
   "130_connector_keys.sql": "0dd834f25d1a2990bfd33a3193f8c72a720d63c03ce88c878bbfb419cbd029b6",
   "131_purchase_alert_states.sql": "892156fc964de7ca343a6e25e7bed5eb498d93085fd408cbfb5c6d3ec1e2aa9f",
   "132_profit_distributions.sql": "017bf8a30f5f6c73a69d19a2275221b9824510a526088b640d25e3a7e8ed2d63",
-  "133_distribution_sent.sql": "59f1fa016461bf1966f57affc7eab695b987759a4bca5f5c89853d887aa1f9ff"
+  "133_distribution_sent.sql": "59f1fa016461bf1966f57affc7eab695b987759a4bca5f5c89853d887aa1f9ff",
+  "134_alert_about.sql": "6b0147421a95e1bc7b0f44586355d6e9184cd5a09de79a1fe37083fad5b770d3"
 }

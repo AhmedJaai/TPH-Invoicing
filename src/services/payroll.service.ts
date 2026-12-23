@@ -28,8 +28,9 @@ import {
   DEFAULT_RADIUS_M, dayForOut, riyadhClock, repeatOf, earlyMinutesAt, judgeCheckin, lateMinutesAt, MAX_SHIFT_MINUTES, riyadhDay, checkinCounts, derivesFromCheckins, CHECKIN_COUNTS_FROM, COUNTS_FROM_START, shiftOn, usualOn, type CafePlace, type ShiftPlan, type ShiftRule,
 } from "@/lib/payroll/attendance";
 import { addDays, formatDay, monthEndDay, todayInRiyadh } from "@/lib/riyadh-time";
-import { silencedKeys } from "@/lib/signal-decisions";
+import { bankPayeeKey, silencedKeys } from "@/lib/signal-decisions";
 import { deductionItems } from "@/lib/payroll/deductions";
+import { inPaydayWindow, paydayProposals, type PaydayProposal, type PaydaySheet } from "@/lib/payroll/payday-match";
 import {
   damageCapMinor, isViolationCode, loanCapMinor, monthViolations, REPEAT_WINDOW_DAYS, type AssessedViolation,
 } from "@/lib/payroll/saudi-rules";
@@ -37,9 +38,10 @@ import { pgErrorCode } from "@/lib/pg-error";
 import { buildDayBoard, type DayBoard } from "@/lib/payroll/day-board";
 import { measureOvertime, overtimeHourMinor, overtimeMinor, type OvertimeDay } from "@/lib/payroll/overtime";
 import { countNoun, countNounGen, MINUTE } from "@/lib/arabic";
-import { assertMonthsOpen } from "./month-guard";
+import { assertMonthsOpen, closedMonthsAmong } from "./month-guard";
 import { unreadTeamMessages } from "./team.service";
 import { pendingRequestCount } from "./team-requests-count";
+import { loadSilenced } from "./signals.service";
 import type { Conn, Tx } from "./types";
 import { untilCommit } from "@/lib/until-commit";
 
@@ -414,8 +416,9 @@ export interface BankPayee {
  * مَن حُوِّل له «راتب» في الكشف ولم يُسجَّل موظّفاً — يُضاف بضغطة. و«تحويل شخصي» حسابُ المالك نفسه،
  * فلا يُعرض موظّفاً (كان يُقترح في الصفحة كلَّ يوم بخمسٍ وستّين حوالة).
  */
-export async function loadBankPayees(conn: Conn = db): Promise<BankPayee[]> {
-  const [known, txs] = await Promise.all([
+export async function loadBankPayees(conn: Conn = db, { withHidden = false } = {}): Promise<BankPayee[]> {
+  const [silenced, known, txs] = await Promise.all([
+    loadSilenced("bank-payee", conn),
     conn.select({ ben: employees.bankBeneficiaryId }).from(employees),
     conn.execute<{ day: string; amount_minor: number; beneficiary: string | null; description: string | null }>(sql`
       select to_char(value_date at time zone 'Asia/Riyadh', 'YYYY-MM-DD') as day, amount_minor, beneficiary_raw as beneficiary, description
@@ -426,7 +429,7 @@ export async function loadBankPayees(conn: Conn = db): Promise<BankPayee[]> {
   const map = new Map<string, BankPayee>();
   for (const t of txs.rows) {
     const ben = beneficiaryIdOf(t.description, t.beneficiary);
-    if (!ben || taken.has(ben)) continue;
+    if (!ben || taken.has(ben) || (!withHidden && silenced.has(bankPayeeKey(ben)))) continue;
     const name = beneficiaryNameOf(t.beneficiary, t.description) ?? ben;
     const p = map.get(ben) ?? { beneficiaryId: ben, name, transfers: 0, totalMinor: 0, lastMinor: 0, firstDay: t.day, lastDay: t.day };
     p.transfers++;
@@ -461,6 +464,15 @@ export async function payrollReclass(month: string, conn: Conn = db): Promise<{ 
     const to = reclassTarget(from, purpose);
     if (to) out.push({ from, to, purpose, amountMinor: Number(r.total), transfers: r.n });
   }
+  return out;
+}
+
+/** ما وُزّع من كلّ حوالةٍ بغرضه — مفتاحُه الحوالة. تقسمها `transferParts` لكلّ شاشةٍ تعرض حركات البنك بأبوابها. */
+export async function loadTransferPurposes(conn: Conn = db): Promise<Map<string, { purpose: PayrollLinkPurpose; amountMinor: number }[]>> {
+  const rows = await conn.select({ txId: payrollLinks.bankTransactionId, purpose: payrollLinks.purpose, amountMinor: payrollLinks.amountMinor })
+    .from(payrollLinks).where(isNull(payrollLinks.voidedAt));
+  const out = new Map<string, { purpose: PayrollLinkPurpose; amountMinor: number }[]>();
+  for (const { txId, ...part } of rows) out.set(txId, [...(out.get(txId) ?? []), part]);
   return out;
 }
 
@@ -1329,6 +1341,50 @@ export async function linkSuggested(txIds: readonly string[], since: string, act
   return { linked, skipped };
 }
 
+/** المسيّرُ كما يقرؤه `paydayProposals`: ما بقي لكلٍّ. ومن لا يُعرف مستحقُّه لا يدخل جمعاً. */
+export function paydaySheet(sheet: { month: string; rows: readonly { employee: { id: string; name: string }; slip: { remainingMinor: number | null } }[] }): PaydaySheet {
+  return { month: sheet.month, people: sheet.rows.map((r) => ({ employeeId: r.employee.id, name: r.employee.name, remainingMinor: r.slip.remainingMinor ?? 0 })) };
+}
+
+/** تحويلاتُ المالك لنفسه التي تساوي رواتبَ بعينها بالهللة ولم توزَّع (`payday-match.ts`) — وشهرُها مفتوح. */
+export async function loadPaydayProposals(today = todayInRiyadh(), conn: Conn = db): Promise<PaydayProposal[]> {
+  const open = await loadOpenTransfers(transfersSince(today.slice(0, 7)), conn);
+  const own = open.filter((t) => t.viaOwner && inPaydayWindow(t.day));
+  if (own.length === 0) return [];
+  const [closed, sheets] = await Promise.all([
+    closedMonthsAmong(conn, own.map((t) => t.day.slice(0, 7))),
+    loadPayrollMonths([...new Set(own.map((t) => suggestedPayMonth(t.day)))], conn),
+  ]);
+  return paydayProposals(open.filter((t) => !t.viaOwner || !closed.has(t.day.slice(0, 7))), sheets.map(paydaySheet));
+}
+
+/**
+ * يوزّع تحويلَ المالك على الرواتب التي يساويها. لا يأخذ من المتصفّح إلّا الحوالة: لمن وكم يُعاد حسابُه
+ * في المعاملة نفسها، وما تغيّر منذ عُرض (راتبٌ عُدّل، حوالةٌ رُبطت) يُردّ ولا يُكتب.
+ */
+export async function linkPayday(txId: string, actorId: string, conn?: Tx, today = todayInRiyadh()): Promise<PaydayProposal> {
+  const run = async (t: Tx): Promise<PaydayProposal> => {
+    const proposal = (await loadPaydayProposals(today, t)).find((p) => p.txId === txId);
+    if (!proposal) throw new PayrollRefused("لم تعد هذه الحوالة تساوي رواتب بعينها. حدّث الصفحة ووزّعها بيدك.");
+    await splitTransfer(txId, proposal.parts.map((p) => ({ employeeId: p.employeeId, month: proposal.month, purpose: "SALARY", amountMinor: p.amountMinor, note: null })), actorId, t);
+    return proposal;
+  };
+  return conn ? run(conn) : db.transaction(run);
+}
+
+/** يتراجع عن آخر توزيعٍ لحوالة: أجزاؤه كُتبت في معاملةٍ واحدة فتاريخُها واحد، وما وُزّع قبلها يبقى. */
+export async function unlinkLastSplit(txId: string, actorId: string, conn?: Tx): Promise<number> {
+  const run = async (t: Tx): Promise<number> => {
+    const links = await t.select({ id: payrollLinks.id, at: payrollLinks.createdAt }).from(payrollLinks)
+      .where(and(eq(payrollLinks.bankTransactionId, txId), isNull(payrollLinks.voidedAt)));
+    const last = Math.max(...links.map((l) => l.at.getTime()));
+    const mine = links.filter((l) => l.at.getTime() === last);
+    for (const l of mine) await unlinkTransfer(l.id, actorId, t);
+    return mine.length;
+  };
+  return conn ? run(conn) : db.transaction(run);
+}
+
 export async function unlinkTransfer(id: string, actorId: string, conn?: Tx): Promise<boolean> {
   const run = async (t: Tx): Promise<boolean> => {
     const [link] = await t.select().from(payrollLinks).where(and(eq(payrollLinks.id, id), isNull(payrollLinks.voidedAt))).limit(1);
@@ -1707,17 +1763,24 @@ export interface PayrollAttentionFacts {
   unreadMessages: { count: number; complaints: number };
   /** طلباتُ الفريق تنتظر قرارك (إجازة · تبديل · تالف · تعديل مرجع). */
   pendingRequests: number;
+  /** تحويلاتُك لحسابك التي تساوي رواتبَ بعينها ولم توزَّع. */
+  payday: { count: number; amountMinor: number; people: number } | null;
+  /** آخرُ ما وصل في كلّ طابور (ISO) — «علمت به» لا يُسكت ما بعده. */
+  newest: { checkins: string | null; messages: string | null; requests: string | null; transfers: string | null };
 }
 
 export async function loadPayrollAttentionFacts(today: string, conn: Conn = db): Promise<PayrollAttentionFacts> {
   try {
     const month = today.slice(0, 7);
-    const [open, unreviewed, list, unreadMessages, pendingRequests] = await Promise.all([
+    const [open, unreviewed, list, unreadMessages, pendingRequests, payday] = await Promise.all([
       loadOpenTransfers(addDays(today, -60), conn, addDays(today, -60)),
-      conn.execute<{ n: number }>(sql`select count(*)::int as n from attendance_checkins where verdict in ('FAR', 'NO_LOCATION') and review is null`),
+      conn.execute<{ n: number; newest: string | null; request: string | null }>(sql`
+        select count(*)::int as n, max(at)::text as newest, (select max(created_at)::text from team_requests where status = 'PENDING') as request
+          from attendance_checkins where verdict in ('FAR', 'NO_LOCATION') and review is null`),
       loadEmployees(conn),
       unreadTeamMessages(conn),
       pendingRequestCount(conn),
+      loadPaydayProposals(today, conn),
     ]);
     const salary = open.filter((o) => !o.viaOwner);
     /* من يوم الصرف (٢٧) يُسأل عن رواتب الشهر الجاري، وقبله عن الماضي */
@@ -1736,11 +1799,16 @@ export async function loadPayrollAttentionFacts(today: string, conn: Conn = db):
       owed,
       unreadMessages,
       pendingRequests,
+      payday: payday.length === 0 ? null : { count: payday.length, amountMinor: payday.reduce((s, p) => s + p.amountMinor, 0), people: payday.reduce((s, p) => s + p.parts.length, 0) },
+      newest: {
+        checkins: unreviewed.rows[0]?.newest ?? null, messages: unreadMessages.newest, requests: unreviewed.rows[0]?.request ?? null,
+        transfers: salary.map((o) => o.day).sort().at(-1) ?? null,
+      },
     };
   } catch (e) {
     /* جدولٌ لم تُطبَّق هجرتُه بعد لا يُسقط «يحتاج قرارك» */
     if (pgErrorCode(e) === "42P01") {
-      return { unlinkedSalary: { count: 0, amountMinor: 0 }, unreviewedCheckins: 0, missingRates: [], owed: null, unreadMessages: { count: 0, complaints: 0 }, pendingRequests: 0 };
+      return { unlinkedSalary: { count: 0, amountMinor: 0 }, unreviewedCheckins: 0, missingRates: [], owed: null, unreadMessages: { count: 0, complaints: 0 }, pendingRequests: 0, payday: null, newest: { checkins: null, messages: null, requests: null, transfers: null } };
     }
     throw e;
   }

@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import Link from "next/link";
+import { Suspense } from "react";
 import { ArrowDownLeft, ArrowUpRight, CalendarRange, HandCoins, Info, UserRound, X, type LucideIcon } from "lucide-react";
 import { currentUser } from "@/lib/session";
 import { can } from "@/lib/permissions";
@@ -13,6 +14,8 @@ import { T } from "@/components/i18n/t";
 import { OwnerPaymentSource } from "@/components/owner-payment-source";
 import { DividendToggle } from "@/components/dividend-actions";
 import { DividendSection } from "@/components/dividend-section";
+import { SafeDraw } from "@/components/safe-draw";
+import { SectionBoundary } from "@/components/ui-client";
 import { loadDividends } from "@/services/dividend.service";
 
 export const dynamic = "force-dynamic";
@@ -22,6 +25,7 @@ export const dynamic = "force-dynamic";
  *
  * جمعٌ لما صُنّف «تحويل شخصيّ» في الكشف ولما قُيّد دفعةً «من حساب المالك» —
  * لا حكمٌ محاسبيّ. وما لم يُصنَّف ليس هنا، فيُقال ذلك ومعه موضعُ تصنيفه.
+ * وما حوّله لنفسه ثمّ وزّعه على موظّفيه في المسيّر يُرى ولا يُحسب عليه.
  */
 export default async function OwnerPage({ searchParams }: { searchParams: Promise<{ kind?: string; month?: string }> }) {
   const user = await currentUser();
@@ -97,9 +101,12 @@ export default async function OwnerPage({ searchParams }: { searchParams: Promis
             <Bar icon={ArrowDownLeft} label="وضعته في المقهى" minor={inMinor} pct={(inMinor / scale) * 100} tone="bg-ok"
               note={<T s="سداد عن المقهى {0} · تحويل إلى حسابه {1}" a={[<Money key="0" minor={a.paidForCafeMinor} />, <Money key="1" minor={a.putInMinor} />]} />} />
             <Bar icon={ArrowUpRight} label="أخذته منه" minor={a.tookOutMinor} pct={(a.tookOutMinor / scale) * 100} tone="bg-warn"
-              note={dividends.paidMinor > 0
-                ? <T s="ما خرج من البنك «تحويلاً شخصياً». ولا يشمل {0} توزيع أرباح" a={[<Money key="0" minor={dividends.paidMinor} />]} />
-                : "ما خرج من البنك مصنّفاً «تحويل شخصي»"} />
+              note={<>
+                {a.passedOnMinor > 0
+                  ? <T s="حوّلت لحسابك {0}، دفعت منها للموظفين {1}، والباقي هنا" a={[<Money key="0" minor={a.tookOutMinor + a.passedOnMinor} />, <Money key="1" minor={a.passedOnMinor} />]} />
+                  : "ما خرج من البنك مصنّفاً «تحويل شخصي»"}
+                {dividends.paidMinor > 0 && <> · <T s="لا يشمل {0} توزيع أرباح" a={[<Money key="0" minor={dividends.paidMinor} />]} /></>}
+              </>} />
           </dl>
         </div>
         {latest && (
@@ -112,11 +119,17 @@ export default async function OwnerPage({ searchParams }: { searchParams: Promis
         )}
         <p className="flex items-start gap-2 border-t border-line-soft bg-sunken/50 px-4 py-3 text-xs leading-relaxed text-muted sm:px-6">
           <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" strokeWidth={2} aria-hidden />
-          <span>جمع للأرقام لا حكم محاسبي: يُحسب ما صُنّف «تحويل شخصي» أو سُجّل «من حساب المالك» وحده. التحويل غير المصنّف وما دفعته نقداً بلا تسجيل غير محسوبين، والتسمية (مسحوبات، جاري المالك، رأس مال) يحددها محاسبك. <Link href="/bank?show=unknown#transactions" className="inline-flex min-h-11 items-center font-bold text-accent hover:underline sm:min-h-0">صنّف الحركات غير المعروفة</Link></span>
+          <span>جمع للأرقام لا حكم محاسبي: يُحسب ما صُنّف «تحويل شخصي» أو سُجّل «من حساب المالك» وحده، ويُستثنى ما وزّعته على الموظفين في مسيّر الرواتب، وراتبك منه إن كنت مسجّلاً فيه. التحويل غير المصنّف وما دفعته نقداً بلا تسجيل غير محسوبين، والتسمية (مسحوبات، جاري المالك، رأس مال) يحددها محاسبك. <Link href="/bank?show=unknown#transactions" className="inline-flex min-h-11 items-center font-bold text-accent hover:underline sm:min-h-0">صنّف الحركات غير المعروفة</Link></span>
         </p>
       </section>
 
       <DividendSection view={dividends} canEdit={canDecide} />
+
+      {canDecide && (
+        <SectionBoundary what="كم تستطيع أن تسحب">
+          <Suspense fallback={null}><SafeDraw /></Suspense>
+        </SectionBoundary>
+      )}
 
       <Section title="شهراً بشهر" icon={CalendarRange} hint="الرصيد في آخر كل شهر يُظهر متى اتسع الفرق. اضغط الشهر لترى حركاته.">
         <DataTable<OwnerMonth>
@@ -127,6 +140,7 @@ export default async function OwnerPage({ searchParams }: { searchParams: Promis
             { key: "month", header: "الشهر", primary: true, cell: (m) => <span className="font-bold">{formatMonth(m.month)}</span> },
             { key: "in", header: "وضعت", numeric: true, cell: (m) => <Money minor={m.paidForCafeMinor + m.putInMinor} /> },
             { key: "took", header: "أخذت", numeric: true, cell: (m) => <Money minor={m.tookOutMinor} /> },
+            ...(a.passedOnMinor > 0 ? [{ key: "passed", header: "دفعتها للموظفين", numeric: true, secondary: true, cell: (m: OwnerMonth) => <Money minor={m.passedOnMinor} /> }] : []),
             { key: "net", header: "صافي الشهر", numeric: true, cell: (m) => <Money minor={m.netMinor} signed /> },
             { key: "end", header: "الرصيد آخره", numeric: true, secondary: true, cell: (m) => <Money minor={m.endBalanceMinor} signed /> },
           ]}
@@ -190,15 +204,17 @@ export default async function OwnerPage({ searchParams }: { searchParams: Promis
                 <span className="min-w-0">
                   <span className="block break-words font-bold">{l.label}</span>
                   <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-muted">
-                    <Badge tone={l.kind === "TOOK_OUT" ? "warn" : "ok"}>{OWNER_ENTRY_LABEL[l.kind]}</Badge>
-                    {l.note && <span>{l.note}</span>}
+                    <Badge tone={l.kind === "TOOK_OUT" ? "warn" : l.kind === "PASSED_ON" ? "muted" : "ok"}>{OWNER_ENTRY_LABEL[l.kind]}</Badge>
+                    {l.kind === "PASSED_ON"
+                      ? <span>وُزّعت عليهم في مسيّر الرواتب، فلا تُحسب عليك</span>
+                      : l.note && <span>{l.note}</span>}
                     {l.payment && canDecide && <OwnerPaymentSource paymentId={l.payment.id} fromTransfers={l.payment.fromTransfers} />}
                     {l.kind === "TOOK_OUT" && l.transactionId && canDecide && <DividendToggle transactionId={l.transactionId} dividend={false} />}
                   </span>
                 </span>
               ),
             },
-            { key: "amount", header: "المبلغ", numeric: true, cell: (l) => <Money minor={signedMinor(l)} signed /> },
+            { key: "amount", header: "المبلغ", numeric: true, cell: (l) => l.kind === "PASSED_ON" ? <span className="text-muted"><Money minor={l.amountMinor} /></span> : <Money minor={signedMinor(l)} signed /> },
             { key: "balance", header: "الرصيد بعدها", numeric: true, secondary: true, cell: (l) => <Money minor={l.balanceMinor} signed /> },
           ]}
         />

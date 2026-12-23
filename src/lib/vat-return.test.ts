@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   computeVatReturn, filingDeadline, unfiledPastQuarters, isIncluded, monthsBefore, nextQuarter, parseVatPeriod, periodBounds, periodKey, periodMonths,
-  invoiceIncluded, previousQuarter, quarterOfMonth, txBlocked, txCaution, txVat, untypedFoodicsCash, vatDay, settlementTail, SETTLEMENT_TAIL_DAYS, type VatInvoice, type VatTx,
+  invoiceIncluded, previousQuarter, quarterOfMonth, txBlocked, txCaution, txVat, untypedFoodicsCash, unenteredFoodicsCash, vatDay, settlementTail, SETTLEMENT_TAIL_DAYS, type VatInvoice, type VatTx,
 } from "./vat-return";
 import { vatInsideGross, vatOnNet } from "./vat";
 
@@ -332,5 +332,14 @@ describe("unfiledPastQuarters — كلُّ ربعٍ لم يُقدَّم يبقى
     expect(unfiledPastQuarters(["2026-Q4"], new Set(), Q4)).toEqual([]);
     expect(unfiledPastQuarters([], new Set(), Q1)).toEqual([]);
     expect(unfiledPastQuarters(["2026-Q3"], new Set(["2026-Q3"]), Q1)).toEqual([]);
+  });
+});
+
+describe("unenteredFoodicsCash — ما لم يُكتب قبل التقديم", () => {
+  it("الفارغُ وحده: والصفرُ المكتوب جوابٌ، وما كُتب لا يُعاد", () => {
+    const got = unenteredFoodicsCash([
+      { month: "2026-10", grossMinor: 5_028_78 }, { month: "2026-11", grossMinor: null }, { month: "2026-12", grossMinor: 0 },
+    ], new Map([["2026-10", 5_028_78], ["2026-11", 5_554_17], ["2026-12", 2_410_60]]));
+    expect(got).toEqual([{ month: "2026-11", foodicsCashMinor: 5_554_17, vatMinor: 724_46 }]);
   });
 });

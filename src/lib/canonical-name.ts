@@ -18,6 +18,7 @@ import {
 } from "./naming";
 import { invoiceNumberKey } from "./invoice-twin";
 import type { FilePresence } from "./drive";
+import { driveNameKey } from "./signal-decisions";
 
 export interface NamedDocument {
   driveFileId: string;
@@ -46,7 +47,7 @@ export type NameVerdict =
   /** يُبنى له اسمٌ قياسيّ يخالف اسمَه الحاليّ. */
   | { status: "RENAME"; proposed: string; reason: string }
   /** ينقصه ما يُبنى به الاسم — يُعرَض ولا يُقترَح له شيء. */
-  | { status: "CANNOT"; reason: string };
+  | { status: "CANNOT"; reason: string; /** رقمان يختلفان: يُحسم بقول صاحبه «المسجَّل صحيح» بهذا المفتاح. */ settleKey?: string };
 
 /**
  * الامتداد يبقى كما هو — تغييرُه يكسر فتح الملفّ.
@@ -152,7 +153,7 @@ function contradiction(doc: NamedDocument, p: ParsedFileName): NameVerdict {
   if (!doc.date || doc.totalMinor === null || !doc.invoiceNumber) return { status: "OK" };
 
   if (p.invoiceNumber && invoiceNumberKey(p.invoiceNumber) !== invoiceNumberKey(doc.invoiceNumber)) {
-    return { status: "CANNOT", reason: `رقم الفاتورة في الاسم «${p.invoiceNumber}» يخالف المسجّل «${doc.invoiceNumber}»، فراجع أيهما الصحيح` };
+    return { status: "CANNOT", reason: `رقم الفاتورة في الاسم «${p.invoiceNumber}» يخالف المسجّل «${doc.invoiceNumber}»، فراجع أيهما الصحيح`, settleKey: driveNameKey(doc.driveFileId, p.invoiceNumber, doc.invoiceNumber) };
   }
   const wrongAmount = p.amountMinor === undefined || p.amountMinor !== doc.totalMinor;
   const wrongDate = p.date !== doc.date;

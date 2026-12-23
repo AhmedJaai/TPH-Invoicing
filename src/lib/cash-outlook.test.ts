@@ -247,6 +247,13 @@ describe("ماذا لو أجّلت هذا؟", () => {
 describe("buildCashOutlook — ضريبة القيمة المضافة", () => {
   const q3 = { periodKey: "2026-Q3", label: "الربع الثالث 2026", deadline: "2026-10-31", amountMinor: 900_000, accruing: false };
 
+  it("ضريبةُ النقد الذي لم يُدخَل تُسمّى في سطرها — فيُعرف لِمَ زاد المبلغُ على صفحة الإقرار", () => {
+    const sub = (cashVatMinor?: number) => buildCashOutlook({ ...base, vat: [{ ...q3, cashVatMinor }] }).buckets.flatMap((b) => b.lines).find((l) => l.kind === "VAT")?.sub;
+    expect(sub(1_038_00)).toContain("ضريبة نقد لم يُدخَل");
+    expect(sub(0)).not.toContain("نقد");
+    expect(sub()).not.toContain("نقد");
+  });
+
   it("بلا ضريبة ممرّرة لا يتغيّر شيء", () => {
     const o = buildCashOutlook({ ...base, overdueRun: [{ supplierId: "a", supplierName: "أ", amountMinor: 10_000 }] });
     expect(o.totalMinor).toBe(10_000);

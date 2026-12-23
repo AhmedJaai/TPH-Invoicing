@@ -16,7 +16,7 @@ import { addDays, todayInRiyadh } from "@/lib/riyadh-time";
 import type { StoredUnit } from "@/lib/unit-conversion";
 import { purchaseSignalKey } from "./foodics-attention.service";
 import { loadPurchaseWitness } from "./foodics-compare.service";
-import { loadFoodicsSilenced } from "./foodics-takings.service";
+import { loadSilenced } from "./signals.service";
 import { latestStatementMissing } from "./statement-reconcile.service";
 import { loadStockBalance } from "./stock-balance.service";
 import { loadUnbackedPayments } from "./supplier-followups.service";
@@ -74,7 +74,7 @@ export async function loadMissingInvoices(): Promise<MissingInvoicesView> {
     loadSupplierFacts(today),
     latestStatementMissing(),
     loadPurchaseWitness(),
-    loadFoodicsSilenced("foodics-purchase"),
+    loadSilenced("foodics-purchase"),
     loadUnbackedPayments(),
   ]);
 

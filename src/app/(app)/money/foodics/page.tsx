@@ -13,7 +13,8 @@ import { CARD_LOOKBACK_DAYS } from "@/services/foodics-attention.service";
 import { DAY, countNounGen } from "@/lib/arabic";
 import { formatRiyalsDisplay } from "@/lib/money";
 import { bankOverAdvice, CARD_RECENT_DAYS, CARD_SMALL_MINOR, type CardBatchRow, type CardMonth, type CashMonth } from "@/lib/foodics/takings";
-import { cardGapKey, loadCardComparison, loadFoodicsSilenced, loadFoodicsTakings } from "@/services/foodics-takings.service";
+import { cardGapKey, loadCardComparison, loadFoodicsTakings } from "@/services/foodics-takings.service";
+import { loadSilenced } from "@/services/signals.service";
 import { loadFoodicsStatus } from "@/services/foodics-sync.service";
 import { T } from "@/components/i18n/t";
 import { ManualExpense } from "@/components/manual-expense";
@@ -40,7 +41,7 @@ export default async function FoodicsBankPage() {
     );
   }
 
-  const [status, t, silenced] = await Promise.all([loadFoodicsStatus(), loadFoodicsTakings(), loadFoodicsSilenced("foodics-card")]);
+  const [status, t, silenced] = await Promise.all([loadFoodicsStatus(), loadFoodicsTakings(), loadSilenced("foodics-card")]);
   const canEdit = can(user.role, "bank:edit");
   const canSync = can(user.role, "inventory:count");
 

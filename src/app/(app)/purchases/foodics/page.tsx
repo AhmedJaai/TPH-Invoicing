@@ -17,9 +17,10 @@ import { decimalToMilli, milliToDecimal } from "@/lib/inventory/units";
 import { ownerPairKey, type InvoiceSide, type MatchBasis, type MatchedPair, type PurchaseSide } from "@/lib/foodics/purchase-compare";
 import { loadPairLines, loadPurchaseWitness, type FoodicsSupplierRow } from "@/services/foodics-compare.service";
 import { loadFoodicsStatus } from "@/services/foodics-sync.service";
-import { loadFoodicsSilenced } from "@/services/foodics-takings.service";
+import { loadSilenced } from "@/services/signals.service";
 import { invoiceSignalKey as invoiceKey, purchaseSignalKey as purchaseKey, supplierSignalKey as supplierKey } from "@/services/foodics-attention.service";
 import { PostAction } from "@/components/post-action";
+import { foodicsSupplierKey } from "@/lib/signal-decisions";
 import { loadRepeatDeliveries, type RepeatDelivery } from "@/services/repeat-delivery.service";
 import { T } from "@/components/i18n/t";
 
@@ -54,8 +55,8 @@ export default async function FoodicsPurchasesPage({ searchParams }: { searchPar
   }
 
   const params = await searchParams;
-  const [status, w, silenced, repeats] = await Promise.all([
-    loadFoodicsStatus(), loadPurchaseWitness(), loadFoodicsSilenced("foodics-purchase"), loadRepeatDeliveries({ includeSilenced: true }),
+  const [status, w, silenced, generic, repeats] = await Promise.all([
+    loadFoodicsStatus(), loadPurchaseWitness(), loadSilenced("foodics-purchase"), loadSilenced("foodics-supplier"), loadRepeatDeliveries({ includeSilenced: true }),
   ]);
   const canLink = can(user.role, "supplier:edit");
   const canSilence = can(user.role, "bank:edit");
@@ -90,9 +91,10 @@ export default async function FoodicsPurchasesPage({ searchParams }: { searchPar
   const suggestion = new Map(w.suggestions.map((s) => [s.foodicsSupplierId, s]));
   const active = w.foodicsSuppliers.filter((s) => s.purchases > 0);
   /* ما له دليلٌ أوّلاً — هو ما يُحسَم بضغطة */
-  const unlinked = active.filter((s) => s.linkedSupplierId === null)
+  const unlinked = active.filter((s) => s.linkedSupplierId === null && !generic.has(foodicsSupplierKey(s.id)))
     .sort((a, b) => Number(suggestion.has(b.id)) - Number(suggestion.has(a.id)) || b.purchases - a.purchases);
   const linked = active.filter((s) => s.linkedSupplierId !== null);
+  const genericNames = active.filter((s) => s.linkedSupplierId === null && generic.has(foodicsSupplierKey(s.id)));
 
   /* لوحُ البنود: حركةٌ بعينها وما قابلها — يُفتح برابطٍ ويُغلق برابط */
   const openId = params.p ?? null;
@@ -249,7 +251,7 @@ export default async function FoodicsPurchasesPage({ searchParams }: { searchPar
       )}
 
       {/* ── ربطُ المورّدين ── */}
-      {(unlinked.length > 0 || linked.length > 0) && (
+      {(unlinked.length > 0 || linked.length > 0 || genericNames.length > 0) && (
         <Section
           id="suppliers"
           title="مورّدو فودكس ومن يقابلهم عندنا"
@@ -258,7 +260,7 @@ export default async function FoodicsPurchasesPage({ searchParams }: { searchPar
           hint="الاسم وحده لا يحدد المورّد، فقد يكون «Lanius» في فودكس هو «سرد كو» عندنا. لذلك يُبنى الاقتراح على الفواتير التي طابقت حركاته، برقمها ومبلغها أو بمبلغها في يومها، لا على الاسم، والربط يتم بضغطة منك. والمقارنة بالمورّد واليوم والمبلغ تحتاج إلى الربط، وبدونه تبقى المقارنة برقم الفاتورة وحده."
         >
           {unlinked.length === 0 ? (
-            <p className="rounded-xl border border-line bg-raised px-4 py-3 text-xs text-muted shadow-raised">كل مورّد له حركات شراء مربوط.</p>
+            <p className="rounded-xl border border-line bg-raised px-4 py-3 text-xs text-muted shadow-raised">كل مورّد له حركات شراء مربوط، أو اسم عام أخفيته.</p>
           ) : (
             <ul className="space-y-2">
               {unlinked.map((s) => {
@@ -273,8 +275,13 @@ export default async function FoodicsPurchasesPage({ searchParams }: { searchPar
                           ? <Fragment key="2"><T s="المورّد المقترح «{0}»: طابقت {1} من حركاته فواتيرَه، بالرقم والمبلغ أو بالمبلغ نفسه في اليوم نفسه. اربطه فتُطابَق حركاته كلها." a={[hint.supplierName, <span key="1" className="nums">{hint.evidence}</span>]} /></Fragment>
                           : byName
                             ? <Fragment key="2"><T s="لم تطابق حركاته أي فاتورة برقمها ولا بمبلغها في يومها. الاسم يشبه «{0}»، لكن {1}، فتأكد قبل الربط." a={[byName.supplierName, <strong key="1">تشابه الأسماء ليس دليلاً</strong>]} /></Fragment>
-                            : "لا اقتراح، لأن حركاته لم تطابق فواتير مورّد واحد. وإن كان اسماً عاماً يجمع عدة مورّدين (مثل «مورد حبوب قهوة») فاتركه بلا ربط."]} /></p>
+                            : "لا اقتراح، لأن حركاته لم تطابق فواتير مورّد واحد. وإن كان اسماً عاماً يجمع عدة مورّدين (مثل «مورد حبوب قهوة») فأخفه."]} /></p>
                     </div>
+                    {canSilence && !hint && (
+                      <PostAction url="/api/signal" body={{ key: foodicsSupplierKey(s.id), action: "dismiss" }} variant="quiet" done="لن يُطلب ربطه" undo={{ body: { key: foodicsSupplierKey(s.id), action: "reopen" } }}>
+                        اسم عام، أخفه
+                      </PostAction>
+                    )}
                     {canLink && (
                       <div className="min-w-0 flex-1 basis-72">
                         <FoodicsSupplierLink foodicsSupplierId={s.id} linkedSupplierId={null} suggestedSupplierId={hint?.supplierId ?? byName?.supplierId ?? null} suppliers={w.ourSuppliers} />
@@ -284,6 +291,19 @@ export default async function FoodicsPurchasesPage({ searchParams }: { searchPar
                 );
               })}
             </ul>
+          )}
+          {genericNames.length > 0 && (
+            <details className="mt-3 rounded-xl border border-line bg-raised px-4 py-3 text-xs shadow-raised">
+              <summary className="cursor-pointer font-bold text-ink-soft"><T s="أسماء عامة أخفيتها ({0})" a={[genericNames.length]} /></summary>
+              <ul className="mt-2 space-y-1">
+                {genericNames.map((s) => (
+                  <li key={s.id} className="flex flex-wrap items-center justify-between gap-2">
+                    <bdi>{s.name}</bdi>
+                    {canSilence && <PostAction url="/api/signal" body={{ key: foodicsSupplierKey(s.id), action: "reopen" }} variant="quiet" done="عاد إلى القائمة">أعده</PostAction>}
+                  </li>
+                ))}
+              </ul>
+            </details>
           )}
           {linked.length > 0 && (
             <details className="mt-3 rounded-xl border border-line bg-raised px-4 py-3 text-xs shadow-raised">

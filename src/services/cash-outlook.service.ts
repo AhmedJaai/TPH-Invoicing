@@ -22,6 +22,7 @@ import { loadPayableInvoices } from "./payment-run.service";
 import { loadSupplierBalances } from "./supplier-balance.service";
 import { filingDeadline, periodKey, quarterLabel, quarterOfMonth, type VatQuarter } from "@/lib/vat-return";
 import { loadTaxPaymentEvidence, loadUnfiledPastQuarters, loadVatReturn } from "./vat-return.service";
+import { loadUnenteredCash } from "./vat-cash.service";
 import { dividendDues, type DividendDue } from "@/lib/dividends";
 import { loadDividends } from "./dividend.service";
 import { loadCashFloor } from "./app-settings.service";
@@ -119,12 +120,15 @@ async function vatDueFor(quarter: VatQuarter, accruing: boolean): Promise<VatDue
   if (view.filing) return null;
   if (view.txs.length === 0 && view.invoices.length === 0) return null;
   const blind = view.coverage.some((c) => !c.open && c.gapDays === null);
+  /* النقدُ الذي لم يُكتب في الإقرار بعدُ سيُدفع عنه: يدخل التوقّع بسطره، ولا يُكتب في الإقرار */
+  const cashVatMinor = (await loadUnenteredCash(view.cash)).reduce((s, c) => s + c.vatMinor, 0);
   return {
     periodKey: periodKey(quarter),
     label: quarterLabel(quarter),
     deadline: filingDeadline(quarter),
-    amountMinor: blind ? null : view.result.netMinor,
+    amountMinor: blind ? null : view.result.netMinor + cashVatMinor,
     accruing,
+    cashVatMinor,
   };
 }
 

@@ -11,7 +11,10 @@ import { BLANK_EMPLOYEE } from "@/lib/payroll/form-defaults";
 import { Badge, Callout, DataTable, EmptyState, NoAccess, Section, type Column } from "@/components/ui";
 import { formatRiyals } from "@/lib/money";
 import { countNoun, EMPLOYEE, TRANSFER } from "@/lib/arabic";
-import { activeIn, rateFor } from "@/lib/payroll/calc";
+import { rateFor } from "@/lib/payroll/calc";
+import { employedOn } from "@/lib/payroll/day-board";
+import { bankPayeeKey } from "@/lib/signal-decisions";
+import { PostAction } from "@/components/post-action";
 import { currentMonthRiyadh, formatDay, todayInRiyadh } from "@/lib/riyadh-time";
 import { loadBankPayees, loadEmployees, type EmployeeView } from "@/services/payroll.service";
 
@@ -28,7 +31,8 @@ export default async function EmployeesPage() {
   const month = currentMonthRiyadh();
   const today = todayInRiyadh();
   const [list, payees] = await Promise.all([loadEmployees(), loadBankPayees()]);
-  const working = list.filter((e) => activeIn(e, month) || e.hiredOn.slice(0, 7) > month);
+  /* باليوم لا بالشهر: من خرج في السادس كان يُعدّ «يعمل الآن» حتى آخر الشهر. ومن يباشر لاحقاً معهم */
+  const working = list.filter((e) => employedOn(e, today) || e.hiredOn > today);
   const left = list.filter((e) => !working.includes(e));
   const unset = working.filter((e) => e.kind === "MONTHLY" && e.tracksAttendance && !e.shiftStart).map((e) => e.name);
 
@@ -79,7 +83,7 @@ export default async function EmployeesPage() {
       )}
 
       {canEdit && payees.length > 0 && (
-        <Section title="في كشف البنك ولم يُسجَّلوا موظفين" icon={Landmark} count={payees.length} hint="أشخاص حُوّلت لهم «رواتب» من البنك. أضف من كان موظفاً، والباقي اتركه. يُملأ الاسم ورقم المستفيد وأول تحويل، وراجع الراتب قبل الحفظ.">
+        <Section title="في كشف البنك ولم يُسجَّلوا موظفين" icon={Landmark} count={payees.length} hint="أشخاص حُوّلت لهم «رواتب» من البنك. أضف من كان موظفاً، وأخفِ من ليس منهم. يُملأ الاسم ورقم المستفيد وأول تحويل، وراجع الراتب قبل الحفظ.">
           <ul className="space-y-2">
             {payees.map((p) => (
               <li key={p.beneficiaryId} className="rounded-xl border border-line bg-raised shadow-raised">
@@ -91,7 +95,11 @@ export default async function EmployeesPage() {
                     </span>
                     <span className="inline-flex items-center gap-1 text-xs font-bold text-accent"><UserPlus className="h-3.5 w-3.5" aria-hidden />أضفه</span>
                   </summary>
-                  <div className="border-t border-line p-3">
+                  <div className="space-y-3 border-t border-line p-3">
+                    <PostAction url="/api/signal" body={{ key: bankPayeeKey(p.beneficiaryId), action: "dismiss" }} variant="quiet"
+                      done="لن يُقترح من جديد" undo={{ body: { key: bankPayeeKey(p.beneficiaryId), action: "reopen" } }}>
+                      ليس موظفاً، أخفه
+                    </PostAction>
                     <EmployeeForm initial={{
                       ...BLANK_EMPLOYEE, name: p.name, bankBeneficiaryId: p.beneficiaryId,
                       hiredOn: `${p.firstDay.slice(0, 7)}-01`, salary: formatRiyals(p.lastMinor),

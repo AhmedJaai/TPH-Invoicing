@@ -6,7 +6,8 @@
 import { db } from "@/db";
 import type { PayrollDue } from "@/lib/cash-outlook";
 import { payrollTotals, suggestedPayMonth } from "@/lib/payroll/calc";
-import { loadOpenTransfers, loadPayrollMonths, transfersSince } from "./payroll.service";
+import { paydayProposals } from "@/lib/payroll/payday-match";
+import { loadOpenTransfers, loadPayrollMonths, paydaySheet, transfersSince } from "./payroll.service";
 import type { Conn } from "./types";
 
 /**
@@ -28,6 +29,13 @@ export async function loadPayrollDues(months: readonly string[], conn: Conn = db
       if (o.viaOwner || o.freeMinor <= 0) continue;
       const m = o.suggestion?.month ?? suggestedPayMonth(o.day);
       undistributed.set(m, (undistributed.get(m) ?? 0) + o.freeMinor);
+    }
+    /*
+      وتحويلُه لنفسه الذي يساوي رواتبَ بعينها بالهللة كذلك: خرج من البنك ودخل الربحَ «تحويلاً شخصيّاً»،
+      فعدُّ الرواتب باقيةً حتى يوزّعه يطرحها مرّتين (١٢٬٠٠٥٫٦١ يومَ ٢٧ نوفمبر).
+    */
+    for (const p of paydayProposals(open, sheets.map(paydaySheet))) {
+      undistributed.set(p.month, (undistributed.get(p.month) ?? 0) + p.amountMinor);
     }
     return sheets.map((sh) => {
       const slips = sh.rows.map((r) => r.slip);

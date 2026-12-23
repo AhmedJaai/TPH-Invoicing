@@ -27,6 +27,7 @@ import { loadSuppliers, missingFromReading, supplierByVatInName, type StoredRead
 import { loadNamedDocuments } from "@/services/drive-status.service";
 import { findInvoiceTwin, type InvoiceTwin } from "@/lib/invoice-twin";
 import { isoDay } from "@/lib/riyadh-time";
+import { loadSilenced } from "./signals.service";
 
 export interface DocumentProfile {
   id: string;
@@ -236,7 +237,10 @@ export async function loadDocumentProfile(id: string): Promise<DocumentProfile |
 
   /* الاسمُ من المصدر الواحد لشاشة التسمية — فلا يقول الملفُّ غيرَ ما تقوله */
   const named = row.driveFileId ? (await loadNamedDocuments()).find((d) => d.documentId === id) : undefined;
-  const name = named ? canonicalName(named) : null;
+  const naming = named ? canonicalName(named) : null;
+  /* «المسجَّل صحيح» قيلت في هذين الرقمين — فالاسمُ على ما هو */
+  const name = naming?.status === "CANNOT" && naming.settleKey && (await loadSilenced("drive-name")).has(naming.settleKey)
+    ? { status: "OK" as const } : naming;
 
   const history = await db
     .select({ id: auditLogs.id, action: auditLogs.action, at: auditLogs.at, actor: users.name, after: auditLogs.after })

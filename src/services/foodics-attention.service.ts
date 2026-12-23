@@ -9,7 +9,8 @@ import { addDays, todayInRiyadh } from "@/lib/riyadh-time";
 import type { BankOverCause, UnusualScheme } from "@/lib/foodics/takings";
 import { nearMisses } from "@/lib/foodics/purchase-compare";
 import { loadPurchaseComparison } from "./foodics-compare.service";
-import { cardGapKey, loadCardComparison, loadFoodicsSilenced } from "./foodics-takings.service";
+import { cardGapKey, loadCardComparison } from "./foodics-takings.service";
+import { loadSilenced } from "./signals.service";
 
 /** كم يوماً إلى الوراء يُنبَّه على فرق دفعة — ما قبله في صفحته، تاريخٌ لا عمل. */
 export const CARD_LOOKBACK_DAYS = 45;
@@ -35,8 +36,8 @@ export async function loadFoodicsAttentionFacts(): Promise<FoodicsAttentionFacts
   const [{ card }, comparison, cardSilenced, purchaseSilenced] = await Promise.all([
     loadCardComparison(since),
     loadPurchaseComparison(),
-    loadFoodicsSilenced("foodics-card"),
-    loadFoodicsSilenced("foodics-purchase"),
+    loadSilenced("foodics-card"),
+    loadSilenced("foodics-purchase"),
   ]);
   const near = nearMisses(comparison.onlyFoodics, comparison.onlyOurs);
   const missing = comparison.onlyFoodics.filter((p) => p.linkedSupplierId !== null && !purchaseSilenced.has(purchaseSignalKey(p.id)));

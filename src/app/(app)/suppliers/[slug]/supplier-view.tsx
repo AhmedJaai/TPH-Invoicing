@@ -64,7 +64,7 @@ import { invoiceHref } from "@/lib/invoice-profile";
 import { ACTION_LABEL } from "@/lib/audit-labels";
 import { MIN_SETTLED_SAMPLE, ageOwed, ageTone, type ProductPriceHistory } from "@/lib/supplier-intel";
 import { txHref } from "@/lib/inspector";
-import { latestStatementDiscrepancies } from "@/services/statement-reconcile.service";
+import { latestStatementDiscrepancies, loadMisnumberedLines, withoutMisnumbered } from "@/services/statement-reconcile.service";
 import { loadSettlementComparisons } from "@/services/statement-payments.service";
 import { PAYMENT_METHOD_LABEL } from "@/lib/statement-payments";
 import { T } from "@/components/i18n/t";
@@ -252,7 +252,7 @@ export async function SupplierView({
        where st.supplier_id = ${s.id}
        order by st.period_end desc
        limit 24
-    `),
+    `).then(async (r) => withoutMisnumbered(r.rows, await loadMisnumberedLines(db, s.id))),
     /*
       دفعاته — والسؤال الذي تُفتح له الصفحة قبل التفاوض «لِمَ عليّ هذا؟»
       لا يُجاب إلّا بالطرفين: ما فُوتر وما دُفع.
@@ -283,7 +283,7 @@ export async function SupplierView({
   const paidNotCredited = settlement?.oursOnly ?? [];
   const creditedUnknown = settlement?.theirsOnly ?? [];
   const creditSuggested = settlement?.creditSuggested ?? [];
-  const statementRows = statementRes.rows;
+  const statementRows = statementRes;
   const paymentRows = paymentRes?.rows ?? [];
 
   const stats = statsRes.rows[0];

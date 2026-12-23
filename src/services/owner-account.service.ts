@@ -10,8 +10,10 @@ import { recordAudit } from "@/lib/audit";
 import { assertMonthsOpen } from "./month-guard";
 import { txHref } from "@/lib/inspector";
 import { ledgerNote } from "@/lib/bank/ledger-note";
-import { beneficiaryNameOf } from "@/lib/payroll/calc";
+import { beneficiaryNameOf, transferParts } from "@/lib/payroll/calc";
 import { buildOwnerAccount, type OwnerAccount, type OwnerEntry } from "@/lib/owner-account";
+import { loadTransferPurposes } from "./payroll.service";
+import type { Conn } from "./types";
 
 export interface OwnerAccountView extends OwnerAccount {
   /** أوّلُ يومٍ وآخرُه في كشف البنك — ما قبله وما بعده لا يُعرف. */
@@ -19,25 +21,26 @@ export interface OwnerAccountView extends OwnerAccount {
   bankLastDay: string | null;
 }
 
-export async function loadOwnerAccount(): Promise<OwnerAccountView> {
-  const [paid, moved, span] = await Promise.all([
-    db.execute<{ id: string; day: string; amount_minor: number; name: string | null; slug: string | null; raw: string | null; from_transfers: boolean }>(sql`
+export async function loadOwnerAccount(conn: Conn = db): Promise<OwnerAccountView> {
+  const [paid, moved, span, purposes] = await Promise.all([
+    conn.execute<{ id: string; day: string; amount_minor: number; name: string | null; slug: string | null; raw: string | null; from_transfers: boolean }>(sql`
       select p.id, to_char(p.paid_at at time zone 'Asia/Riyadh', 'YYYY-MM-DD') as day,
              p.amount_minor, s.name_ar as name, s.slug, p.beneficiary_name_raw as raw, p.from_owner_transfers as from_transfers
         from payments p left join suppliers s on s.id = p.supplier_id
        where p.method = 'OWNER_ACCOUNT' and p.status not in ('REVERSED', 'VOID')
     `),
-    db.execute<{ id: string; day: string; amount_minor: number; direction: string; beneficiary_raw: string | null; description: string | null }>(sql`
+    conn.execute<{ id: string; day: string; amount_minor: number; direction: string; beneficiary_raw: string | null; description: string | null }>(sql`
       select id, to_char(value_date at time zone 'Asia/Riyadh', 'YYYY-MM-DD') as day,
              amount_minor, direction::text as direction, beneficiary_raw, description
         from bank_transactions
        where category = 'PERSONAL'
     `),
-    db.execute<{ first_day: string | null; last_day: string | null }>(sql`
+    conn.execute<{ first_day: string | null; last_day: string | null }>(sql`
       select to_char(min(value_date at time zone 'Asia/Riyadh'), 'YYYY-MM-DD') as first_day,
              to_char(max(value_date at time zone 'Asia/Riyadh'), 'YYYY-MM-DD') as last_day
         from bank_transactions
     `),
+    loadTransferPurposes(conn),
   ]);
 
   const entries: OwnerEntry[] = [
@@ -50,17 +53,25 @@ export async function loadOwnerAccount(): Promise<OwnerAccountView> {
       href: r.slug ? `/suppliers/${r.slug}` : "/suppliers",
       payment: { id: r.id, fromTransfers: Boolean(r.from_transfers) },
     })),
-    ...moved.rows.map((r) => ({
-      id: `t:${r.id}`,
-      day: r.day,
-      kind: r.direction === "CREDIT" ? ("PUT_IN" as const) : ("TOOK_OUT" as const),
-      amountMinor: Number(r.amount_minor),
-      /* الاسمُ والغرضُ كما في دفتر البنك — لا نصُّ الكشف مقصوصاً («… BEN ID:… تحويل الى الاهل وال») */
-      label: beneficiaryNameOf(r.beneficiary_raw, r.description) ?? ((r.description ?? "").trim().slice(0, 60) || "تحويل شخصيّ"),
-      note: ledgerNote(r.description),
-      href: txHref(r.id),
-      transactionId: r.id,
-    })),
+    ...moved.rows.flatMap((r): OwnerEntry[] => {
+      const line = {
+        day: r.day,
+        /* الاسمُ والغرضُ كما في دفتر البنك — لا نصُّ الكشف مقصوصاً («… BEN ID:… تحويل الى الاهل وال») */
+        label: beneficiaryNameOf(r.beneficiary_raw, r.description) ?? ((r.description ?? "").trim().slice(0, 60) || "تحويل شخصيّ"),
+        note: ledgerNote(r.description),
+        href: txHref(r.id),
+        transactionId: r.id,
+      };
+      const amountMinor = Number(r.amount_minor);
+      if (r.direction === "CREDIT") return [{ ...line, id: `t:${r.id}`, kind: "PUT_IN", amountMinor }];
+      /* ما وُزّع منها على الموظّفين رواتبُ دفعها عن المقهى — لا مالٌ أخذه (القاعدةُ قاعدةُ قائمة الدخل) */
+      const parts = transferParts("PERSONAL", amountMinor, purposes.get(r.id) ?? []);
+      const kept = parts.filter((p) => p.to === "PERSONAL").reduce((sum, p) => sum + p.amountMinor, 0);
+      return [
+        ...(kept > 0 ? [{ ...line, id: `t:${r.id}`, kind: "TOOK_OUT" as const, amountMinor: kept }] : []),
+        ...(kept < amountMinor ? [{ ...line, id: `s:${r.id}`, kind: "PASSED_ON" as const, amountMinor: amountMinor - kept }] : []),
+      ];
+    }),
   ];
 
   return {

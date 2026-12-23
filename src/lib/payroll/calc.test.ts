@@ -204,6 +204,24 @@ describe("الحوالات", () => {
   });
 });
 
+describe("transferParts — الحوالة بأبوابها ومجموعُها مبلغُها", () => {
+  it("تحويلُ المالك الموزَّع كلُّه رواتبُ لا مالٌ أخذه، والجزئيُّ يبقى منه الباقي", async () => {
+    const { transferParts } = await import("./calc");
+    expect(transferParts("PERSONAL", 12_005_61, [{ purpose: "SALARY", amountMinor: 3_526_90 }, { purpose: "ADVANCE", amountMinor: 8_478_71 }]))
+      .toEqual([{ to: "SALARY", amountMinor: 12_005_61 }]);
+    expect(transferParts("PERSONAL", 4_455_00, [{ purpose: "SALARY", amountMinor: 3_770_00 }]))
+      .toEqual([{ to: "PERSONAL", amountMinor: 685_00 }, { to: "SALARY", amountMinor: 3_770_00 }]);
+    expect(transferParts("PERSONAL", 1_000_00, [])).toEqual([{ to: "PERSONAL", amountMinor: 1_000_00 }]);
+  });
+
+  it("وما قيل عنه «شخصي» يبقى له، وما سُدّد به غيرُ الراتب يذهب إلى بابه", async () => {
+    const { transferParts } = await import("./calc");
+    expect(transferParts("PERSONAL", 900_00, [{ purpose: "PERSONAL", amountMinor: 900_00 }])).toEqual([{ to: "PERSONAL", amountMinor: 900_00 }]);
+    expect(transferParts("SALARY", 1_000_00, [{ purpose: "SALARY", amountMinor: 600_00 }, { purpose: "INVOICE", amountMinor: 300_00 }, { purpose: "EXPENSE", amountMinor: 100_00 }]))
+      .toEqual([{ to: "SALARY", amountMinor: 600_00 }, { to: "EXCLUDED", amountMinor: 300_00 }, { to: "OTHER", amountMinor: 100_00 }]);
+  });
+});
+
 describe("reclassTarget — أثر الغرض في قائمة الدخل", () => {
   it("تحويلُ المالك لراتبٍ يصير راتباً، وحوالةُ الراتب لفاتورةٍ تخرج", async () => {
     const { reclassTarget } = await import("./calc");

@@ -12,12 +12,12 @@ import {
   suppliers, users, vatInvoiceChoices, vatPeriodInputs, vatTxChoices,
 } from "@/db/schema";
 import {
-  summarizeChoices, vatInvoiceChoiceRows, vatTxChoiceRows, type ChoiceRow, type ChoiceSummary,
+  signalChoiceRows, signalIds, summarizeChoices, vatInvoiceChoiceRows, vatTxChoiceRows, type ChoiceRow, type ChoiceSummary,
 } from "@/lib/choices";
 import { CATEGORY_LABEL, isTxCategory } from "@/lib/bank/rules";
 import { DOUBLE_PAID_DECISION_LABEL, type DoublePaidDecision } from "@/lib/bank/double-paid";
 import { groupIban } from "@/lib/bank/iban-guard";
-import { snoozeDay } from "@/lib/signal-decisions";
+import { DISMISSED, bankPayeeKey, isSilenced, signalPrefix, snoozeDay } from "@/lib/signal-decisions";
 import { DAY, TRANSACTION, countNoun } from "@/lib/arabic";
 import { txHref } from "@/lib/inspector";
 import { invoiceHref } from "@/lib/invoice-profile";
@@ -30,6 +30,11 @@ import { snoozedAttention } from "@/lib/work";
 import { loadPayeeAccounts } from "./payee-account.service";
 import { loadVatFiling, loadVatReturn } from "./vat-return.service";
 import { vatInsideGross } from "@/lib/vat";
+import { loadBankPayees } from "./payroll.service";
+import { loadSignalSubjects } from "./signals.service";
+
+/** ملاحظاتٌ تكشف راتباً أو صاحبَه — لا تُعرض لمن لا يملك `payroll:view`. */
+const SALARY_SIGNALS = ["payroll-tx", "bank-payee"];
 
 /** كم ربعاً يُعاد حسابُ إقراره هنا — ما قبلها يُعدّ ولا يُفصَّل (كلُّ ربعٍ استعلاماتُ إقرارٍ كامل). */
 export const CHOICE_QUARTERS = 4;
@@ -166,7 +171,7 @@ async function holdRows(): Promise<ChoiceRow[]> {
   }));
 }
 
-async function alertRows(): Promise<ChoiceRow[]> {
+async function alertRows(hideSalaries: boolean): Promise<ChoiceRow[]> {
   const rows = await db
     .select({ key: alertResolutions.key, decision: alertResolutions.decision, note: alertResolutions.note, at: alertResolutions.at })
     .from(alertResolutions)
@@ -184,6 +189,13 @@ async function alertRows(): Promise<ChoiceRow[]> {
       .from(suppliers).where(inArray(suppliers.id, supplierIds)),
   ]);
   const today = todayInRiyadh();
+  const signals = rows.filter((r) => signalPrefix(r.key) !== null && isSilenced(r.decision, today));
+  const subjects = await loadSignalSubjects(signals.flatMap((r) => signalIds(r.key)));
+  if (!hideSalaries && signals.some((r) => signalPrefix(r.key) === "bank-payee")) {
+    for (const p of await loadBankPayees(db, { withHidden: true })) subjects.set(bankPayeeKey(p.beneficiaryId), { name: p.name, amountMinor: null, href: "/payroll/employees" });
+  }
+  /* البندُ الواحد قد يحمل قراراتٍ سابقة — يُعرض أحدثُها */
+  const seenItems = new Set<string>();
   /* عنوانُ البند المؤجَّل كما يُعرض في الطابور — لا معرّفُه */
   const snoozedTitle = rows.some((r) => r.key.startsWith("attn:"))
     ? new Map((await snoozedAttention()).map((s) => [s.item.id, s.item.title]))
@@ -191,7 +203,8 @@ async function alertRows(): Promise<ChoiceRow[]> {
   const txOf = new Map(txs.map((t) => [t.id, t]));
   const supOf = new Map(sups.map((s) => [s.id, s]));
 
-  return rows.flatMap((r): ChoiceRow[] => {
+  const decided = signals.map((r) => ({ key: r.key, decision: r.decision, note: r.note, decidedOn: day(r.at) }));
+  return [...signalChoiceRows(decided, subjects, today, hideSalaries ? SALARY_SIGNALS : []), ...rows.flatMap((r): ChoiceRow[] => {
     const base = { group: "alert" as const, decidedOn: day(r.at), state: "APPLIED" as const, reason: r.note ? `ملاحظتك: ${r.note}` : null };
     if (r.key.startsWith("double:")) {
       const ids = r.key.split(":").slice(1);
@@ -268,12 +281,14 @@ async function alertRows(): Promise<ChoiceRow[]> {
       /* تأجيلٌ مضى يومُه عاد بندُه — لا اختيارَ قائماً يُعرض */
       const title = snoozedTitle.get(itemId ?? "");
       /* وما تغيّر مبلغُه عاد كذلك — فلا عنوانَ له بين المؤجَّل */
-      if (!itemId || until === null || until <= today || !title) return [];
+      const dismissed = r.decision === DISMISSED;
+      if (!itemId || !title || seenItems.has(itemId) || (!dismissed && (until === null || until <= today))) return [];
+      seenItems.add(itemId);
       return [{
         ...base,
         id: `alert:${r.key}`,
         subject: title,
-        choice: `أجّلته حتى ${formatDay(until)}`,
+        choice: until ? `أجّلته حتى ${formatDay(until)}` : "علمت به، فلا يظهر حتى يستجدّ فيه شيء",
         effectMinor: null,
         effectLabel: null,
         href: "/attention",
@@ -285,7 +300,7 @@ async function alertRows(): Promise<ChoiceRow[]> {
       }];
     }
     return [];
-  });
+  })];
 }
 
 async function supplierRows(): Promise<ChoiceRow[]> {
@@ -401,7 +416,7 @@ async function waiverRows(): Promise<ChoiceRow[]> {
 /** `hideSalaries`: من لا يملك `payroll:view` لا يرى مجموعَ قاعدةٍ لباب الرواتب. */
 export async function loadChoiceLedger(hideSalaries = false): Promise<ChoiceLedger> {
   const [vat, cash, holds, alerts, sups, rules, waivers] = await Promise.all([
-    vatChoiceRows(), cashRows(), holdRows(), alertRows(), supplierRows(), ruleRows(hideSalaries), waiverRows(),
+    vatChoiceRows(), cashRows(), holdRows(), alertRows(hideSalaries), supplierRows(), ruleRows(hideSalaries), waiverRows(),
   ]);
   return {
     ...summarizeChoices([...vat.rows, ...cash, ...holds, ...alerts, ...sups, ...rules, ...waivers]),

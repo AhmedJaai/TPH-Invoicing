@@ -13,7 +13,7 @@ import { db } from "@/db";
 import { invoices, issues, statementLines, statements } from "@/db/schema";
 import { recordAudit } from "@/lib/audit";
 import { HALALA_TOLERANCE_MINOR, TOTAL_ROUNDING_TOLERANCE_MINOR, formatRiyalsDisplay } from "@/lib/money";
-import { amountAgrees, reconcileStatement, STATEMENT_DATE_WINDOW_DAYS, type OurInvoice, type StatementLineInput } from "@/lib/statement-match";
+import { amountAgrees, misnumberedMatches, reconcileStatement, refsNameInvoices, STATEMENT_DATE_WINDOW_DAYS, type OurInvoice, type StatementLineInput } from "@/lib/statement-match";
 import type { Conn, Tx } from "./types";
 import { MS_PER_DAY, isoDay } from "@/lib/riyadh-time";
 
@@ -345,9 +345,72 @@ export async function refreshStatementFindings(tx: Tx, statementId: string): Pro
   }
 }
 
+/**
+ * أسطرُ كشفٍ كما حُفظت، وما طُوبق منها لفاتورةٍ رقمُها غيرُ رقمه يُقرأ «غير مطابَق» (`misnumberedMatches`).
+ * بابٌ واحد للفرق مع الدفتر ولتفصيله — فلا يقول أحدُهما «ينقصنا» والآخرُ «كلُّه مطابَق».
+ */
+async function storedLines(conn: Conn, statementId: string) {
+  const rows = await conn.select({
+    id: statementLines.id, date: statementLines.date, ref: statementLines.ref, description: statementLines.description,
+    debitMinor: statementLines.debitMinor, creditMinor: statementLines.creditMinor,
+    status: statementLines.matchStatus, invoiceId: statementLines.matchedInvoiceId,
+    invoiceNumber: invoices.invoiceNumber, invoiceDate: invoices.invoiceDate,
+  }).from(statementLines).leftJoin(invoices, eq(invoices.id, statementLines.matchedInvoiceId))
+    .where(eq(statementLines.statementId, statementId));
+  const wrong = misnumberedMatches(rows.filter((r) => r.status === "MATCHED"));
+  return rows.map((r) => ({ ...r, misnumbered: wrong.has(r), ...(wrong.has(r) ? { status: "UNMATCHED" as const, invoiceId: null } : {}) }));
+}
+
+/**
+ * سطرٌ مطابَقٌ قد يكون لفاتورةٍ أخرى: يومُه غيرُ يومها ورقمُها ليس في مرجعه. ترشيحٌ في القاعدة، والحكمُ
+ * في `misnumberedMatches` — فلا يُقرأ كلُّ كشفٍ سطراً سطراً في كلّ صفحة.
+ */
+function maybeMisnumbered(alias: string): SQL {
+  const a = sql.raw(alias);
+  const plain = (x: SQL) => sql`regexp_replace(upper(${x}), '[^A-Z0-9]', '', 'g')`;
+  return sql`(${a}.match_status = 'MATCHED' and exists (
+    select 1 from invoices mi where mi.id = ${a}.matched_invoice_id
+       and (mi.invoice_date at time zone 'UTC')::date <> (${a}.date at time zone 'UTC')::date
+       and position(${plain(sql`mi.invoice_number`)} in ${plain(sql`coalesce(${a}.ref, ${a}.description, '')`)}) = 0))`;
+}
+
+/** أسطرٌ طابقها النظامُ لفاتورةٍ رقمُها غيرُ رقمها — لمورّدٍ أو للجميع. */
+export async function loadMisnumberedLines(conn: Conn = db, supplierId?: string): Promise<{ id: string; statementId: string; debitMinor: number }[]> {
+  const { rows } = await conn.execute<{ id: string }>(sql`
+    select distinct st.id from statements st join statement_lines sl on sl.statement_id = st.id
+     where ${maybeMisnumbered("sl")} ${supplierId ? sql`and st.supplier_id = ${supplierId}` : sql``}`);
+  const each = await Promise.all(rows.map(async (r) => (await storedLines(conn, r.id)).filter((l) => l.misnumbered).map((l) => ({ id: l.id, statementId: r.id, debitMinor: l.debitMinor }))));
+  return each.flat();
+}
+
+/** عدّاداتُ قوائم الكشوف بعد ردّ تلك الأسطر إلى «ليس عندنا». */
+export function withoutMisnumbered<T extends { id: string; matched: number }>(rows: readonly T[], wrong: readonly { statementId: string; debitMinor: number }[]): (T & { wrongCount: number; wrongMinor: number })[] {
+  return rows.map((r) => {
+    const mine = wrong.filter((w) => w.statementId === r.id);
+    return { ...r, matched: Number(r.matched) - mine.length, wrongCount: mine.length, wrongMinor: mine.reduce((sum, w) => sum + w.debitMinor, 0) };
+  });
+}
+
+/**
+ * يفكّ ما طُوبق لغير فاتورته من كشوف المورّد — حين تصل منه فاتورة، فلا يبقى سطرُها محجوزاً لغيرها.
+ * التنبيهاتُ تُعاد بعده، والتغييرُ في السجلّ بما كان.
+ */
+export async function releaseMisnumberedLines(tx: Tx, supplierId: string): Promise<number> {
+  const wrong = await loadMisnumberedLines(tx, supplierId);
+  for (const l of wrong) {
+    const [before] = await tx.select({ ref: statementLines.ref, invoiceId: statementLines.matchedInvoiceId }).from(statementLines).where(eq(statementLines.id, l.id));
+    await tx.update(statementLines).set({ matchedInvoiceId: null, matchStatus: "UNMATCHED" }).where(eq(statementLines.id, l.id));
+    await recordAudit({
+      actorId: null, action: "STATEMENT_LINE_RELEASED", entityType: "statement", entityId: l.statementId,
+      before: { السطر: before?.ref ?? l.id, الفاتورة: before?.invoiceId ?? null }, after: { السبب: "رقم الفاتورة غير الرقم المكتوب في الكشف" },
+    }, tx);
+  }
+  for (const id of new Set(wrong.map((l) => l.statementId))) await refreshStatementFindings(tx, id);
+  return wrong.length;
+}
+
 async function storedLedgerGap(conn: Conn, statementId: string, supplierId: string, end: Date, closingMinor: number) {
-  const rows = await conn.select({ invoiceId: statementLines.matchedInvoiceId, debitMinor: statementLines.debitMinor, creditMinor: statementLines.creditMinor, date: statementLines.date, status: statementLines.matchStatus })
-    .from(statementLines).where(eq(statementLines.statementId, statementId));
+  const rows = await storedLines(conn, statementId);
   return ledgerGapFinding(conn, supplierId, end, closingMinor,
     rows.flatMap((m) => (m.status === "MATCHED" && m.invoiceId ? [{ invoiceId: m.invoiceId, debitMinor: m.debitMinor }] : [])),
     rows.some((m) => m.creditMinor > 0 && isoDay(m.date) === isoDay(end)));
@@ -418,11 +481,7 @@ export async function latestStatementDiscrepancies(supplierId: string, conn: Con
      order by st.period_end desc limit 1`)).rows;
   if (!st) return null;
 
-  const stored = await conn.select({
-    date: statementLines.date, ref: statementLines.ref, description: statementLines.description,
-    debitMinor: statementLines.debitMinor, creditMinor: statementLines.creditMinor,
-    status: statementLines.matchStatus, invoiceId: statementLines.matchedInvoiceId,
-  }).from(statementLines).where(eq(statementLines.statementId, st.id));
+  const stored = await storedLines(conn, st.id);
 
   const from = new Date(`${st.ps}T00:00:00Z`);
   const to = new Date(`${st.pe}T00:00:00Z`);
@@ -449,6 +508,8 @@ export async function latestStatementDiscrepancies(supplierId: string, conn: Con
   const live = reconcileStatement(
     stored.filter((l) => !(l.status === "MATCHED" && l.invoiceId)).map((l) => ({ date: l.date, ref: l.ref, description: l.description, debitMinor: l.debitMinor, creditMinor: l.creditMinor })),
     ours.filter((o) => !keptIds.has(o.invoiceId)),
+    /* الدليلُ أنّ المراجعَ أرقامُ فواتيرنا في الأسطر المطابَقة، وهي ليست بين ما يُسأل عنه هنا */
+    { refsAreOurNumbers: refsNameInvoices(kept.map((l) => ({ ref: l.ref, description: l.description, invoiceNumber: l.invoiceNumber ?? "" }))) },
   );
   const byId = new Map(ours.map((o) => [o.invoiceId, o]));
   const day = (d: Date) => isoDay(d);
@@ -514,7 +575,7 @@ export async function latestStatementMissing(conn: Conn = db): Promise<Statement
              where st.period_end is not null and exists (select 1 from statement_lines sl where sl.statement_id = st.id)
              order by st.supplier_id, st.period_end desc) l
       join suppliers s on s.id = l.supplier_id
-     where exists (select 1 from statement_lines sl where sl.statement_id = l.id and sl.match_status = 'UNMATCHED')`)).rows;
+     where exists (select 1 from statement_lines sl where sl.statement_id = l.id and (sl.match_status = 'UNMATCHED' or ${maybeMisnumbered("sl")}))`)).rows;
   const out: StatementMissingLine[] = [];
   for (const s of suppliersWithStatements) {
     const d = await latestStatementDiscrepancies(s.id, conn);

@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { Banknote, CalendarClock, ChevronLeft, HandCoins, Info, Landmark, Receipt } from "lucide-react";
 import { currentUser } from "@/lib/session";
 import { can } from "@/lib/permissions";
+import { vatCashNote } from "@/lib/cash-outlook";
 import { PageShell } from "@/components/page-shell";
 import { Money } from "@/components/money";
 import { MaybeMoney } from "@/components/finance-bits";
@@ -102,7 +103,7 @@ export default async function FinancePositionPage() {
           label={vatNext ? `ضريبة ${vatNext.label}` : "ضريبة الإقرار القادم"}
           value={vatNext ? (vatNext.amountMinor === null ? unknown : <Money minor={vatNext.amountMinor} currency />) : !start.has.documents && !start.has.bank ? unknown : <span className="text-xl text-muted">لا يوجد إقرار مستحق</span>}
           sub={vatNext
-            ? <><T s="ضريبة المبيعات مطروحاً منها ضريبة المشتريات، كما يحسبها الإقرار الضريبي{0}. آخر موعد {1}.{2}" a={[vatNext.accruing ? " حتى اليوم" : "", <bdi key="1">{formatDay(vatNext.deadline)}</bdi>, vatNext.amountMinor === null && " في الفترة أيام بلا كشف بنك."]} /></>
+            ? <><T s="ضريبة المبيعات مطروحاً منها ضريبة المشتريات، كما يحسبها الإقرار الضريبي{0}. آخر موعد {1}.{2}" a={[vatNext.accruing ? " حتى اليوم" : "", <bdi key="1">{formatDay(vatNext.deadline)}</bdi>, vatNext.amountMinor === null && " في الفترة أيام بلا كشف بنك."]} />{vatCashNote(vatNext) && ` ${vatCashNote(vatNext)}.`}</>
             : !start.has.documents && !start.has.bank ? "يُحسب من كشف البنك وفواتير الفترة، ولم يصل منهما شيء بعد."
             : "قُدّم إقرار الربع الماضي، ولا يوجد شيء في الربع الحالي بعد."}
           href="/close/vat"

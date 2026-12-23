@@ -78,4 +78,16 @@ describe("renamePreview — بالحكم الواحد", () => {
     expect(p.summary.onStandard + p.summary.toRename + p.summary.cannot).toBe(4);
     if (p.cannot.length > 1) expect(p.cannot[0].byDesign).toBe(false);
   });
+
+  it("رقمٌ في الاسم يخالف المسجَّل: «المسجّل صحيح» يُخرجه، وتغيُّرُ الرقم يعيده", () => {
+    const doc = (invoiceNumber: string) => ({
+      driveFileId: "f1", documentId: "d1", fileName: "2026-11-01_Acme_Invoice_05730_SAR100.00.pdf", mimeType: "application/pdf", kind: "TAX_INVOICE",
+      slug: "Acme", date: "2026-11-01", totalMinor: 10000, invoiceNumber, pending: false,
+    });
+    const [blocked] = renamePreview([doc("88120")]).cannot;
+    expect(blocked?.settleKey).toMatch(/^drive-name:f1:/);
+    const settled = new Set([blocked.settleKey!]);
+    expect(renamePreview([doc("88120")], settled)).toMatchObject({ cannot: [], summary: { cannot: 0, onStandard: 1 } });
+    expect(renamePreview([doc("88121")], settled).cannot).toHaveLength(1);
+  });
 });

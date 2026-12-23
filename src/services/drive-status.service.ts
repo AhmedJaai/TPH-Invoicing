@@ -25,6 +25,7 @@ import { refreshTokenFor } from "./drive.service";
 import { loadCronRun } from "./job-state.service";
 import type { CronRun } from "@/lib/cron";
 import { isoDayOrNull } from "@/lib/riyadh-time";
+import { loadSilenced } from "./signals.service";
 
 export type NamedRecord = NamedDocument & {
   invoiceId: string | null;
@@ -274,7 +275,7 @@ export async function loadDriveStatus(userId: string): Promise<DriveStatus> {
     return at ? new Date(at) : null;
   };
 
-  const rename = renamePreview(named);
+  const rename = renamePreview(named, await loadSilenced("drive-name"));
   const pendingRenames = rename.proposals.filter((p) => p.pending).length;
   const naming = {
     known: named.length,

@@ -533,6 +533,24 @@ export function reclassTarget(txCategory: "SALARY" | "PERSONAL", purpose: Payrol
   return target === txCategory ? null : target;
 }
 
+export interface TransferPart { to: ReclassTarget; amountMinor: number }
+
+/**
+ * حوالةٌ واحدة مقسومةٌ على أبوابها: ما وُزّع منها على موظّفين بأغراضه، وما بقي في بابها. المجموعُ مبلغُ
+ * الحوالة دائماً. القاعدةُ نفسُها التي تنقل بها قائمةُ الدخل (`reclassTarget`) — فلا تقول شاشةٌ «راتب»
+ * وأخرى «أخذتَه لنفسك» عن المال نفسِه.
+ */
+export function transferParts(txCategory: "SALARY" | "PERSONAL", amountMinor: number, links: readonly { purpose: PayrollLinkPurpose; amountMinor: number }[]): TransferPart[] {
+  const moved = new Map<ReclassTarget, number>();
+  for (const l of links) {
+    const to = reclassTarget(txCategory, l.purpose);
+    if (to) moved.set(to, (moved.get(to) ?? 0) + l.amountMinor);
+  }
+  const parts = [...moved].map(([to, minor]) => ({ to, amountMinor: minor }));
+  const left = amountMinor - parts.reduce((s, p) => s + p.amountMinor, 0);
+  return left > 0 ? [{ to: txCategory, amountMinor: left }, ...parts] : parts;
+}
+
 /**
  * اسمُ سطر «أجر الأيّام التي لم تُعمل» في القسيمة — الغيابُ والإجازةُ بلا أجر في `absenceMinor` معاً.
  *

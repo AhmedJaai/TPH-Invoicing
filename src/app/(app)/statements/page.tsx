@@ -15,7 +15,7 @@ import { INVOICE, SUPPLIER, countNoun, countNounGen } from "@/lib/arabic";
 import { formatDay, formatMonth, todayInRiyadh } from "@/lib/riyadh-time";
 import { buildStatementRequest } from "@/lib/supplier-requests";
 import { loadMissingStatementSuppliers } from "@/services/supplier-followups.service";
-import { lineHasSameDayInvoice, lineReversedBySupplier } from "@/services/statement-reconcile.service";
+import { lineHasSameDayInvoice, lineReversedBySupplier, loadMisnumberedLines, withoutMisnumbered } from "@/services/statement-reconcile.service";
 import { loadStatementCredits } from "@/services/statement-credit.service";
 import { T } from "@/components/i18n/t";
 
@@ -50,7 +50,7 @@ export default async function StatementsPage({
   /* الشهر نفسه الذي يعدّ به التنبيه: المنقضي بتوقيت الرياض */
   const missingMonth = statementRequestMonth(todayInRiyadh());
 
-  const [rows, missing, supplierRows, [monthInvoices]] = await Promise.all([
+  const [rows, missing, supplierRows, [monthInvoices], misnumbered] = await Promise.all([
     db.execute<{
       id: string; supplier_name: string | null; supplier_slug: string | null; ps: string; pe: string;
       closing: number | null; file_name: string | null; lines: number; invoice_lines: number; matched: number; missing: number; missing_minor: number;
@@ -84,6 +84,7 @@ export default async function StatementsPage({
       .orderBy(asc(suppliers.nameAr)),
     /* «وصلت كل الكشوف» عن شهرٍ بلا فاتورة صدقٌ منطقيّ وكذبٌ عمليّ — يُسأل أوّلاً أفيه فواتير */
     db.select({ n: sql<number>`count(*)::int` }).from(invoices).where(eq(invoices.periodMonth, missingMonth)),
+    loadMisnumberedLines(),
   ]);
   const monthHasInvoices = Number(monthInvoices?.n ?? 0) > 0;
   /* إشعاراتُ كلّ كشفٍ مقابلَ ما قيّدناه — «دائنٌ في الكشف بلا إشعار مسجَّل» يُقيَّد من صفّه */
@@ -173,7 +174,7 @@ export default async function StatementsPage({
       <div className="grid grid-cols-[minmax(0,1fr)] gap-x-8 gap-y-10 xl:grid-cols-[minmax(0,1fr)_22rem]">
         <StatementReconcile
           canApprove={can(user.role, "payment:approve")}
-          archived={rows.rows.map((r) => ({
+          archived={withoutMisnumbered(rows.rows, misnumbered).map((r) => ({
             id: r.id,
             supplierName: r.supplier_name ?? "—",
             supplierSlug: r.supplier_slug,
@@ -184,8 +185,8 @@ export default async function StatementsPage({
             lineCount: Number(r.lines),
             invoiceLineCount: Number(r.invoice_lines),
             matchedCount: Number(r.matched),
-            missingCount: Number(r.missing),
-            missingMinor: Number(r.missing_minor),
+            missingCount: Number(r.missing) + r.wrongCount,
+            missingMinor: Number(r.missing_minor) + r.wrongMinor,
             credits: (() => {
               const c = credits.get(r.id)?.result;
               return {

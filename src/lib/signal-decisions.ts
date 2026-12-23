@@ -37,6 +37,9 @@ export const SIGNAL_PREFIXES = [
   "foodics-cost",
   "no-file",
   "proforma",
+  "foodics-supplier",
+  "bank-payee",
+  "drive-name",
 ] as const;
 
 export type SignalPrefix = (typeof SIGNAL_PREFIXES)[number];
@@ -68,6 +71,9 @@ export const SIGNAL_LABEL: Record<SignalPrefix, string> = {
   proforma: "فاتورة مبدئية بلا فاتورتها الضريبية",
   "vat-risk": "ضريبة فاتورة لا تُخصم",
   "payroll-tx": "حوالة راتب ليست لموظف",
+  "foodics-supplier": "اسم عام في فودكس لا يقابله مورّد واحد",
+  "bank-payee": "مستفيد في الكشف ليس موظفاً",
+  "drive-name": "رقم في اسم الملف يخالف رقم الفاتورة",
 };
 
 /*
@@ -155,6 +161,21 @@ function shortHash(text: string): string {
     h = Math.imul(h, 0x01000193) >>> 0;
   }
   return h.toString(36);
+}
+
+/** اسمٌ عامّ في فودكس («مورد حبوب قهوة») يجمع مورّدين — لا يقابله واحد. */
+export function foodicsSupplierKey(foodicsSupplierId: string): string {
+  return `foodics-supplier:${foodicsSupplierId.slice(0, 80)}`;
+}
+
+/** مستفيدٌ حُوِّل له «راتب» وليس موظّفاً — ببصمة رقمه لا برقمه، فالمفتاحُ يُكتب في سجلّ التدقيق. */
+export function bankPayeeKey(beneficiaryId: string): string {
+  return `bank-payee:${shortHash(beneficiaryId)}`;
+}
+
+/** رقمٌ في اسم الملفّ يخالف المسجَّل وقيل «المسجَّل صحيح» — بالرقمين: إن تغيّر أحدُهما عاد السؤال. */
+export function driveNameKey(driveFileId: string, inName: string, recorded: string): string {
+  return `drive-name:${driveFileId.slice(0, 80)}:${shortHash(`${inName}|${recorded}`)}`;
 }
 
 const KEY_RE = /^[a-z-]{3,24}:[^\s]{1,160}$/;

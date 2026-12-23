@@ -14,7 +14,7 @@ import { guard, respondTo } from "@/services/guard";
 import { readJson } from "@/lib/request-body";
 import { recordAudit } from "@/lib/audit";
 import { attentionSplit } from "@/lib/work";
-import { snoozeKey, snoozePrefix, validSnoozeDay } from "@/lib/attention-snooze";
+import { aboutOf, snoozeKey, snoozePrefix, validSnoozeDay } from "@/lib/attention-snooze";
 import { DISMISSED, snoozedUntil } from "@/lib/signal-decisions";
 import { formatDay, todayInRiyadh } from "@/lib/riyadh-time";
 
@@ -22,7 +22,7 @@ export const runtime = "nodejs";
 
 const Body = z.object({
   itemId: z.string().regex(/^[a-z][a-z-]{2,48}$/, "بند غير معروف"),
-  /** يومُ العودة — `null` يعيده الآن، و«dismiss»: علمت، لا تظهره حتى يتغيّر مبلغه أو عدده. */
+  /** يومُ العودة — `null` يعيده الآن، و«dismiss»: علمت، لا تظهره حتى يستجدّ فيه شيء. */
   until: z.union([z.string().regex(/^\d{4}-\d{2}-\d{2}$/), z.literal("dismiss")]).nullable(),
   note: z.string().trim().max(300).optional(),
 });
@@ -61,11 +61,13 @@ export async function POST(request: Request) {
     }
     const key = snoozeKey(item);
     const decision = dismiss ? DISMISSED : snoozedUntil(until);
+    /* عمَّ هو الآن بأسمائه — من بند الخادم لا من المتصفّح */
+    const about = aboutOf(item);
     await db.transaction(async (t) => {
       const [before] = await t.select().from(alertResolutions).where(eq(alertResolutions.key, key)).for("update");
       await t.insert(alertResolutions)
-        .values({ key, decision, note, userId: user.id })
-        .onConflictDoUpdate({ target: alertResolutions.key, set: { decision, note, userId: user.id, at: new Date() } });
+        .values({ key, decision, note, userId: user.id, about })
+        .onConflictDoUpdate({ target: alertResolutions.key, set: { decision, note, userId: user.id, at: new Date(), about } });
       await recordAudit({
         actorId: user.id, action: "ALERT_RESOLVED", entityType: "alert", entityId: key,
         before: before ? { القرار: before.decision, الملاحظة: before.note } : null,
@@ -75,8 +77,8 @@ export async function POST(request: Request) {
     return NextResponse.json({
       ok: true,
       message: dismiss
-        ? "لن يظهر هذا البند مرة أخرى إلا إن تغيّر مبلغه أو عدده. تجده في «مؤجّل أو علمت به» إن أردت إعادته."
-        : `أُجّل إلى ${formatDay(until)}. يعود البند تلقائياً في ذلك اليوم، أو قبله إن تغيّر مبلغه.`,
+        ? "لن يظهر هذا البند مرة أخرى إلا إن استجدّ فيه شيء أو زاد مبلغه. تجده في «مؤجّل أو علمت به» إن أردت إعادته."
+        : `أُجّل إلى ${formatDay(until)}. يعود البند تلقائياً في ذلك اليوم، أو قبله إن استجدّ فيه شيء.`,
     });
   } catch (e) {
     const mapped = respondTo(e);

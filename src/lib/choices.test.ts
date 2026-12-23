@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { bankPayeeKey, driveNameKey, foodicsSupplierKey, priceRiseKey, signalPrefix, statementGapKey } from "./signal-decisions";
 import {
-  summarizeChoices, vatInvoiceChoiceRows, vatTxChoiceRows, type VatInvoiceChoiceInput, type VatTxChoiceInput,
+  signalChoiceRows, signalIds, summarizeChoices, vatInvoiceChoiceRows, vatTxChoiceRows, type VatInvoiceChoiceInput, type VatTxChoiceInput,
 } from "./choices";
 
 const tx = (over: Partial<VatTxChoiceInput>): VatTxChoiceInput => ({
@@ -79,5 +80,55 @@ describe("خلاصة الدفتر", () => {
 
   it("دفتر فارغ خلاصته فارغة", () => {
     expect(summarizeChoices([])).toEqual({ total: 0, notApplied: [], byGroup: [] });
+  });
+});
+
+/* كانت الصفحاتُ تقول «تجده في ما قرّرته» والدفترُ لا يعرض منها سطراً: ١٧٠ ملاحظةً بلا موضعٍ تُعاد منه */
+describe("ملاحظات قلت إنك علمت بها", () => {
+  const ID = "1abf49df-ecfb-4710-891c-40f11e6a0001";
+  const row = (key: string, decision = "DISMISSED", note: string | null = null) => ({ key, decision, note, decidedOn: "2026-12-20" });
+  const names = new Map([[ID, { name: "مورّد · 12", amountMinor: 338_30, href: `/purchases/invoices/${ID}` }], ["ZEDZd", { name: "زد", amountMinor: null, href: "/suppliers/ZEDZd" }]]);
+
+  it("تُسمّى بما هي عنه وتُعاد من المسار الذي أخفاها", () => {
+    const key = `foodics-purchase:inv-${ID}`;
+    expect(signalIds(key)).toEqual([ID]);
+    expect(signalChoiceRows([row(key, "DISMISSED", "نقدٌ")], names, "2026-12-23")).toEqual([expect.objectContaining({
+      group: "signal", subject: "فرق بين مشتريات فودكس وفواتيرنا — مورّد · 12", choice: "علمت بها", effectMinor: 338_30, reason: "ملاحظتك: نقدٌ",
+      revoke: { url: "/api/signal", needs: "bank:edit", body: { key, action: "reopen" }, label: "أظهرها من جديد" },
+    })]);
+  });
+
+  it("المورّدُ في كشفه باسمه، والسعرُ بمبلغه، واليومُ بيومه", () => {
+    const [gap] = signalChoiceRows([row(statementGapKey("ZEDZd", "2026-11-29", 71760, 73600))], names, "2026-12-23");
+    expect(gap.subject).toBe("فرق بين كشف المورّد وسجلاتنا — زد — 29 نوفمبر 2026");
+    const [price] = signalChoiceRows([row(priceRiseKey(ID, "حليب", 215_00))], names, "2026-12-23");
+    expect(price.subject).toContain("عند 215");
+    expect(signalChoiceRows([row("foodics-card:2026-10-07")], names, "2026-12-23")[0].subject).toContain("7 أكتوبر 2026");
+  });
+
+  it("ما مضى يومُ تأجيله، وما حُذف سجلُّه، وما ليس ملاحظةً: لا سطر له", () => {
+    expect(signalChoiceRows([row(`foodics-purchase:${ID}`, "SNOOZED:2026-12-01"), row(`vat-risk:${ID.replace("1abf", "9999")}:10`), row("attn:no-lines:-:1")], names, "2026-12-23")).toEqual([]);
+    expect(signalChoiceRows([row(`foodics-purchase:${ID}`, "SNOOZED:2027-01-05")], names, "2026-12-23")[0].choice).toContain("أجّلتها حتى");
+  });
+
+  it("المستفيدُ الذي ليس موظفاً يُعاد باسمه وإن كان مفتاحُه بصمة", () => {
+    const key = bankPayeeKey("0011223344");
+    expect(signalIds(key)).toEqual([key]);
+    const [r] = signalChoiceRows([row(key)], new Map([[key, { name: "فلان", amountMinor: null, href: "/payroll/employees" }]]), "2026-12-23");
+    expect(r.subject).toBe("مستفيد في الكشف ليس موظفاً — فلان");
+  });
+
+  it("ما يكشف راتباً يُحجب عمّن لا يراه", () => {
+    expect(signalChoiceRows([row(`payroll-tx:${ID}`)], names, "2026-12-23", ["payroll-tx"])).toEqual([]);
+  });
+
+  it("مفاتيحُ الإخفاء الجديدة يقبلها المسار، ولا يحمل مفتاحُ المستفيد رقمَه", () => {
+    expect(signalPrefix(foodicsSupplierKey("a1e7"))).toBe("foodics-supplier");
+    const key = bankPayeeKey("0011223344");
+    expect(signalPrefix(key)).toBe("bank-payee");
+    expect(key).not.toContain("0011223344");
+    expect(signalPrefix(driveNameKey("1AbC_d-9", "05730", "5703"))).toBe("drive-name");
+    expect(driveNameKey("1AbC_d-9", "05730", "5703")).not.toBe(driveNameKey("1AbC_d-9", "05730", "5704"));
+    expect(signalIds(driveNameKey("1AbC_d-9", "05730", "5703"))).toEqual(["1AbC_d-9"]);
   });
 });

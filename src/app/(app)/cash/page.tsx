@@ -13,6 +13,8 @@ import { formatDay, formatMonth, todayInRiyadh } from "@/lib/riyadh-time";
 import { COMMITMENT_MONTHS, loadCashOutlook } from "@/services/cash-outlook.service";
 import { buildCommitments, type Commitment } from "@/lib/commitments";
 import { buildCashAnswer } from "@/lib/cash-answer";
+import { SafeDraw } from "@/components/safe-draw";
+import { vatCashNote } from "@/lib/cash-outlook";
 import { CONFIDENCE, CashAnswerHero, CashBalanceChart, CashDays, SkippedPast, dayLabel } from "@/components/cash-answer";
 import { CashTimeline } from "@/components/cash-timeline";
 import { CashFloor } from "@/components/cash-floor";
@@ -131,7 +133,7 @@ export default async function CashPage({ searchParams }: { searchParams: Promise
           <ul className="divide-y divide-line-soft overflow-hidden rounded-2xl border border-line bg-raised shadow-raised">
             {o.vatAhead.map((v) => (
               <AheadRow key={v.periodKey} icon={Percent} title={`ضريبة القيمة المضافة: ${v.label}`}
-                sub={<>تُسدَّد قبل <bdi>{formatDay(v.deadline)}</bdi>{v.accruing ? " · المبلغ حتى اليوم ويزيد مع كل يوم بيع" : ""}</>}
+                sub={<>تُسدَّد قبل <bdi>{formatDay(v.deadline)}</bdi>{v.accruing ? " · المبلغ حتى اليوم ويزيد مع كل يوم بيع" : ""}{vatCashNote(v) && ` · ${vatCashNote(v)}`}</>}
                 amount={<Money minor={v.amountMinor ?? 0} />} href={canVat ? `/close/vat?period=${v.periodKey}` : undefined} />
             ))}
             {o.vatUnknown.map((v) => (
@@ -152,6 +154,12 @@ export default async function CashPage({ searchParams }: { searchParams: Promise
           )}
         </Section>
       );
+  /* «كم أسحب؟» لمن يملك المالَ وحده — وبلا ضريبةٍ (بطلبه) لا يُقال «بأمان» */
+  const draw = canPay && (
+    <SectionBoundary what="كم تستطيع أن تسحب">
+      <Suspense fallback={null}><SafeDraw /></Suspense>
+    </SectionBoundary>
+  );
   const whatIf = o.buckets.length > 0 && (
         <details className="group mt-10 rounded-2xl border border-line bg-raised shadow-raised">
           <summary className="flex min-h-14 cursor-pointer list-none items-center gap-3 rounded-2xl px-4 py-3 transition-colors hover:bg-hover sm:px-5 [&::-webkit-details-marker]:hidden">
@@ -202,7 +210,7 @@ export default async function CashPage({ searchParams }: { searchParams: Promise
           vatNote={withVat ? null : dayHint}
           days={dayList(!hasStream(design) || !balanceKnown)}
           notices={recurringNote}
-          ahead={aheadSection}
+          ahead={<>{aheadSection}{draw}</>}
           whatIf={whatIf}
           floor={floor}
         />
@@ -240,6 +248,8 @@ export default async function CashPage({ searchParams }: { searchParams: Promise
       {recurringNote}
 
       {aheadSection}
+
+      {draw}
 
       {whatIf}
 

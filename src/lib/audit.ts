@@ -56,6 +56,7 @@ export type AuditAction =
   | "INVOICE_ENTRY_REMOVED"
   | "SUPPLIER_ALIAS_LEARNED"
   | "STATEMENT_RECONCILED"
+  | "STATEMENT_LINE_RELEASED"
   | "PRODUCT_LINKED"
   /* ما هو صنفُ المورّد: منظّفٌ أو أداةٌ أو تجهيزٌ أو بضاعةٌ لا تُجرد (١٢٩) */
   | "ITEM_KIND_SET"

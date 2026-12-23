@@ -28,6 +28,7 @@ import { loadSalesAnalysis } from "./sales-analysis.service";
 import { loadCashOutlook } from "./cash-outlook.service";
 import { loadBalanceTotals, loadOverdueBalances } from "./supplier-balance.service";
 import { loadCashNeed } from "./cash-need.service";
+import { safeDrawFrom } from "./safe-draw.service";
 import { loadPayrollMonth } from "./payroll.service";
 import { loadFinancePosition } from "./finance-position.service";
 import { loadCashCustody } from "./app-settings.service";
@@ -340,6 +341,12 @@ const TOOLS = [
       if (need.averages.ownerDrawsPerMonthMinor !== null) f.sar("سحوبات المالك لنفسه شهرياً بعد ما وزّعه على الرواتب (غير داخلة في المطلوب)", need.averages.ownerDrawsPerMonthMinor);
       if (need.averages.depositsPerMonthMinor !== null) f.sar("متوسط ما أُودع شهرياً من مبيعات الشبكة في آخر ثلاثة أشهر (للمقارنة، لا تنبّؤ)", need.averages.depositsPerMonthMinor);
       for (const u of need.plan.unknown) f.note("مبلغ غير معروف في خطة الأشهر الثلاثة", u);
+      /* رواتبُ الخطّة كاملةٌ لمن يراها وحده — فالجوابُ له وحده */
+      if (ctx.canSeePayroll) {
+        const draw = safeDrawFrom(o, need);
+        if (draw.safeMinor !== null) f.sar(`ما يستطيع المالك أن يسحبه لنفسه اليوم وتبقى التزامات المقهى مغطاة حتى آخر ${formatMonth(draw.throughMonth)} (بلا حساب أي مبيعات قادمة)`, draw.safeMinor);
+        else f.note("ما يستطيع المالك أن يسحبه بأمان", draw.blocked === "UNKNOWN_NEED" ? `غير معروف، لأن مبالغ في الخطة لم تُعرف: ${draw.unknown.join("، ")}` : "غير معروف حتى يُستورد كشف حديث للبنك");
+      }
       for (const p of need.plan.beyond) f.sar(`بعد الأشهر الثلاثة مباشرة${p.scheduled ? "" : " (تقدير)"} — ${p.label}: ${p.dueDay ? formatDay(p.dueDay) : formatMonth(p.dueMonth)}`, p.estimateMinor);
       f.sar(`المستحقّ للمورّدين (${countNoun(b.totals.owedSuppliers, SUPPLIER)})`, b.totals.owedMinor);
       /* نقدُ الصندوق لا يدخل البنك — وما دُفع منه لا يظهر تكلفة: أرجحُ ما يغيب عن الدفاتر */

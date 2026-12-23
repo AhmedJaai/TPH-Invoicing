@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildDiscrepancyMemo, normalizeRef, reconcileStatement, refsNameInvoices, type OurInvoice, type StatementLineInput } from "./statement-match";
+import { buildDiscrepancyMemo, misnumberedMatches, normalizeRef, reconcileStatement, refsNameInvoices, type OurInvoice, type StatementLineInput } from "./statement-match";
 
 const d = (s: string) => new Date(`${s}T00:00:00Z`);
 
@@ -505,5 +505,33 @@ describe("فاتورةٌ تُسأل وحدها بعد الكشف", () => {
     expect(refsNameInvoices([{ ref: "CIV-008992424", description: null, invoiceNumber: "CIV-008992424" }])).toBe(true);
     expect(refsNameInvoices([{ ref: "S00091", description: null, invoiceNumber: "INV-2026-00075" }])).toBe(false);
     expect(refsNameInvoices([])).toBe(false);
+  });
+});
+
+describe("misnumberedMatches — ما طُوبق لغير فاتورته قبل القاعدة", () => {
+  const m = (ref: string | null, day: string, invoiceId: string, invoiceNumber: string, invoiceDay: string, description: string | null = null) =>
+    ({ ref, description, date: d(day), invoiceId, invoiceNumber, invoiceDate: d(invoiceDay) });
+  const proof = m("CIV-008992424", "2026-11-26", "a", "CIV-008992424", "2026-11-26");
+
+  it("رقمٌ آخر بيومٍ آخر في كشفٍ مراجعُه أرقامُ فواتيرنا", () => {
+    const wrong = m("CIV-009001195", "2026-11-28", "b", "CIV-009014859", "2026-12-03");
+    expect([...misnumberedMatches([proof, wrong])]).toEqual([wrong]);
+    /* وبلا دليلٍ أنّ المراجعَ أرقامُنا لا يُحكم */
+    expect(misnumberedMatches([wrong]).size).toBe(0);
+  });
+
+  it("ولا يُفكّ ما ثبت من غير الرقم", () => {
+    expect(misnumberedMatches([
+      proof,
+      /* مرجعٌ قُرئ خطأً: اليومُ يومُها */
+      m("000285", "2026-08-26", "c", "00346", "2026-08-26"),
+      /* خانةٌ أُخطئت قراءتُها */
+      m("CIV-008907025", "2026-10-29", "e", "CIV-009907025", "2026-10-30"),
+      /* فاتورةٌ جامعة تأخذ أسطراً */
+      m("INVA/2026/04001", "2026-08-01", "g", "INVA/2026/04100", "2026-08-09"),
+      m("INVA/2026/04002", "2026-08-02", "g", "INVA/2026/04100", "2026-08-09"),
+      /* بلا مرجعٍ ولا رقم */
+      m(null, "2026-06-18", "f", "INV-2026-00016", "2026-06-19", "مقهى لتقديم المشروبات"),
+    ]).size).toBe(0);
   });
 });

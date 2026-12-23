@@ -62,7 +62,7 @@ export function SnoozeControl({ itemId, options, after = "/attention" }: {
       {(close) => (
         <div>
           <p className="text-sm font-bold">متى يعود؟</p>
-          <p className="mt-0.5 text-[11px] leading-relaxed text-muted">يخرج من العدد ويبقى ظاهراً في «المؤجّل»، ويعود تلقائياً في اليوم المحدد، أو قبله إن تغيّر مبلغه.</p>
+          <p className="mt-0.5 text-[11px] leading-relaxed text-muted">يخرج من العدد ويبقى ظاهراً في «المؤجّل»، ويعود تلقائياً في اليوم المحدد، أو قبله إن استجدّ فيه شيء.</p>
           <label className="mt-3 block text-[11px] font-bold text-ink-soft" htmlFor={`snooze-note-${itemId}`}>السبب (اختياري)</label>
           <input
             id={`snooze-note-${itemId}`}

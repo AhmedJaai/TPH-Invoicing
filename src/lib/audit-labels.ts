@@ -89,6 +89,7 @@ export const ACTION_LABEL: Record<AuditAction | LegacyAction, string> = {
   INVOICES_MARKED_PAID: "تسجيل فواتير مسدّدة",
   SUPPLIER_ALIAS_LEARNED: "تعلّم اسم بنكي",
   STATEMENT_RECONCILED: "مطابقة كشف مورّد",
+  STATEMENT_LINE_RELEASED: "فكّ سطر كشف طُوبق بفاتورة أخرى",
   PRODUCT_LINKED: "ربط صنف معياري",
   ITEM_KIND_SET: "تحديد ما هو صنف المورّد: منظفات أو أداة أو تجهيز أو بضاعة",
   SUPPLIER_ITEM_MERGED: "دمج صيغة صنف في الصنف الأصلي",

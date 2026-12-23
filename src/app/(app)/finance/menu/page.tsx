@@ -122,7 +122,7 @@ export default async function MenuPage({ searchParams }: { searchParams: Promise
         </Section>
       )}
 
-      <Section title="كل الأصناف" icon={Sparkles} count={v.menu.families.length} hint={`من ${formatRange(v.from, v.to)}، مقسومة على أربعة أسابيع. السعر متوسط ما بيع به شاملاً الضريبة وقبل خصم الطلب.`}>
+      <Section title="كل الأصناف" icon={Sparkles} count={v.menu.families.length} hint={`${formatRange(v.from, v.to)}، مقسومة على أربعة أسابيع. السعر متوسط ما بيع به شاملاً الضريبة وقبل خصم الطلب.`}>
         <DataTable columns={columns} rows={v.menu.families} keyOf={(f) => f.key} sort={q.sort ?? null} searchOf={(f) => f.name} />
       </Section>
     </PageShell>

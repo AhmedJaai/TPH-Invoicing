@@ -97,6 +97,14 @@ export interface VatDue {
   deadline: string;
   amountMinor: number | null;
   accruing: boolean;
+  /** ما في المبلغ من ضريبة نقدٍ سجّله فودكس ولم يُكتب في الإقرار بعد (`vat-cash.service.ts`). */
+  cashVatMinor?: number;
+}
+
+/** «منها نحو ١٬٠٣٨ ضريبةُ نقدٍ…» — فيُعرف لِمَ يزيد المبلغُ على صفحة الإقرار. `null` لا شيء منه. */
+export function vatCashNote(v: Pick<VatDue, "amountMinor" | "cashVatMinor">): string | null {
+  return v.amountMinor !== null && (v.cashVatMinor ?? 0) > 0
+    ? `منها نحو ${formatRiyalsDisplay(v.cashVatMinor ?? 0)} ضريبة نقد لم يُدخَل في الإقرار بعد` : null;
 }
 
 /** ما بقي من رواتب شهرٍ في المسيّر — يُجمَع سطراً واحداً (الرواتبُ فرادى للمالك وحده). */
@@ -238,7 +246,7 @@ export function buildCashOutlook(input: OutlookInput): CashOutlook {
   const vatLine = (v: VatDue): OutflowLine => ({
     id: `vat:${v.periodKey}`,
     label: `ضريبة القيمة المضافة: ${v.label}`,
-    sub: `${v.accruing ? "المبلغ حتى اليوم وسيزيد · " : ""}آخر موعد لسدادها ${formatDay(v.deadline)}`,
+    sub: [v.accruing ? "المبلغ حتى اليوم وسيزيد" : null, `آخر موعد لسدادها ${formatDay(v.deadline)}`, vatCashNote(v)].filter(Boolean).join(" · "),
     amountMinor: v.amountMinor ?? 0,
     kind: "VAT" as const,
     href: `/close/vat?period=${v.periodKey}`,

@@ -2159,6 +2159,8 @@ export const alertResolutions = pgTable("alert_resolutions", {
   note: text("note"),
   userId: text("user_id").references(() => users.id),
   at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+  /** عمَّ كان البندُ حين أُجِّل أو أُسكت (134، `attention-snooze.ts`) — `null`: قرارٌ قبلها أو ملاحظةٌ مفتاحُها يكفيها. */
+  about: jsonb("about").$type<{ k: string; a: number | null }[]>(),
 });
 
 /** ما عند مسؤول المشتريات من التنبيهات: متى وصله أوّلَ مرّة وماذا أجاب (131). التنبيهُ نفسُه يُحسب — `lib/purchase-alerts.ts`. */

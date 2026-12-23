@@ -570,13 +570,13 @@ describe("كشف المورّد يخالف دفترنا", () => {
     expect(item.href).toBe("/suppliers/Loreva?tab=statements");
   });
 
-  it("ومورّدٌ قال البندُ السابق فرقَه لا يُكرَّر", () => {
-    const got = ids({
-      statementGaps: [{ supplierName: "غاناش", slug: "Ganache", day: "2026-08-31", theirsMinor: 5432_60, oursMinor: 4784_00, gapMinor: -648_60 }],
-      statementMissing: [{ supplierName: "غاناش", slug: "Ganache", ref: "X1", day: "2026-08-20", amountMinor: 648_60, unclear: false }],
-    });
-    expect(got).toContain("statement-ledger-gap");
-    expect(got).not.toContain("statement-invoice-missing");
+  it("فرقُ الكشف وأسطرُه بندٌ واحد: باسم الفاتورة إن فسّرته كلَّه، وبالفرق إن بقي منه شيء", () => {
+    const gap = { supplierName: "غاناش", slug: "Ganache", day: "2026-11-28", theirsMinor: 3036_00, oursMinor: 2732_40, gapMinor: -303_60 };
+    const missing = { supplierName: "غاناش", slug: "Ganache", ref: "CIV-009001195", day: "2026-11-28", amountMinor: 303_60, unclear: false };
+    const named = buildAttention({ ...quiet, statementGaps: [gap], statementMissing: [missing] });
+    expect(named.map((i) => i.id)).toEqual(["statement-invoice-missing"]);
+    expect(named[0].title).toContain("CIV-009001195");
+    expect(ids({ statementGaps: [{ ...gap, gapMinor: -400_00 }], statementMissing: [missing] })).toEqual(["statement-ledger-gap"]);
   });
 
   it("سدادٌ لم يقيّده المورّد في كشفه — بندٌ بالمبلغ يفتح صفحتَه", () => {
@@ -592,6 +592,20 @@ describe("كشف المورّد يخالف دفترنا", () => {
     expect(item.id).toBe("month-left-open");
     expect(item.href).toBe("/close?month=2026-07");
     expect(item.needs).toBe("month:close");
+  });
+
+  it("نقدُ شهرٍ منقضٍ لم يُكتب في إقراره — بندٌ بضريبته يفتح موضعَ إدخاله", () => {
+    const [item] = buildAttention({ ...quiet, vatCashUnentered: [{ month: "2026-11", periodKey: "2026-Q4", foodicsCashMinor: 5_554_17, vatMinor: 724_46 }] });
+    expect(item).toMatchObject({ id: "vat-cash-unentered", amountMinor: 724_46, href: "/close/vat?period=2026-Q4#cash", needs: "month:close" });
+    expect(item.title).toContain("نوفمبر");
+    expect(ids({ vatCashUnentered: [] })).toEqual([]);
+  });
+
+  it("تحويلُ المالك يومَ الراتب يساوي رواتبَ بعينها — بندٌ لمن يرى الرواتب، بلا أسماء", () => {
+    const payroll = { unlinkedSalary: { count: 0, amountMinor: 0 }, unreviewedCheckins: 0, missingRates: [], payday: { count: 1, amountMinor: 12_005_61, people: 4 } };
+    const [item] = buildAttention({ ...quiet, payroll });
+    expect(item).toMatchObject({ id: "payroll-payday", needs: "payroll:view", amountMinor: 12_005_61, href: "/payroll#payday", evidence: [] });
+    expect(ids({ payroll: { ...payroll, payday: null } })).toEqual([]);
   });
 
   it("سعرُ وحدةٍ لا يُصدَّق — بندٌ يسمّي الصنفَ ونسبتَه ويفتح موضعَ التصحيح", () => {

@@ -18,6 +18,7 @@ describe("bankAverages — متوسط آخر ثلاثة أشهر كاملة", ()
     expect(a.supplierPerMonthMinor).toBe(Math.round((53_076_22 + 36_227_45 + 30_483_49) / 3));
     expect(a.ownerDrawsPerMonthMinor).toBe(Math.round(21_670_00 / 3));
     expect(a.depositsPerMonthMinor).toBe(30_000_00);
+    expect(a.depositsLowMinor).toBeLessThanOrEqual(30_000_00);
     expect(a.salaryPerMonthMinor).toBe(4_000_00);
   });
 

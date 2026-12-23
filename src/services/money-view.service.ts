@@ -16,6 +16,8 @@ import { buildCashFlow, type CashFlow, type CashMovement } from "@/lib/cashflow"
 import { buildProvenance, type Contribution, type Provenance } from "@/lib/provenance";
 import { CATEGORY_LABEL, type TxCategory } from "@/lib/bank/rules";
 import { isExpenseCategory, looksLikeGoodsPurchase } from "@/lib/expenses";
+import { transferParts } from "@/lib/payroll/calc";
+import { loadTransferPurposes } from "./payroll.service";
 
 export type BucketKind = "expense" | "fees" | "purchases" | "owner" | "dividend" | "internal" | "refund" | "unknown";
 
@@ -51,7 +53,7 @@ const FEES: readonly TxCategory[] = ["POS_FEE", "POS_VAT", "BANK_FEE", "BANK_VAT
 export async function loadMoneyView(month: string | null): Promise<MoneyView> {
   const inPeriod = month ? sql`to_char(value_date, 'YYYY-MM') = ${month}` : sql`true`;
 
-  const [head, movements, debits, credits] = await Promise.all([
+  const [head, movements, debits, credits, purposes] = await Promise.all([
     db.execute<Record<string, unknown>>(sql`
       select
         (select count(*)::int from bank_transactions)                                as tx,
@@ -73,8 +75,8 @@ export async function loadMoneyView(month: string | null): Promise<MoneyView> {
        group by 1, 2, 3
     `),
     /* الصادرُ كلُّه في الفترة — والوصفُ لأنّ «شراء بضاعة» يُقرأ منه */
-    db.execute<{ category: string; amount_minor: string; description: string | null; beneficiary_raw: string | null }>(sql`
-      select category::text as category, amount_minor, description, beneficiary_raw
+    db.execute<{ id: string; category: string; amount_minor: string; description: string | null; beneficiary_raw: string | null }>(sql`
+      select id, category::text as category, amount_minor, description, beneficiary_raw
         from bank_transactions
        where direction = 'DEBIT' and ${inPeriod}
     `),
@@ -83,6 +85,8 @@ export async function loadMoneyView(month: string | null): Promise<MoneyView> {
         from bank_transactions
        where direction = 'CREDIT' and ${inPeriod}
     `),
+    /* ما وُزّع من كلّ حوالةٍ على الموظّفين بغرضه */
+    loadTransferPurposes(),
   ]);
 
   const h = head.rows[0] ?? {};
@@ -104,14 +108,27 @@ export async function loadMoneyView(month: string | null): Promise<MoneyView> {
     buckets.set(key, b);
   };
 
+  const purchases = (minor: number) => add("purchases", "purchases", "المورّدون (سداد وشراء بضاعة)", "/suppliers", minor);
+  const expensesHref = month ? `/money/expenses?month=${month}` : "/money/expenses";
   let outMinor = 0;
   for (const r of debits.rows) {
     const c = r.category as TxCategory;
     const minor = Number(r.amount_minor);
     outMinor += minor;
     if (c === "UNKNOWN") add("unknown", "unknown", "غير مصنّف بعد", "/bank?show=unknown#transactions", minor);
-    else if (c === "SUPPLIER") add("purchases", "purchases", "المورّدون (سداد وشراء بضاعة)", "/suppliers", minor);
-    else if (c === "PERSONAL") add("owner", "owner", "سحوبات المالك (تحويلات شخصية)", "/money/owner", minor);
+    else if (c === "SUPPLIER") purchases(minor);
+    /*
+      تحويلُه لنفسه ليس كلُّه له: ما وزّعه منه على موظّفيه رواتبُ، كما تعدّه قائمةُ الدخل. وله بابٌ باسمه
+      يفتح المسيّر، فيبقى كلُّ بابٍ مساوياً لما تفتحه صفحتُه.
+    */
+    else if (c === "PERSONAL") {
+      for (const p of transferParts("PERSONAL", minor, purposes.get(r.id) ?? [])) {
+        if (p.to === "PERSONAL") add("owner", "owner", "سحوبات المالك (تحويلات شخصية)", "/money/owner", p.amountMinor);
+        else if (p.to === "EXCLUDED") purchases(p.amountMinor);
+        else if (p.to === "SALARY") add("owner-salary", "expense", "رواتب دفعتها من تحويلاتك", month ? `/payroll?month=${month}` : "/payroll", p.amountMinor);
+        else add("owner-other", "expense", "مصروفات دفعها موظفون من تحويلاتك", "/payroll", p.amountMinor);
+      }
+    }
     else if (c === "INTERNAL" || c === "POS_SETTLEMENT") add("internal", "internal", "حركات تشغيلية بين الحسابات", "/bank?show=all#transactions", minor);
     /* توزيعُ ربحٍ تحقّق — خرج من الحساب ولا يُنقص الربح */
     else if (c === "DIVIDEND") add("dividend", "dividend", CATEGORY_LABEL[c], "/money/owner#dividends", minor);
@@ -119,9 +136,8 @@ export async function loadMoneyView(month: string | null): Promise<MoneyView> {
     else if (c === "CUSTOMER_REFUND") add("refund", "refund", CATEGORY_LABEL[c], "/bank?show=all#transactions", minor);
     else if (FEES.includes(c)) add("fees", "fees", "رسوم البنك والشبكة وضرائبها", "/bank?show=fees#transactions", minor);
     /* الوصفُ الصريح يُقدَّم على التصنيف المستنتَج — «شراء بضاعة» مشترياتٌ لا راتب */
-    else if (isExpenseCategory(c) && looksLikeGoodsPurchase(r.description ?? "", r.beneficiary_raw)) {
-      add("purchases", "purchases", "المورّدون (سداد وشراء بضاعة)", "/suppliers", minor);
-    } else add(c, "expense", CATEGORY_LABEL[c] ?? c, month ? `/money/expenses?month=${month}` : "/money/expenses", minor);
+    else if (isExpenseCategory(c) && looksLikeGoodsPurchase(r.description ?? "", r.beneficiary_raw)) purchases(minor);
+    else add(c, "expense", CATEGORY_LABEL[c] ?? c, expensesHref, minor);
   }
 
   const unknownBucket = buckets.get("unknown");

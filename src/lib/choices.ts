@@ -12,9 +12,11 @@
  */
 import { formatRiyalsDisplay } from "./money";
 import type { Capability } from "./permissions";
+import { formatDay, formatMonth } from "./riyadh-time";
+import { isSilenced, SIGNAL_LABEL, signalPrefix, snoozeDay } from "./signal-decisions";
 
 export type ChoiceGroupId =
-  | "vat-tx" | "vat-invoice" | "vat-cash" | "hold" | "alert" | "supplier" | "rule" | "waiver";
+  | "vat-tx" | "vat-invoice" | "vat-cash" | "hold" | "alert" | "signal" | "supplier" | "rule" | "waiver";
 
 export const CHOICE_GROUP_LABEL: Record<ChoiceGroupId, string> = {
   "vat-tx": "حركات بنك اخترتها للإقرار",
@@ -22,6 +24,7 @@ export const CHOICE_GROUP_LABEL: Record<ChoiceGroupId, string> = {
   "vat-cash": "مبيعات نقد كتبتها",
   hold: "فواتير موقوفة أدخلتها في الدفعة",
   alert: "تنبيهات أغلقتها",
+  signal: "ملاحظات قلت إنك علمت بها",
   supplier: "ما سجّلته عن مورّديك",
   rule: "قواعد تصنيف كتبتها",
   waiver: "ملاحظات تجاوزتها",
@@ -33,6 +36,7 @@ export const CHOICE_GROUP_HINT: Record<ChoiceGroupId, string> = {
   "vat-cash": "مبيعات نقدية لم تُودع في البنك سجّلتها لكل شهر، وتدخل في ضريبة المبيعات كما سجّلتها.",
   hold: "أوقفها النظام لسبب يظهر معها، وقرّرت أنت دفعها. إلغاء قرارك يعيدها إلى الإيقاف.",
   alert: "تنبيهات اخترت فيها «ليس ازدواجاً» أو «أعرفه» أو «استُرد». لن تظهر من جديد إلا إن أعدت فتحها.",
+  signal: "فرق أو سعر أو فاتورة رآها النظام فأخفيتها. لا تظهر من جديد إلا إن أعدتها من هنا، أو تغيّر ما فيها.",
   supplier: "سياسة المستندات، ومهلة السداد والحد الأعلى، والآيبان المكتوب يدوياً. وكلها تؤثر في التنبيهات وفي ملف التحويلات.",
   rule: "نص في وصف الحركة. إن وصلت حركة لا يعرفها النظام وفيها هذا النص، صنّفها به.",
   waiver: "ملاحظة مانعة قرّرت تجاوزها وكتبت السبب.",
@@ -81,6 +85,68 @@ export interface ChoiceRow {
   /** موضعُ السجلّ أو موضعُ التغيير. */
   href: string | null;
   revoke: ChoiceRevoke | null;
+}
+
+/* ───────────────────── ملاحظاتٌ أُسكتت ───────────────────── */
+
+/** ما تتحدّث عنه الملاحظة — يُقرأ من جدوله بمعرّفه (`signal-names.service.ts`). */
+export interface SignalSubject { name: string; amountMinor: number | null; href: string }
+
+const UUID = /[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/g;
+
+/** المعرّفاتُ التي في مفتاح الملاحظة — وما لا معرّفَ فيه يُعرف بيومه أو باسمه المكتوب فيه. */
+export function signalIds(key: string): string[] {
+  const prefix = signalPrefix(key);
+  if (prefix === "drive-name" || prefix === "statement-gap" || prefix === "statement-missing") return [decode(key.split(":")[1] ?? "")].filter(Boolean);
+  /* بصمةٌ لا معرّف: يُعرف بمفتاحه كلِّه */
+  if (prefix === "bank-payee") return [key];
+  if (prefix === "foodics-supplier") return [key.slice("foodics-supplier:".length)];
+  return key.match(UUID) ?? [];
+}
+
+/** ما يقوله المفتاحُ نفسُه: مرجعُ الفاتورة في الكشف، والسعرُ الذي قيل فيه «علمت»، واليوم. */
+function readableTail(key: string): string[] {
+  const parts = key.split(":").slice(1);
+  const day = parts.find((p) => /^\d{4}-\d{2}-\d{2}$/.test(p));
+  const month = parts.find((p) => /^\d{4}-\d{2}$/.test(p));
+  const ref = key.startsWith("statement-missing:") && parts[1] !== "-" ? decode(parts[1] ?? "") : null;
+  const price = key.startsWith("price-rise:") && /^\d+$/.test(parts.at(-1) ?? "") ? `عند ${riyals(Number(parts.at(-1)))} ريال` : null;
+  return [ref, price, day ? formatDay(day) : month ? formatMonth(month) : null].filter((p): p is string => !!p);
+}
+function decode(text: string): string {
+  try { return decodeURIComponent(text); } catch { return text; }
+}
+
+export interface SignalDecision { key: string; decision: string; note: string | null; decidedOn: string | null }
+
+/** «علمت به» في ملاحظةٍ محسوبة — سطرٌ في الدفتر بزرّ إعادته. والتأجيلُ الذي مضى يومُه ليس اختياراً قائماً. */
+export function signalChoiceRows(
+  rows: readonly SignalDecision[], subjects: ReadonlyMap<string, SignalSubject>, today: string, hidden: readonly string[] = [],
+): ChoiceRow[] {
+  return rows.flatMap((r): ChoiceRow[] => {
+    const prefix = signalPrefix(r.key);
+    if (!prefix || hidden.includes(prefix) || !isSilenced(r.decision, today)) return [];
+    const found = signalIds(r.key).flatMap((id) => subjects.get(id) ?? []);
+    const until = snoozeDay(r.decision);
+    /* ما قال اسمُه يومَه لا يُعاد يومُه */
+    const named = found.map((f) => f.name);
+    const what = [...named, ...readableTail(r.key).filter((t) => !named.some((n) => n.includes(t)))];
+    /* حُذف سجلُّها أو دُمج في غيره: لا شيءَ يعود بإعادتها */
+    if (what.length === 0) return [];
+    return [{
+      id: `signal:${r.key}`,
+      group: "signal",
+      subject: [SIGNAL_LABEL[prefix], ...what].join(" — "),
+      choice: until ? `أجّلتها حتى ${formatDay(until)}` : "علمت بها",
+      decidedOn: r.decidedOn,
+      effectMinor: found[0]?.amountMinor ?? null,
+      effectLabel: "المبلغ",
+      state: "APPLIED",
+      reason: r.note ? `ملاحظتك: ${r.note}` : null,
+      href: found[0]?.href ?? null,
+      revoke: { url: "/api/signal", needs: "bank:edit", body: { key: r.key, action: "reopen" }, label: "أظهرها من جديد" },
+    }];
+  });
 }
 
 /* ───────────────────── إقرارُ الضريبة ───────────────────── */
@@ -194,7 +260,7 @@ export interface ChoiceSummary {
   byGroup: { group: ChoiceGroupId; rows: ChoiceRow[] }[];
 }
 
-const GROUP_ORDER: readonly ChoiceGroupId[] = ["vat-tx", "vat-invoice", "vat-cash", "hold", "alert", "supplier", "rule", "waiver"];
+const GROUP_ORDER: readonly ChoiceGroupId[] = ["vat-tx", "vat-invoice", "vat-cash", "hold", "alert", "signal", "supplier", "rule", "waiver"];
 
 /** يرتّب الدفتر: ما لا يُطبَّق أوّلاً في كلّ باب، ثمّ الأحدث. والبابُ الفارغ لا يُعرض. */
 export function summarizeChoices(rows: readonly ChoiceRow[]): ChoiceSummary {

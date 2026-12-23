@@ -42,6 +42,8 @@ export interface BankAverages {
   payrollViaOwnerPerMonthMinor: number | null;
   /** ما أُودع من تسوية الشبكة (فودكس) — للمقارنة، لا تنبّؤاً. */
   depositsPerMonthMinor: number | null;
+  /** إيداعُ أضعف هذه الأشهر. */
+  depositsLowMinor: number | null;
 }
 
 /** ما يتكرّر كلَّ شهر تقريباً ولا يُسجَّل متكرّراً عادةً. الزكاة سنويّة فلا تُقسَّم على ثلاثة أشهر. */
@@ -62,7 +64,7 @@ export function bankAverages(
   const months = Array.from({ length: CASH_NEED_MONTHS }, (_, i) => addMonths(thisMonth, i - CASH_NEED_MONTHS));
   const last = months[months.length - 1];
   const covered = lastBankDay !== null && lastBankDay >= `${last}-${String(COVERED_FROM_DAY).padStart(2, "0")}`;
-  if (!covered) return { months, supplierPerMonthMinor: null, usualPerMonthMinor: null, ownerDrawsPerMonthMinor: null, salaryPerMonthMinor: null, payrollViaOwnerPerMonthMinor: null, depositsPerMonthMinor: null };
+  if (!covered) return { months, supplierPerMonthMinor: null, usualPerMonthMinor: null, ownerDrawsPerMonthMinor: null, salaryPerMonthMinor: null, payrollViaOwnerPerMonthMinor: null, depositsPerMonthMinor: null, depositsLowMinor: null };
   const inWindow = rows.filter((r) => months.includes(r.month));
   const total = (pick: (r: BankMonthRow) => boolean) => inWindow.filter(pick).reduce((s, r) => s + r.minor, 0);
   const avg = (pick: (r: BankMonthRow) => boolean) => Math.round(total(pick) / months.length);
@@ -76,6 +78,7 @@ export function bankAverages(
     salaryPerMonthMinor: avg((r) => r.direction === "DEBIT" && r.category === "SALARY"),
     payrollViaOwnerPerMonthMinor: Math.round(Math.min(viaOwner, personal) / months.length),
     depositsPerMonthMinor: avg((r) => r.direction === "CREDIT" && r.category === "POS_SETTLEMENT"),
+    depositsLowMinor: Math.min(...months.map((m) => total((r) => r.month === m && r.direction === "CREDIT" && r.category === "POS_SETTLEMENT"))),
   };
 }
 

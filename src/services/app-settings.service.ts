@@ -8,6 +8,7 @@ import { appSettings } from "@/db/schema";
 import { recordAudit } from "@/lib/audit";
 import { parseStoredMinor } from "@/lib/cash-outlook";
 import { pgErrorCode } from "@/lib/pg-error";
+import type { Conn } from "./types";
 
 const CASH_FLOOR_KEY = "cash_floor_minor";
 
@@ -64,9 +65,9 @@ export interface CashCustodyView {
   setOn: Date | null;
 }
 
-export async function loadCashCustody(): Promise<CashCustodyView> {
+export async function loadCashCustody(conn: Conn = db): Promise<CashCustodyView> {
   try {
-    const [row] = await db.select({ value: appSettings.value, at: appSettings.updatedAt }).from(appSettings).where(eq(appSettings.key, CASH_CUSTODY_KEY));
+    const [row] = await conn.select({ value: appSettings.value, at: appSettings.updatedAt }).from(appSettings).where(eq(appSettings.key, CASH_CUSTODY_KEY));
     const value = row?.value === "OWNER_HOLDS" || row?.value === "SPENT" ? row.value : null;
     return { value, setOn: value ? row!.at : null };
   } catch (e) {

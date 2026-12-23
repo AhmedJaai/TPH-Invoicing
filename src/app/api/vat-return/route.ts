@@ -9,9 +9,11 @@
 import { z } from "zod";
 import { NextResponse } from "next/server";
 import { readJson } from "@/lib/request-body";
-import { parseRiyals } from "@/lib/money";
+import { formatRiyalsDisplay, parseRiyals } from "@/lib/money";
+import { formatMonth } from "@/lib/riyadh-time";
 import { guard, respondTo } from "@/services/guard";
 import { fileVatReturn, setVatCashSales, VatChoiceRefused, voidVatFiling } from "@/services/vat-return.service";
+import { enterFoodicsCash } from "@/services/vat-cash.service";
 import { confirmDriftCorrection, recordManualCorrection, voidCorrection } from "@/services/vat-correction.service";
 
 export const runtime = "nodejs";
@@ -22,6 +24,11 @@ const Body = z.discriminatedUnion("action", [
     month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/),
     /** المبلغُ شاملَ الضريبة نصّاً — `null` أو فارغٌ يمحوه («لم يُكتب») */
     amount: z.string().trim().max(32).nullable(),
+  }),
+  /* نقدُ فودكس لشهرٍ منقضٍ بضغطة — الشهرُ وحده، والمبلغُ يقرؤه الخادم */
+  z.object({
+    action: z.literal("cash-foodics"),
+    month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/),
   }),
   z.object({
     action: z.literal("file"),
@@ -80,6 +87,10 @@ export async function POST(request: Request) {
       }
       await setVatCashSales(body.month, minor, user.id);
       return NextResponse.json({ ok: true });
+    }
+    if (body.action === "cash-foodics") {
+      const minor = await enterFoodicsCash(body.month, user.id);
+      return NextResponse.json({ ok: true, message: `أُدخل نقد ${formatMonth(body.month)}: ${formatRiyalsDisplay(minor)} ريال` });
     }
     if (body.action === "file") {
       const filing = await fileVatReturn({

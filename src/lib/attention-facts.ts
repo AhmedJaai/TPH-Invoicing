@@ -20,6 +20,7 @@ import { pendingDecision } from "./bank/pending";
 import { needsContractSql } from "./supplier-policy-rules";
 import { loadOverdueBalances } from "@/services/supplier-balance.service";
 import { loadTaxPaymentEvidence, loadUnfiledPastQuarters } from "@/services/vat-return.service";
+import { loadFinishedUnenteredCash } from "@/services/vat-cash.service";
 import { DAY, TIME, countNoun, countNounGen } from "./arabic";
 import { invoiceHref } from "./invoice-profile";
 import { loadMissingStatementSuppliers, loadUnbackedPayments } from "@/services/supplier-followups.service";
@@ -71,6 +72,8 @@ function vatRiskSilencedSql(today: string) {
     where ar.key = 'vat-risk:' || invoices.id || ':' || invoices.vat_minor
       and (ar.decision = 'DISMISSED' or (ar.decision like 'SNOOZED:%' and substr(ar.decision, 9) >= ${today})))`;
 }
+
+const text = (v: unknown): string | null => (typeof v === "string" && v !== "" ? v : null);
 
 export async function gatherAttentionFacts(): Promise<AttentionFacts> {
   const today = todayInRiyadh();
@@ -168,11 +171,11 @@ export async function gatherAttentionFacts(): Promise<AttentionFacts> {
              (select v.id from invoices v where v.document_id = d.id limit 1) as invoice_id
         from issues i join documents d on d.id = i.entity_id
        where i.status = 'OPEN' and i.severity = 'BLOCKER' order by d.period_month, i.created_at limit 30`),
-    db.execute<{ id: string; message: string; file_name: string }>(sql`
-      select d.id, i.message, d.file_name from issues i join documents d on d.id = i.entity_id
+    db.execute<{ id: string; message: string; file_name: string; since: string }>(sql`
+      select d.id, i.message, d.file_name, i.created_at::text as since from issues i join documents d on d.id = i.entity_id
        where i.code = 'FILE_IN_WRONG_MONTH' and i.status = 'OPEN' order by i.created_at desc limit 20`),
-    db.execute<{ id: string; message: string; file_name: string; invoice_id: string | null; allocated: string | number | null }>(sql`
-      select d.id, i.message, d.file_name, v.id as invoice_id,
+    db.execute<{ id: string; message: string; file_name: string; invoice_id: string | null; allocated: string | number | null; since: string }>(sql`
+      select d.id, i.message, d.file_name, v.id as invoice_id, i.created_at::text as since,
              (select sum(pa.amount_minor) from payment_allocations pa where pa.invoice_id = v.id)::bigint as allocated
         from issues i join documents d on d.id = i.entity_id
         left join invoices v on v.document_id = d.id
@@ -185,11 +188,17 @@ export async function gatherAttentionFacts(): Promise<AttentionFacts> {
        order by v.invoice_date desc limit 20`),
     loadLineReview(),
     unchosenCustomerRefunds(),
+    loadFinishedUnenteredCash(today),
   ]);
-  const [[q0, q1, q2, q3, q4, q5, q6, q7, q8, q9, q10, q11, q12, q13, q14, q15], [silencedRows, supplierNameRows, unrecorded, settlements, vatDue, statementMissing, statementGaps, monthsLeftOpen, qtyMisreads, foodicsUnconsumed, openBlocker, misplaced, missingFiles, futureInvoices, lineReview, customerRefunds]] = await Promise.all([Promise.all([
+  const [[q0, q1, q2, q3, q4, q5, q6, q7, q8, q9, q10, q11, q12, q13, q14, q15], [silencedRows, supplierNameRows, unrecorded, settlements, vatDue, statementMissing, statementGaps, monthsLeftOpen, qtyMisreads, foodicsUnconsumed, openBlocker, misplaced, missingFiles, futureInvoices, lineReview, customerRefunds, vatCashUnentered]] = await Promise.all([Promise.all([
     db.execute<Row>(sql`
         select
           (select count(*)::int from issues where status='OPEN' and severity='BLOCKER')      as open_blockers,
+          /* متى وصل آخرُ ما في كلّ طابور — «علمت به» لا يُسكت ما وصل بعده (attention-snooze.ts) */
+          (select max(created_at)::text from documents where status in ('PENDING','NEEDS_REVIEW')) as newest_doc,
+          (select max(created_at)::text from captures where status = 'PENDING')              as newest_capture,
+          (select max(created_at)::text from bank_held_rows where resolved_at is null)       as newest_held,
+          (select max(value_date)::text from ${bankTransactions} where ${pendingDecision()}) as newest_unclassified,
           (select count(*)::int from documents where status in ('PENDING','NEEDS_REVIEW'))   as pending_docs,
           (select count(*)::int from captures where status = 'PENDING')                       as team_captures,
           /* ما لا ضريبة فيه لا يخصم منه شيء — أوراق الزيتون ولافا (٦٦ فاتورة) بلا ضريبة أصلاً */
@@ -216,7 +225,10 @@ export async function gatherAttentionFacts(): Promise<AttentionFacts> {
           /* فاتورة سطر الكشف (057) لا ملفّ لها يقرأ منه بنود — كانت ٤٢ «بلا بنود» كلّها منها */
           (select count(*)::int from invoices i join documents d on d.id = i.document_id
              where d.origin is null
-               and not exists (select 1 from invoice_lines l where l.invoice_id=i.id))       as no_lines
+               and not exists (select 1 from invoice_lines l where l.invoice_id=i.id))       as no_lines,
+          (select max(i.created_at)::text from invoices i join documents d on d.id = i.document_id
+             where d.origin is null
+               and not exists (select 1 from invoice_lines l where l.invoice_id=i.id))       as newest_no_lines
       `),
     db.execute<Row>(sql`
         select invoices.id, invoices.invoice_number, s.name_ar, invoices.vat_minor, invoices.invoice_date::date
@@ -638,9 +650,15 @@ export async function gatherAttentionFacts(): Promise<AttentionFacts> {
     bankLastDay,
     bankStaleDays,
     vatReturnsDue: vatDue,
+    vatCashUnentered,
     customerRefundsUnchosen: customerRefunds,
     openBlockers: Number(counts?.open_blockers ?? 0),
     pendingDocuments: Number(counts?.pending_docs ?? 0),
+    newest: {
+      documents: text(counts?.newest_doc), captures: text(counts?.newest_capture), heldRows: text(counts?.newest_held),
+      unclassified: text(counts?.newest_unclassified), withoutLines: text(counts?.newest_no_lines),
+      misplaced: misplaced.rows[0]?.since ?? null, missingFiles: missingFiles.rows[0]?.since ?? null,
+    },
     teamCaptures: Number(counts?.team_captures ?? 0),
     /*
       كان هنا صفرٌ مكتوبٌ بيد، وتعليقٌ يحيل إلى صفحة البنك — وصفحةُ
