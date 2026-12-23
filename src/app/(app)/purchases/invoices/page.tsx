@@ -245,13 +245,9 @@ export default async function InvoicesPage({
         <>
           {/* ── الأرقام: ما يُعرَض، وقيمتُه، وما بقي عليه ── */}
           {/* على الجوّال: ما بقي أوّلاً بعرض الشاشة، والرقمان الآخران تحته جنباً إلى جنب */}
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-            <div className="order-2 sm:order-1">
-              <Stat icon={FileText} label="المعروض" value={countNoun(count, INVOICE)} sub="اضغط أي صف لفتح الفاتورة." />
-            </div>
-            <div className="order-3 sm:order-2">
-              <Stat icon={Scale} label="قيمتها" minor={Number(t.billed)} sub="مجموع إجماليات الفواتير شاملاً الضريبة." />
-            </div>
+          <div className="ui-figures grid grid-cols-2 gap-3 sm:grid-cols-3">
+              <Stat className="order-2 sm:order-1" icon={FileText} label="المعروض" value={countNoun(count, INVOICE)} sub="اضغط أي صف لفتح الفاتورة." />
+              <Stat className="order-3 sm:order-2" icon={Scale} label="قيمتها" minor={Number(t.billed)} sub="مجموع إجماليات الفواتير شاملاً الضريبة." />
             {/*
               ── ليست «عليك» ──
 
@@ -259,8 +255,8 @@ export default async function InvoicesPage({
               صفحة المورّدين محسوبةٌ بالمورّد: يُخصَم رصيدُه عندنا من دَينه.
               فكان الرقمان يحملان الكلمة نفسها ويفترقان — فصار لكلٍّ اسمُه.
             */}
-            <div className="order-1 col-span-2 sm:order-3 sm:col-span-1">
             <Stat
+              className="order-1 col-span-2 sm:order-3 sm:col-span-1"
               icon={Wallet}
               label="المتبقي على هذه الفواتير"
               minor={Number(t.outstanding)}
@@ -272,7 +268,6 @@ export default async function InvoicesPage({
                   : "لا شيء متبقٍ على الفواتير المعروضة."
               }
             />
-            </div>
           </div>
 
           {/*

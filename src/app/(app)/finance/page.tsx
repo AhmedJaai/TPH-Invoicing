@@ -27,6 +27,8 @@ import { loadMonthCourse } from "@/services/month-course.service";
 import { CourseCard } from "@/components/course-card";
 import { ProfitAfterCard, SalariesInside } from "@/components/profit-after";
 import { T } from "@/components/i18n/t";
+import { currentDesign } from "@/lib/design-server";
+import { ProfitDesign } from "@/components/design/pages/profit";
 import { BudgetSection } from "@/components/budget-section";
 import { ProfitBridgeCard } from "@/components/profit-bridge";
 import { profitBridge } from "@/lib/finance/bridge";
@@ -98,22 +100,17 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
   /* الشهرُ الجاري يُقارَن حين ينتهي — نصفُ شهرٍ مقابل شهرٍ كامل فرقٌ مضلِّل */
   const bridge = previous && !view.input.open ? profitBridge(p, previous.pnl) : null;
 
-  return (
-    <PageShell
-      user={user}
-      width="wide"
-      title="الربح"
-      eyebrow={view.frozenAt ? <span className="inline-flex items-center gap-1"><T s="{0} مقفل ومجمَّد {1}" a={[<Lock key="0" className="h-3 w-3" aria-hidden />, <bdi key="1">{formatMoment(new Date(view.frozenAt))}</bdi>]} /></span> : view.closed ? "شهر مقفل، ولم يُجمَّد تقريره بعد" : undefined}
-      intro="الإيراد مطروحاً منه تكلفة المبيعات والمصروفات، شهراً بشهر. كل رقم يُسمّى بحسب ما يشمله، ويُذكر بالاسم ما ينقصه."
-      actions={
-        <span className="no-print flex flex-wrap items-center gap-2">
-          <LinkButton href={`/finance/report?month=${month}`} variant="secondary" icon={FileSpreadsheet}>تقرير المحاسب</LinkButton>
-          <PrintButton variant="quiet" />
-        </span>
-      }
-    >
-      <div className="no-print"><MonthTabs base="/finance" months={months} active={month} /></div>
-
+  /* القطعُ التي تعرضها كلُّ نسخةٍ بترتيبها — الأرقامُ والروابطُ واحدة */
+  const eyebrow = view.frozenAt ? <span className="inline-flex items-center gap-1"><T s="{0} مقفل ومجمَّد {1}" a={[<Lock key="0" className="h-3 w-3" aria-hidden />, <bdi key="1">{formatMoment(new Date(view.frozenAt))}</bdi>]} /></span> : view.closed ? "شهر مقفل، ولم يُجمَّد تقريره بعد" : undefined;
+  const actions = (
+    <span className="no-print flex flex-wrap items-center gap-2">
+      <LinkButton href={`/finance/report?month=${month}`} variant="secondary" icon={FileSpreadsheet}>تقرير المحاسب</LinkButton>
+      <PrintButton variant="quiet" />
+    </span>
+  );
+  const monthTabs = <div className="no-print"><MonthTabs base="/finance" months={months} active={month} /></div>;
+  const notices = (
+    <>
       {view.stale && (
         <Callout tone="warn" icon={Snowflake} className="mt-4" title="تغيّرت البيانات منذ تجميد هذا التقرير"
           action={canClose ? <PostAction url="/api/finance/freeze" body={{ month }} done="أُعيد تجميد التقرير">أعد تجميده بأرقام اليوم</PostAction> : undefined}>
@@ -137,94 +134,34 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
           بعد التجميد يحتفظ التقرير بأرقامه لحظة التجميد، ولا يتغيّر بما يُضاف لاحقاً. أكمل ما ينقصه أولاً إن أردته كاملاً.
         </Callout>
       )}
-
-      {course && <CourseCard course={course} soFarMinor={p.profitMinor} className="mt-5" />}
-
-      <div className="mt-5 grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)]">
-        <div className="space-y-4">
-          <KeyFigure
-            icon={Scale}
-            tone={tone}
-            label={`${p.profitLabel} — ${formatMonth(month)}`}
-            value={p.profitMinor === null ? "غير معروف" : <Money minor={p.profitMinor} currency signed />}
-            sub={
-              p.profitMinor === null ? "يحتاج إلى الإيراد والتكلفة، والناقص مذكور أدناه."
-              : p.complete ? <><T s="هامش صافٍ {0} من الإيراد، ولا ينقصه عنصر أساسي." a={[<strong key="0" className="text-ink">{formatShare(p.netMarginBp)}</strong>]} /></>
-              : <><T s="هامشه {0}، {1} لأنه ينقصه ما في القائمة أدناه." a={[<strong key="0" className="text-ink">{formatShare(p.netMarginBp)}</strong>, <strong key="1" className="text-ink">وليس صافياً بعد</strong>]} /></>
-            }
-          >
-            <SalariesInside pnl={p} accrual={view.input.salaryAccrual} />
-            <ProfitSpark months={series.map(trendOf)} active={month} />
-            {p.gaps.length > 0 && (
-              <ul className="mt-3 space-y-2 text-xs leading-relaxed text-ink-soft">
-                {p.gaps.map((g) => (
-                  <li key={g.id} className="flex items-start gap-2">
-                    <CircleHelp className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warn" strokeWidth={2} aria-hidden />
-                    <span className="min-w-0 flex-1">
-                      {g.label}
-                      {g.id !== "OPEN" && (
-                        <Link href={g.href} className="no-print ms-1 whitespace-nowrap font-bold text-accent hover:underline">{g.action} ←</Link>
-                      )}
-                    </span>
-                  </li>
-                ))}
-              </ul>
+    </>
+  );
+  const profitSub =
+      p.profitMinor === null ? "يحتاج إلى الإيراد والتكلفة، والناقص مذكور أدناه."
+      : p.complete ? <><T s="هامش صافٍ {0} من الإيراد، ولا ينقصه عنصر أساسي." a={[<strong key="0" className="text-ink">{formatShare(p.netMarginBp)}</strong>]} /></>
+      : <><T s="هامشه {0}، {1} لأنه ينقصه ما في القائمة أدناه." a={[<strong key="0" className="text-ink">{formatShare(p.netMarginBp)}</strong>, <strong key="1" className="text-ink">وليس صافياً بعد</strong>]} /></>;
+  const gapList = p.gaps.length > 0 && (
+    <ul className="space-y-2 text-xs leading-relaxed text-ink-soft">
+      {p.gaps.map((g) => (
+        <li key={g.id} className="flex items-start gap-2">
+          <CircleHelp className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warn" strokeWidth={2} aria-hidden />
+          <span className="min-w-0 flex-1">
+            {g.label}
+            {g.id !== "OPEN" && (
+              <Link href={g.href} className="no-print ms-1 whitespace-nowrap font-bold text-accent hover:underline">{g.action} ←</Link>
             )}
-          </KeyFigure>
-
-          {/* حين لا يبقى شيءٌ يُطرح يساوي «بعد كل ما عليك» الربحَ أعلاه — فيتكرّر الرقمُ نفسُه بلا جديد */}
-          {outstanding && (outstanding.lines.length > 0 || outstanding.unknownPeople > 0) && (
-            <ProfitAfterCard pnl={p} outstanding={outstanding} course={course} month={month} paySelf={can(user.role, "payment:approve")} seesPayroll={seesSalaries(user.role)}
-              soldDays={view.input.open ? view.input.revenue?.coveredDays ?? null : null} />
-          )}
-
-          {bridge && previous ? (
-            <ProfitBridgeCard bridge={bridge} month={month} previous={previous.month} profitLabel={p.profitLabel} hrefOf={(id) => pnlLineHref(id, month)} />
-          ) : (
-            <div className="grid grid-cols-2 gap-3">
-              <Card href={`/finance/sales?month=${month}`}>
-                <p className="text-[11px] font-bold text-muted">الإيراد</p>
-                <p className="mt-1 text-base font-semibold"><MaybeMoney minor={p.revenueMinor} /></p>
-                {previous?.pnl.revenueMinor != null && p.revenueMinor !== null && !view.input.open && (
-                  <p className="mt-1 text-[11px] text-muted">
-                    {formatMonth(previous.month)}: <Money minor={previous.pnl.revenueMinor} />
-                  </p>
-                )}
-              </Card>
-              <Card href={`/finance/rows?month=${month}&line=cogs`}>
-                <p className="text-[11px] font-bold text-muted">مجمل الربح</p>
-                <p className="mt-1 text-base font-semibold"><MaybeMoney minor={p.grossProfitMinor} /></p>
-                <p className="mt-1 text-[11px] text-muted"><T s="هامش {0}" a={[formatShare(p.grossMarginBp)]} /></p>
-              </Card>
-            </div>
-          )}
-        </div>
-
-        <Card padded={false}>
-          <ul className="divide-y divide-line-soft">
-            {p.lines.map((l) => {
-              const href = pnlLineHref(l.id, month);
-              const strong = l.kind === "total";
-              return (
-                <li key={l.id} className={`flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 px-4 py-2.5 ${l.id === "profit" ? "bg-sunken/60" : ""} ${l.kind === "memo" ? "text-ink-soft" : ""}`}>
-                  <span className={`min-w-0 flex-1 basis-48 text-[13px] ${strong ? "font-bold" : l.kind === "sub" ? "ps-4 text-[12px] text-ink-soft" : l.kind === "memo" ? "text-[12px]" : ""}`}>
-                    {href ? <Link href={href} className="hover:underline">{l.label}</Link> : l.label}
-                    {l.note && l.amountMinor !== null && <span className="block text-[11px] font-normal text-muted">{l.note}</span>}
-                  </span>
-                  {l.amountMinor === null ? (
-                    <span className="text-end"><Unknown why={l.note} /></span>
-                  ) : (
-                    <span className={`text-sm ${strong ? "font-bold" : ""}`}>
-                      {/* ما يُطرَح يُكتب بإشارته داخل الرقم نفسِه — إشارةٌ خارجه تنقلب موضعاً في سطرٍ عربيّ */}
-                      <Money minor={l.negative ? -l.amountMinor : l.amountMinor} signed={l.id === "profit" || l.id === "gross" || l.id === "cogs-unexplained" || l.id === "cogs-repriced"} />
-                    </span>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        </Card>
-      </div>
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+  /* حين لا يبقى شيءٌ يُطرح يساوي «بعد كل ما عليك» الربحَ أعلاه — فيتكرّر الرقمُ نفسُه بلا جديد */
+  const profitAfter = outstanding && (outstanding.lines.length > 0 || outstanding.unknownPeople > 0) ? (
+    <ProfitAfterCard pnl={p} outstanding={outstanding} course={course} month={month} paySelf={can(user.role, "payment:approve")} seesPayroll={seesSalaries(user.role)}
+      soldDays={view.input.open ? view.input.revenue?.coveredDays ?? null : null} />
+  ) : null;
+  const below = (
+    <>
 
       {/* المعتمدةُ منها سطرٌ في القائمة أعلاه؛ والمقارنةُ تشخيصٌ يُفتح حين يُسأل «لماذا؟» */}
       <Section title="تكلفة المبيعات بثلاث طرق" icon={Scale} hint="تُحسب الطرق الثلاث وتُعرض معاً، والفرق بينها يساعدك على كشف هدر أو تسريب أو فاتورة ناقصة.">
@@ -296,6 +233,117 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
           </ul>
         </Callout>
       )}
+    </>
+  );
+
+  const design = await currentDesign();
+  if (design) {
+    return (
+      <PageShell laid user={user} width="wide" title="الربح" eyebrow={eyebrow} intro="الإيراد مطروحاً منه تكلفة المبيعات والمصروفات، شهراً بشهر." actions={actions}>
+        <ProfitDesign
+          design={design}
+          monthTabs={monthTabs}
+          notices={notices}
+          course={course ? <CourseCard course={course} soFarMinor={p.profitMinor} /> : null}
+          label={`${p.profitLabel} · ${formatMonth(month)}`}
+          profitMinor={p.profitMinor}
+          tone={tone}
+          sub={profitSub}
+          salaries={<SalariesInside pnl={p} accrual={view.input.salaryAccrual} />}
+          after={profitAfter}
+          spark={<ProfitSpark months={series.map(trendOf)} active={month} />}
+          gaps={gapList || null}
+          lines={p.lines}
+          hrefs={Object.fromEntries(p.lines.map((l) => [l.id, pnlLineHref(l.id, month) ?? null]))}
+          revenueMinor={p.revenueMinor}
+          shares={Object.fromEntries(p.lines.map((l) => [l.id, l.amountMinor !== null && p.revenueMinor ? `${formatShare(Math.round((l.amountMinor * 10_000) / p.revenueMinor))} من الإيراد` : null]))}
+          bridge={bridge && previous ? <ProfitBridgeCard bridge={bridge} month={month} previous={previous.month} profitLabel={p.profitLabel} hrefOf={(id) => pnlLineHref(id, month)} /> : null}
+          below={below}
+        />
+      </PageShell>
+    );
+  }
+
+  return (
+    <PageShell
+      user={user}
+      width="wide"
+      title="الربح"
+      eyebrow={eyebrow}
+      intro="الإيراد مطروحاً منه تكلفة المبيعات والمصروفات، شهراً بشهر. كل رقم يُسمّى بحسب ما يشمله، ويُذكر بالاسم ما ينقصه."
+      actions={actions}
+    >
+      {monthTabs}
+
+      {notices}
+
+      {course && <CourseCard course={course} soFarMinor={p.profitMinor} className="mt-5" />}
+
+      <div className="mt-5 grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)]">
+        <div className="space-y-4">
+          <KeyFigure
+            icon={Scale}
+            tone={tone}
+            label={`${p.profitLabel} — ${formatMonth(month)}`}
+            value={p.profitMinor === null ? "غير معروف" : <Money minor={p.profitMinor} currency signed />}
+            sub={profitSub}
+          >
+            <SalariesInside pnl={p} accrual={view.input.salaryAccrual} />
+            <ProfitSpark months={series.map(trendOf)} active={month} />
+            {gapList && <div className="mt-3">{gapList}</div>}
+          </KeyFigure>
+
+          {profitAfter}
+
+          {bridge && previous ? (
+            <ProfitBridgeCard bridge={bridge} month={month} previous={previous.month} profitLabel={p.profitLabel} hrefOf={(id) => pnlLineHref(id, month)} />
+          ) : (
+            <div className="grid grid-cols-2 gap-3">
+              <Card href={`/finance/sales?month=${month}`}>
+                <p className="text-[11px] font-bold text-muted">الإيراد</p>
+                <p className="mt-1 text-base font-semibold"><MaybeMoney minor={p.revenueMinor} /></p>
+                {previous?.pnl.revenueMinor != null && p.revenueMinor !== null && !view.input.open && (
+                  <p className="mt-1 text-[11px] text-muted">
+                    {formatMonth(previous.month)}: <Money minor={previous.pnl.revenueMinor} />
+                  </p>
+                )}
+              </Card>
+              <Card href={`/finance/rows?month=${month}&line=cogs`}>
+                <p className="text-[11px] font-bold text-muted">مجمل الربح</p>
+                <p className="mt-1 text-base font-semibold"><MaybeMoney minor={p.grossProfitMinor} /></p>
+                <p className="mt-1 text-[11px] text-muted"><T s="هامش {0}" a={[formatShare(p.grossMarginBp)]} /></p>
+              </Card>
+            </div>
+          )}
+        </div>
+
+        <Card padded={false}>
+          <ul className="divide-y divide-line-soft">
+            {p.lines.map((l) => {
+              const href = pnlLineHref(l.id, month);
+              const strong = l.kind === "total";
+              return (
+                <li key={l.id} className={`flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 px-4 py-2.5 ${l.id === "profit" ? "bg-sunken/60" : ""} ${l.kind === "memo" ? "text-ink-soft" : ""}`}>
+                  <span className={`min-w-0 flex-1 basis-48 text-[13px] ${strong ? "font-bold" : l.kind === "sub" ? "ps-4 text-[12px] text-ink-soft" : l.kind === "memo" ? "text-[12px]" : ""}`}>
+                    {href ? <Link href={href} className="hover:underline">{l.label}</Link> : l.label}
+                    {l.note && l.amountMinor !== null && <span className="block text-[11px] font-normal text-muted">{l.note}</span>}
+                  </span>
+                  {l.amountMinor === null ? (
+                    <span className="text-end"><Unknown why={l.note} /></span>
+                  ) : (
+                    <span className={`text-sm ${strong ? "font-bold" : ""}`}>
+                      {/* ما يُطرَح يُكتب بإشارته داخل الرقم نفسِه — إشارةٌ خارجه تنقلب موضعاً في سطرٍ عربيّ */}
+                      <Money minor={l.negative ? -l.amountMinor : l.amountMinor} signed={l.id === "profit" || l.id === "gross" || l.id === "cogs-unexplained" || l.id === "cogs-repriced"} />
+                    </span>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </Card>
+      </div>
+
+      {below}
     </PageShell>
   );
 }

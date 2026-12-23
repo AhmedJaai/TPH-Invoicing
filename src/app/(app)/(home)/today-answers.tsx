@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Activity, ArrowLeft, CircleAlert, CircleCheck, Landmark } from "lucide-react";
-import { Money } from "@/components/money";
+import { Money, SignedDiff } from "@/components/money";
 import { Delta } from "@/components/ui";
 import { T } from "@/components/i18n/t";
 import { formatClock, formatDay, formatWeekday } from "@/lib/riyadh-time";
@@ -103,16 +103,6 @@ function SalesTile({ pulse }: { pulse: PulseView | null }) {
         </span>
       )}
     </Link>
-  );
-}
-
-/** الفرقُ ريالاتٍ بإشارته — النسبةُ وحدها لا تقول كم. الإشارةُ داخل `.nums` فتُخفى مع المبلغ. */
-function SignedDiff({ minor }: { minor: number }) {
-  return (
-    <bdi dir="ltr" className={`whitespace-nowrap font-bold ${minor > 0 ? "text-ok" : minor < 0 ? "text-warn" : "text-ink-soft"}`}>
-      {minor > 0 && <span className="nums">+</span>}
-      <Money minor={minor} />
-    </bdi>
   );
 }
 

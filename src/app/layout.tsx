@@ -5,10 +5,14 @@ import "./globals.css";
 import "./appearance.css";
 /* طبقةُ الحركة الثانية: انتقالٌ باتّجاه، وتمريرٌ يحرّك، وما تحت الفأرة — تقف مع «الهادئة» وتقليل الحركة */
 import "./motion.css";
+/* نسخُ التصميم الخمس — لا أثرَ لها بلا `data-design` */
+import "./design/versions.css";
+import "./design/pages.css";
 import { cookies } from "next/headers";
 import { ThemePrimer } from "@/components/theme-primer";
 import { EnglishRuntime } from "@/components/i18n/english-runtime";
 import { MotionLayer } from "@/components/motion-layer";
+import { currentDesign } from "@/lib/design-server";
 import { asLocale, DICTIONARY_URL, LOCALE_COOKIE } from "@/lib/i18n/locale";
 
 export const metadata: Metadata = {
@@ -37,8 +41,9 @@ export const viewport: Viewport = {
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const locale = asLocale((await cookies()).get(LOCALE_COOKIE)?.value);
   const en = locale === "en";
+  const design = await currentDesign();
   return (
-    <html lang={locale} dir={en ? "ltr" : "rtl"} className={en ? "i18n-pending" : undefined} suppressHydrationWarning>
+    <html lang={locale} dir={en ? "ltr" : "rtl"} data-design={design ?? undefined} className={en ? "i18n-pending" : undefined} suppressHydrationWarning>
       <head>
         {/* الإنجليزيّة: تُخفى الصفحةُ حتّى تُترجَم فلا يومض العربيّ، والقاموسُ يُطلَب مع الصفحة لا بعدها */}
         {en && <style>{`html.i18n-pending body{visibility:hidden}`}</style>}

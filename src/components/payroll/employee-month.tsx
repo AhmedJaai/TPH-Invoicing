@@ -60,7 +60,7 @@ export function EmployeeMonthAnswer({ row, employeeId, month, today, kind, canEd
   }
 
   return (
-    <section aria-labelledby="month-answer" className="mt-4 overflow-hidden rounded-2xl border border-line bg-raised shadow-raised">
+    <section aria-labelledby="month-answer" className="ui-lead mt-4 overflow-hidden rounded-2xl border border-line bg-raised shadow-raised">
       <div className="grid grid-cols-[minmax(0,1fr)] gap-5 p-5 md:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
         <div className="min-w-0">
           <p className={`flex items-center gap-1.5 text-sm font-bold ${TONE_TEXT[ui.tone]}`}>

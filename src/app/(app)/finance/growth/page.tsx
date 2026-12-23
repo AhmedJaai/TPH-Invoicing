@@ -109,7 +109,7 @@ export default async function GrowthPage() {
 
   return (
     <PageShell user={user} title="النموّ" intro="هل تبيع أكثر أم أقل، وأين الفرق، وهل نفع ما جرّبته.">
-      <section aria-label="حال المبيعات" className="rounded-2xl border border-line bg-raised p-4 shadow-raised sm:p-6">
+      <section aria-label="حال المبيعات" className="ui-lead rounded-2xl border border-line bg-raised p-4 shadow-raised sm:p-6">
         <div className="flex flex-wrap items-start justify-between gap-x-10 gap-y-5">
           <div className="min-w-0 max-w-xl flex-1 basis-72">
             <TrendHeadline trend={t} />

@@ -69,7 +69,7 @@ export default async function TargetPage({ searchParams }: { searchParams: Promi
     <PageShell user={user} width="wide" title={TITLE} intro="كم يلزم أن يبيع المقهى ليغطّي مصاريفه، وأين يقف الشهر الآن، وماذا يحدث لو تغيّر شيء.">
       <MonthTabs base="/finance/target" months={months} active={month} />
 
-      <Card className="mt-5" tone={mood === "bad" ? "danger" : undefined}>
+      <Card className="ui-lead mt-5" tone={mood === "bad" ? "danger" : undefined}>
         <h2 className={`text-lg font-bold leading-snug sm:text-xl ${mood === "bad" ? "text-danger" : mood === "tight" ? "text-warn" : ""}`}>{courseHeadline(c)}</h2>
         <p className="mb-4 mt-1.5 max-w-3xl text-[13px] leading-relaxed text-ink-soft">
           {shift !== null && before && <>{shiftWords(shift, before)}. </>}
@@ -81,7 +81,7 @@ export default async function TargetPage({ searchParams }: { searchParams: Promi
         <CourseBar course={c} />
       </Card>
 
-      <div className="mt-4 grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-2 xl:grid-cols-3">
+      <div className="ui-figures mt-4 grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-2 xl:grid-cols-3">
         {today ? (
           <KeyFigure icon={Goal} label="يلزم اليوم" value={<Money minor={today.needMinor} currency />}
             sub={today.expectedMinor !== null ? <T s="نصيب {0} من مصاريف المقهى. ومعتاد مثله {1}." a={[formatWeekday(today.day).split(" ")[0], <Money key="1" minor={today.expectedMinor} />]} /> : undefined}>

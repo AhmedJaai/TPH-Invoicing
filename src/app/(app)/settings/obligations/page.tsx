@@ -82,7 +82,7 @@ export default async function ObligationsPage() {
       actions={canEdit ? <ObligationForm /> : undefined}
     >
       <ObligationSuggestions items={suggestions} />
-      <div className="grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-3">
+      <div className="ui-figures grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-3">
         <KeyFigure
           icon={TriangleAlert}
           tone={expired.length > 0 ? "danger" : "ok"}

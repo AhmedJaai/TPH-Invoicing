@@ -189,7 +189,7 @@ export function AreaTabs({ role }: { role: Role }) {
   return (
     <>
     <ScrollStrip
-      className="-mb-px flex items-center gap-6 overflow-x-auto border-b border-line"
+      className="area-tabs -mb-px flex items-center gap-6 overflow-x-auto border-b border-line"
       aria-label={area.label}
     >
       {children.map((c) => {
@@ -276,7 +276,7 @@ export function MobileTabBar({
   return (
     <>
       {/* `data-under-inspector`: لوحُ الفحص على الجوّال يُخمِله — كان يبقى في ترتيب Tab خلف لوحٍ يعلن أنّه `aria-modal` */}
-      <div data-under-inspector="" className="no-print safe-sides fixed inset-x-0 bottom-0 z-30 border-t border-line bg-raised/95 backdrop-blur-md lg:hidden">
+      <div data-under-inspector="" className="tabbar no-print safe-sides fixed inset-x-0 bottom-0 z-30 border-t border-line bg-raised/95 backdrop-blur-md lg:hidden">
         <nav className="mx-auto flex max-w-lg items-stretch pb-(--safe-bottom)" aria-label="المساحات">
           {left.map((a) => (
             <Tab key={a.href} role={role} area={a} current={area?.href === a.href} counts={counts} />
@@ -364,7 +364,7 @@ function Tab({ role, area, current, counts }: { role: Role; area: NavArea; curre
 }
 
 /** الشارةُ تنتظر عددها وحدها — فلا ينتظره رسمُ الصفحة. */
-function CountBadge({ counts, href, className }: { counts?: Promise<ShellCounts>; href: string; className: string }) {
+export function CountBadge({ counts, href, className }: { counts?: Promise<ShellCounts>; href: string; className: string }) {
   if (!counts) return null;
   if (href !== "/attention" && href !== "/documents") {
     return (

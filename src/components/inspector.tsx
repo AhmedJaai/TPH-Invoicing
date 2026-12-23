@@ -2,10 +2,13 @@
 
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { ChevronDown, ChevronUp, Maximize2, X } from "lucide-react";
 import { isInspectorPath, pathOf } from "@/lib/inspector";
 import { useDragToDismiss } from "./ui-client";
 import { T } from "@/components/i18n/t";
+import { useDesign } from "./design/context";
+import { RowPending, findRow, useRowHost } from "./design/row-host";
 
 /**
  * لوحُ الفحص — ملفُّ السجلّ فوق القائمة، لا بدلاً منها.
@@ -246,8 +249,10 @@ export function InspectorPanel({
   }, [router, leave, guarded]);
 
   const data = state;
+  /* في «الدفتر» على الحاسوب يتمدّد السطرُ مكانَه إلى تفصيله — وبلا سطرٍ في الصفحة يبقى اللوح */
+  const host = useRowHost(useDesign() === "a" && desktop, data === "closing");
 
-  return (
+  const panel = (
     <>
       {!desktop && (
         <div
@@ -259,15 +264,15 @@ export function InspectorPanel({
       )}
       <section
         ref={panelRef}
-        role="dialog"
-        aria-modal={!desktop}
+        role={host ? "region" : "dialog"}
+        aria-modal={host ? undefined : !desktop}
         aria-labelledby={titleId}
         aria-busy={busy || undefined}
         data-state={data}
         data-instant={instant || undefined}
         /* الهيكلُ بطول الإطار الفوريّ (`h-[92dvh]`) — كان بطول محتواه (٦٦٨ بكسلاً على 375×812)
            بين إطارٍ ولوحٍ بـ٧٤٧، فتنكمش الورقةُ ثمّ تطول */
-        className={`inspector no-print fixed inset-x-0 bottom-0 z-40 flex max-h-[92dvh] flex-col overflow-clip rounded-t-2xl border border-line bg-surface text-ink shadow-overlay lg:inset-y-0 lg:end-0 lg:start-auto lg:max-h-none lg:w-[min(46rem,calc(100vw-256px-3rem))] lg:rounded-none lg:border-y-0 lg:border-e-0 ${busy ? "h-[92dvh] lg:h-auto" : ""}`}
+        className={host ? "inspector inline-inspector no-print text-ink" : `inspector no-print fixed inset-x-0 bottom-0 z-40 flex max-h-[92dvh] flex-col overflow-clip rounded-t-2xl border border-line bg-surface text-ink shadow-overlay lg:inset-y-0 lg:end-0 lg:start-auto lg:max-h-none lg:w-[min(46rem,calc(100vw-256px-3rem))] lg:rounded-none lg:border-y-0 lg:border-e-0 ${busy ? "h-[92dvh] lg:h-auto" : ""}`}
       >
         <div className="grabber lg:hidden" aria-hidden {...handle} />
         <header
@@ -355,6 +360,7 @@ export function InspectorPanel({
       </section>
     </>
   );
+  return host ? createPortal(panel, host) : panel;
 }
 
 /** هيكلُ اللوح ريثما يُبنى ملفُّه — يُرسَم فوراً فيُرى أنّ الضغطة وصلت. */
@@ -392,6 +398,7 @@ export function InspectorSkeleton({ title }: { title: string }) {
  * ولا يفعل الهيكلُ شيئاً: لا يغلق ولا يعترض — يُرى فقط.
  */
 export function InspectorLauncher() {
+  const design = useDesign();
   const [pending, setPending] = useState<string | null>(null);
   const [shown, setShown] = useState(false);
 
@@ -432,6 +439,8 @@ export function InspectorLauncher() {
   }, [pending]);
 
   if (!pending) return null;
+  /* في «الدفتر» يُعلَّم السطرُ نفسُه ريثما يتمدّد — لا لوحَ من الحافّة */
+  if (design === "a" && window.matchMedia(DESKTOP).matches && findRow(pending)) return <RowPending path={pending} />;
   return (
     <section
       aria-hidden

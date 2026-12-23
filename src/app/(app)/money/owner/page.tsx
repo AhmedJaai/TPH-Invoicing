@@ -82,7 +82,7 @@ export default async function OwnerPage({ searchParams }: { searchParams: Promis
       intro="ما وضعته في المقهى من مالك، وما أخذته منه، والرصيد بينكما بعد كل حركة."
     >
       {/* ── الجواب: من مدينٌ لمن، وبكم ── */}
-      <section aria-labelledby="owner-answer" className="overflow-hidden rounded-2xl border border-line bg-raised shadow-raised">
+      <section aria-labelledby="owner-answer" className="ui-lead overflow-hidden rounded-2xl border border-line bg-raised shadow-raised">
         <div className="p-4 sm:p-6">
           <p className="text-xs font-bold text-muted">منذ أول حركة مسجّلة</p>
           <h2 id="owner-answer" className={`mt-1 text-[1.4rem] font-bold leading-snug sm:text-[1.7rem] ${a.balanceMinor < 0 ? "text-warn" : ""}`}>

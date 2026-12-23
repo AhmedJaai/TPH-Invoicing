@@ -39,7 +39,7 @@ import { TriageKeys } from "./attention-keys";
 
 /* ─────────────────────────── الرموز ─────────────────────────── */
 
-const SEVERITY: Record<AttentionSeverity, { icon: LucideIcon; chip: string; text: string; tone: Tone }> = {
+export const SEVERITY: Record<AttentionSeverity, { icon: LucideIcon; chip: string; text: string; tone: Tone }> = {
   CRITICAL: { icon: CircleAlert, chip: "bg-danger-bg text-danger", text: "text-danger", tone: "danger" },
   HIGH: { icon: TriangleAlert, chip: "bg-warn-bg text-warn", text: "text-warn", tone: "warn" },
   MEDIUM: { icon: Info, chip: "bg-info-bg text-info", text: "text-info", tone: "info" },
@@ -131,7 +131,7 @@ const GLYPH: Record<AttentionId, LucideIcon> = {
   "no-contract": FileSignature,
 };
 
-function ItemGlyph({ id, className, strokeWidth = 2 }: { id: string; className: string; strokeWidth?: number }) {
+export function ItemGlyph({ id, className, strokeWidth = 2 }: { id: string; className: string; strokeWidth?: number }) {
   const Icon = isKnownId(id) ? GLYPH[id] : CircleDot;
   return <Icon className={className} strokeWidth={strokeWidth} aria-hidden />;
 }
@@ -430,7 +430,7 @@ export function ItemDetail({
 
   return (
     <article aria-labelledby="item-title" className="animate-rise space-y-5">
-      <div className="flex items-center justify-between gap-3 lg:hidden">
+      <div data-triage-bar="" className="flex items-center justify-between gap-3 lg:hidden">
         <Link
           href={lensHref(lens)}
           className="inline-flex min-h-11 items-center gap-1 text-xs font-bold text-ink-soft hover:text-accent"

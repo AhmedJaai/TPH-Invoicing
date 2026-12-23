@@ -76,7 +76,7 @@ export default async function MenuPage({ searchParams }: { searchParams: Promise
 
   return (
     <PageShell user={user} width="wide" title={TITLE} intro="كم يبقى لك من كل صنف بعد الضريبة ومكوّناته، وماذا تفعل به.">
-      <div className="grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-2 xl:grid-cols-3">
+      <div className="ui-figures grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-2 xl:grid-cols-3">
         <KeyFigure icon={PiggyBank} label="يبقى من الصنف الواحد" value={<Money minor={v.menu.averageKeepUnitMinor} currency />}
           sub={<T s="متوسط كل ما بيع في أربعة أسابيع. منها تُدفع الرواتب والإيجار." a={[]} />} />
         {top?.keepMinor !== null && top && (

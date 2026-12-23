@@ -1068,7 +1068,7 @@ export function Toaster() {
       onMouseLeave={resume}
       onFocus={pause}
       onBlur={resume}
-      className="no-print pointer-events-none fixed inset-x-3 bottom-[calc(var(--above-tabbar)+0.5rem)] z-[70] flex flex-col items-center gap-2 sm:inset-x-auto sm:bottom-6 sm:end-6 sm:items-end lg:bottom-6"
+      className="toaster no-print pointer-events-none fixed inset-x-3 bottom-[calc(var(--above-tabbar)+0.5rem)] z-[70] flex flex-col items-center gap-2 sm:inset-x-auto sm:bottom-6 sm:end-6 sm:items-end lg:bottom-6"
     >
       {items.map((t) => {
         const tone = t.state === "undo-failed" ? "danger" : t.state === "undone" ? "info" : t.tone ?? "ok";

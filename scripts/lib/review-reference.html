@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>مرجع المراجعات</title>
+<style>
+  :root { color-scheme: dark; --paper: #11100e; --panel: #1b1916; --line: #35312a; --ink: #f1ece0; --soft: #a59d8d; --lead: #d8cba3; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--paper); color: var(--ink); font: 14px/1.6 "Thmanyah Sans", "SF Arabic", system-ui, sans-serif; display: grid; grid-template-columns: 17rem minmax(0, 1fr); min-height: 100vh; }
+  aside { border-inline-end: 1px solid var(--line); height: 100vh; position: sticky; top: 0; overflow: auto; padding: 1rem .75rem; }
+  h1 { font-size: 1.05rem; margin: 0 .5rem .25rem; } .made { color: var(--soft); font-size: 12px; margin: 0 .5rem .75rem; }
+  input { width: 100%; min-height: 2.5rem; background: var(--panel); border: 1px solid var(--line); border-radius: .6rem; color: var(--ink); padding: 0 .75rem; font: inherit; }
+  aside button, .bar button { font: inherit; color: var(--soft); background: none; border: 0; border-radius: .5rem; cursor: pointer; }
+  aside ul { list-style: none; margin: .5rem 0; padding: 0; } aside li button { width: 100%; text-align: start; padding: .4rem .5rem; } aside li small { display: block; direction: ltr; text-align: right; font-size: 11px; opacity: .75; }
+  aside button:hover, .bar button:hover { background: var(--panel); } button[aria-pressed=true] { background: var(--lead); color: #2c281f; font-weight: 700; }
+  main { padding: 1rem 1.25rem 4rem; min-width: 0; } .bar { position: sticky; top: 0; z-index: 2; background: var(--paper); display: flex; flex-wrap: wrap; gap: .25rem 1.25rem; padding: .5rem 0 .75rem; border-bottom: 1px solid var(--line); } .bar div { display: flex; flex-wrap: wrap; gap: .25rem; } .bar button { min-height: 2.1rem; padding: 0 .8rem; }
+  h2 { font-size: 1.35rem; margin: 1rem 0 0; } .where { color: var(--soft); font-size: 12.5px; margin: 0 0 1rem; } .why { max-width: 70ch; margin: 0 0 1rem; } code { direction: ltr; unicode-bidi: isolate; }
+  .shots { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); align-items: start; } .shots.one { grid-template-columns: minmax(0, 1fr); }
+  figure { margin: 0; } figcaption { color: var(--soft); font-size: 12.5px; padding-bottom: .35rem; } img { display: block; width: 100%; border: 1px solid var(--line); border-radius: .6rem; } .shots.one.phone img { max-width: 390px; }
+  details { border-top: 1px solid var(--line); margin-top: 1rem; padding-top: .75rem; } summary { cursor: pointer; font-weight: 700; } details ul { columns: 18rem; padding-inline-start: 1.1rem; margin: .5rem 0; } details li { break-inside: avoid; padding: .1rem 0; }
+  @media (max-width: 800px) { body { grid-template-columns: minmax(0, 1fr); } aside { position: static; height: auto; max-height: 40vh; } }
+</style>
+</head>
+<body>
+<aside><h1>مرجع المراجعات</h1><p class="made" id="made"></p><input id="q" placeholder="ابحث عن صفحة أو زر" aria-label="ابحث عن صفحة أو زر"><ul id="list"></ul></aside>
+<main><div class="bar"><div id="looks"></div><div id="sizes"></div></div><div id="view"></div></main>
+<script>
+  const DATA = /*DATA*/null;
+  const SIZE = { "1280-dark": "كمبيوتر داكن", "390-dark": "جوال داكن", "1280-light": "كمبيوتر فاتح" };
+  const $ = (id) => document.getElementById(id);
+  const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+  const state = { page: 0, look: "all", size: "1280-dark", ...Object.fromEntries(new URLSearchParams(location.hash.slice(1))) };
+  state.page = Math.min(DATA.pages.length, Math.max(0, +state.page || 0));
+  const set = (k, v) => { state[k] = v; history.replaceState(null, "", "#" + new URLSearchParams(state)); draw(); };
+  const press = (label, on, go) => { const b = el("button", { type: "button", textContent: label, onclick: go }); b.setAttribute("aria-pressed", String(on)); return b; };
+  $("made").textContent = `${DATA.made} · الكوميت ${DATA.commit} · ${DATA.pages.length} صفحة`;
+  function draw() {
+    const q = $("q").value.trim();
+    $("list").replaceChildren(...DATA.pages.map((p, i) => [p, i]).filter(([p]) => !q || [p.title, p.route, ...p.buttons, ...p.sections].some((x) => x.includes(q))).map(([p, i]) => { const b = press(p.title, i === state.page, () => { set("page", i); scrollTo(0, 0); }); b.append(el("small", { textContent: p.route })); return el("li", {}, b); }), ...(DATA.flows.length ? [el("li", {}, press("المسارات الكاملة", state.page === DATA.pages.length, () => set("page", DATA.pages.length)))] : []));
+    $("looks").replaceChildren(press("كل الأشكال", state.look === "all", () => set("look", "all")), ...DATA.looks.map(([id, name]) => press(name, state.look === id, () => set("look", id))));
+    $("sizes").replaceChildren(...DATA.sizes.map((s) => press(SIZE[s], state.size === s, () => set("size", s))));
+    const shot = (src, name) => el("figure", {}, el("figcaption", { textContent: name }), el("a", { href: src, target: "_blank" }, el("img", { src, alt: name, loading: "lazy" })));
+    if (state.page === DATA.pages.length) { $("view").replaceChildren(el("h2", { textContent: "المسارات الكاملة" }), el("p", { className: "where", textContent: "ما جُرّب حتى آخره في كل نسخة. النتائج في README.md." }), el("div", { className: "shots" }, ...DATA.flows.filter((f) => state.look === "all" || f.startsWith(state.look + "_")).map((f) => shot("flows/" + f, f.replace(/\.\w+$/, ""))))); return; }
+    const p = DATA.pages[state.page];
+    const looks = DATA.looks.filter(([id]) => state.look === "all" || state.look === id);
+    const box = (t, xs) => xs.length ? el("details", { open: false }, el("summary", { textContent: `${t} (${xs.length})` }), el("ul", {}, ...xs.map((x) => el("li", {}, Array.isArray(x) ? `${x[0]} ← ` : x, ...(Array.isArray(x) ? [el("code", { textContent: x[1] })] : []))))) : "";
+    $("view").replaceChildren(el("h2", { textContent: p.title }), el("p", { className: "where" }, el("code", { textContent: p.route }), " · ", el("code", { textContent: p.file })), p.purpose ? el("p", { className: "why", textContent: p.purpose }) : "", el("div", { className: `shots ${looks.length === 1 ? "one" : ""} ${state.size.startsWith("390") ? "phone" : ""}` }, ...looks.map(([id, name]) => shot(`shots/${p.slug}__${id}__${state.size}.webp`, name))), box("الأقسام", p.sections), box("الأزرار", p.buttons), box("الروابط", p.links), box("الحقول", p.fields));
+  }
+  $("q").oninput = draw; draw();
+</script>
+</body>
+</html>

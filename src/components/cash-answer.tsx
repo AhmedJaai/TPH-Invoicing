@@ -15,7 +15,7 @@ import type { Commitment, CommitmentKind } from "@/lib/commitments";
  */
 
 const ICON: Record<CommitmentKind, LucideIcon> = { SUPPLIER_RUN: Store, RECURRING: Repeat, VAT: Percent, EXPIRY: CircleHelp, PAYROLL: Users, DIVIDEND: HandCoins };
-const CONFIDENCE: Record<Confidence, { label: string; tone: Tone }> = {
+export const CONFIDENCE: Record<Confidence, { label: string; tone: Tone }> = {
   HIGH: { label: "الثقة عالية", tone: "ok" },
   MEDIUM: { label: "الثقة متوسطة", tone: "warn" },
   LOW: { label: "الثقة منخفضة", tone: "danger" },

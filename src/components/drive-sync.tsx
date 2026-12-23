@@ -347,7 +347,7 @@ export function DriveSync() {
 
       {s && !busy && (
         <>
-          <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <div className="ui-figures mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
             <Stat label="النطاق" value={s.scope} />
             <Stat label="ملفات جديدة" value={String(s.newFiles)} tone={s.newFiles ? "warn" : "ok"} />
             <Stat label="مفهومة من الاسم" value={String(s.understoodByName)} />

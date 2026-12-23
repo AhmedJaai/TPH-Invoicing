@@ -2,10 +2,13 @@ import Link from "next/link";
 import { ProfileName } from "@/components/profile-name";
 import { redirect } from "next/navigation";
 import { sql } from "drizzle-orm";
-import { Activity, BellRing, CalendarClock, Camera, Cpu, HardDrive, Languages, Palette, Plug, ScrollText, ShieldAlert, SlidersHorizontal, Store, UserRound, UsersRound } from "lucide-react";
+import { Activity, BellRing, CalendarClock, Camera, Cpu, HardDrive, Languages, LayoutTemplate, Palette, Plug, ScrollText, ShieldAlert, SlidersHorizontal, Store, UserRound, UsersRound } from "lucide-react";
 import { CaptureLinks } from "@/components/capture-links";
 import { ConnectorKeys } from "@/components/connector-keys";
 import { AppearanceSettings } from "@/components/appearance-settings";
+import { DesignChoice } from "@/components/design/design-choice";
+import { currentDesign } from "@/lib/design-server";
+import { DESIGN_TRIAL_ENDS } from "@/lib/design-version";
 import { listLinks } from "@/services/capture.service";
 import { listConnectorKeys } from "@/services/connector.service";
 import { BankRules, type BankRuleRow } from "@/components/bank-rules";
@@ -25,7 +28,7 @@ import { UserAdmin } from "@/components/user-admin";
 import { aiSpendThisMonth } from "@/services/ai-usage.service";
 import { latestDailyCheck, readAiBalance } from "@/services/daily-checks.service";
 import { balanceIsLow, formatAiBalance } from "@/lib/ai/balance";
-import { formatMoment } from "@/lib/riyadh-time";
+import { formatDay, formatMoment, todayInRiyadh } from "@/lib/riyadh-time";
 import { dailyBudgetMicroUsd, formatUsd } from "@/lib/ai/usage-ledger";
 import { listUsersForAdmin } from "@/services/user-admin.service";
 import { cookies } from "next/headers";
@@ -129,8 +132,9 @@ export default async function SettingsPage() {
     (روابطُ الفريق والوثائقُ والنسخةُ الاحتياطيّة والأعطال).
   */
   const groups = [
-    { id: "me", title: "أنت وهذا الجهاز", hint: "اسمك ودورك، ومظهر الواجهة ولغتها، وإشعار الصباح على هذا الجهاز.", items: [
+    { id: "me", title: "أنت وهذا الجهاز", hint: "اسمك ودورك، وشكل التطبيق ومظهره ولغته، وإشعار الصباح على هذا الجهاز.", items: [
       { id: "account", label: "الحساب", icon: UserRound },
+      { id: "design", label: "شكل التطبيق", icon: LayoutTemplate },
       { id: "appearance", label: "المظهر", icon: Palette },
       { id: "language", label: "اللغة", icon: Languages },
       ...(showMoney ? [{ id: "push", label: "إشعار الصباح", icon: BellRing }] : []),
@@ -219,6 +223,20 @@ export default async function SettingsPage() {
                   <T s="كل من يعرف الرابط يدخل بدور «{0}». هذا الوضع لا يعمل في الإنتاج مهما كانت الإعدادات." a={[ROLE_LABEL[user.role]]} /></Callout>
               )}
             </div>
+          </Section>
+
+          <Section
+            id="design"
+            title="شكل التطبيق"
+            icon={LayoutTemplate}
+            hint="على هذا الجهاز وحده، ولا يتغيّر معه رقم ولا صلاحية."
+          >
+            <p className="mb-3 text-sm text-ink-soft">
+              {todayInRiyadh() <= DESIGN_TRIAL_ENDS
+                ? <T s="جرّب ما شئت حتى {0}، ثم يبقى ما تختاره ويُحذف الباقي." a={[<bdi key="0">{formatDay(DESIGN_TRIAL_ENDS)}</bdi>]} />
+                : "انتهت مدة التجربة. اختر الشكل الذي يبقى واطلب حذف الباقي."}
+            </p>
+            <DesignChoice version={await currentDesign()} />
           </Section>
 
           <Section id="appearance" title="المظهر" icon={Palette} hint="الألوان والخطوط وشكل الواجهة على هذا الجهاز. كل اختيار يقع فوراً.">

@@ -58,7 +58,7 @@ export default async function HoursPage() {
 
   return (
     <PageShell user={user} width="wide" title={TITLE} intro="ما يبقى من مبيعات كل ساعة بعد مكوّناتها وأجر من يعمل فيها، في أسبوع معتاد.">
-      <div className="grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-2 xl:grid-cols-3">
+      <div className="ui-figures grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-2 xl:grid-cols-3">
         <KeyFigure icon={Scale} label="ساعات لا تدفع أجرها" tone={w.weak.length > 0 ? "warn" : "ok"}
           value={w.weak.length === 0 ? "لا شيء" : <span className="text-xl leading-snug sm:text-2xl">{when(w.weak[0])}</span>}
           sub={w.weak.length === 0

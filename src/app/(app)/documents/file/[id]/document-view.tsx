@@ -203,7 +203,7 @@ export async function DocumentView({ params, mode }: { params: Promise<{ id: str
       )}
 
       {/* ── الحال ── */}
-      <section aria-label="الحالة" className="rounded-2xl border border-line bg-raised p-5 shadow-raised">
+      <section aria-label="الحالة" className="ui-lead rounded-2xl border border-line bg-raised p-5 shadow-raised">
         <p className={`flex items-center gap-2 text-base font-bold ${headline.tone === "ok" ? "text-ok" : headline.tone === "danger" ? "text-danger" : headline.tone === "warn" ? "text-warn" : "text-ink-soft"}`}>
           <headline.icon className="h-5 w-5 shrink-0" strokeWidth={2} aria-hidden />
           {headline.text}

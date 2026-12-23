@@ -179,7 +179,7 @@ export default async function ForecastPage({ searchParams }: { searchParams: Pro
       )}
 
       {/* ─── الأسئلة الأربعة: اليوم · الشهر · القادم · السنة ─── */}
-      <div className="grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="ui-figures grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <KeyFigure
           icon={Activity}
           label="اليوم"

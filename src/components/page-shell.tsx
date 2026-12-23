@@ -1,7 +1,7 @@
 import { ShellCountsProvider } from "./shell-counts";
 import { MobileTabBar, Sidebar, AreaTabs, type ShellCounts } from "./nav";
 import { CommandPalette } from "./command-palette";
-import { Suspense, ViewTransition } from "react";
+import { Suspense } from "react";
 import { AutoProcess } from "./auto-process";
 import { ShellWatch } from "./shell-watch";
 import { HydrationSignal } from "./i18n/hydration-signal";
@@ -20,6 +20,9 @@ import { can, type Role } from "@/lib/permissions";
 import { inboxCount, workCount, workByArea, workByTab } from "@/lib/work";
 import { isAuthBypassed } from "@/lib/session";
 import { inBackgroundLane } from "@/lib/db-lane";
+import { isDesk, type DesignVersion } from "@/lib/design-version";
+import { PageStage } from "./design/context";
+import { DeskBar, IslandShell, LedgerIndex, LedgerTopline, StreamBar, Touches, WarmParts } from "./design/lazy";
 
 /**
  * القشرة — الإصدار الثاني.
@@ -44,11 +47,14 @@ export function AppShell({
   user,
   children,
   drawer,
+  design = null,
 }: {
   user: { name?: string | null; role: Role };
   children: React.ReactNode;
   /** لوحُ الفحص — مسارٌ معترِض يُفتح فوق الصفحة (`(app)/@drawer`). */
   drawer?: React.ReactNode;
+  /** نسخةُ التصميم المختارة — `null` الشكلُ الحاليّ. */
+  design?: DesignVersion | null;
 }) {
   /*
     في مسار الخلفيّة (`lib/db-lane.ts`): العدّاداتُ لا تحجز اتّصالاً تنتظره الصفحة.
@@ -63,12 +69,17 @@ export function AppShell({
   ]).then(([pending, documents, areas, tabs]) => ({ pending, documents, areas, tabs })));
 
   return (
-    <div className="min-h-screen lg:grid lg:grid-cols-[256px_minmax(0,1fr)]">
+    <div className={design === null ? "min-h-screen lg:grid lg:grid-cols-[256px_minmax(0,1fr)]" : design === "a" ? "min-h-screen lg:grid lg:grid-cols-[216px_minmax(0,1fr)]" : "min-h-screen overflow-x-clip"}>
       <a href="#main" className="skip-link">
         انتقل إلى المحتوى
       </a>
 
-      <aside
+      {design === "a" && (
+        <aside className="ledger-index no-print sticky top-0 z-30 hidden h-screen lg:block" aria-label="التنقل">
+          <LedgerIndex role={user.role} counts={counts} footer={<UserMenu name={user.name} role={user.role} />} />
+        </aside>
+      )}
+      {design === null && <aside
         className="app-frame no-print sticky top-0 z-30 hidden h-screen bg-frame text-frame-ink lg:block"
         aria-label="التنقل"
       >
@@ -77,12 +88,16 @@ export function AppShell({
           counts={counts}
           footer={<UserMenu name={user.name} role={user.role} tone="frame" />}
         />
-      </aside>
+      </aside>}
 
       {/* `app-content`: لوحُ الفحص على الجوّال يُخمِله ريثما يُفتح فوقه */}
       <div id="app-content" className="safe-sides min-w-0">
         <TrialBanner />
-        <Topbar role={user.role} controls={<ViewControls />} />
+        {design === null && <Topbar role={user.role} controls={<ViewControls />} />}
+        {design === "a" && <LedgerTopline role={user.role} controls={<ViewControls />} />}
+        {isDesk(design) && <DeskBar role={user.role} counts={counts} controls={<ViewControls />} account={<UserMenu name={user.name} role={user.role} />} />}
+        {design === "e" && <IslandShell role={user.role} counts={counts} controls={<ViewControls />} account={<UserMenu name={user.name} role={user.role} />} />}
+        {design === "c" && <StreamBar role={user.role} counts={counts} controls={<ViewControls />} />}
         {/* الهيكلُ (`loading.tsx`) يقرأ الدورَ والاسمَ من هنا — ألسنتُه وتحيّتُه كالتي ستصل */}
         <ShellUserProvider
           user={{
@@ -94,6 +109,7 @@ export function AppShell({
         </ShellUserProvider>
       </div>
 
+      {design !== null && <><Touches moments={design !== "e"} /><WarmParts design={design} /></>}
       <InspectorLauncher />
       <Tooltips />
       {drawer}
@@ -125,7 +141,7 @@ export function AppShell({
 
 /** موضعُ المحتوى بعرضه — تقرؤه الصفحةُ وهيكلُ تحميلها معاً، فلا يقفز المحتوى حين يصل. */
 export function mainClass(width: ShellWidth = "page"): string {
-  return `mx-auto w-full ${WIDTH[width]} px-4 pb-(--content-end) pt-6 sm:px-6 lg:px-8 lg:pt-8`;
+  return `page-main mx-auto w-full ${WIDTH[width]} px-4 pb-(--content-end) pt-6 sm:px-6 lg:px-8 lg:pt-8`;
 }
 
 /**
@@ -142,6 +158,8 @@ export function frameOf(width: ShellWidth): { main: string; body: string } {
  */
 /** سطرٌ بهذا الطول يُقرأ بنظرة فيبقى ظاهراً؛ وما زاد فقرةٌ تُفتح بـ«؟». */
 const INTRO_SHOWN_CHARS = 70;
+/** عنوانٌ أطول من هذا (اسمُ ملفّ مثلاً) لا يسعه جانبُ الجزيرة، فينزل تحتها (`design/versions.css`). */
+const LONG_TITLE_CHARS = 26;
 
 export function PageShell({
   user,
@@ -151,6 +169,7 @@ export function PageShell({
   width = "page",
   eyebrow,
   display = false,
+  laid = false,
   children,
 }: {
   user: { name?: string | null; role: Role };
@@ -163,6 +182,8 @@ export function PageShell({
   eyebrow?: React.ReactNode;
   /** عنوانٌ بخطّ ثمانية سيرف — للتحيّة في «اليوم» وحدها. */
   display?: boolean;
+  /** صفحةٌ رُسمت بيدها في النسخة (`components/design/pages`) — وغيرُها يأخذ نحوَ النسخة (`design/pages.css`). */
+  laid?: boolean;
   children: React.ReactNode;
 }) {
   const frame = frameOf(width);
@@ -172,19 +193,19 @@ export function PageShell({
       والقشرةُ ثابتة. في الصفحة لا في التخطيط: التخطيطُ يبقى فلا يدخل ولا يخرج.
       و`default="none"`: تحديثُ الصفحة نفسها (فعلٌ ثمّ `refresh`) لا يحرّكها.
     */
-    <ViewTransition enter="page-in" exit="page-out" default="none">
+    <PageStage>
     <main id="main" className={frame.main}>
       <HydrationSignal />
       {/* React 19 يرفع `<title>` إلى الترويسة أينما رُسم */}
       <title>{`${title} · ذا بوبليك هاوس`}</title>
-      <header className={display ? "hero-depth" : undefined}>
+      <header className={display ? "page-head hero-depth" : title.length > LONG_TITLE_CHARS ? "page-head page-head-long" : "page-head"}>
         {/* رأسُ «اليوم»: وهجٌ خلف التحيّة يتأخّر عن التمرير (`motion.css`) — زينةٌ لا تُقرأ. والعلامةُ الكبيرة خلفه أُزيلت (أحمد، ١٢ ديسمبر ٢٠٢٦) */}
         {display && (
           <div className="hero-depth-layers" aria-hidden>
             <span className="hero-glow" />
           </div>
         )}
-        <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
+        <div className="page-head-row flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
           <div className="page-title min-w-0">
             {eyebrow && <p className="mb-1.5 text-xs font-medium text-muted">{eyebrow}</p>}
             {/*
@@ -212,17 +233,17 @@ export function PageShell({
               )}
             </HintScope>
           </div>
-          {actions && <div className="flex max-w-full shrink-0 flex-wrap items-center gap-2">{actions}</div>}
+          {actions && <div className="page-actions flex max-w-full shrink-0 flex-wrap items-center gap-2">{actions}</div>}
         </div>
-        <div className="mt-5">
+        <div className="page-tabs mt-5">
           <AreaTabs role={user.role} />
         </div>
       </header>
 
       {/* `@container`: المتنُ يُصمَّم بمقاس وعائه — يصحّ صفحةً ولوحاً */}
-      <div className={`@container mt-6 lg:mt-8 ${frame.body}`}>{children}</div>
+      <div className={`page-body ${laid ? "" : "page-flow "}@container mt-6 lg:mt-8 ${frame.body}`}>{children}</div>
     </main>
-    </ViewTransition>
+    </PageStage>
   );
 }
 

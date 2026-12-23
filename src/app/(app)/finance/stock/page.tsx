@@ -188,7 +188,7 @@ export default async function FinanceStockPage({ searchParams }: { searchParams:
           />
         </div>
       ) : (
-      <div className="mt-5 grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="ui-figures mt-5 grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <KeyFigure
           icon={ShoppingCart}
           label={month ? "المشترى في الشهر" : "المشترى"}

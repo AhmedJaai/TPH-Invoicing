@@ -48,23 +48,23 @@ export function Figure({
   const big = `${value === undefined || isNumeric(value) ? "nums " : ""}block text-[1.75rem] font-bold leading-none tracking-tight sm:text-[2rem] ${cls}`;
 
   return (
-    <div className={`rounded-2xl border border-line bg-raised p-4 shadow-raised sm:p-5 ${className}`}>
-      <p className="flex items-center gap-2 text-xs font-bold text-muted">
+    <div className={`ui-stat rounded-2xl border border-line bg-raised p-4 shadow-raised sm:p-5 ${className}`}>
+      <div className="ui-fig">
+      <p className="ui-fig-head flex items-center gap-2 text-xs font-bold text-muted">
         {icon && (
-          <span className="grid h-7 w-7 place-items-center rounded-lg bg-sunken text-ink-soft [&>svg]:h-4 [&>svg]:w-4">
+          <span className="ui-fig-chip grid h-7 w-7 place-items-center rounded-lg bg-sunken text-ink-soft [&>svg]:h-4 [&>svg]:w-4">
             {icon}
           </span>
         )}
         {label}
       </p>
 
-      {href ? (
-        <Link href={href} className={`mt-4 ${big} transition-colors hover:text-accent`}>{shown}</Link>
-      ) : (
-        <p className={`mt-4 ${big}`}>{shown}</p>
-      )}
+      <div className="ui-fig-value @container mt-4">
+        {href ? <Link href={href} className={`${big} transition-colors hover:text-accent`}>{shown}</Link> : <p className={big}>{shown}</p>}
+      </div>
 
-      {note && <div className="mt-3 text-xs leading-relaxed text-muted">{note}</div>}
+      {note && <div className="ui-fig-sub mt-3 text-xs leading-relaxed text-muted">{note}</div>}
+      </div>
 
       {provenance && (
         <>

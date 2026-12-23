@@ -9,6 +9,7 @@ import { formatRiyalsDisplay, parseRiyals } from "@/lib/money";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { postJson } from "@/lib/http-client";
+import { moment } from "@/lib/ui-moment";
 import { ActionButton, ConfirmAction, Reveal, toast } from "./ui-client";
 import { buttonClass } from "./ui-tokens";
 
@@ -266,6 +267,7 @@ export function VatFilePanel({ period, today, credit, disabled, cashWarning }: {
               onAction={async () => {
                 const ok = await act({ action: "file", period, filedOn, reference: reference.trim() || null, creditDisposition: credit ? disposition : null }, "تعذّر تسجيل التقديم");
                 if (ok) {
+                  moment({ kind: "vat", period });
                   toast({ title: "سُجّل تقديم الإقرار", body: "حُفظ رقمه وأُقفلت اختيارات الربع.", tone: "ok" });
                   setOpen(false);
                   start(() => { router.refresh(); });

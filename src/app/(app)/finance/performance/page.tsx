@@ -141,7 +141,7 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
       <PeriodTabs base="/finance/performance" period={period} />
       <Verdicts k={k} why={why} prepSec={s30.medianSec} />
 
-      <div className="mt-5 grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="ui-figures mt-5 grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <KeyFigure icon={TrendingUp} label="الإيراد بلا ضريبة" period={formatMonth(k.month)} value={<Riyals minor={k.revenueMinor} />}
           sub={prev?.revenueMinor != null && k.revenueMinor !== null ? <T s="{0} في {1}" a={[<Money key="0" minor={prev.revenueMinor} />, formatMonth(prev.month)]} /> : undefined} href={`/finance?month=${k.month}`} />
         <KeyFigure icon={HandCoins} label="متوسط الطلب" period={formatMonth(k.month)} value={<Riyals minor={k.ticketMinor} />}

@@ -47,6 +47,10 @@ import { loadMonthCourse } from "@/services/month-course.service";
 import { loadPnlSeries } from "@/services/profit.service";
 import { CourseCard, CourseCardSkeleton } from "@/components/course-card";
 import { loadPulseOnce } from "@/services/pulse.service";
+import { currentDesign } from "@/lib/design-server";
+import { hasStream } from "@/lib/design-version";
+import { loadStream } from "@/components/design/stream-data";
+import { HomeDesign } from "@/components/design/home";
 
 export const dynamic = "force-dynamic";
 
@@ -81,6 +85,10 @@ export default async function HomePage() {
   const runMonth = previousMonth(currentMonthRiyadh());
   const canPay = can(user.role, "payment:approve");
   const canBank = can(user.role, "bank:view");
+
+  /* خطُّ الزمن يُطلَب مع الصفحة لا بعدها — وإلّا انتظرت ج ود وهـ دورةً ثانية إلى القاعدة */
+  const design = await currentDesign();
+  const streamP = hasStream(design) ? loadStream(user.role).catch(() => null) : null;
 
   const attentionP = attentionItems(user.role);
   /* «ما الذي تغيّر» يجري مع الطابور لا بعده — يأخذ منه ارتفاعَ الأسعار وعداً */
@@ -163,6 +171,129 @@ export default async function HomePage() {
     />
   );
 
+  /* القطعُ التي تعرضها كلُّ نسخةٍ بترتيبها — الأرقامُ والروابطُ واحدة */
+  const startCard = start.incomplete && (
+    <section aria-labelledby="start-title" className="mb-8 rounded-2xl border border-accent-line bg-accent-soft/60 p-5 sm:p-6">
+      <h2 id="start-title" className="flex items-center gap-2 text-base font-bold">
+        <Sparkles className="h-[18px] w-[18px] text-accent" strokeWidth={2} aria-hidden />
+        {start.knowsNothing ? "ابدأ من هنا" : "خطوات قليلة لتكتمل الصورة"}
+      </h2>
+      <p className="mb-4 mt-1 text-xs leading-relaxed text-ink-soft">
+        {start.knowsNothing
+          ? "لن يعرض النظام «صفراً» وهو لم يقرأ شيئاً. أكمل الخطوات بالترتيب."
+          : "ما لم يُستورد بعد يظهر «غير معروف» وليس صفراً، والأرقام أدناه مبنية على ما قُرئ فقط."}
+      </p>
+      <Stepper
+        steps={start.steps.map((s) => ({
+          id: s.id,
+          title: s.title,
+          detail: s.done ? undefined : s.detail,
+          state: s.done ? "done" : s === start.steps.find((x) => !x.done) ? "current" : "todo",
+          action: s.done ? undefined : (
+            <Link href={s.href} className={buttonClass(s === start.steps.find((x) => !x.done) ? "primary" : "secondary", "sm")}>
+              {s.action}
+            </Link>
+          ),
+        }))}
+      />
+    </section>
+  );
+  const owedCard = (
+    <KeyFigure
+      icon={Store}
+      label="المستحق للمورّدين"
+      href="/suppliers"
+      value={<Money minor={totals.owedMinor} />}
+      tone={totals.owedMinor > 0 ? "warn" : undefined}
+      sub={
+        totals.owedMinor === 0
+          ? "لا يوجد على المقهى أي مبلغ مستحق الآن."
+          : `${countNoun(totals.owedSuppliers, SUPPLIER)}${oldestDays > 0 ? ` · أقدم مبلغ مستحق منذ ${countNounGen(oldestDays, DAY)}` : ""}`
+      }
+    >
+      {/* دون ريالٍ تقريبٌ لا رصيد يُقال في الصفحة الأولى — يبقى في قائمة المورّدين بهللاته */}
+      {totals.creditLeftMinor >= TOTAL_ROUNDING_TOLERANCE_MINOR && (
+        <p className="text-xs text-ink-soft"><T s="ولك عندهم رصيد {0}" a={[<Money key="0" minor={totals.creditLeftMinor} />]} /></p>
+      )}
+      <SinceYesterdayLine s={owedSince} kind="money" />
+      {/* الرقمُ يتغيّر بقيدٍ أو سداد — وهنا يُقال بماذا، ومن فعله */}
+      <WhyNumber figure="owed" auditHref={can(user.role, "audit:view") ? "/settings/audit?kind=money" : undefined} />
+    </KeyFigure>
+  );
+  const purchasesCard = (
+    <SectionBoundary what="مشتريات الشهر">
+      <Suspense fallback={<FigureSkeleton />}>
+        <PurchasesFigure factsP={factsP} />
+      </Suspense>
+    </SectionBoundary>
+  );
+  const closeCard = can(user.role, "month:close") && (
+    <SectionBoundary what={`تقدّم إقفال ${formatMonth(runMonth)}`}>
+      <Suspense fallback={<CloseCardSkeleton />}>
+        <CloseCard month={runMonth} />
+      </Suspense>
+    </SectionBoundary>
+  );
+  const attendance = can(user.role, "payroll:view") && (
+    <SectionBoundary what="حضور اليوم">
+      <Suspense fallback={<TodayAttendanceSkeleton />}>
+        <TodayAttendance />
+      </Suspense>
+    </SectionBoundary>
+  );
+  const changesList = (
+    <SectionBoundary what="ما الجديد">
+      <Suspense fallback={<ChangesSkeleton />}>
+        <ChangesList factsP={factsP} />
+      </Suspense>
+    </SectionBoundary>
+  );
+
+  if (design) {
+    const stream = start.knowsNothing ? null : await streamP;
+    return (
+      <PageShell laid
+        user={user}
+        width="wide"
+        eyebrow={longDate()}
+        title={title}
+        display
+        intro={summary.join(" ")}
+        actions={brief ?? undefined}
+      >
+        {startCard}
+        <HomeDesign
+          design={design}
+          knowsNothing={start.knowsNothing}
+          pulse={pulseForBrief}
+          cash={cash ? { balanceMinor: cash.balanceMinor, asOfDay: cashDay, stale: cashStale } : null}
+          week={week}
+          weekNote={week && week.lines.length > 0 ? weekSummary(week, runMonth) : null}
+          stream={stream}
+          items={top}
+          total={attention.length}
+          attentionSince={attentionSince}
+          trend={trendCard}
+          course={start.knowsNothing ? null : (
+            <SectionBoundary what="مسار الشهر">
+              <Suspense fallback={<CourseCardSkeleton />}>
+                <MonthCourseCard bare />
+              </Suspense>
+            </SectionBoundary>
+          )}
+          owed={owedCard}
+          purchases={purchasesCard}
+          close={closeCard || null}
+          attendance={attendance || null}
+          changes={changesList}
+        />
+        {!start.knowsNothing && (
+          <div className="mt-12"><WhatsNew allowed={NEWS_CAPABILITIES.filter((c) => can(user.role, c))} /></div>
+        )}
+      </PageShell>
+    );
+  }
+
   return (
     <PageShell
       user={user}
@@ -176,32 +307,7 @@ export default async function HomePage() {
         brief ? <span className="hidden sm:contents">{brief}</span> : undefined
       }
     >
-      {start.incomplete && (
-        <section aria-labelledby="start-title" className="mb-8 rounded-2xl border border-accent-line bg-accent-soft/60 p-5 sm:p-6">
-          <h2 id="start-title" className="flex items-center gap-2 text-base font-bold">
-            <Sparkles className="h-[18px] w-[18px] text-accent" strokeWidth={2} aria-hidden />
-            {start.knowsNothing ? "ابدأ من هنا" : "خطوات قليلة لتكتمل الصورة"}
-          </h2>
-          <p className="mb-4 mt-1 text-xs leading-relaxed text-ink-soft">
-            {start.knowsNothing
-              ? "لن يعرض النظام «صفراً» وهو لم يقرأ شيئاً. أكمل الخطوات بالترتيب."
-              : "ما لم يُستورد بعد يظهر «غير معروف» وليس صفراً، والأرقام أدناه مبنية على ما قُرئ فقط."}
-          </p>
-          <Stepper
-            steps={start.steps.map((s) => ({
-              id: s.id,
-              title: s.title,
-              detail: s.done ? undefined : s.detail,
-              state: s.done ? "done" : s === start.steps.find((x) => !x.done) ? "current" : "todo",
-              action: s.done ? undefined : (
-                <Link href={s.href} className={buttonClass(s === start.steps.find((x) => !x.done) ? "primary" : "secondary", "sm")}>
-                  {s.action}
-                </Link>
-              ),
-            }))}
-          />
-        </section>
-      )}
+      {startCard}
 
       {/*
         الشاشةُ الأولى على الجوّال تجيب سؤالَ الصباح كلَّه: كيف يمشي البيع، وهل يكفي البنكُ لما يخرج
@@ -284,57 +390,18 @@ export default async function HomePage() {
             </SectionBoundary>
             {/* المستحقُّ والمشتريات تحت الساعات لا آخرَ الصفحة: كان تحتها فراغٌ بطول العمود المجاور. ومدفوعاتُ الأسبوع في بطاقة البنك أعلاه وحدها */}
             <div className="grid grid-cols-[minmax(0,1fr)] gap-4 sm:grid-cols-2 sm:gap-6">
-              <KeyFigure
-                icon={Store}
-                label="المستحق للمورّدين"
-                href="/suppliers"
-                value={<Money minor={totals.owedMinor} />}
-                tone={totals.owedMinor > 0 ? "warn" : undefined}
-                sub={
-                  totals.owedMinor === 0
-                    ? "لا يوجد على المقهى أي مبلغ مستحق الآن."
-                    : `${countNoun(totals.owedSuppliers, SUPPLIER)}${oldestDays > 0 ? ` · أقدم مبلغ مستحق منذ ${countNounGen(oldestDays, DAY)}` : ""}`
-                }
-              >
-                {/* دون ريالٍ تقريبٌ لا رصيد يُقال في الصفحة الأولى — يبقى في قائمة المورّدين بهللاته */}
-                {totals.creditLeftMinor >= TOTAL_ROUNDING_TOLERANCE_MINOR && (
-                  <p className="text-xs text-ink-soft"><T s="ولك عندهم رصيد {0}" a={[<Money key="0" minor={totals.creditLeftMinor} />]} /></p>
-                )}
-                <SinceYesterdayLine s={owedSince} kind="money" />
-                {/* الرقمُ يتغيّر بقيدٍ أو سداد — وهنا يُقال بماذا، ومن فعله */}
-                <WhyNumber figure="owed" auditHref={can(user.role, "audit:view") ? "/settings/audit?kind=money" : undefined} />
-              </KeyFigure>
-              <SectionBoundary what="مشتريات الشهر">
-                <Suspense fallback={<FigureSkeleton />}>
-                  <PurchasesFigure factsP={factsP} />
-                </Suspense>
-              </SectionBoundary>
+              {owedCard}
+              {purchasesCard}
             </div>
             {/* الإقفالُ هنا لا في العمود الجانبيّ: كان تحت البطاقتين فراغٌ بطول ثلاثة أقسام */}
-            {can(user.role, "month:close") && (
-              <SectionBoundary what={`تقدّم إقفال ${formatMonth(runMonth)}`}>
-                <Suspense fallback={<CloseCardSkeleton />}>
-                  <CloseCard month={runMonth} />
-                </Suspense>
-              </SectionBoundary>
-            )}
+            {closeCard}
           </div>
 
           <div className="space-y-10">
-            {can(user.role, "payroll:view") && (
-              <SectionBoundary what="حضور اليوم">
-                <Suspense fallback={<TodayAttendanceSkeleton />}>
-                  <TodayAttendance />
-                </Suspense>
-              </SectionBoundary>
-            )}
+            {attendance}
 
             <Section title="ما تغيّر هذا الأسبوع" icon={Sparkles} className="mt-0!">
-              <SectionBoundary what="ما الجديد">
-                <Suspense fallback={<ChangesSkeleton />}>
-                  <ChangesList factsP={factsP} />
-                </Suspense>
-              </SectionBoundary>
+              {changesList}
             </Section>
           </div>
         </div>
@@ -383,11 +450,11 @@ async function ChangesList({ factsP }: { factsP: Promise<ChangeFacts> }) {
 }
 
 /** أين يستقرّ الشهرُ الجاري (`month-course.service.ts`) — وما لا يُعرف لا بطاقةَ له. */
-async function MonthCourseCard() {
+async function MonthCourseCard({ bare = false }: { bare?: boolean }) {
   /* السلسلةُ نفسُها التي بُني منها المسار — قراءةٌ واحدة */
   const [course, series] = await Promise.all([loadMonthCourse().catch(() => null), loadPnlSeries().catch(() => [])]);
   const view = series.find((v) => v.month === course?.month);
-  return course ? <CourseCard course={course} soFarMinor={view?.pnl.profitMinor ?? null} className="mt-3 sm:mt-4" /> : null;
+  return course ? <CourseCard course={course} soFarMinor={view?.pnl.profitMinor ?? null} className={bare ? "" : "mt-3 sm:mt-4"} /> : null;
 }
 
 async function PulseCard() {

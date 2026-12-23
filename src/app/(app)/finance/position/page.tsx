@@ -73,7 +73,7 @@ export default async function FinancePositionPage() {
   return (
     <PageShell user={user} width="wide" title="الوضع الآن" intro="كم عندك، وكم عليك، وما الذي يحلّ؟ كل رقم يفتح صفحته.">
       {/* الجوابُ أوّلاً: كم في البنك، وهل يكفي ما يحلّ حتى آخر الشهر القادم — من «النقد القادم» نفسِه */}
-      <div className="grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-2 xl:grid-cols-[minmax(0,1.5fr)_repeat(3,minmax(0,1fr))]">
+      <div className="ui-figures grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-2 xl:grid-cols-[minmax(0,1.5fr)_repeat(3,minmax(0,1fr))]">
         <KeyFigure
           icon={Landmark}
           label="رصيد البنك"
