@@ -72,6 +72,13 @@ function Island({ role, counts, controls, account }: { role: Role; counts: Promi
     };
   }, [open]);
 
+  /* الإشعارُ ينزل تحت لحظة الإنجاز. سمةٌ على الجذر لا `:has()` عليه: تلك تعيد حساب أنماط الصفحة كلِّها مع كلّ عنصرٍ يُضاف */
+  const celebrating = now !== null;
+  useEffect(() => {
+    document.documentElement.toggleAttribute("data-isle-moment", celebrating);
+    return () => document.documentElement.removeAttribute("data-isle-moment");
+  }, [celebrating]);
+
   const away = answer !== null || title !== null;
   const label = answer?.label ?? title ?? area?.label ?? "ذا بوبليك هاوس";
   const face = `${label}|${answer ? answer.minor : ""}`;
@@ -92,19 +99,12 @@ function Island({ role, counts, controls, account }: { role: Role; counts: Promi
                 onClick={() => setOpen((o) => !o)}
                 className="flex h-10 min-w-0 flex-1 items-center gap-2 rounded-full ps-3 pe-2.5 text-start text-[14px] font-bold transition-colors hover:bg-(--isle-lit) lg:min-w-40"
               >
-                <AnimatePresence mode="popLayout" initial={false}>
-                  <motion.span
-                    key={face}
-                    initial={{ opacity: 0, y: away ? 14 : -14 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: away ? -14 : 14 }}
-                    className="flex min-w-0 flex-1 items-center gap-2.5"
-                  >
-                    {!away && area && <NavGlyph icon={area.icon} className="h-[18px] w-[18px] shrink-0 text-(--isle-lead)" />}
-                    <span className={`truncate ${answer ? "text-xs font-medium text-(--isle-soft)" : ""}`}>{label}</span>
-                    {answer && <span className="text-[16px]"><Money minor={answer.minor} /></span>}
-                  </motion.span>
-                </AnimatePresence>
+                {/* دخولٌ بلا خروج: خروجُ `popLayout` يزرع ورقةَ أنماطٍ في كلّ انتقال فيُعاد حساب أنماط الصفحة كلِّها */}
+                <motion.span key={face} initial={{ opacity: 0, y: away ? 14 : -14 }} animate={{ opacity: 1, y: 0 }} className="flex min-w-0 flex-1 items-center gap-2.5">
+                  {!away && area && <NavGlyph icon={area.icon} className="h-[18px] w-[18px] shrink-0 text-(--isle-lead)" />}
+                  <span className={`truncate ${answer ? "text-xs font-medium text-(--isle-soft)" : ""}`}>{label}</span>
+                  {answer && <span className="text-[16px]"><Money minor={answer.minor} /></span>}
+                </motion.span>
                 <ChevronDown className={`h-3.5 w-3.5 shrink-0 text-(--isle-soft) transition-transform duration-200 ${open ? "rotate-180" : ""}`} strokeWidth={2.25} aria-hidden />
               </button>
               <div className="isle-tools flex shrink-0 items-center gap-0.5">

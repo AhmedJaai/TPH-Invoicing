@@ -157,7 +157,7 @@ export function MonthClose({
           {/* ── الجواب قبل القائمة ── */}
           <section
             aria-live="polite"
-            className={`overflow-hidden rounded-2xl border shadow-raised ${
+            className={`ui-lead overflow-hidden rounded-2xl border shadow-raised ${
               isClosed ? "border-ok/25 bg-ok-bg" : report.canClose ? "border-accent-line bg-accent-soft" : "border-line bg-raised"
             }`}
           >

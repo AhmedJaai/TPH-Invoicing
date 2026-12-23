@@ -239,7 +239,7 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
   const design = await currentDesign();
   if (design) {
     return (
-      <PageShell user={user} width="wide" title="الربح" eyebrow={eyebrow} intro="الإيراد مطروحاً منه تكلفة المبيعات والمصروفات، شهراً بشهر." actions={actions}>
+      <PageShell laid user={user} width="wide" title="الربح" eyebrow={eyebrow} intro="الإيراد مطروحاً منه تكلفة المبيعات والمصروفات، شهراً بشهر." actions={actions}>
         <ProfitDesign
           design={design}
           monthTabs={monthTabs}

@@ -88,7 +88,7 @@ export default async function FoodicsBankPage() {
       <FoodicsStatusBar status={status} canSync={canSync} />
 
       {/* ── الخلاصة: آخرُ شهرٍ اكتمل ── */}
-      <div className="mt-5 grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-3">
+      <div className="ui-figures mt-5 grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-3">
         {month ? (
           <KeyFigure
             icon={CreditCard}

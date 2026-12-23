@@ -44,6 +44,9 @@ export default async function CashPage({ searchParams }: { searchParams: Promise
   }
 
   const withVat = (await searchParams).vat !== "off";
+  const design = await currentDesign();
+  /* ما دخل الحسابَ يُطلَب مع الإسقاط لا بعده */
+  const incomingP = hasStream(design) ? loadIncoming(user.role, todayInRiyadh()) : null;
   const o = await loadCashOutlook({ withVat, canSeePayroll: can(user.role, "payroll:view") });
   const hasPayroll = o.buckets.some((b) => b.lines.some((l) => l.kind === "PAYROLL"));
   /* المحاسبُ لا يعتمد الدفعة — فسطرُ المورّد يفتح حساباته لا صفحةً تقول «خارج صلاحيتك» */
@@ -184,11 +187,10 @@ export default async function CashPage({ searchParams }: { searchParams: Promise
     </section>
   );
 
-  const design = await currentDesign();
   if (design) {
-    const incoming = hasStream(design) ? await loadIncoming(user.role, today) : [];
+    const incoming = (await incomingP) ?? [];
     return (
-      <PageShell user={user} width="wide" title="النقد القادم" intro="ما سيخرج يوماً بيوم مقابل آخر رصيد معروف: هل يكفي، ومتى يضيق." actions={actions}>
+      <PageShell laid user={user} width="wide" title="النقد القادم" intro="ما سيخرج يوماً بيوم مقابل آخر رصيد معروف: هل يكفي، ومتى يضيق." actions={actions}>
         <CashDesign
           design={design}
           answer={answer}

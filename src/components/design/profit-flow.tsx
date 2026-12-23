@@ -66,7 +66,7 @@ export function ProfitFlow({ revenueMinor, parts, unknown }: { revenueMinor: num
             </svg>
           </div>
         </div>
-        <ul className="relative w-44 shrink-0 sm:w-64">
+        <ul className="relative w-52 shrink-0 sm:w-64">
           {bands.map((b) => (
               <li
                 key={b.id}

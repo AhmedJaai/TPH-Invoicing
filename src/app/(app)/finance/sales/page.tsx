@@ -174,7 +174,7 @@ export default async function FinanceSalesPage({ searchParams }: { searchParams:
   const design = await currentDesign();
   if (design) {
     return (
-      <PageShell user={user} width="wide" title="المبيعات" intro="ما يُباع ومتى، وما ارتفع وما انخفض، من طلبات فودكس.">
+      <PageShell laid user={user} width="wide" title="المبيعات" intro="ما يُباع ومتى، وما ارتفع وما انخفض، من طلبات فودكس.">
         <SalesDesign
           design={design}
           monthTabs={monthTabs}
@@ -191,7 +191,7 @@ export default async function FinanceSalesPage({ searchParams }: { searchParams:
           facts={[
             { label: "الطلبات", value: rev ? <span className="nums">{rev.orders.toLocaleString("en-US")}</span> : null, delta: rev && a.previous && !open ? pctChange(rev.orders, a.previous.orders) : null, sub: rev ? `بمعدل ${countNoun(rev.coveredDays > 0 ? Math.round(rev.orders / rev.coveredDays) : 0, ORDER)} يومياً` : null },
             { label: "متوسط الطلب", value: ticket === null ? null : <Money minor={ticket} />, delta: ticket !== null ? pctChange(ticket, prevTicket) : null, sub: "شاملاً الضريبة" },
-            { label: "أكثر ساعة مبيعاً", value: busiest ? <span className="nums">{hourLabel(busiest.hour)}</span> : null, delta: null, sub: busiest ? <T s="بيع فيها {0} في {1}" a={[<Money key="0" minor={busiest.paidMinor} />, countNounGen(busiest.orders, ORDER)]} /> : null },
+            { label: "أكثر ساعة مبيعاً", href: "#when", value: busiest ? <span className="nums">{hourLabel(busiest.hour)}</span> : null, delta: null, sub: busiest ? <T s="بيع فيها {0} في {1}" a={[<Money key="0" minor={busiest.paidMinor} />, countNounGen(busiest.orders, ORDER)]} /> : null },
           ]}
           whenSold={whenSold}
           methods={methods}
@@ -208,7 +208,7 @@ export default async function FinanceSalesPage({ searchParams }: { searchParams:
     <PageShell user={user} width="wide" title="المبيعات" intro="ما يُباع ومتى، وما ارتفع وما انخفض، وما نقص من الإيراد، من طلبات فودكس.">
       {monthTabs}
 
-      <div className="mt-5 grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="ui-figures mt-5 grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <KeyFigure
           icon={ShoppingBag}
           label={`ما دفعه الزبائن في ${formatMonth(month)}`}

@@ -571,7 +571,7 @@ export default async function SuppliersPage({
   if (design) {
     const owing = rows.filter((r) => r.owedMinor > 0);
     return (
-      <PageShell user={user} width="wide" title="حسابات المورّدين" intro={intro} actions={actions}>
+      <PageShell laid user={user} width="wide" title="حسابات المورّدين" intro={intro} actions={actions}>
         <SuppliersDesign
           design={design}
           owed={showAmounts && knows ? {

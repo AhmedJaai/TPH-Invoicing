@@ -95,8 +95,11 @@ export default async function BankPage({
   /* الرابطُ القديم `/bank?tx=` يفتح ملفَّ الحركة — تبقى الإشاراتُ المحفوظة تعمل */
   if (params.tx) redirect(txHref(params.tx));
 
+  const design = await currentDesign();
+  const coverageP = loadBankCoverage();
+  const riverP = hasStream(design) ? coverageP.then((c) => loadRiver(user.role, c.lastDay)).catch(() => null) : null;
   const [coverage, cash, queue, ledger, doublePaid, handLinks, held, attention] = await Promise.all([
-    loadBankCoverage(),
+    coverageP,
     loadCashPosition().catch(() => null),
     loadBankQueue(),
     loadLedger(view, month, search, !seesSalaries(user.role), parseLedgerPage(params.page), filters),
@@ -347,11 +350,10 @@ export default async function BankPage({
     </>
   );
 
-  const design = await currentDesign();
   if (design && !empty) {
-    const river = hasStream(design) ? await loadRiver(user.role, coverage.lastDay) : null;
+    const river = await riverP;
     return (
-      <PageShell user={user} width="wide" title="حركات البنك" intro={intro} actions={actions}>
+      <PageShell laid user={user} width="wide" title="حركات البنك" intro={intro} actions={actions}>
         <BankDesign
           design={design}
           balanceMinor={cash?.balanceMinor ?? null}

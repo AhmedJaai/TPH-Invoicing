@@ -168,7 +168,7 @@ export default async function ItemsAndPricesPage({
       title="الأصناف والأسعار"
       intro="كل صنف اشتريته: كم كلّفك، ومن أي مورّد، وكيف تغيّر سعره."
     >
-      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+      <div className="ui-figures grid grid-cols-2 gap-3 xl:grid-cols-4">
         <Figure
           icon={TrendingUp}
           label="ارتفع سعره"

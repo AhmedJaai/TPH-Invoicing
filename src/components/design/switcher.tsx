@@ -1,47 +1,24 @@
 "use client";
 
-import { useRouter } from "next/navigation";
-import { useEffect, useState, useTransition } from "react";
-import { DESIGN_COOKIE, DESIGNS, type DesignVersion } from "@/lib/design-version";
-
-function remember(version: DesignVersion | null) {
-  document.cookie = version
-    ? `${DESIGN_COOKIE}=${version}; path=/; max-age=7776000; samesite=lax`
-    : `${DESIGN_COOKIE}=; path=/; max-age=0; samesite=lax`;
-}
+import { useEffect } from "react";
+import { rememberDesign } from "@/app/design/actions";
+import { DESIGNS, type DesignVersion } from "@/lib/design-version";
+import { useDesignChoice } from "./use-design-choice";
 
 /** يحفظ ثمّ يفتح — تحميلٌ كاملٌ فالقشرةُ تُبنى بالنسخة من أوّلها. */
 export function OpenDesign({ version }: { version: DesignVersion }) {
   useEffect(() => {
-    remember(version);
-    window.location.replace("/");
+    void rememberDesign(version).finally(() => window.location.replace("/"));
   }, [version]);
   return <p className="grid min-h-screen place-items-center text-sm text-muted">يفتح النسخة…</p>;
 }
 
 /**
- * مبدّلُ النسخ — زاويةُ الشاشة، ويُبقيك في صفحتك فتقارن الشاشةَ الواحدة بأشكالها.
- * للتجربة وحدها: لا يُرسَم في الإنتاج، ويُحذف بعد الاختيار.
+ * شريطُ المقارنة — زاويةُ الشاشة، ويُبقيك في صفحتك فتقارن الشاشةَ الواحدة بأشكالها.
+ * للمعاينة والجهاز وحدهما؛ وفي الموقع الحيّ الاختيارُ من الإعدادات.
  */
 export function DesignSwitcher({ version }: { version: DesignVersion | null }) {
-  const router = useRouter();
-  const [busy, start] = useTransition();
-  const [aim, setAim] = useState<DesignVersion | null>(version);
-  const shown = busy ? aim : version;
-
-  function choose(next: DesignVersion | null) {
-    if (next === version && !busy) return;
-    setAim(next);
-    remember(next);
-    start(() => router.refresh());
-  }
-
-  /* `data-design` يكتبه الخادم؛ والتبديلُ بلا تحميلٍ يكتبه هنا مع وصول القشرة الجديدة */
-  useEffect(() => {
-    if (version) document.documentElement.dataset.design = version;
-    else delete document.documentElement.dataset.design;
-  }, [version]);
-
+  const { shown, busy, choose } = useDesignChoice(version);
   const items = [{ id: null, letter: "الحالي", name: "الشكل الحالي" }, ...DESIGNS] as const;
   return (
     <div

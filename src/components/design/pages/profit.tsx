@@ -3,7 +3,7 @@ import { hasStream, type DesignVersion } from "@/lib/design-version";
 import { ProfitFall } from "../profit-fall";
 import { ProfitFlow, type FlowPart } from "../profit-flow";
 import { Hero } from "../island/hero";
-import { Swap } from "../island/lazy";
+import { Swap } from "../lazy";
 import { RollingMoney } from "../rolling-money";
 
 export interface ProfitProps {

@@ -5,8 +5,9 @@ import "./globals.css";
 import "./appearance.css";
 /* طبقةُ الحركة الثانية: انتقالٌ باتّجاه، وتمريرٌ يحرّك، وما تحت الفأرة — تقف مع «الهادئة» وتقليل الحركة */
 import "./motion.css";
-/* نسخُ التصميم الأربع — لا أثرَ لها بلا `data-design` */
+/* نسخُ التصميم الخمس — لا أثرَ لها بلا `data-design` */
 import "./design/versions.css";
+import "./design/pages.css";
 import { cookies } from "next/headers";
 import { ThemePrimer } from "@/components/theme-primer";
 import { EnglishRuntime } from "@/components/i18n/english-runtime";

@@ -16,6 +16,8 @@
     "test:db:local": "node scripts/test-db-local.mjs",
     "local-copy": "node scripts/local-copy.mjs",
     "measure:pages": "node scripts/local-copy.mjs node scripts/page-weight.mjs",
+    "review:flows": "node scripts/local-copy.mjs node scripts/review-flows.mjs",
+    "review:reference": "node scripts/local-copy.mjs node scripts/review-reference.mjs",
     "test:coverage": "vitest run --coverage",
     "test:mutation": "stryker run",
     "db:bootstrap": "tsx --env-file=.env scripts/bootstrap-schema.ts",

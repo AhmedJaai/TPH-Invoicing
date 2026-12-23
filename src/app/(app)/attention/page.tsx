@@ -97,8 +97,10 @@ export default async function AttentionPage({
   */
   const picked = Boolean(wantedItem) || resolved || gone;
 
+  const design = await currentDesign();
   const shell = (children: React.ReactNode) => (
     <PageShell
+      laid={design !== null}
       user={user}
       width="wide"
       title="يحتاج قرارك"
@@ -189,7 +191,6 @@ export default async function AttentionPage({
     />
   ) : null;
 
-  const design = await currentDesign();
   if (design) {
     return shell(
       <AttentionDesign design={design} items={items} list={list} lens={lens} selected={selected} picked={picked} notes={notes} detail={detail} empty={<LensEmpty lens={lens} />} outside={outsideCount} />,

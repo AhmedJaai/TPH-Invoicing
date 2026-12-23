@@ -1,5 +1,5 @@
 import { frameOf, type ShellWidth } from "./page-shell";
-import { PageStage } from "./design/context";
+import { SkeletonStage } from "./design/context";
 import { SkeletonAreaTabs } from "./shell-context";
 import { STAT_GRID_CLASS } from "./ui";
 
@@ -68,7 +68,7 @@ export function PageSkeleton({
 
   const frame = frameOf(width);
   return (
-    <PageStage>
+    <SkeletonStage>
     <main id="main" className={frame.main} aria-busy="true">
       <header className="page-head">
         <div className="page-head-row flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
@@ -105,14 +105,14 @@ export function PageSkeleton({
         </div>
       </header>
 
-      <div className={`page-body @container mt-6 space-y-6 lg:mt-8 ${frame.body}`}>
+      <div className={`page-body page-flow @container mt-6 space-y-6 lg:mt-8 ${frame.body}`}>
         {blocks.map((b, i) => (
           <Block key={i} block={b} />
         ))}
       </div>
       <span className="sr-only">يحمّل…</span>
     </main>
-    </PageStage>
+    </SkeletonStage>
   );
 }
 
@@ -122,7 +122,7 @@ function Block({ block }: { block: SkeletonBlock }) {
   switch (block.kind) {
     case "stats":
       return (
-        <div className={STAT_GRID_CLASS}>
+        <div className={`ui-figures ${STAT_GRID_CLASS}`}>
           {Array.from({ length: block.count }).map((_, i) => (
             <div key={i} className={`${CARD} p-4 sm:p-5`}>
               <div className="skeleton h-3.5 w-24" />

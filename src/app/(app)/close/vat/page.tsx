@@ -221,7 +221,7 @@ export default async function VatPage({ searchParams }: { searchParams: Promise<
       ) : (
         <>
           {/* ── الجواب ── */}
-          <div className="mt-6 grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-3">
+          <div className="ui-figures mt-6 grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-3">
             <KeyFigure
               icon={Landmark}
               label={!whole ? (r.netMinor >= 0 ? "حصة الشهر من الإقرار" : "حصة الشهر: رصيد لصالحك") : r.netMinor >= 0 ? "المستحق للهيئة" : "رصيد لصالحك لدى الهيئة"}

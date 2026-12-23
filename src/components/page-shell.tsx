@@ -22,13 +22,7 @@ import { isAuthBypassed } from "@/lib/session";
 import { inBackgroundLane } from "@/lib/db-lane";
 import { isDesk, type DesignVersion } from "@/lib/design-version";
 import { PageStage } from "./design/context";
-import { LedgerIndex, LedgerTopline } from "./design/shell-ledger";
-import { DeskBar } from "./design/shell-desk";
-import { MomentHost } from "./design/moments";
-import { RowMotion } from "./design/row-motion";
-import { StreamBar } from "./design/shell-stream";
-import { IslandShell } from "./design/island/lazy";
-import { PanelGlow } from "./design/glow";
+import { DeskBar, IslandShell, LedgerIndex, LedgerTopline, StreamBar, Touches, WarmParts } from "./design/lazy";
 
 /**
  * القشرة — الإصدار الثاني.
@@ -115,7 +109,7 @@ export function AppShell({
         </ShellUserProvider>
       </div>
 
-      {design !== null && <><RowMotion /><PanelGlow />{design !== "e" && <MomentHost />}</>}
+      {design !== null && <><Touches moments={design !== "e"} /><WarmParts design={design} /></>}
       <InspectorLauncher />
       <Tooltips />
       {drawer}
@@ -164,6 +158,8 @@ export function frameOf(width: ShellWidth): { main: string; body: string } {
  */
 /** سطرٌ بهذا الطول يُقرأ بنظرة فيبقى ظاهراً؛ وما زاد فقرةٌ تُفتح بـ«؟». */
 const INTRO_SHOWN_CHARS = 70;
+/** عنوانٌ أطول من هذا (اسمُ ملفّ مثلاً) لا يسعه جانبُ الجزيرة، فينزل تحتها (`design/versions.css`). */
+const LONG_TITLE_CHARS = 26;
 
 export function PageShell({
   user,
@@ -173,6 +169,7 @@ export function PageShell({
   width = "page",
   eyebrow,
   display = false,
+  laid = false,
   children,
 }: {
   user: { name?: string | null; role: Role };
@@ -185,6 +182,8 @@ export function PageShell({
   eyebrow?: React.ReactNode;
   /** عنوانٌ بخطّ ثمانية سيرف — للتحيّة في «اليوم» وحدها. */
   display?: boolean;
+  /** صفحةٌ رُسمت بيدها في النسخة (`components/design/pages`) — وغيرُها يأخذ نحوَ النسخة (`design/pages.css`). */
+  laid?: boolean;
   children: React.ReactNode;
 }) {
   const frame = frameOf(width);
@@ -199,7 +198,7 @@ export function PageShell({
       <HydrationSignal />
       {/* React 19 يرفع `<title>` إلى الترويسة أينما رُسم */}
       <title>{`${title} · ذا بوبليك هاوس`}</title>
-      <header className={display ? "page-head hero-depth" : "page-head"}>
+      <header className={display ? "page-head hero-depth" : title.length > LONG_TITLE_CHARS ? "page-head page-head-long" : "page-head"}>
         {/* رأسُ «اليوم»: وهجٌ خلف التحيّة يتأخّر عن التمرير (`motion.css`) — زينةٌ لا تُقرأ. والعلامةُ الكبيرة خلفه أُزيلت (أحمد، ١٢ ديسمبر ٢٠٢٦) */}
         {display && (
           <div className="hero-depth-layers" aria-hidden>
@@ -242,7 +241,7 @@ export function PageShell({
       </header>
 
       {/* `@container`: المتنُ يُصمَّم بمقاس وعائه — يصحّ صفحةً ولوحاً */}
-      <div className={`page-body @container mt-6 lg:mt-8 ${frame.body}`}>{children}</div>
+      <div className={`page-body ${laid ? "" : "page-flow "}@container mt-6 lg:mt-8 ${frame.body}`}>{children}</div>
     </main>
     </PageStage>
   );

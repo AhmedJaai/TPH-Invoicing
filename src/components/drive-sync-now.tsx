@@ -195,7 +195,7 @@ export function DriveSyncNow({
     ) : null;
 
   return (
-    <section aria-labelledby="sync-title" className={`rounded-2xl border bg-raised p-5 shadow-raised sm:p-6 ${tone.ring}`}>
+    <section aria-labelledby="sync-title" className={`ui-lead rounded-2xl border bg-raised p-5 shadow-raised sm:p-6 ${tone.ring}`}>
       <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-4">
         <div className="flex min-w-0 flex-1 basis-72 items-start gap-3.5">
           <span className={`grid h-12 w-12 shrink-0 place-items-center rounded-2xl ${tone.chip} ${tone.ink}`}>

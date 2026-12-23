@@ -101,7 +101,7 @@ export default async function MissingInvoicesPage() {
       eyebrow={<T s="المورّدون الذين لهم فاتورة في آخر {0}" a={[countNounGen(ACTIVE_WINDOW_DAYS, DAY)]} />}
       intro="الفاتورة الغائبة ليست في أرشيفك، فلا يكشفها إلا مصدر من خارجه: كشف المورّد، أو ما أُدخل في فودكس، أو حوالة البنك. هنا ما تقوله هذه المصادر لكل مورّد، ومن لا مصدر يؤكّد تعامله."
     >
-      <div className="grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-3">
+      <div className="ui-figures grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-3">
         <KeyFigure
           icon={FileQuestion}
           label="فواتير يُحتمل غيابها"

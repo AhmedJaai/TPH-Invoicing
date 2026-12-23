@@ -55,7 +55,7 @@ export default async function StockLinksPage({ searchParams }: { searchParams: P
       intro="اسم الصنف في الفاتورة يختلف عن اسمه في الوصفة. اربط كل بند بصنف المخزون، وحدّد كم تحتوي الوحدة الواحدة منه. يكفي أن تفعل ذلك مرة واحدة، وتعتمد عليه كل التقارير بعدها."
       actions={<LinkButton href="/finance/stock" variant="quiet" size="sm" icon={ArrowRight}>المشترى والمباع</LinkButton>}
     >
-      <div className={`grid grid-cols-[minmax(0,1fr)] gap-3 ${ready.length > 0 ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}>
+      <div className={`ui-figures grid grid-cols-[minmax(0,1fr)] gap-3 ${ready.length > 0 ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}>
         <KeyFigure
           icon={Link2}
           label="المربوط من قيمة المشتريات"

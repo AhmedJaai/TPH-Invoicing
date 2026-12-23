@@ -155,7 +155,7 @@ export default async function FoodicsPurchasesPage({ searchParams }: { searchPar
         <p className="mt-3 text-[11px] leading-relaxed text-muted">فودكس شاهد لا دفتر: يُقارن هنا ولا يُنشأ منه مال ولا فاتورة ولا يُصحَّح به مبلغ. الحكم لك أمام المستند.</p>
       </section>
 
-      <div className="mt-5 grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-3">
+      <div className="ui-figures mt-5 grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-3">
         <KeyFigure
           icon={FileQuestion}
           label="في فودكس وليست لها فاتورة عندنا"

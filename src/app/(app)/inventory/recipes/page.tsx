@@ -272,7 +272,7 @@ function CoverageAnswer({
   const total = coverage.totalMinor;
   const outBp = 10_000 - (coverage.coveredBp ?? 0);
   return (
-    <section aria-labelledby="coverage-title" className="rounded-2xl border border-line bg-raised p-5 shadow-raised sm:p-6">
+    <section aria-labelledby="coverage-title" className="ui-lead rounded-2xl border border-line bg-raised p-5 shadow-raised sm:p-6">
       <p className="text-xs font-bold text-muted">مبيعات {formatDay(since)} حتى اليوم: <Money minor={total} /></p>
       <h2 id="coverage-title" className="mt-1 text-xl font-bold leading-snug sm:text-2xl">
         {outBp <= 0

@@ -268,7 +268,7 @@ export async function InvoiceView({
       {/* ── الحالُ والخطوةُ التالية ── */}
       <section
         aria-label="المبلغ المتبقي"
-        className={`grid grid-cols-[minmax(0,1fr)] overflow-hidden rounded-2xl border border-line bg-raised shadow-raised ${p.settled ? "" : "@3xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]"}`}
+        className={`ui-lead grid grid-cols-[minmax(0,1fr)] overflow-hidden rounded-2xl border border-line bg-raised shadow-raised ${p.settled ? "" : "@3xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]"}`}
       >
         <div className="p-5 sm:p-6">
           <div className="flex flex-wrap items-center gap-2">

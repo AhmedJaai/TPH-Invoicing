@@ -7,7 +7,7 @@ import { IMPACT_LABEL, SEVERITY_LABEL, type AttentionItem } from "@/lib/attentio
 import { groupBySeverity, itemHref, lensHref, neighbours, resolvesInPlace, type Lens } from "@/lib/attention-triage";
 import type { DesignVersion } from "@/lib/design-version";
 import { DecisionCard } from "../island/decision-card";
-import { DecisionDeck } from "../island/lazy";
+import { DecisionDeck } from "../lazy";
 import { RailScroll } from "../rail-scroll";
 
 export interface AttentionProps {

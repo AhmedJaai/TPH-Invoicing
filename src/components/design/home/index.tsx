@@ -12,7 +12,7 @@ import { CashVerdict } from "../cash-verdict";
 import { Stage } from "../context";
 import { DecisionCard } from "../island/decision-card";
 import { Hero } from "../island/hero";
-import { LooseDeck, MorphCard } from "../island/lazy";
+import { LooseDeck, MorphCard } from "../lazy";
 import { TimeStream } from "../time-stream";
 import { Decisions, PanelHead, SalesCurve, SalesFoot, SalesToday, WeekLine, WeekScale, type HomeCash } from "./pieces";
 

@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { T } from "@/components/i18n/t";
 import { Money } from "@/components/money";
 import { Badge } from "@/components/ui";
@@ -54,6 +55,7 @@ export function CashDesign(p: CashProps) {
     <div className="flex flex-wrap items-start gap-x-3 gap-y-1.5 text-xs leading-relaxed text-ink-soft">
       <Badge tone={p.confidence.tone} dot>{p.confidence.label}</Badge>
       <ul className="min-w-0 flex-1 basis-48 space-y-0.5">{a.reasons.map((r) => <li key={r}>{r}</li>)}</ul>
+      <Link href={a.balanceMinor === null ? "/bank#import" : "/bank"} className="relative shrink-0 font-bold text-accent after:absolute after:-inset-2.5 hover:underline hover:underline-offset-4">كشف البنك</Link>
     </div>
   );
   const stream = hasStream(p.design) ? p.stream : null;

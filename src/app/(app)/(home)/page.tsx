@@ -86,6 +86,10 @@ export default async function HomePage() {
   const canPay = can(user.role, "payment:approve");
   const canBank = can(user.role, "bank:view");
 
+  /* خطُّ الزمن يُطلَب مع الصفحة لا بعدها — وإلّا انتظرت ج ود وهـ دورةً ثانية إلى القاعدة */
+  const design = await currentDesign();
+  const streamP = hasStream(design) ? loadStream(user.role).catch(() => null) : null;
+
   const attentionP = attentionItems(user.role);
   /* «ما الذي تغيّر» يجري مع الطابور لا بعده — يأخذ منه ارتفاعَ الأسعار وعداً */
   const factsP = gatherChangeFacts(attentionP.then((a) => {
@@ -245,11 +249,10 @@ export default async function HomePage() {
     </SectionBoundary>
   );
 
-  const design = await currentDesign();
   if (design) {
-    const stream = hasStream(design) && !start.knowsNothing ? await loadStream(user.role).catch(() => null) : null;
+    const stream = start.knowsNothing ? null : await streamP;
     return (
-      <PageShell
+      <PageShell laid
         user={user}
         width="wide"
         eyebrow={longDate()}

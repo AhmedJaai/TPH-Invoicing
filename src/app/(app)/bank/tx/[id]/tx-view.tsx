@@ -115,7 +115,7 @@ export async function TxView({ params, mode }: { params: Promise<{ id: string }>
         </span>
       }
     >
-      <section aria-label="المبلغ" className="flex flex-wrap items-center gap-4 rounded-2xl border border-line bg-raised p-5 shadow-raised">
+      <section aria-label="المبلغ" className="ui-lead flex flex-wrap items-center gap-4 rounded-2xl border border-line bg-raised p-5 shadow-raised">
         <DirectionIcon direction={tx.direction} large />
         <p className={`text-[2rem] font-bold leading-none tracking-tight ${tx.direction === "CREDIT" ? "text-ok" : ""}`}>
           <span dir="ltr" className="inline-flex">{tx.direction === "CREDIT" ? "+" : "−"}<Money minor={tx.amountMinor} /></span>{" "}

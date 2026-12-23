@@ -1,12 +1,13 @@
 /**
- * نسخُ التصميم الخمس — يختار منها أحمد، ثمّ تبقى واحدةٌ وتُحذف الأخرى وهذا الملفّ.
- *
- * الاختيارُ في كعكةٍ على الجهاز: شكلٌ لا بيان. وبلا اختيارٍ يبقى الشكلُ الحاليّ كما هو،
- * وفي الإنتاج لا نسخةَ مهما كُتب في الكعكة — التجربةُ لا تصل الموقعَ الحيّ.
+ * نسخُ التصميم الخمس — تجربةٌ شهرين من الإعدادات مع الشكل الحاليّ (أحمد، ٢٣ ديسمبر ٢٠٢٦)، ثمّ يختار
+ * ما يبقى وتُحذف البقيّةُ وهذا الملفّ. الاختيارُ في كعكةٍ على الجهاز: شكلٌ لا بيان، وبلا اختيارٍ الشكلُ الحاليّ.
  */
 export type DesignVersion = "a" | "b" | "c" | "d" | "e";
 
 export const DESIGN_COOKIE = "tph.design";
+
+/** بعده يُسأل في الإعدادات عمّا يبقى — ولا ينطفئ شكلٌ اختاره أحدٌ وحده. */
+export const DESIGN_TRIAL_ENDS = "2027-02-23";
 
 export const DESIGNS: readonly { id: DesignVersion; letter: string; name: string; line: string }[] = [
   { id: "a", letter: "أ", name: "الدفتر", line: "صفحة واحدة كتقرير مطبوع، والسطر يتمدد مكانه إلى تفصيله." },
@@ -20,8 +21,8 @@ export function parseDesign(value: string | null | undefined): DesignVersion | n
   return DESIGNS.find((d) => d.id === value)?.id ?? null;
 }
 
-/** أتُعرض النسخُ في هذه البيئة؟ إنتاجُ Vercel لا؛ والمعاينةُ والجهازُ نعم. */
-export function designsAllowed(env: { VERCEL_ENV?: string }): boolean {
+/** أيُعرض شريطُ المقارنة فوق الصفحات؟ في المعاينة وعلى الجهاز وحدهما — وفي الموقع الحيّ من الإعدادات. */
+export function comparesDesigns(env: { VERCEL_ENV?: string }): boolean {
   return env.VERCEL_ENV !== "production";
 }
 

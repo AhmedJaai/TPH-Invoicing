@@ -111,7 +111,7 @@ export default async function MoneyPage({
       )}
 
       {/* ── الأرقامُ الثلاثة للفترة ── */}
-      <div className="grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-3">
+      <div className="ui-figures grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-3">
         <Figure
           icon={<ArrowUpRight strokeWidth={2} aria-hidden />}
           label={`الخارج · ${periodLabel}`}

@@ -234,7 +234,7 @@ function MonthPanel({ m, canEdit, canSilence, missingKey }: {
     );
   }
   return (
-    <section aria-labelledby="month-title" className="overflow-hidden rounded-2xl border border-line bg-raised shadow-raised">
+    <section aria-labelledby="month-title" className="ui-lead overflow-hidden rounded-2xl border border-line bg-raised shadow-raised">
       <header className="flex flex-wrap items-start gap-x-6 gap-y-3 border-b border-line-soft p-4 sm:p-5">
         <div className="min-w-0 flex-1 basis-64">
           <p className="text-xs font-bold text-muted">{formatMonth(m.month)}: ما كان متوقعاً، وما وصل</p>

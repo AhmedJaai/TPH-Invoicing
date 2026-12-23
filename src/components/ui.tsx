@@ -223,6 +223,7 @@ export function Stat({
   tone,
   href,
   icon: Icon,
+  className = "",
 }: {
   label: string;
   value?: React.ReactNode;
@@ -231,23 +232,25 @@ export function Stat({
   tone?: Tone;
   href?: string;
   icon?: LucideIcon;
+  /** موضعُه في الشبكة وحده (الترتيبُ والعرض). */
+  className?: string;
 }) {
   return (
-    <Card href={href} padded={false} className="h-full">
-      <div className="flex h-full flex-col px-4 py-4 sm:px-5">
-        <p className="flex items-center gap-1.5 text-xs font-medium text-muted">
+    <Card href={href} padded={false} className={`ui-stat h-full ${className}`}>
+      <div className="ui-fig flex h-full flex-col px-4 py-4 sm:px-5">
+        <p className="ui-fig-head flex items-center gap-1.5 text-xs font-medium text-muted">
           {Icon && <Icon className="h-3.5 w-3.5" strokeWidth={2} aria-hidden />}
           {label}
         </p>
         {/* `.nums` على الرقم وحده — «غير معروف» تُكتب بخطّ الواجهة */}
         {/* الرقمُ يصغر بمقاس بطاقته (`cqi`): مبلغٌ سداسيّ في عمودٍ من اثنين على الجوّال لا يفيض */}
-        <div className="@container mt-2.5">
+        <div className="ui-fig-value @container mt-2.5">
           <p className={`${isNumeric(value) || minor !== undefined ? "nums " : ""}text-[clamp(1.15rem,13cqi,1.6rem)] font-semibold leading-none tracking-tight sm:text-[1.75rem] ${tone ? TONE_TEXT[tone] : ""}`}>
             {minor !== undefined ? <LiveMoney minor={minor} /> : value}
           </p>
         </div>
         {sub && (
-          <p className="mt-auto pt-2.5 text-xs leading-relaxed text-muted">
+          <p className="ui-fig-sub mt-auto pt-2.5 text-xs leading-relaxed text-muted">
             {typeof sub === "string" ? <Prose text={sub} /> : sub}
           </p>
         )}
@@ -296,10 +299,10 @@ export function KeyFigure({
     : "bg-sunken text-ink-soft group-hover:bg-accent-soft group-hover:text-accent";
   const ink = tone ? TONE_TEXT[tone] : "";
   const body = (
-    <>
-      <span className="flex items-start justify-between gap-2">
+    <span className="ui-fig block">
+      <span className="ui-fig-head flex items-start justify-between gap-2">
         <span className="flex min-w-0 items-center gap-2 text-xs font-bold text-muted">
-          <span className={`grid h-7 w-7 shrink-0 place-items-center rounded-lg transition-colors ${chip}`}>
+          <span className={`ui-fig-chip grid h-7 w-7 shrink-0 place-items-center rounded-lg transition-colors ${chip}`}>
             <Icon className="h-4 w-4" strokeWidth={2} aria-hidden />
           </span>
           {/* تلتفّ ولا تُقصّ: «متأخر أكثر من ٦٠ يوماً» في عمودٍ من اثنين على الجوّال كانت «متأخر أكثر من 60…» */}
@@ -311,11 +314,11 @@ export function KeyFigure({
         {delta !== undefined && <span className="shrink-0"><Delta pct={delta} /></span>}
       </span>
       {/* الرقمُ الكبير نصفُ غامق — الثقةُ في الحجم لا في الوزن (Stripe) */}
-      <span className="@container mt-4 block">
+      <span className="ui-fig-value @container mt-4 block">
         <span className={`block text-[clamp(1.15rem,13cqi,1.6rem)] font-semibold leading-none tracking-tight sm:text-[2rem] ${ink}`}>{value}</span>
       </span>
-      {sub && <span className="mt-3 block text-xs leading-relaxed text-muted">{sub}</span>}
-    </>
+      {sub && <span className="ui-fig-sub mt-3 block text-xs leading-relaxed text-muted">{sub}</span>}
+    </span>
   );
   const frame = `ui-figure group flex flex-col sm:min-h-[9.5rem] rounded-2xl border border-line bg-raised p-4 shadow-raised transition-[border-color,box-shadow,transform] duration-150 sm:p-5 ${className}`;
   if (href && !children) {
@@ -343,7 +346,7 @@ export function isNumeric(value: React.ReactNode): boolean {
  * بمقاس الوعاء لا الشاشة (`@container` في `PageShell` ولوح الفحص).
  */
 export function StatGrid({ children }: { children: React.ReactNode }) {
-  return <div className={STAT_GRID_CLASS}>{children}</div>;
+  return <div className={`ui-figures ${STAT_GRID_CLASS}`}>{children}</div>;
 }
 
 /**

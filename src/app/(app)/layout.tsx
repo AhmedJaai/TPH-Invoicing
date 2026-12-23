@@ -3,7 +3,7 @@ import { AppShell } from "@/components/page-shell";
 import { ShellFrame } from "@/components/shell-frame";
 import { currentUser } from "@/lib/session";
 import { currentDesign } from "@/lib/design-server";
-import { designsAllowed } from "@/lib/design-version";
+import { comparesDesigns } from "@/lib/design-version";
 import { DesignProvider } from "@/components/design/context";
 import { DesignSwitcher } from "@/components/design/switcher";
 
@@ -35,7 +35,7 @@ async function SignedInShell({ children, drawer }: { children: React.ReactNode; 
   return (
     <DesignProvider version={design}>
       <AppShell user={user} drawer={drawer} design={design}>{children}</AppShell>
-      {designsAllowed({ VERCEL_ENV: process.env.VERCEL_ENV }) && <DesignSwitcher version={design} />}
+      {comparesDesigns({ VERCEL_ENV: process.env.VERCEL_ENV }) && <DesignSwitcher version={design} />}
     </DesignProvider>
   );
 }

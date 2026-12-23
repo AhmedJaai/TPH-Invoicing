@@ -139,7 +139,7 @@ export default async function PayrollPage({ searchParams }: { searchParams: Prom
       ) : (
         <>
           {/* ── الجواب: كم بقي ولمن، ومتى يُصرف ── */}
-          <section aria-label={`حال رواتب ${formatMonth(month)}`} className={`mt-5 overflow-hidden rounded-2xl border shadow-raised ${owedCount === 0 && counts.UNKNOWN === 0 ? "border-ok/25 bg-ok-bg" : "border-line bg-raised"}`}>
+          <section aria-label={`حال رواتب ${formatMonth(month)}`} className={`ui-lead ui-lead-mid mt-5 overflow-hidden rounded-2xl border shadow-raised ${owedCount === 0 && counts.UNKNOWN === 0 ? "border-ok/25 bg-ok-bg" : "border-line bg-raised"}`}>
             <div className="flex flex-wrap items-start gap-x-8 gap-y-4 p-5 sm:p-6">
               <div className="min-w-0 flex-1 basis-72">
                 <p className="text-xs font-bold text-muted">

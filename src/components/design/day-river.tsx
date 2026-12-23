@@ -82,11 +82,13 @@ export function DayRiver({ days, entries, className = "h-60" }: { days: readonly
   );
 }
 
+/** نصفُ اليوم ينمو كتلةً واحدة: لو تحرّك كلُّ عمودٍ وحده لحسب المتصفّح أنماط مئات العناصر في كلّ إطار */
 function Side({ list, h, up = false, on, i }: { list: readonly RiverEntry[]; h: (v: number) => number; up?: boolean; on: boolean; i: number }) {
+  if (list.length === 0) return null;
   return (
-    <span className={`absolute inset-x-[12%] flex h-1/2 justify-center gap-px ${up ? "bottom-1/2 items-end" : "top-1/2 items-start"}`}>
+    <span data-down={up ? undefined : ""} className={`grow-y absolute inset-x-[12%] flex h-1/2 justify-center gap-px ${up ? "bottom-1/2 items-end" : "top-1/2 items-start"}`} style={{ "--i": i } as React.CSSProperties}>
       {list.map((e) => (
-        <span key={e.id} data-down={up ? undefined : ""} className={`grow-y min-w-0 max-w-2 flex-1 transition-opacity duration-150 ${up ? "rounded-t-[2px] bg-ok" : "rounded-b-[2px] bg-warn"} ${on ? "" : "opacity-60"}`} style={{ height: `${h(e.amountMinor)}%`, "--i": i } as React.CSSProperties} />
+        <span key={e.id} className={`min-w-0 max-w-2 flex-1 ${up ? "rounded-t-[2px] bg-ok" : "rounded-b-[2px] bg-warn"} ${on ? "" : "opacity-60"}`} style={{ height: `${h(e.amountMinor)}%` }} />
       ))}
     </span>
   );

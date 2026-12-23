@@ -7,6 +7,11 @@ import { useShellPath } from "@/components/use-shell-path";
 const DesignContext = createContext<DesignVersion | null>(null);
 
 export function DesignProvider({ version, children }: { version: DesignVersion | null; children: React.ReactNode }) {
+  /* `data-design` يكتبه الخادم؛ والتبديلُ بلا تحميلٍ يكتبه هنا مع وصول القشرة الجديدة */
+  useEffect(() => {
+    if (version) document.documentElement.dataset.design = version;
+    else delete document.documentElement.dataset.design;
+  }, [version]);
   return <DesignContext.Provider value={version}>{children}</DesignContext.Provider>;
 }
 
@@ -27,6 +32,28 @@ export function PageStage({ children }: { children: React.ReactNode }) {
       {children}
     </ViewTransition>
   );
+}
+
+/**
+ * هيكلُ التحميل على خشبة صفحته: اللوحُ يكبر حتى يصيره، ثمّ يحلّ المحتوى محلّه بلا حركةٍ ثانية ينتظرها
+ * (`data-landed`). وفي الشكل الحاليّ و«الدفتر» لا شيءَ حوله: المحتوى ينتظر كلَّ انتقالٍ قبله حتّى ينتهي.
+ */
+export function SkeletonStage({ children }: { children: React.ReactNode }) {
+  const design = useDesign();
+  if (design === null || design === "a") return <>{children}</>;
+  return <PageStage><Landing />{children}</PageStage>;
+}
+
+function Landing() {
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    delete root.dataset.landed;
+    return () => {
+      root.dataset.landed = "";
+      window.setTimeout(() => delete root.dataset.landed, 400);
+    };
+  }, []);
+  return null;
 }
 
 /** لوحٌ يفتح صفحةً — ينمو حتى يصيرها ويعود إلى مكانه. `to` مسارُ الصفحة بلا سؤالٍ ولا مرساة. */

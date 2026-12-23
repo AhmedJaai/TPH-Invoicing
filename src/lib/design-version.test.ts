@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DESIGNS, designsAllowed, parseDesign } from "./design-version";
+import { DESIGNS, comparesDesigns, parseDesign } from "./design-version";
 
 describe("نسخ التصميم", () => {
   it("لا يُقبل إلّا ما نعرفه، وبلا اختيارٍ الشكلُ الحاليّ", () => {
@@ -7,9 +7,9 @@ describe("نسخ التصميم", () => {
     for (const bad of [undefined, null, "", "f", "A", "<script>"]) expect(parseDesign(bad)).toBeNull();
   });
 
-  it("لا تُعرض في الإنتاج مهما كُتب في الكعكة", () => {
-    expect(designsAllowed({ VERCEL_ENV: "production" })).toBe(false);
-    expect(designsAllowed({ VERCEL_ENV: "preview" })).toBe(true);
-    expect(designsAllowed({})).toBe(true);
+  it("شريطُ المقارنة لا يُرسَم فوق صفحات الموقع الحيّ", () => {
+    expect(comparesDesigns({ VERCEL_ENV: "production" })).toBe(false);
+    expect(comparesDesigns({ VERCEL_ENV: "preview" })).toBe(true);
+    expect(comparesDesigns({})).toBe(true);
   });
 });

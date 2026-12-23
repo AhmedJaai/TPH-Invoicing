@@ -1,0 +1,181 @@
+/*
+ * ترتيبُ الصفحة في كلّ نسخة — نحوٌ واحد يسري على كلّ صفحةٍ لم تُرسم بيدها (`page-flow` في `PageShell`):
+ * ألسنةٌ، ثمّ أرقامٌ (`ui-figures`)، ثمّ أقسام (`ui-section`). والسبعُ المرسومةُ `page-laid` لا يمسّها.
+ *   أ  عنوانُ القسم في هامش الورقة يبقى معك وأنت تقرأه، والرقمُ الأوّل كبيرٌ والباقي أسطرُ دفتر.
+ *   ب  الأرقامُ على رفٍّ جانبيّ ثابت، وكلُّ قسمٍ لوح.
+ *   ج  الأرقامُ محطّاتٌ على خطٍّ، والخطُّ ينزل فتتعلّق به الأقسام.
+ *   د  المحطّاتُ في لوحٍ علويّ، والأقسامُ ألواحٌ تحته.
+ *   هـ  الجوابُ في الوسط وحوله حقائقُه، والأقسامُ تتوسّط.
+ */
+html[data-design] .page-flow .ui-figures { min-width: 0; }
+/* ترتيبُ الجوّال القديم (`order` و`col-span`) للبطاقات؛ والنسخُ تبدأ بأوّلها */
+html:is([data-design="a"], [data-design="c"], [data-design="d"], [data-design="e"]) .page-flow .ui-figures > * { order: 0; }
+html:is([data-design="a"], [data-design="c"], [data-design="d"]) .page-flow .ui-figures > * { grid-column: auto; }
+/* الجسمُ بعرض رأسه: بلا قائمةٍ جانبيّة كان أضيقَ منه فيبدو مائلاً */
+html:is([data-design="b"], [data-design="c"], [data-design="d"]) .page-flow { max-width: none; }
+
+/* ═════════ أ · الهامش ═════════ */
+html[data-design="a"] .page-flow .ui-figures { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; }
+html[data-design="a"] .page-flow .ui-figures > * { border-top: 1px solid var(--rule); padding: 0.85rem 0; min-height: 0; }
+html[data-design="a"] .page-flow .ui-figures > :first-child { border-top: 0; padding-top: 0; }
+html[data-design="a"] .page-flow .ui-figures .ui-fig-value { margin-top: 0.5rem; }
+html[data-design="a"] .page-flow .ui-figures > :first-child .ui-fig-value > * { font-size: clamp(2rem, 14cqi, var(--fs-hero)); letter-spacing: -0.03em; }
+html[data-design="a"] .page-flow .ui-figures .ui-fig-chip { display: none; }
+@media (min-width: 640px) {
+  /* ما بعد الأوّل سطرُ دفتر: الاسمُ وشرحُه، والمبلغُ آخرَ السطر */
+  html[data-design="a"] .page-flow .ui-figures > :not(:first-child) .ui-fig { display: grid; grid-template-columns: minmax(0, 1fr) minmax(8rem, auto); column-gap: 1.5rem; align-items: baseline; }
+  html[data-design="a"] .page-flow .ui-figures > :not(:first-child) .ui-fig-value { grid-column: 2; grid-row: 1 / span 2; margin: 0; text-align: end; container-type: normal; }
+  html[data-design="a"] .page-flow .ui-figures > :not(:first-child) .ui-fig-value > * { font-size: 1.4rem; }
+  html[data-design="a"] .page-flow .ui-figures > :not(:first-child) .ui-fig-sub { grid-column: 1; margin: 0.3rem 0 0; padding: 0; }
+}
+@media (min-width: 1180px) {
+  html[data-design="a"] .page-flow .ui-figures:has(> :nth-child(2)) { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); column-gap: 3.5rem; align-content: start; }
+  html[data-design="a"] .page-flow .ui-figures > :first-child { grid-row: 1 / span 9; }
+  html[data-design="a"] .page-flow .ui-figures > :nth-child(2) { border-top: 0; padding-top: 0.25rem; }
+  /* الهامش: عنوانُ القسم وفعلُه عن يمين ما فيه، ويلتصقان ما دام القسمُ على الشاشة. والعمودان يصيران واحداً ليتّسع الهامش؛ وما بجانبه لوحٌ ثابت يبقى عنوانُه فوقه */
+  html[data-design="a"] .page-flow > .grid:has(> .ui-section, > * > .ui-section):not(:has(> nav, > aside)) { display: block; }
+  html[data-design="a"] .page-flow :is(.page-flow > .ui-section, .page-flow > .grid:not(:has(> nav, > aside)) > .ui-section, .page-flow > .grid:not(:has(> nav, > aside)) > * > .ui-section, .page-flow > div:not(.grid, [class*="grid-cols"]) > .ui-section):not(:has(.data-table th:nth-child(7))) { display: grid; grid-template-columns: 10.5rem minmax(0, 1fr); column-gap: 2rem; align-content: start; }
+  html[data-design="a"] .page-flow :is(.page-flow > .ui-section, .page-flow > .grid:not(:has(> nav, > aside)) > .ui-section, .page-flow > .grid:not(:has(> nav, > aside)) > * > .ui-section, .page-flow > div:not(.grid, [class*="grid-cols"]) > .ui-section):not(:has(.data-table th:nth-child(7))) > * { grid-column: 2; min-width: 0; }
+  html[data-design="a"] .page-flow :is(.page-flow > .ui-section, .page-flow > .grid:not(:has(> nav, > aside)) > .ui-section, .page-flow > .grid:not(:has(> nav, > aside)) > * > .ui-section, .page-flow > div:not(.grid, [class*="grid-cols"]) > .ui-section):not(:has(.data-table th:nth-child(7))) > .ui-section-head { grid-column: 1; grid-row: 1 / span 40; position: sticky; top: calc(var(--app-header) + 1rem); align-self: start; flex-direction: column; align-items: flex-start; margin: 0; }
+  html[data-design="a"] .page-flow .ui-section-head h2 { flex-wrap: wrap; font-size: 1.125rem; line-height: 1.35; }
+}
+html[data-design="a"] .page-flow .ui-section:not(.ui-section .ui-section, dialog *) { border-top: 1.5px solid var(--rule-strong); padding-top: 1rem; margin-top: 2.25rem; }
+html[data-design="a"] .page-flow > .ui-section:first-child, html[data-design="a"] .page-flow > :first-child:not(.ui-section) > .ui-section:first-child { border-top: 0; padding-top: 0; margin-top: 0; }
+
+/* ═════════ ب · الرفّ ═════════ */
+@media (min-width: 1180px) {
+  html[data-design="b"] .page-flow:has(> .ui-figures) { display: grid; grid-template-columns: minmax(0, 1fr) 17rem; column-gap: 0.875rem; align-content: start; }
+  html[data-design="b"] .page-flow:has(> .ui-figures) > * { grid-column: 1; min-width: 0; }
+  html[data-design="b"] .page-flow > .ui-figures { grid-column: 2; grid-row: 1 / span 60; display: flex; flex-direction: column; gap: 0.875rem; align-self: start; position: sticky; top: calc(var(--app-header) + 0.75rem); margin: 0; }
+  html[data-design="b"] .page-flow > .ui-figures > * { min-height: 0; flex: 0 0 auto; height: auto; }
+  html[data-design="b"] .page-flow > .ui-figures > :first-child .ui-fig-value > * { font-size: clamp(1.6rem, 15cqi, 2.4rem); }
+  html[data-design="b"] .page-flow > .ui-figures > :not(:first-child) .ui-fig-value { margin-top: 0.65rem; }
+  html[data-design="b"] .page-flow > .ui-figures > :not(:first-child) .ui-fig-value > * { font-size: clamp(1.15rem, 11cqi, 1.6rem); }
+  html[data-design="b"] .page-flow:has(> .ui-figures) > .ui-figures + * { margin-top: 0; }
+}
+
+/* ═════════ ب و د · كلُّ قسمٍ لوح ═════════ */
+html:is([data-design="b"], [data-design="d"]) .page-flow .ui-section:not(.ui-section .ui-section, dialog *) { background: var(--raised); border-radius: 18px; box-shadow: var(--panel-shadow); padding: 1.1rem; margin-top: 0.875rem; }
+html:is([data-design="b"], [data-design="d"]) .page-flow .grid > .ui-section { margin-top: 0; }
+@media (min-width: 640px) { html:is([data-design="b"], [data-design="d"]) .page-flow .ui-section:not(.ui-section .ui-section, dialog *) { padding: 1.35rem 1.5rem 1.5rem; } }
+html:is([data-design="b"], [data-design="d"]) .page-flow > .grid:has(> .ui-section, > * > .ui-section) { gap: 0.875rem; margin-top: 0.875rem; }
+html:is([data-design="b"], [data-design="d"]) .page-flow .ui-section .dt-frame { background: transparent !important; box-shadow: none !important; border-radius: 0 !important; margin-inline: -0.5rem; }
+html:is([data-design="b"], [data-design="d"]) #app-content .page-flow .ui-section .data-table th { background: var(--raised); }
+html:is([data-design="b"], [data-design="d"]) #app-content .page-flow .ui-section :is(.rounded-xl, .rounded-2xl).border.border-line:not(input, select, textarea, button, label) { background-color: color-mix(in oklab, var(--sunken) 60%, var(--raised)); box-shadow: none; border-radius: 13px; }
+
+/* ═════════ ج و د · المحطّات ═════════ */
+html:is([data-design="c"], [data-design="d"]) .page-flow .ui-figures { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.35rem 0; }
+html:is([data-design="c"], [data-design="d"]) #app-content .page-flow .ui-figures > :is(*, #_) { background: transparent; border: 0; box-shadow: none; border-radius: 0; padding: 0; min-height: 0; padding-inline-start: 1.6rem; position: relative; }
+html:is([data-design="c"], [data-design="d"]) .page-flow .ui-figures > * > .ui-fig { padding: 0; }
+html:is([data-design="c"], [data-design="d"]) .page-flow .ui-figures > *::before { content: ""; position: absolute; inset-inline-start: 0.28rem; top: 0.9rem; bottom: -1.95rem; width: 2px; background: color-mix(in oklab, var(--ink) 16%, transparent); }
+html:is([data-design="c"], [data-design="d"]) .page-flow .ui-figures > :last-child::before { display: none; }
+html:is([data-design="c"], [data-design="d"]) .page-flow .ui-figures > *::after { content: ""; position: absolute; inset-inline-start: 0; top: 0.35rem; width: 0.72rem; height: 0.72rem; border-radius: 99px; background: var(--node-in, var(--surface)); border: 2.5px solid color-mix(in oklab, var(--ink) 38%, var(--surface)); }
+html:is([data-design="c"], [data-design="d"]) .page-flow .ui-figures > :first-child::after { background: var(--accent); border-color: var(--accent); }
+html:is([data-design="c"], [data-design="d"]) .page-flow .ui-figures .ui-fig-chip { display: none; }
+html:is([data-design="c"], [data-design="d"]) .page-flow .ui-figures .ui-fig-value { margin-top: 0.6rem; }
+html:is([data-design="c"], [data-design="d"]) .page-flow .ui-figures .ui-fig-sub { margin-top: 0.6rem; padding: 0; max-width: 24rem; }
+@media (min-width: 900px) {
+  html:is([data-design="c"], [data-design="d"]) .page-flow .ui-figures { grid-template-columns: minmax(0, 1.35fr) repeat(auto-fit, minmax(8rem, 1fr)); grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); grid-template-columns: minmax(0, 1.35fr); gap: 0; }
+  html:is([data-design="c"], [data-design="d"]) #app-content .page-flow .ui-figures > :is(*, #_) { padding: 1.9rem 0 0; padding-inline-end: 1.75rem; }
+  html:is([data-design="c"], [data-design="d"]) .page-flow .ui-figures > *::before { inset-inline: 0; top: 0.3rem; bottom: auto; width: auto; height: 2px; }
+  html:is([data-design="c"], [data-design="d"]) .page-flow .ui-figures > :last-child::before { display: block; background: linear-gradient(to var(--fade-to, left), color-mix(in oklab, var(--ink) 16%, transparent), transparent); }
+  html:is([data-design="c"], [data-design="d"]) .page-flow .ui-figures > *::after { top: 0; }
+  html:is([data-design="c"], [data-design="d"]) .page-flow .ui-figures > :first-child .ui-fig-value > * { font-size: clamp(1.6rem, 14cqi, 3.1rem); letter-spacing: -0.03em; }
+}
+:root:dir(ltr) { --fade-to: right; }
+html[data-design="d"] .page-flow .ui-figures { --node-in: var(--raised); background: var(--raised); border-radius: 18px; box-shadow: var(--panel-shadow); padding: 1.35rem 1.5rem 1.5rem; }
+
+/* الخطُّ يعبر الألواح: عقدةٌ عند كلّ عنوان */
+@media (min-width: 640px) {
+  html[data-design="d"] .page-flow .ui-section:not(.ui-section .ui-section, dialog *) { position: relative; padding-inline-start: 3rem; }
+  html[data-design="d"] .page-flow .ui-section:not(.ui-section .ui-section, dialog *)::before { content: ""; position: absolute; inset-inline-start: 1.6rem; top: 0; bottom: -0.875rem; width: 2px; background: color-mix(in oklab, var(--ink) 13%, transparent); }
+  html[data-design="d"] .page-flow .ui-section:not(.ui-section .ui-section, dialog *):first-child::before { top: 1.9rem; }
+  html[data-design="d"] .page-flow .ui-section:not(.ui-section .ui-section, dialog *):last-of-type::before { bottom: auto; height: 1.6rem; }
+  html[data-design="d"] .page-flow .ui-section:not(.ui-section .ui-section, dialog *)::after { content: ""; position: absolute; inset-inline-start: calc(1.6rem + 1px - 0.36rem); top: 1.75rem; width: 0.72rem; height: 0.72rem; border-radius: 99px; background: var(--raised); border: 2.5px solid var(--accent); }
+  html[data-design="d"] .page-flow aside .ui-section:not(.ui-section .ui-section, dialog *) { padding-inline: 2.1rem 0.9rem; }
+  html[data-design="d"] .page-flow aside .ui-section:not(.ui-section .ui-section, dialog *)::before { inset-inline-start: 0.95rem; }
+  html[data-design="d"] .page-flow aside .ui-section:not(.ui-section .ui-section, dialog *)::after { inset-inline-start: calc(0.95rem + 1px - 0.36rem); }
+  html[data-design="d"] .page-flow .ui-section-head h2 > svg { display: none; }
+}
+
+/* الخطُّ ينزل من المحطّات فتتعلّق به الأقسام */
+html[data-design="c"] .page-flow .ui-section:not(.ui-section .ui-section, dialog *) { position: relative; margin-top: 0; padding: 2.4rem 0 0; }
+html[data-design="c"] .page-flow > .grid:has(> .ui-section, > * > .ui-section) { margin-top: 0; row-gap: 0; }
+html[data-design="c"] .page-flow :is(.page-flow > .ui-section:first-child, .page-flow > :first-child > .ui-section:first-child, .page-flow > .grid:first-child > .ui-section, .page-flow > .grid:first-child > * > .ui-section:first-child, aside > .ui-section:first-child) { padding-top: 0.25rem; }
+html[data-design="c"] .page-flow .ui-section-head h2 > svg { display: none; }
+@media (min-width: 640px) {
+  html[data-design="c"] .page-flow .ui-section:not(.ui-section .ui-section, dialog *) { padding-inline-start: 2.25rem; }
+  html[data-design="c"] .page-flow .ui-section:not(.ui-section .ui-section, dialog *)::before { content: ""; position: absolute; inset-inline-start: 0.28rem; inset-block: 0; width: 2px; background: color-mix(in oklab, var(--ink) 16%, transparent); }
+  html[data-design="c"] .page-flow .ui-section:not(.ui-section .ui-section, dialog *):last-of-type::before { background: linear-gradient(to bottom, color-mix(in oklab, var(--ink) 16%, transparent) 60%, transparent); }
+  html[data-design="c"] .page-flow .ui-section:not(.ui-section .ui-section, dialog *)::after { content: ""; position: absolute; inset-inline-start: 0; top: 2.75rem; width: 0.72rem; height: 0.72rem; border-radius: 99px; background: var(--surface); border: 2.5px solid var(--accent); }
+  html[data-design="c"] .page-flow :is(.page-flow > .ui-section:first-child, .page-flow > :first-child > .ui-section:first-child, .page-flow > .grid:first-child > .ui-section, .page-flow > .grid:first-child > * > .ui-section:first-child, aside > .ui-section:first-child)::after { top: 0.6rem; }
+  html[data-design="c"] .page-flow :is(.page-flow > .ui-section:first-child, .page-flow > :first-child > .ui-section:first-child, .page-flow > .grid:first-child > .ui-section, .page-flow > .grid:first-child > * > .ui-section:first-child, aside > .ui-section:first-child)::before { top: 0.9rem; }
+}
+
+/* ═════════ هـ · الوسط ═════════ */
+html[data-design="e"] .page-flow { max-width: 70rem; margin-inline: auto; }
+html[data-design="e"] .page-flow:has(.data-table th:nth-child(7)) { max-width: none; }
+html[data-design="e"] .page-flow .ui-figures { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem; }
+html[data-design="e"] .page-flow .ui-figures > * { min-height: 0; text-align: center; }
+html[data-design="e"] #app-content .page-flow .ui-figures > :first-child:is(*, #_) { grid-column: 1 / -1; background: transparent; box-shadow: none; padding-block: 0.5rem 1.1rem; }
+html[data-design="e"] .page-flow .ui-figures .ui-fig-head { justify-content: center; }
+html[data-design="e"] .page-flow .ui-figures .ui-fig-head > span { justify-content: center; }
+html[data-design="e"] .page-flow .ui-figures .ui-fig-chip { display: none; }
+html[data-design="e"] .page-flow .ui-figures > :first-child .ui-fig-value > * { font-size: clamp(2.25rem, 1.4rem + 3.4vw, 4.75rem); letter-spacing: -0.035em; line-height: 1.02; }
+html[data-design="e"] .page-flow .ui-figures > :first-child .ui-fig-sub { max-width: 40rem; margin-inline: auto; font-size: 0.875rem; }
+html[data-design="e"] .page-flow .ui-figures > :first-child > div:last-child:not(.ui-fig) { width: min(28rem, 100%); margin-inline: auto; }
+@media (max-width: 639px) {
+  html[data-design="e"] .page-flow .ui-figures > :not(:first-child) { grid-column: auto; }
+  html[data-design="e"] .page-flow .ui-figures > :last-child:nth-child(even) { grid-column: 1 / -1; }
+  html[data-design="e"] .page-flow .ui-figures > :not(:first-child) .ui-fig-value > * { font-size: clamp(1.05rem, 13cqi, 1.6rem); }
+}
+@media (min-width: 640px) {
+  html[data-design="e"] .page-flow .ui-figures { grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 1rem; }
+  html[data-design="e"] .page-flow .ui-figures > :not(:first-child) { grid-column: span 4; }
+  html[data-design="e"] .page-flow .ui-figures > :not(:first-child):nth-last-child(2):nth-child(2), html[data-design="e"] .page-flow .ui-figures > :nth-child(3):last-child { grid-column: span 6; }
+  html[data-design="e"] .page-flow .ui-figures > :nth-child(2):last-child { grid-column: 4 / span 6; }
+  html[data-design="e"] .page-flow .ui-figures > :nth-child(n + 2):nth-last-child(n + 4), html[data-design="e"] .page-flow .ui-figures > :nth-child(n + 2):nth-last-child(n + 4) ~ * { grid-column: span 3; }
+}
+/* عنوانُ القسم يتوسّط وأيقونتُه فوقه */
+html[data-design="e"] .page-flow .ui-section:not(.ui-section .ui-section, dialog *) > .ui-section-head { flex-direction: column; justify-content: center; text-align: center; gap: 0.75rem; margin-bottom: 1.1rem; }
+html[data-design="e"] .page-flow .ui-section:not(.ui-section .ui-section, dialog *) > .ui-section-head h2 { flex-wrap: wrap; justify-content: center; font-size: 1.25rem; }
+html[data-design="e"] .page-flow .ui-section:not(.ui-section .ui-section, dialog *) > .ui-section-head h2 > svg { flex: 0 0 auto; width: 2.5rem; height: 2.5rem; padding: 0.65rem; margin-inline: calc(50% - 1.25rem); border-radius: 99px; background: var(--card); box-shadow: inset 0 0 0 1px var(--card-line); color: var(--accent); }
+html[data-design="e"] .page-flow .ui-section:not(.ui-section .ui-section, dialog *) > .ui-section-head > div { justify-content: center; }
+html[data-design="e"] .page-flow .ui-section:not(.ui-section .ui-section, dialog *) > .ui-section-head + p { text-align: center; margin-inline: auto; }
+html[data-design="e"] .page-flow > .link-tabs { justify-content: safe center; }
+html[data-design="e"] .page-flow > *:not(:has(form, input, select)) > .link-tabs { justify-content: safe center; }
+/* الجوابُ المفرد يتوسّط كالأرقام */
+html[data-design="e"] .page-flow .ui-lead-mid { text-align: center; justify-content: center; }
+html[data-design="e"] .page-flow .ui-lead-mid :is(h1, h2, h3, p, .flex) { justify-content: center; margin-inline: auto; }
+
+/* ═════════ بطاقةُ الجواب أوّلَ الصفحة (`ui-lead`) ═════════ */
+html[data-design="a"] #app-content .page-flow .ui-lead { border-top: 0; padding-top: 0; }
+html[data-design="a"] .page-flow .ui-lead h2 { font-family: var(--font-display); font-size: 1.6rem; line-height: 1.35; }
+/* في «المجرى» الجوابُ أوّلُ محطّةٍ على الخطّ، وفي «المكتب والمجرى» عقدةٌ في رأس لوحه */
+html[data-design="c"] #app-content .page-flow .ui-lead { position: relative; overflow: visible; border-radius: 26px; }
+@media (min-width: 640px) {
+  html[data-design="c"] #app-content .page-flow .ui-lead { margin-inline-start: 0.9rem; }
+  html[data-design="c"] .page-flow .ui-lead::before { content: ""; position: absolute; inset-inline-start: -0.62rem; inset-block: 1.6rem -2.6rem; width: 2px; background: color-mix(in oklab, var(--ink) 16%, transparent); }
+  html[data-design="c"] .page-flow .ui-lead::after { content: ""; position: absolute; inset-inline-start: -0.98rem; top: 1.5rem; width: 0.85rem; height: 0.85rem; border-radius: 99px; background: var(--accent); box-shadow: 0 0 0 4px var(--surface); }
+}
+html[data-design="e"] #app-content .page-flow .ui-lead:is(*, #_) { background-color: transparent; background-image: none; border-color: transparent; box-shadow: none; }
+html[data-design="e"] .page-flow .ui-lead h2 { font-size: clamp(1.4rem, 1.1rem + 1.2vw, 2.1rem); line-height: 1.3; }
+
+/* يومُ السجلّ عنوانُ قسم (`/settings/audit`) — لا شريطَ لونٍ خلفه داخل اللوح */
+html[data-design] .page-flow .ui-section > h2.ui-section-head { background: transparent; backdrop-filter: none; font-size: 1rem; }
+html:is([data-design="b"], [data-design="d"]) .page-flow .ui-section > h2.ui-section-head { position: static; }
+
+/* المسافةُ بين الأقسام من النسخة لا من حاوياتها (`space-y`)، فلا ينقطع الخطّ ولا يتباعد اللوحان */
+html[data-design] .page-flow .ui-section:has(+ .ui-section) { margin-block-end: 0; }
+html[data-design="a"] .page-flow :not(.grid) > .ui-section:has(+ .ui-section) { margin-block-end: 2.25rem; }
+/* وعمودا «أ» صارا واحداً فسقطت فجوةُ الشبكة بينهما */
+@media (min-width: 1180px) { html[data-design="a"] .page-flow > .grid:has(> .ui-section, > * > .ui-section):not(:has(> nav, > aside)) > :not(:last-child) { margin-block-end: 2.25rem; } }
+html:is([data-design="b"], [data-design="d"]) .page-flow :not(.grid) > .ui-section:has(+ .ui-section), html:is([data-design="b"], [data-design="d"]) .page-flow > .ui-section:has(+ .ui-section) { margin-block-end: 0.875rem; }
+html[data-design="e"] .page-flow :not(.grid) > .ui-section:has(+ .ui-section) { margin-block-end: 2.5rem; }
+/* قسمٌ وحيدٌ في شبكةِ عمودين يأخذ العرضَ كلَّه */
+html[data-design] .page-flow > .grid:has(> .ui-section:only-child) { display: block; }
+/* لوحان متجاوران كلٌّ بطوله — لا فراغَ يُمدّ ليساوي جارَه؛ والورقةُ الملتصقة تحتاج الطولَ كلَّه */
+html:is([data-design="b"], [data-design="d"]) .page-flow > .grid:has(> .ui-section) { align-items: start; }
+html:is([data-design="b"], [data-design="d"]) .page-flow > .grid > #paper { align-self: stretch; }
+/* التاريخُ سطرٌ واحد في الجدول */
+@container (width >= 36rem) { html[data-design] .data-table td > bdi:only-child { white-space: nowrap; } }

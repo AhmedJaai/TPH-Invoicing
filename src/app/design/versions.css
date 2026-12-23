@@ -57,12 +57,14 @@ html[data-design] .topbar button:has(> .bg-danger) > svg { transform-origin: top
 @keyframes bell { 20% { transform: rotate(16deg); } 40% { transform: rotate(-10deg); } 60% { transform: rotate(8deg); } 80% { transform: rotate(-4deg); } }
 
 /* لوحٌ يصير صفحة: الإطارُ ينمو والمحتوى يتبدّل داخله بلا مطّ */
-::view-transition-group(.stage-grow) { animation-duration: 460ms; animation-timing-function: cubic-bezier(0.25, 0.95, 0.25, 1); overflow: clip; border-radius: 18px; }
+::view-transition-group(.stage-grow) { animation-duration: 240ms; animation-timing-function: cubic-bezier(0.25, 0.95, 0.25, 1); overflow: clip; border-radius: 18px; }
 ::view-transition-image-pair(.stage-grow) { isolation: auto; }
 ::view-transition-old(.stage-grow), ::view-transition-new(.stage-grow) { width: 100%; height: 100%; object-fit: none; object-position: top right; mix-blend-mode: normal; }
 :root:dir(ltr)::view-transition-old(.stage-grow), :root:dir(ltr)::view-transition-new(.stage-grow) { object-position: top left; }
-::view-transition-old(.stage-grow) { animation: fade 160ms var(--ease-standard) reverse both; }
-::view-transition-new(.stage-grow) { animation: fade 300ms 90ms var(--ease-standard) both; }
+::view-transition-old(.stage-grow) { animation: fade 120ms var(--ease-standard) reverse both; }
+::view-transition-new(.stage-grow) { animation: fade 170ms 40ms var(--ease-standard) both; }
+/* المحتوى وصل بعد الهيكل: يحلّ محلّه في الحال، فالحركةُ وقعت حين كبر اللوح */
+:root[data-landed]::view-transition-group(.stage-grow), :root[data-landed]::view-transition-old(.stage-grow), :root[data-landed]::view-transition-new(.stage-grow) { animation-duration: 1ms; animation-delay: 0s; }
 
 /* ═════════ أ · الدفتر ═════════ */
 html[data-design="a"] {
@@ -105,8 +107,7 @@ html[data-design="a"] .ui-section-head h2 { font-family: var(--font-display); fo
 html[data-design="a"] .ui-section-head h2 > svg { display: none; }
 /* الأرقامُ أعمدةٌ يفصلها خطٌّ رفيع لا صناديقُ متجاورة */
 html[data-design="a"] .ui-figure { padding-block: 1.1rem; min-height: 0; }
-html[data-design="a"] .ui-figure > span:first-child > span:first-child > span:first-child:has(svg),
-html[data-design="a"] .ui-figure a > span:first-child > span:first-child > span:first-child:has(svg) { display: none; }
+html[data-design="a"] .ui-fig-chip { display: none; }
 html[data-design="a"] #app-content .grid > :is(.ui-figure, .shadow-raised.h-full) { border-top: 1px solid var(--rule); }
 
 /* الجدولُ على الورقة: بلا إطارٍ ولا تمريرٍ داخله، ورأسُه يلتصق تحت السطر العلويّ */
@@ -210,6 +211,8 @@ html[data-design="c"] {
 }
 html[data-design="c"] .page-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.5rem 2rem; }
 html[data-design="c"] .page-head-row { display: contents; }
+/* الألسنةُ على سطر العنوان لا على السطر الصغير فوقه */
+html[data-design="c"] .page-head:has(.page-title > p:first-child) { align-items: last baseline; }
 html[data-design="c"] .page-title { order: 1; }
 html[data-design="c"] .page-title h1 { font-size: var(--fs-title); }
 html[data-design="c"] .page-tabs { order: 2; margin: 0; min-width: 0; }
@@ -277,6 +280,8 @@ html[data-design="e"] {
   /* العنوانُ عن يمين الجزيرة والأفعالُ عن يسارها، والألسنةُ تحتها — لا سطرَ يُهدر */
   html[data-design="e"] .page-head { display: grid; grid-template-columns: minmax(0, 1fr) 21rem minmax(0, 1fr); align-items: start; row-gap: 0.9rem; }
   html[data-design="e"] .page-actions { grid-column: 3; justify-self: end; justify-content: end; min-height: 2.75rem; }
+  /* عنوانٌ طويل أو ثلاثةُ أفعال: لا يسعهما جانبا الجزيرة فينزل الرأسُ تحتها */
+  html[data-design="e"] .page-head-long, html[data-design="e"] .page-head:has(:is(.page-actions, .page-actions > span) > :nth-child(3)) { padding-top: 4rem; grid-template-columns: minmax(0, 1fr) 0 auto; column-gap: 1rem; }
   html[data-design="e"] .page-tabs { grid-column: 1 / -1; justify-self: center; }
   html[data-design="e"] [data-design-switcher] { left: 1rem; bottom: 1rem; translate: none; flex-direction: column; border-radius: 1.4rem; }
 }
@@ -352,7 +357,9 @@ html[data-design="e"] .ui-section:first-child { margin-top: 0; }
 html[data-design="e"] .ui-section-head h2 { font-size: 1.125rem; }
 
 /* الإشعارُ يخرج من تحت الجزيرة */
-html[data-design="e"] .toaster { inset: calc(4.6rem + var(--safe-top)) 0 auto; margin-inline: auto; width: min(26rem, calc(100vw - 1.5rem)); align-items: center; }
+html[data-design="e"] .toaster { inset: calc(4.6rem + var(--safe-top)) 0 auto; margin-inline: auto; width: min(26rem, calc(100vw - 1.5rem)); align-items: center; transition: translate 320ms var(--ease-standard); }
+/* لحظةُ الإنجاز تملأ الجزيرة — فينزل الإشعارُ تحتها لا فوقها */
+html[data-isle-moment] .toaster { translate: 0 7.25rem; }
 html[data-design="e"] .toaster .toast { border-radius: 22px; transform-origin: top center; animation: from-isle var(--spring-panel) both; }
 @keyframes from-isle { from { opacity: 0; transform: translateY(-3.4rem) scale(0.72); } }
 @media (max-width: 1023px) {

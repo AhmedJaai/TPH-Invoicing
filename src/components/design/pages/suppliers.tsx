@@ -3,7 +3,7 @@ import type { DesignVersion } from "@/lib/design-version";
 import { AgeAxis, type AgePoint } from "../age-axis";
 import { OwedBars } from "../owed-bars";
 import { Hero } from "../island/hero";
-import { Swap } from "../island/lazy";
+import { Swap } from "../lazy";
 import { RollingMoney } from "../rolling-money";
 import { FactCell, FactRow, type Fact } from "./facts";
 

@@ -97,9 +97,10 @@ export function BankDesign(p: BankProps) {
     <div>
       <div className="bench">
         {river && <section className="bench-panel lg:col-span-12"><h2 className="mb-5 text-sm font-bold">الحساب يوماً بيوم</h2>{river}</section>}
-        <aside className="grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-3.5 lg:col-span-3">
+        <aside className="order-first grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-3.5 lg:order-none lg:col-span-3">
           <section className="bench-panel p-5!">{balance(false)}{p.stale}</section>
-          <section className="bench-panel hidden space-y-5 px-2! py-4! lg:flex"><SideNav title="نوع الحركة" items={p.types} />{p.months.length > 0 && <SideNav title="الشهر" items={p.months} />}</section>
+          {/* الإخفاءُ على الغلاف: `.bench-panel` خارجَ الطبقات فتغلب `hidden` عليها */}
+          <div className="hidden lg:block"><section className="bench-panel space-y-5 px-2! py-4!"><SideNav title="نوع الحركة" items={p.types} />{p.months.length > 0 && <SideNav title="الشهر" items={p.months} />}</section></div>
         </aside>
         <div className="min-w-0 lg:col-span-9">
           {p.alerts}{p.queue}

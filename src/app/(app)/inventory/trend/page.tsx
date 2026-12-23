@@ -140,7 +140,7 @@ export default async function InventoryTrendPage({
             جدولٍ بعده. فصار رأسَ الصفحة: الحكمُ بجملته، ثمّ أغلى ما يسوء
             وكلٌّ يفتح صنفه.
           */}
-          <section aria-labelledby="verdict-title" className="mt-6 rounded-2xl border border-line bg-raised p-5 shadow-raised sm:p-6">
+          <section aria-labelledby="verdict-title" className="ui-lead mt-6 rounded-2xl border border-line bg-raised p-5 shadow-raised sm:p-6">
             <div className="flex flex-wrap items-center gap-2">
               <TrendBadge verdict={overall.verdict} />
               <span className="text-xs text-muted">
