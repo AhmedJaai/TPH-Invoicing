@@ -109,7 +109,7 @@ export function ProfitDesign(p: ProfitProps) {
           ]}
         />
         {p.course && <div className="mt-10">{p.course}</div>}
-        <div className="mx-auto mt-10 max-w-4xl space-y-5">{p.gaps && <section className="isle-card isle-plain">{p.gaps}</section>}{p.bridge}</div>
+        <div className="mx-auto mt-10 max-w-4xl space-y-5">{p.after}{p.gaps && <section className="isle-card isle-plain">{p.gaps}</section>}{p.bridge}</div>
         {p.below}
       </div>
     );
