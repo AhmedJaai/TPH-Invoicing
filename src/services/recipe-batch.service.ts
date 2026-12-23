@@ -167,7 +167,9 @@ async function effectOf(conn: Conn, i: {
   }).sort((a, b) => Math.abs(b.overMinor ?? 0) - Math.abs(a.overMinor ?? 0) || b.recipes - a.recipes);
 }
 
-export interface AppliedBatch { day: string; from: string; recipes: number; at: Date }
+/** ما لم يبلغ اليومَ المختار: سابقتُه بدأت بعده، أو عُدّ مكوّنُه في جردٍ مقفَل (`planStart`). */
+export interface LaterStart { name: string; from: string }
+export interface AppliedBatch { day: string; from: string; recipes: number; later: LaterStart[]; at: Date }
 
 /** آخرُ دفعةٍ لم يُبتّ فيها — `null` لا دفعة، أو قيل «تغيّرت فعلاً ذلك اليوم». */
 export async function loadRecipeBatch(from: string | null = null, conn: Conn = db): Promise<RecipeBatch | null> {
@@ -189,7 +191,24 @@ export async function loadAppliedBatch(conn: Conn = db): Promise<AppliedBatch | 
        and not exists (select 1 from audit_logs r where r.action = 'RECIPE_BATCH_RESTORED' and r.entity_id = a.entity_id and r.at >= a.at)
      order by a.at desc limit 1
   `)).rows;
-  return row ? { day: row.day, from: row.after.from, recipes: row.after.versions.length, at: new Date(row.at) } : null;
+  if (!row) return null;
+  const late = row.after.versions.filter((v) => v.from !== row.after.from);
+  const { rows: names } = late.length === 0 ? { rows: [] } : await conn.execute<{ id: string; name_ar: string }>(sql`
+    select v.id, p.name_ar from recipe_versions v join recipes r on r.id = v.recipe_id join products p on p.id = r.product_id
+     where v.id in (select unnest(${sql.param(late.map((v) => v.id))}::text[]))
+  `);
+  const nameOf = new Map(names.map((n) => [n.id, n.name_ar] as const));
+  return {
+    day: row.day, from: row.after.from, recipes: row.after.versions.length, at: new Date(row.at),
+    later: byStart(late.flatMap((v) => { const name = nameOf.get(v.id); return name ? [{ name, from: v.from }] : []; })),
+  };
+}
+
+const byStart = (list: LaterStart[]): LaterStart[] => [...list].sort((a, b) => a.from.localeCompare(b.from) || a.name.localeCompare(b.name));
+
+/** ما يبدأ بعد اليوم المختار من دفعةٍ لم تُطبَّق — يُقال قبل الضغط كما يُقال بعده. */
+export function laterStarts(batch: Pick<RecipeBatch, "from" | "recipes">): LaterStart[] {
+  return byStart(batch.recipes.filter((r) => r.from !== batch.from).map(({ name, from }) => ({ name, from })));
 }
 
 const monthsOf = (from: string, to: string): string[] => {
@@ -199,7 +218,7 @@ const monthsOf = (from: string, to: string): string[] => {
 };
 
 /** «كانت خطأً من قبل» — تسري المصحَّحةُ من اليوم المختار. */
-export async function backdateRecipeBatch(input: { day: string; from: string; actorId: string }, conn: Conn = db): Promise<{ recipes: number; kept: number }> {
+export async function backdateRecipeBatch(input: { day: string; from: string; actorId: string }, conn: Conn = db): Promise<{ recipes: number; later: number; kept: number }> {
   return conn.transaction(async (t) => {
     /* قفلٌ على ما سيتغيّر قبل اشتقاقه: ضغطتان معاً لا تُقدّمان الدفعةَ مرّتين */
     await t.execute(sql`select id from recipe_versions where effective_from = ${input.day} and status = 'ACTIVE' for update`);
@@ -227,7 +246,7 @@ export async function backdateRecipeBatch(input: { day: string; from: string; ac
       before: { from: input.day },
       after: { from: input.from, versions: saved, السبب: "كانت خطأً قبل تصحيحها في فودكس" },
     }, t);
-    return { recipes: saved.length, kept: d.batch.kept.length };
+    return { recipes: saved.length, later: laterStarts(d.batch).length, kept: d.batch.kept.length };
   });
 }
 

@@ -978,6 +978,8 @@
   "وربح {0} صار {1} ريالاً بعد أن كان {2}.": "Profit for {0} is now SAR {1}; it was {2}.",
   "لم تحدّد يوم الوصفات": "No recipe date was given",
   "صارت {0} تسري من {1}. {2}": "{0} now count from {1}. {2}",
+  "صارت {0} تسري من {1}، ما عدا {2} تبدأ بعده. {3}": "{0} now count from {1}, except {2} that start later. {3}",
+  "ما عدا {0} تبدأ بعده، لأن وصفتها السابقة بدأت يومها أو لأن مكوّنها عُدّ في جرد مقفل قبلها: {1}.": "Except {0} that start later, because their earlier recipe began that day or their ingredient was counted in a closed stock count before it: {1}.",
   "رجعت {0} إلى {1}. {2}{3}": "{0} are back to {1}. {2}{3}",
   "يطبّقها ويعيد حساب الشهر": "Applying and recalculating the month",
   "طُبّقت": "Applied",

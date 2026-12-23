@@ -11,7 +11,7 @@ import { Badge, Callout, LinkButton, LinkTabs, Meter, NoAccess, Section } from "
 import { PRODUCT, RECIPE, countNoun, countNounGen } from "@/lib/arabic";
 import { RecipeBatchChoice, RecipeBatchRestore } from "@/components/recipe-batch";
 import { readableQuantity } from "@/lib/finance/quantity";
-import { loadAppliedBatch, loadRecipeBatch, type AppliedBatch, type BatchIngredient, type RecipeBatch } from "@/services/recipe-batch.service";
+import { laterStarts, loadAppliedBatch, loadRecipeBatch, type AppliedBatch, type BatchIngredient, type LaterStart, type RecipeBatch } from "@/services/recipe-batch.service";
 import { RecipeEditor } from "@/components/recipe-editor";
 import { RecipeRows } from "@/components/recipe-rows";
 import { listRecipes } from "@/services/recipe.service";
@@ -259,6 +259,7 @@ export default async function RecipesPage({
 function ChangedInFoodics({ batch }: { batch: RecipeBatch }) {
   const swapped = batch.kept.filter((k) => k.reason === "SUBSTITUTION");
   const counted = batch.kept.length - swapped.length;
+  const later = laterStarts(batch);
   return (
     <Section
       id="changed"
@@ -277,6 +278,7 @@ function ChangedInFoodics({ batch }: { batch: RecipeBatch }) {
             {counted > 0 && <> <T s="وتبقى {0} لأن مكوّنها عُدّ في جرد مقفل." a={[countNoun(counted, RECIPE)]} /></>}
           </p>
         )}
+        {later.length > 0 && <p className="mt-3 text-xs leading-relaxed text-muted"><StartsLater later={later} /></p>}
         <div className="mt-4"><RecipeBatchChoice day={batch.day} starts={batch.starts} /></div>
       </div>
     </Section>
@@ -307,10 +309,21 @@ function ChangedIngredient({ item: i, from }: { item: BatchIngredient; from: str
   );
 }
 
+/** ما لا يبلغ اليومَ المختار — والعنوانُ يقول الدفعةَ كلَّها منه، فيُقال ما خالفه وسببُه. */
+function StartsLater({ later }: { later: readonly LaterStart[] }) {
+  return (
+    <T
+      s="ما عدا {0} تبدأ بعده، لأن وصفتها السابقة بدأت يومها أو لأن مكوّنها عُدّ في جرد مقفل قبلها: {1}."
+      a={[countNounGen(later.length, RECIPE), later.map((l) => `${l.name} من ${formatDay(l.from)}`).join("، ")]}
+    />
+  );
+}
+
 function BatchApplied({ applied: a }: { applied: AppliedBatch }) {
   return (
     <Callout tone="ok" icon={CircleCheck} className="mt-6" action={<RecipeBatchRestore day={a.day} />} title={`${countNoun(a.recipes, RECIPE)} صُحّحت في فودكس يوم ${formatDay(a.day)}، وتُحسب من ${formatDay(a.from)}`}>
       الربح والمخزون في الأيام التي قبلها محسوبان بالوصفة المصحّحة.
+      {a.later.length > 0 && <span className="mt-1 block"><StartsLater later={a.later} /></span>}
     </Callout>
   );
 }

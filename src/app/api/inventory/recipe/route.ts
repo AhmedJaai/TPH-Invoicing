@@ -15,7 +15,7 @@ import {
 } from "@/services/recipe.service";
 import { backdateRecipeBatch, restoreRecipeBatch } from "@/services/recipe-batch.service";
 import { loadPnl, type PnlView } from "@/services/profit.service";
-import { RECIPE, countNoun } from "@/lib/arabic";
+import { RECIPE, countNoun, countNounGen } from "@/lib/arabic";
 import { formatRiyalsDisplay } from "@/lib/money";
 import { formatDay, formatMonth } from "@/lib/riyadh-time";
 import { decimalToMilli } from "@/lib/inventory/units";
@@ -88,7 +88,7 @@ export async function POST(request: Request) {
         const r = await backdateRecipeBatch({ day: body.batchDay, from: body.effectiveFrom ?? "", actorId: user.id });
         return NextResponse.json({
           ok: true, ...r,
-          message: `صارت ${countNoun(r.recipes, RECIPE)} تسري من ${formatDay(body.effectiveFrom ?? "")}. ${profitMoved(month, before, await loadPnl(month))}`,
+          message: `صارت ${countNoun(r.recipes, RECIPE)} تسري من ${formatDay(body.effectiveFrom ?? "")}${r.later > 0 ? `، ما عدا ${countNounGen(r.later, RECIPE)} تبدأ بعده` : ""}. ${profitMoved(month, before, await loadPnl(month))}`,
         });
       }
       const r = await restoreRecipeBatch({ day: body.batchDay, actorId: user.id });

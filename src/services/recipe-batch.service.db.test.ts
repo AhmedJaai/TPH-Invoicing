@@ -8,7 +8,7 @@ import { weekdayOf } from "@/lib/growth/cube";
 import { addDays, monthEndDay, todayInRiyadh } from "@/lib/riyadh-time";
 import { DISMISSED, recipeBatchKey } from "@/lib/signal-decisions";
 import { loadSoldForReport, saveActualCounts, startCount } from "./inventory.service";
-import { backdateRecipeBatch, loadAppliedBatch, loadRecipeBatch, restoreRecipeBatch } from "./recipe-batch.service";
+import { backdateRecipeBatch, laterStarts, loadAppliedBatch, loadRecipeBatch, restoreRecipeBatch } from "./recipe-batch.service";
 import { loadRecipeVersions, saveRecipeVersion } from "./recipe.service";
 import type { Tx } from "./types";
 
@@ -60,10 +60,10 @@ describe("وصفةٌ صُحّحت في فودكس", () => {
       expect(b.recipes).toHaveLength(1);
       expect(b.ingredients.find((i) => i.productId === lid)).toMatchObject({ before: 1_000, after: 200, overMilli: 8_000 });
 
-      expect(await backdateRecipeBatch({ day: BATCH, from: START, actorId }, tx)).toEqual({ recipes: 1, kept: 0 });
+      expect(await backdateRecipeBatch({ day: BATCH, from: START, actorId }, tx)).toEqual({ recipes: 1, later: 0, kept: 0 });
       expect(await lidsUsed()).toBe(2_000);
       expect(await loadRecipeBatch(null, tx)).toBeNull();
-      expect(await loadAppliedBatch(tx)).toMatchObject({ day: BATCH, from: START, recipes: 1 });
+      expect(await loadAppliedBatch(tx)).toMatchObject({ day: BATCH, from: START, recipes: 1, later: [] });
       /* ضغطةٌ ثانية لا تُقدّمها مرّتين */
       expect(String(await caught(backdateRecipeBatch({ day: BATCH, from: START, actorId }, tx)))).toContain("ربما طُبّقت");
 
@@ -105,6 +105,10 @@ describe("وصفةٌ صُحّحت في فودكس", () => {
       await tx.execute(sql`update inventory_counts set status = 'DRAFT' where id = ${countId}`);
       await saveActualCounts(countId, [{ productId: lid, actualMilli: 5_000 }], actorId, tx);
       await tx.execute(sql`update inventory_counts set status = 'FINALISED', finalised_at = now() where id = ${countId}`);
-      expect((await loadRecipeBatch(null, tx))!.recipes[0].from).toBe(addDays(end, 1));
+      const late = [{ name: expect.stringContaining("لاتيه"), from: addDays(end, 1) }];
+      expect(laterStarts((await loadRecipeBatch(null, tx))!)).toEqual(late);
+      /* ويُقال بعد التطبيق كما قيل قبله: العنوانُ يقول «من أوّل الشهر» وهذه ليست منه */
+      expect(await backdateRecipeBatch({ day: BATCH, from: START, actorId }, tx)).toEqual({ recipes: 1, later: 1, kept: 0 });
+      expect((await loadAppliedBatch(tx))!.later).toEqual(late);
     }));
 });
