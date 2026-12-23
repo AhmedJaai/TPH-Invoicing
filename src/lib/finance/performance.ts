@@ -157,7 +157,8 @@ export interface ServiceSpeed {
   /** ما تجاوز الساعة — نُسي إنهاؤه على الشاشة غالباً، فيُعَدّ ولا يدخل الوسيط. */
   forgotten: number;
   /**
-   * أُنهيت معاً: ثلاثةٌ فأكثر ضُغط لها «تمّ» في لحظةٍ واحدة — نُظّفت الشاشةُ ولم تُسلَّم الطلباتُ معاً.
+   * أُنهيت معاً: ثلاثةٌ فأكثر ضُغط لها «تمّ» في لحظةٍ واحدة، أو طلبٌ أُغلق مع آخرَ وصل بعده بدقائق —
+   * نُظّفت الشاشةُ ولم تُسلَّم الطلباتُ معاً.
    * متى جهز كلٌّ منها لا يُعرف، فتُعَدّ ولا تدخل زمناً. كانت خُمسَ الطلبات في ديسمبر ٢٠٢٦ ونصفَ الصباح،
    * فقالت الصفحةُ إنّ الانتظار زاد ٢٣٪ والزيادةُ الحقيقيّة ١٠٪.
    */
@@ -179,6 +180,12 @@ const MIN_HOUR_ORDERS = 15;
 /** «معاً»: ثلاثةُ طلباتٍ فأكثر في عشرين ثانيةً من بعضها — والاثنان قد يكونان طلبَ رفيقين سُلّما معاً. */
 const TOGETHER_SEC = 20;
 const TOGETHER_MIN = 3;
+/**
+ * والاثنان معاً: إن وصل الثاني بعد الأوّل بثلاث دقائق فليسا رفيقين — أُغلق القديمُ حين أُغلق الجديد، ولا يُعرف
+ * متى جهز. من كلّ مئة طلبٍ «انتظرت» عشرين دقيقةً كان أربعةٌ وأربعون منها كذلك (٢٣ ديسمبر ٢٠٢٦)، فبان
+ * الانتظارُ زائداً (١٤٫٩ ← ١٥٫٤ دقيقة) وهو كما كان (١٣٫٧ في الشهرين). والجديدُ منهما يبقى: زمنُه معروف.
+ */
+const PAIR_APART_SEC = 180;
 /** وقتٌ يُقال فيه «أكثرُها» حين يبلغ ربعَ طلباته، وبعيّنةٍ تكفي. */
 const TOGETHER_SAY_BP = 2_500;
 const TOGETHER_MIN_ORDERS = 60;
@@ -187,7 +194,9 @@ function percentile(sorted: readonly number[], p: number): number {
   return sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * p))];
 }
 
-/** أيُّ الطلبات أُنهي مع غيره دفعةً واحدة؟ — بترتيب ما أُعطي. */
+const arrivedAt = (s: PrepSample) => s.doneAt - s.seconds;
+
+/** أيُّ الطلبات أُنهي مع غيره دفعةً واحدة فلا يُعرف متى جهز؟ — بترتيب ما أُعطي. */
 export function finishedTogether(samples: readonly PrepSample[]): boolean[] {
   const order = samples.map((s, i) => ({ at: s.doneAt, i })).sort((a, b) => a.at - b.at);
   const out = samples.map(() => false);
@@ -196,7 +205,8 @@ export function finishedTogether(samples: readonly PrepSample[]): boolean[] {
   for (const x of order) {
     while (order[lo].at < x.at - TOGETHER_SEC) lo++;
     while (hi < order.length && order[hi].at <= x.at + TOGETHER_SEC) hi++;
-    out[x.i] = hi - lo >= TOGETHER_MIN;
+    const other = hi - lo === 2 ? samples[order[order[lo].i === x.i ? lo + 1 : lo].i] : null;
+    out[x.i] = hi - lo >= TOGETHER_MIN || (other !== null && arrivedAt(other) - arrivedAt(samples[x.i]) >= PAIR_APART_SEC);
   }
   return out;
 }

@@ -82,6 +82,18 @@ describe("سرعةُ الخدمة", () => {
     expect(s.p90Sec).toBe(240);
   });
 
+  it("طلبٌ أُغلق مع آخرَ وصل بعده بدقائق لا يُعرف متى جهز — والأحدثُ منهما زمنُه معروف", () => {
+    const single = Array.from({ length: 20 }, (_, i) => ({ hour: 9, seconds: 240, doneAt: i * 300 }));
+    const old = { hour: 9, seconds: 1_800, doneAt: 50_000 };
+    const fresh = { hour: 9, seconds: 200, doneAt: 50_004 };
+    const s = serviceSpeed([...single, fresh, old]);
+    expect(s.together).toBe(1);
+    expect(s.measured).toBe(21);
+    expect(s.p90Sec).toBe(240);
+    /* وصلا في الدقيقتين نفسيهما: رفيقان سُلّما معاً، وانتظارُهما حقيقيّ */
+    expect(serviceSpeed([{ hour: 9, seconds: 900, doneAt: 9_000 }, { hour: 9, seconds: 800, doneAt: 9_002 }]).together).toBe(0);
+  });
+
   it("ووقتُه من اليوم يُقال حين يكثر فيه وحده", () => {
     const morning = Array.from({ length: 80 }, (_, i) => ({ hour: 9, seconds: 900, doneAt: Math.floor(i / 4) * 1_000 + (i < 40 ? 0 : i * 30) }));
     const night = Array.from({ length: 80 }, (_, i) => ({ hour: 22, seconds: 300, doneAt: 1_000_000 + i * 100 }));

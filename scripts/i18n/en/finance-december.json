@@ -1149,5 +1149,17 @@
   "كمية الشراء في فودكس لا يصدّقها آخر جرد، فحُسب بالفواتير وحدها. صحّح الكمية في فودكس": "The last count contradicts the quantity bought in Foodics, so only the invoices are used. Correct the quantity in Foodics",
   "كمية الشراء في الفواتير لا يصدّقها آخر جرد، فحُسب بفودكس وحده. راجع حجم العبوة في بنود الفواتير": "The last count contradicts the quantity on the invoices, so only Foodics is used. Check the pack size on the invoice lines",
   "(بقي منها {0} بعد إشعار دائن)": "({0} of it left after a credit note)",
-  "الفرق يساوي فاتورة {0} بمبلغ {1}{2} يوم {3}، وليست في كشفه": "The difference equals invoice {0} for {1}{2} on {3}, which is not in his statement"
+  "الفرق يساوي فاتورة {0} بمبلغ {1}{2} يوم {3}، وليست في كشفه": "The difference equals invoice {0} for {1}{2} on {3}, which is not in his statement",
+  "ساعتان متصلتان يحمل فيهما الموظف أكثر الطلبات.": "Two consecutive hours in which each employee handles the most orders.",
+  "هل تنقل موظفاً إلى وقت آخر؟": "Should you move someone to another time?",
+  "جرّب النظام لكل موظف كل بداية دوام ممكنة بطول دوامه نفسه، وقاس كم طلباً يحمل الموظف حين يصل الطلب. ولا يترك ساعة بلا أحد، ولا أقل من 11 ساعة راحة بين دوامين.": "For each employee the system tried every possible start time at the same shift length, and measured how many orders each person is handling when an order arrives. It never leaves an hour with no one, or less than 11 hours of rest between shifts.",
+  "الدوام موزّع على الزحام، ولا نقلة تستحق": "The shifts already follow the rush, and no move is worth it",
+  "أحسن نقلة لموظف واحد تخفّف {0} فقط مما يحمله الموظف حين يصل الطلب. ما يزيد على هذا يحتاج موظفاً إضافياً أو دواماً أقصر، لا نقلاً.": "The best move of one employee takes only {0} off what each person is handling when an order arrives. Anything more needs an extra employee or shorter shifts, not a move.",
+  "لا نقلة لموظف واحد تخفّف ما يحمله الموظف حين يصل الطلب.": "No move of one employee reduces what each person is handling when an order arrives.",
+  "{0}: يبدأ {1} بدل {2}": "{0}: start at {1} instead of {2}",
+  "أيام {0}. يخفّ ما يحمله الموظف حين يصل الطلب {1}.": "On {0}. What each person is handling when an order arrives drops by {1}.",
+  "{0}: من {1} إلى {2} طلب لكل موظف في الساعة.": "{0}: from {1} to {2} orders per employee per hour.",
+  "ومقابلها {0}: من {1} إلى {2}.": "In exchange, {0}: from {1} to {2}.",
+  "كل نقلة قيست وحدها، فاختر واحدة ثم انظر إلى الباقي بعدها.": "Each move was measured on its own, so pick one and then look at the rest again.",
+  "و{0} ضُغط لها «تم» مع طلبات أخرى دفعة واحدة، فلا يُعرف متى جهز كل منها ولا تدخل الحساب.": "And {0} were marked “Done” in one go with other orders, so when each was ready is unknown and they are left out."
 }

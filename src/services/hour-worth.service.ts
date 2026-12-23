@@ -4,6 +4,7 @@
  */
 import { WINDOW_DAYS, inRange } from "@/lib/growth/cube";
 import { buildHourWorth, type HourWorth, type StaffPay, type StaffShift } from "@/lib/finance/hour-worth";
+import { moveAdvice, type ShiftMove } from "@/lib/finance/shift-move";
 import { clockMinutes, shiftOn } from "@/lib/payroll/attendance";
 import { rateFor } from "@/lib/payroll/calc";
 import { addDays, currentMonthRiyadh, todayInRiyadh } from "@/lib/riyadh-time";
@@ -24,6 +25,8 @@ export interface HourWorthView {
   staff: number;
   /** موظّفون بلا وقتٍ في جدول الدوام. */
   offSchedule: number;
+  /** «من أنقل؟» — نقلاتٌ تقرّب الدوامَ من الزحام، أو أنّه لا نقلةَ تنفع (`shift-move.ts`). */
+  advice: { moves: (ShiftMove & { name: string })[]; bestBp: number } | null;
 }
 
 /** `null` لا يُعرف ما يكفي: لا مبيعات، أو لا شهرَ تُعرف منه كلفةُ ما يُباع، أو لا دوامَ مكتوب. */
@@ -49,5 +52,10 @@ export async function loadHourWorth(): Promise<HourWorthView | null> {
   const from = addDays(cube.lastDay, -(WORTH_DAYS - 1));
   const worth = buildHourWorth({ cells: cube.cells.filter((c) => inRange(c.day, from, cube.lastDay)), shifts, pay, keepOfPaidBp });
   const scheduled = new Set(shifts.map((s) => s.employeeId));
-  return worth && { worth, from, to: cube.lastDay, keepOfPaidBp, staff: scheduled.size, offSchedule: staff.length - scheduled.size };
+  if (!worth) return null;
+  const demand = worth.rows.flatMap((r) => r.cells.map((c) => ({ weekday: c.weekday, slot: c.slot, ordersCenti: c.ordersCenti })));
+  const nameOf = new Map(staff.map((e) => [e.id, e.name]));
+  const found = moveAdvice(demand, shifts);
+  const advice = found && { bestBp: found.bestBp, moves: found.moves.map((m) => ({ ...m, name: nameOf.get(m.employeeId) ?? "" })) };
+  return { advice, worth, from, to: cube.lastDay, keepOfPaidBp, staff: scheduled.size, offSchedule: staff.length - scheduled.size };
 }

@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { CalendarRange, Clock, Flame, Moon, Scale } from "lucide-react";
+import { ArrowLeftRight, CalendarRange, Clock, Flame, Moon, Scale } from "lucide-react";
 import { HourWorthMap } from "@/components/hour-worth-map";
 import { T } from "@/components/i18n/t";
 import { Money } from "@/components/money";
@@ -9,11 +9,12 @@ import { countNoun, EMPLOYEE } from "@/lib/arabic";
 import { formatShare } from "@/lib/finance/format";
 import { hourOf, ordersPerStaffHour, type HourWorth, type Stretch } from "@/lib/finance/hour-worth";
 import { hourLabel } from "@/lib/finance/sales-heatmap";
+import { clock12 } from "@/lib/payroll/attendance";
 import { can } from "@/lib/permissions";
 import { formatRange } from "@/lib/riyadh-time";
 import { WEEKDAY_LABEL } from "@/lib/sales/weekday-habit";
 import { currentUser } from "@/lib/session";
-import { loadHourWorth } from "@/services/hour-worth.service";
+import { loadHourWorth, type HourWorthView } from "@/services/hour-worth.service";
 
 export const dynamic = "force-dynamic";
 const TITLE = "الساعات";
@@ -76,8 +77,10 @@ export default async function HoursPage() {
         <HourWorthMap worth={w} />
       </Section>
 
+      {v.advice && <MoveSection advice={v.advice} />}
+
       <div className="mt-10 grid grid-cols-[minmax(0,1fr)] gap-x-6 gap-y-10 lg:grid-cols-2">
-        <Section title="أزحم وقت في كل يوم" icon={Flame} hint="ساعتان متصلتان يحمل فيهما الموظف أكثر الطلبات. هنا يتأخر الطلب ويذهب الزبون.">
+        <Section title="أزحم وقت في كل يوم" icon={Flame} hint="ساعتان متصلتان يحمل فيهما الموظف أكثر الطلبات.">
           <LoadList items={w.busy.slice(0, SHOWN)} />
         </Section>
         <Section title="أهدأ وقت وفيه أكثر من موظف" icon={Clock} hint="من هذه الأوقات تنقل موظفاً إلى وقت أزحم. لا يظهر هنا وقت فيه موظف واحد لأنه لازم ليُفتح المقهى.">
@@ -98,6 +101,39 @@ export default async function HoursPage() {
         <p className="mt-3 flex flex-wrap gap-2"><LinkButton href="/payroll/employees#shifts" size="sm">غيّر الدوام</LinkButton><LinkButton href="/finance/growth#experiments" size="sm" variant="quiet">سجّل التغيير تجربة</LinkButton></p>
       </Callout>
     </PageShell>
+  );
+}
+
+const perHour = (centi: number) => (centi / 100).toFixed(1);
+const clock = (minute: number) => clock12(`${String(Math.floor(minute / 60) % 24).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`);
+const span = (s: { fromSlot: number; toSlot: number }) => `من ${hourLabel(hourOf(s.fromSlot))} إلى ${hourLabel(hourOf(s.toSlot))}`;
+
+/** «من أنقل؟» — جُرّبت كلُّ نقلة، فإمّا نقلةٌ بأثرها وإمّا «لا نقلة تنفع» (`lib/finance/shift-move.ts`). */
+function MoveSection({ advice }: { advice: NonNullable<HourWorthView["advice"]> }) {
+  return (
+    <Section title="هل تنقل موظفاً إلى وقت آخر؟" icon={ArrowLeftRight} hint="جرّب النظام لكل موظف كل بداية دوام ممكنة بطول دوامه نفسه، وقاس كم طلباً يحمل الموظف حين يصل الطلب. ولا يترك ساعة بلا أحد، ولا أقل من 11 ساعة راحة بين دوامين.">
+      {advice.moves.length === 0 ? (
+        <Callout tone="ok" title="الدوام موزّع على الزحام، ولا نقلة تستحق">
+          {advice.bestBp > 0
+            ? <T s="أحسن نقلة لموظف واحد تخفّف {0} فقط مما يحمله الموظف حين يصل الطلب. ما يزيد على هذا يحتاج موظفاً إضافياً أو دواماً أقصر، لا نقلاً." a={[formatShare(advice.bestBp)]} />
+            : "لا نقلة لموظف واحد تخفّف ما يحمله الموظف حين يصل الطلب."}
+        </Callout>
+      ) : (
+        <Card padded={false}>
+          <ul className="divide-y divide-line-soft">
+            {advice.moves.slice(0, SHOWN).map((m) => (
+              <li key={m.employeeId} className="space-y-1 px-4 py-3 text-[13px]">
+                <p className="font-bold"><T s="{0}: يبدأ {1} بدل {2}" a={[<bdi key="0">{m.name}</bdi>, clock(m.toStart), clock(m.fromStart)]} /></p>
+                <p className="text-ink-soft"><T s="أيام {0}. يخفّ ما يحمله الموظف حين يصل الطلب {1}." a={[m.weekdays.map((d) => WEEKDAY_LABEL[d]).join("، "), formatShare(m.reliefBp)]} /></p>
+                {m.gains && <p className="text-ink-soft"><T s="{0}: من {1} إلى {2} طلب لكل موظف في الساعة." a={[span(m.gains), perHour(m.gains.beforeCenti), perHour(m.gains.afterCenti)]} /></p>}
+                {m.gives && <p className="text-ink-soft"><T s="ومقابلها {0}: من {1} إلى {2}." a={[span(m.gives), perHour(m.gives.beforeCenti), perHour(m.gives.afterCenti)]} /></p>}
+              </li>
+            ))}
+          </ul>
+          <p className="border-t border-line-soft px-4 py-2.5 text-xs text-muted">كل نقلة قيست وحدها، فاختر واحدة ثم انظر إلى الباقي بعدها.</p>
+        </Card>
+      )}
+    </Section>
   );
 }
 
