@@ -56,7 +56,7 @@ describe("بوّابة الإنتاج", () => {
     for (const key of GATE_ORDER) expect(GATE_LABEL[key]).toBeTruthy();
   });
 
-  it("والبنود خمسة عشر — كما طلبت", () => {
-    expect(GATE_ORDER).toHaveLength(16);
+  it("والبنود سبعة عشر — لا يسقط منها بند بلا أن يُرى", () => {
+    expect(GATE_ORDER).toHaveLength(17);
   });
 });

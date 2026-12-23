@@ -200,6 +200,9 @@ export type AuditAction =
   | "RECIPE_VERSION_ACTIVATED"
   /* تصحيحٌ في مكانه — يسري على ما مضى، ولا يقع على ما قُفل عليه جرد */
   | "RECIPE_VERSION_CORRECTED"
+  /* دفعةُ وصفاتٍ قُرئت مصحَّحةً يوماً وكان خطؤها قبله: تسري من تاريخٍ أسبق، وتُردّ (`recipe-batch.service`) */
+  | "RECIPE_BATCH_BACKDATED"
+  | "RECIPE_BATCH_RESTORED"
   | "RECIPE_DELETED"
   | "STOCK_ITEM_RETIRED"
   | "STOCK_ITEM_RESTORED"

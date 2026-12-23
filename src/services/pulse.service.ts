@@ -9,6 +9,7 @@ import { sql } from "drizzle-orm";
 import { db } from "@/db";
 import { buildPulse, businessDayOf, type HourSales, type PulseView } from "@/lib/pulse";
 import { addDays, hourInRiyadh, todayInRiyadh } from "@/lib/riyadh-time";
+import { CUSTOMER_ORDERS } from "./customer-order";
 import type { Conn } from "./types";
 import { untilCommit } from "@/lib/until-commit";
 
@@ -34,7 +35,7 @@ export async function loadPulse(now = new Date(), conn: Conn = db): Promise<Puls
   const hourly = (d: string, until: Date | null) => conn.execute<{ hour: number; paid: string; orders: number }>(sql`
     select extract(hour from o.opened_at at time zone 'Asia/Riyadh')::int as hour,
            coalesce(sum(p.amount_minor) filter (where p.method_type <> 5), 0)::bigint as paid,
-           count(distinct o.id) filter (where o.status = 4 and p.method_type <> 5 and p.amount_minor > 0)::int as orders
+           ${CUSTOMER_ORDERS} as orders
       from foodics_orders o join foodics_order_payments p on p.order_id = o.id
      where o.status in (4, 5) and o.business_date = ${d} and o.opened_at is not null
        ${until ? sql`and o.opened_at <= ${until.toISOString()}` : sql``}
@@ -47,7 +48,7 @@ export async function loadPulse(now = new Date(), conn: Conn = db): Promise<Puls
     conn.execute<{ day: string; paid: string; orders: number }>(sql`
       select o.business_date as day,
              coalesce(sum(p.amount_minor) filter (where p.method_type <> 5), 0)::bigint as paid,
-             count(distinct o.id) filter (where o.status = 4 and p.method_type <> 5 and p.amount_minor > 0)::int as orders
+             ${CUSTOMER_ORDERS} as orders
         from foodics_orders o join foodics_order_payments p on p.order_id = o.id
        where o.status in (4, 5) and o.business_date in (${sql.join([yesterday, ...sameDays].map((d) => sql`${d}`), sql`, `)})
        group by 1

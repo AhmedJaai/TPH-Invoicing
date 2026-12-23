@@ -14,8 +14,8 @@ import { db } from "@/db";
 import { INVENTORY_TX_POSTED } from "@/lib/foodics/types";
 import { SUPPLIER_RETURN_NOTE_PREFIX } from "@/lib/credit-notes";
 import { products } from "@/db/schema";
-import { computeConsumption } from "@/lib/inventory/consumption";
-import { summarisePurchases, unitCostMilliMinor, type PurchaseGap } from "@/lib/inventory/purchases";
+import { computeConsumption, recipeFix } from "@/lib/inventory/consumption";
+import { summarisePurchases, unitCostMilliMinor, varianceCostMinor, type PurchaseGap } from "@/lib/inventory/purchases";
 import { indexRecipeVersions } from "@/lib/inventory/recipe";
 import { toCanonical } from "@/lib/inventory/units";
 import { buildFlowItem, ratioBp, totalFlow, type CostBasis, type FlowItem, type FlowTotals } from "@/lib/finance/stock-flow";
@@ -38,6 +38,8 @@ export interface StockFlow {
   openingSource: CountSource | null;
   closingSource: CountSource | null;
   items: FlowItem[];
+  /** بالصنف: ما زادته الوصفةُ القديمة على كمّيّتها اليوم، بالهللات — يُطرح من فرقه قبل أن يُسأل عنه. */
+  recipeFixMinor: ReadonlyMap<string, number>;
   totals: FlowTotals;
   coverage: {
     /** قيمةُ بنود الفواتير في النافذة (بلا ما رُبط بصنفٍ ليس مخزوناً). */
@@ -142,6 +144,7 @@ async function readStockFlow(window: StockWindow, conn: Conn): Promise<StockFlow
   const versions = await loadRecipeVersions(conn);
   const soldLines = await loadSoldForReport(window.from, window.to, versions, conn);
   const consumption = computeConsumption(soldLines, indexRecipeVersions(versions));
+  const fixMilli = recipeFix(soldLines, versions);
   /* مكوّنٌ تذكره وصفةٌ ما — «لم يُبَع ما يصل إليه» صفرٌ بدليل، وغيرُه مجهول */
   const reached = new Set(versions.flatMap((v) => v.ingredients.map((g) => g.productId)));
 
@@ -262,6 +265,10 @@ async function readStockFlow(window: StockWindow, conn: Conn): Promise<StockFlow
     openingSource: opening.source,
     closingSource: closing.source,
     items,
+    recipeFixMinor: new Map(items.flatMap((x) => {
+      const minor = varianceCostMinor(fixMilli.get(x.productId) ?? 0, x.rateMilliMinor, x.baseUnit);
+      return minor ? [[x.productId, minor] as const] : [];
+    })),
     totals,
     coverage: {
       invoiceLinesMinor, measuredMinor, bp: ratioBp(measuredMinor, invoiceLinesMinor), gaps: stockGaps,

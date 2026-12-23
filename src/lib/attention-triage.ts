@@ -48,6 +48,7 @@ export const ATTENTION_IDS = [
   "payroll-open",
   "payroll-payday",
   "stock-links-ready",
+  "recipe-batch",
   "stock-links-new",
   "stock-gap-shortage",
   "stock-gap-over",

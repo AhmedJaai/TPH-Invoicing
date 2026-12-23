@@ -29,6 +29,7 @@ import { computeConsumption, type SoldLineInput } from "@/lib/inventory/consumpt
 import { summarisePurchases, varianceCostMinor } from "@/lib/inventory/purchases";
 import { indexRecipeVersions, type RecipeVersionInput } from "@/lib/inventory/recipe";
 import { toCanonical } from "@/lib/inventory/units";
+import { CUSTOMER_ORDERS } from "./customer-order";
 import { assertMonthsOpen, closedMonthsAmong } from "./month-guard";
 import {
   buildPnl, isRecoverableVat, isTaxSettlement, monthsBetween, ownerPaidDeduction, spreadShare,
@@ -71,6 +72,7 @@ export interface MonthRevenue {
   discountMinor: number;
   /** مشروباتُ الموظّفين بسعر القائمة — ليست إيراداً. */
   staffListMinor: number;
+  /** طلباتُ الزبائن (`customer-order.ts`) — ومشروباتُ الموظّفين ليست منها. */
   orders: number;
   coveredDays: number;
   expectedDays: number;
@@ -86,21 +88,21 @@ function expectedDays(month: string, firstDay: string, today: string): number {
 
 export async function loadRevenue(conn: Conn = db): Promise<Map<string, MonthRevenue>> {
   const [pay, heads] = await Promise.all([
-    conn.execute<{ month: string; paid: string; cash: string; card: string; refunds: string; staff: string }>(sql`
+    conn.execute<{ month: string; paid: string; cash: string; card: string; refunds: string; staff: string; orders: number }>(sql`
       select substr(o.business_date, 1, 7) as month,
              coalesce(sum(p.amount_minor) filter (where p.method_type <> 5), 0)::bigint as paid,
              coalesce(sum(p.amount_minor) filter (where p.method_type = 1), 0)::bigint as cash,
              coalesce(sum(p.amount_minor) filter (where p.method_type not in (1, 5)), 0)::bigint as card,
              coalesce(-sum(p.amount_minor) filter (where p.method_type <> 5 and p.amount_minor < 0), 0)::bigint as refunds,
-             coalesce(sum(p.amount_minor) filter (where p.method_type = 5), 0)::bigint as staff
+             coalesce(sum(p.amount_minor) filter (where p.method_type = 5), 0)::bigint as staff,
+             ${CUSTOMER_ORDERS} as orders
         from foodics_orders o join foodics_order_payments p on p.order_id = o.id
        where o.status in (4, 5)
        group by 1
     `),
-    conn.execute<{ month: string; discount: string; orders: number; days: number; first_day: string }>(sql`
+    conn.execute<{ month: string; discount: string; days: number; first_day: string }>(sql`
       select substr(business_date, 1, 7) as month,
              coalesce(sum(discount_minor) filter (where status = 4), 0)::bigint as discount,
-             count(*) filter (where status = 4)::int as orders,
              count(distinct business_date) filter (where status in (4, 5))::int as days,
              (select min(business_date) from foodics_orders) as first_day
         from foodics_orders group by 1
@@ -121,7 +123,7 @@ export async function loadRevenue(conn: Conn = db): Promise<Map<string, MonthRev
       */
       vatMinor: vatInsideGross(Number(r.paid)),
       refundsMinor: Number(r.refunds), discountMinor: Number(head.discount), staffListMinor: Number(r.staff),
-      orders: head.orders, coveredDays: head.days, expectedDays: expectedDays(r.month, head.first_day, today),
+      orders: r.orders, coveredDays: head.days, expectedDays: expectedDays(r.month, head.first_day, today),
     }] as const];
   }));
 }

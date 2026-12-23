@@ -193,6 +193,7 @@
 | `src/services/sales-import.service.ts` | ثلاثُ طبقاتٍ تمنع التكرار، **ولا صفَّ يُرمى صامتاً** |
 | `src/services/inventory.service.ts` | جمعُ الوقائع ودورةُ الجرد — والمقفَلُ يُقرأ ولا يُعاد حسابُه |
 | `src/services/recipe.service.ts` | النسخةُ تُغلَق سابقتُها ثمّ تُفتَح — ومؤثِّرُ `036` يمنع التداخل في القاعدة |
+| `src/lib/inventory/recipe-batch.ts` · `recipe-batch.service.ts` · `recipe-batch.tsx` | وصفاتٌ تغيّرت في فودكس معاً: ما اختلف فيها، ومن أيّ يومٍ تسري، وتقديمُها وردُّها |
 | `src/components/recipe-rows.tsx` | الوصفةُ تتمدّد في صفّها — **والتصحيحُ غيرُ التغيير**: زرّان لا زرّ، ولكلٍّ أثرُه في الزمن |
 | `src/components/retire-item.tsx` | الصنفُ **يُخرَج ولا يُحذَف** — بنودُ فواتيره وأسطرُ جرده المقفَل تبقى |
 | `src/lib/bank/iban-guard.ts` · `iban-guard.service.ts` · `/api/iban-guard` | **حارسُ الآيبان**: حوالةٌ لمورّدٍ إلى حسابٍ غير المكتوب في ملفّه أو غير ما حُوِّل له مرّتين، وأوّلُ حوالةٍ فوق ٥٠٠ ريال إلى آيبانٍ جديد — تنبيهٌ يُغلق بـ«أعرفه» (`alert_resolutions`)، لا منع |
@@ -231,7 +232,8 @@
 | `foodics-attention.service.ts` | فروقُ فودكس (دفعةٌ · فاتورةٌ بمبلغين · شراءٌ بلا فاتورة) بنوداً في «يحتاج قرارك» |
 | `src/lib/sales/weekday-habit.ts` · `/inventory/habit` | **عادةُ البيع**: وسيطُ ما بيع لكلّ صنفٍ في كلّ يوم أسبوع عبر ٨ أسابيع — يُحجب دون ٦ صالحة، ولا يُمدّ خطٌّ إلى المستقبل |
 | `src/lib/cash-runway.ts` · `src/lib/supplier-leverage.ts` · `src/lib/vat-compare.ts` · `src/lib/inventory/waste-board.ts` · `src/lib/extraction/qr-coverage.ts` | أسطرٌ على شاشاتٍ قائمة: أيّامُ النقد الباقية (`/cash`) · أيّامُ السداد وتركّزُ المورّدين (`/suppliers`) · الأرباعُ المقدَّمة جنباً إلى جنب (`/close/vat`) · كلفةُ الهدر بأسبابه (سجلّ الجرد) · رمزُ QR في فواتير المورّد (ملفُّه) — كلٌّ يُحجب أو يقول «غير معروف» حين ينقص أساسُه |
-| `src/lib/growth/` · `growth.service.ts` · `experiment.service.ts` · `/finance/growth` | **النموّ**: آخرُ أربعة أسابيع مقابل ما قبلها (`cube.ts` خاناتُ وقتٍ × يوم، `trend.ts` السبب)، وأثرُ التجربة بفرقها عن باقي المقهى (`experiment.ts`) |
+| `src/services/customer-order.ts` · `figures-agree.service.ts` | ما الذي يُعدّ طلباً، ومقابلةُ الرقم الواحد في كلّ شاشةٍ تعرضه (`ops:gate`) |
+| `src/lib/growth/` · `growth.service.ts` · `experiment.service.ts` · `/finance/growth` | **النموّ**: آخرُ أربعة أسابيع مقابل ما قبلها (`cube.ts` خاناتُ وقتٍ × يوم، `trend.ts` السبب، `wait.ts` أبطؤوا حيث نقصت؟)، وأثرُ التجربة بفرقها عن باقي المقهى (`experiment.ts`) |
 | `src/lib/sales/item-question.ts` · `sales-question.service.ts` | سؤالُ المستشار عن صنفٍ أو ساعةٍ أو يوم: يفهم الاسمَ بخطأ حرف، ويقول «يحتمل أكثر من صنف» ولا يخمّن |
 | `src/services/non-stock.service.ts` · `equipment-question.tsx` | مشترياتٌ لا صنفَ مخزونٍ فيها: سطرُها في الربح، وسؤالُها «ما نوعها؟»؛ وشرطُ «فاتورة بضاعة» الواحد (`IS_GOODS`) |
 | `src/lib/finance/invoice-kind.ts` · `invoice-kind-choice.tsx` | نوعُ الفاتورة: بضاعة · تجهيز · تسويق · ديكور وصيانة · خدمة · مصروف آخر — والكتابةُ `setInvoiceKind` عبر `/api/invoice-kind` |

@@ -23,6 +23,17 @@ export interface MonthGap {
   witnessMinor: number | null;
 }
 
+/**
+ * الفرقُ بعد أن يُعطى تصحيحُ الوصفة حقَّه — `fixMinor` ما زادته الوصفةُ القديمة على كمّيّة اليوم (سالبٌ
+ * إن نقصت عنها). يقرّب الفرقَ من الصفر ولا يقلبه: ما فسّره التصحيحُ لا يُسأل عنه، وما لا فلا يُخترَع منه فرق.
+ */
+export function afterRecipeFix(gapMinor: number | null, fixMinor: number): number | null {
+  if (gapMinor === null || gapMinor === 0) return gapMinor;
+  const fixed = gapMinor + fixMinor;
+  if (gapMinor < 0) return Math.max(gapMinor, Math.min(0, fixed));
+  return Math.min(gapMinor, Math.max(0, fixed));
+}
+
 export type RecurringKind = "SHORTAGE" | "OVER_AVAILABLE";
 
 export interface RecurringGap {

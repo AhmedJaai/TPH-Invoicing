@@ -82,7 +82,7 @@ export default async function FinancePositionPage() {
           tone={outlook.shortfallAt ? "danger" : bankAge !== null && bankAge > 7 ? "warn" : undefined}
           value={pos.bank.balanceMinor === null ? <span className="text-xl text-muted">غير معروف</span> : <Money minor={pos.bank.balanceMinor} currency />}
           sub={pos.bank.balanceMinor === null ? "لا يوجد بعد كشف مسوّى برصيد ختامي، فلا يُعرف هل يكفي ما يحلّ."
-            : <><T s="يُدفع حتى آخر الشهر القادم {0}. {1}{2}" a={[
+            : <><T s="يُدفع {0} حتى آخر الشهر القادم. {1}{2}" a={[
                 <strong key="0" className="text-ink"><Money minor={outlook.totalMinor} currency /></strong>,
                 outlook.shortfallAt ? <strong key="1" className="text-danger"><T s="يقصر الرصيد عنه في {0}." a={[<bdi key="0">{formatDay(outlook.shortfallAt)}</bdi>]} /></strong> : "الرصيد يكفيه حسب الجدول.",
                 bankAge !== null && bankAge > 7 && <Fragment key="2"> <T s="مرّ على الكشف {0}، فاستورد أحدث." a={[countNoun(bankAge, DAY)]} /></Fragment>,

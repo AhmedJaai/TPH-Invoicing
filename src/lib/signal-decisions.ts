@@ -40,6 +40,7 @@ export const SIGNAL_PREFIXES = [
   "foodics-supplier",
   "bank-payee",
   "drive-name",
+  "recipe-batch",
 ] as const;
 
 export type SignalPrefix = (typeof SIGNAL_PREFIXES)[number];
@@ -74,6 +75,7 @@ export const SIGNAL_LABEL: Record<SignalPrefix, string> = {
   "foodics-supplier": "اسم عام في فودكس لا يقابله مورّد واحد",
   "bank-payee": "مستفيد في الكشف ليس موظفاً",
   "drive-name": "رقم في اسم الملف يخالف رقم الفاتورة",
+  "recipe-batch": "وصفات تغيّرت في فودكس",
 };
 
 /*
@@ -176,6 +178,11 @@ export function bankPayeeKey(beneficiaryId: string): string {
 /** رقمٌ في اسم الملفّ يخالف المسجَّل وقيل «المسجَّل صحيح» — بالرقمين: إن تغيّر أحدُهما عاد السؤال. */
 export function driveNameKey(driveFileId: string, inName: string, recorded: string): string {
   return `drive-name:${driveFileId.slice(0, 80)}:${shortHash(`${inName}|${recorded}`)}`;
+}
+
+/** وصفاتٌ تغيّرت في فودكس معاً وقيل «تغيّرت فعلاً ذلك اليوم» — بيومها. */
+export function recipeBatchKey(day: string): string {
+  return `recipe-batch:${day}`;
 }
 
 const KEY_RE = /^[a-z-]{3,24}:[^\s]{1,160}$/;

@@ -37,7 +37,7 @@ const itemColumns: Column<ItemRow>[] = [
   { key: "sales", header: "المبيعات (بالضريبة)", numeric: true, cell: (i) => <Money minor={i.salesMinor} />, sortBy: (i) => i.salesMinor },
   { key: "change", header: "عن الشهر السابق", cell: (i) => (i.previousSalesMinor === null ? <span className="text-[11px] text-muted">جديد</span> : <Delta pct={pctChange(i.salesMinor, i.previousSalesMinor)} />), sortBy: (i) => (i.previousSalesMinor === null ? null : i.salesMinor - i.previousSalesMinor), secondary: true },
   { key: "cost", header: "تكلفة الوصفة", numeric: true, cell: (i) => <MaybeMoney minor={i.costMinor} />, sortBy: (i) => i.costMinor, secondary: true },
-  { key: "margin", header: "الهامش", numeric: true, cell: (i) => (i.marginBp === null ? <span className="text-[11px] text-muted">لا وصفة</span> : <span className={i.marginBp < 5_000 ? "font-bold text-warn" : ""}>{formatShare(i.marginBp)}</span>), sortBy: (i) => i.marginBp },
+  { key: "margin", header: "الهامش", numeric: true, cell: (i) => (i.marginBp === null ? <span className="text-[11px] text-muted">{i.shortRecipe ? "وصفته ناقصة" : "لا وصفة"}</span> : <span className={i.marginBp < 5_000 ? "font-bold text-warn" : ""}>{formatShare(i.marginBp)}</span>), sortBy: (i) => i.marginBp },
 ];
 
 /**
@@ -154,8 +154,8 @@ export default async function FinanceSalesPage({ searchParams }: { searchParams:
       </div>
       <div className="rounded-2xl border border-line bg-raised p-4 shadow-raised">
         <p className="text-[11px] font-bold text-muted">مشروبات الموظفين</p>
-        <p className="mt-2 text-lg font-semibold"><MaybeMoney minor={a.leaks.staffCostMinor} why="فيها صنف بلا وصفة" /></p>
-        <p className="mt-1 text-[11px] leading-relaxed text-muted"><T s="بتكلفتها، في {0}، وقيمتها بسعر القائمة {1}. هي استهلاك بلا إيراد، وتدخل في تكلفة المبيعات." a={[countNounGen(a.leaks.staffOrders, ORDER), <Money key="1" minor={a.leaks.staffListMinor} />]} /></p>
+        <p className="mt-2 text-lg font-semibold"><MaybeMoney minor={a.leaks.staffCostMinor} why="لا مبيعات مقروءة" /></p>
+        <p className="mt-1 text-[11px] leading-relaxed text-muted"><T s="بتكلفتها، في {0}، وقيمتها بسعر القائمة {1}. هي استهلاك بلا إيراد، وتدخل في تكلفة المبيعات." a={[countNounGen(a.leaks.staffOrders, ORDER), <Money key="1" minor={a.leaks.staffListMinor} />]} />{a.leaks.staffUnpriced.length > 0 && <> <T s="والتكلفة لا تشمل {0}، فلا وصفة كاملة له." a={[a.leaks.staffUnpriced.join("، ")]} /></>}</p>
       </div>
     </div>
   </Section>

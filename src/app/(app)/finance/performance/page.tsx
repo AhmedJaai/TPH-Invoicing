@@ -193,6 +193,7 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
                 <T s="تجاوز عشر دقائق: {0} من {1}." a={[<span key="0" className="nums font-bold text-ink">{formatShare(s30.slowBp)}</span>, countNounGen(s30.measured, ORDER)]} />
                 {sPrev.medianSec !== null && <Fragment> <T s="وفي الثلاثين يوماً قبلها كان الوسيط {0}." a={[formatDuration(sPrev.medianSec)]} /></Fragment>}
                 {s30.forgotten > 0 && <Fragment> <T s="و{0} بقيت على الشاشة أكثر من ساعة، فهي منسية على الأرجح ولا تدخل الحساب." a={[countNoun(s30.forgotten, ORDER)]} /></Fragment>}
+                {s30.together > 0 && <Fragment> <T s="و{0} ضُغط لها «تم» على الشاشة ثلاثة فأكثر دفعة واحدة، فلا يُعرف متى جهز كل منها ولا تدخل الحساب." a={[countNoun(s30.together, ORDER)]} />{s30.togetherAt && <> <strong className="text-ink-soft"><T s="أكثرها في وقت {0} ({1} من طلباته): اطلب ممن فيه أن يضغط «تم» عند تسليم كل طلب." a={[s30.togetherAt.label, formatShare(s30.togetherAt.bp)]} /></strong></>}</Fragment>}
                 {perf.speed.last30.unread > 0 && <span className="mt-1 block font-bold text-warn"><T s="{0} من {1} لم يُقرأ وقتها من فودكس بعد، فالأرقام عن جزء من الطلبات." a={[countNoun(perf.speed.last30.unread, ORDER), countNounGen(perf.speed.last30.closedOrders, ORDER)]} /></span>}
               </p>
             </Card>

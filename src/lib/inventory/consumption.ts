@@ -24,6 +24,8 @@ import { sameUnitFamily, toCanonical } from "./units";
 import {
   DEFAULT_YIELD_MILLI,
   effectiveVersion,
+  indexRecipeVersions,
+  withTodaysQuantities,
   type RecipeVersionInput,
 } from "./recipe";
 
@@ -334,4 +336,20 @@ export function computeConsumption(
       totalMinor: excluded.reduce((s, e) => s + e.lineTotalMinor, 0),
     },
   };
+}
+
+/**
+ * ما زادته الوصفاتُ القديمة على كمّيّاتها اليوم، بالمكوّن (مِلّي معياريّ) — موجبٌ حُسب أكثرُ ممّا يخرج فعلاً.
+ * فارغٌ إن لم تُصحَّح كمّيّة (`withTodaysQuantities`).
+ */
+export function recipeFix(lines: readonly SoldLineInput[], versions: readonly RecipeVersionInput[]): Map<string, number> {
+  const corrected = withTodaysQuantities(versions);
+  if (corrected === versions) return new Map();
+  const then = computeConsumption(lines, indexRecipeVersions(versions)).byIngredient;
+  const now = computeConsumption(lines, indexRecipeVersions(corrected)).byIngredient;
+  return new Map([...then].flatMap(([id, u]) => {
+    const n = now.get(id);
+    const diff = u.unitConflict || !n || n.unitConflict || !sameUnitFamily(u.unit, n.unit) ? 0 : u.canonicalMilli - n.canonicalMilli;
+    return diff === 0 ? [] : [[id, diff] as const];
+  }));
 }

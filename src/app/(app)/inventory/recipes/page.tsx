@@ -6,9 +6,12 @@ import { products } from "@/db/schema";
 import { currentUser } from "@/lib/session";
 import { can } from "@/lib/permissions";
 import { PageShell } from "@/components/page-shell";
-import { ArrowLeft, BookOpen, ChevronLeft, CircleCheck, Link2, Upload } from "lucide-react";
-import { Badge, LinkButton, LinkTabs, Meter, NoAccess, Section } from "@/components/ui";
-import { PRODUCT, countNoun } from "@/lib/arabic";
+import { ArrowLeft, BookOpen, ChevronLeft, CircleCheck, History, Link2, Upload } from "lucide-react";
+import { Badge, Callout, LinkButton, LinkTabs, Meter, NoAccess, Section } from "@/components/ui";
+import { PRODUCT, RECIPE, countNoun, countNounGen } from "@/lib/arabic";
+import { RecipeBatchChoice, RecipeBatchRestore } from "@/components/recipe-batch";
+import { readableQuantity } from "@/lib/finance/quantity";
+import { loadAppliedBatch, loadRecipeBatch, type AppliedBatch, type BatchIngredient, type RecipeBatch } from "@/services/recipe-batch.service";
 import { RecipeEditor } from "@/components/recipe-editor";
 import { RecipeRows } from "@/components/recipe-rows";
 import { listRecipes } from "@/services/recipe.service";
@@ -59,8 +62,8 @@ export default async function RecipesPage({
     );
   }
 
-  /* أربعةُ استعلاماتٍ مستقلّة — تُطلَب معاً لا واحداً بعد واحد */
-  const [rows, menuProducts, ingredients, impact] = await Promise.all([
+  /* استعلاماتٌ مستقلّة — تُطلَب معاً لا واحداً بعد واحد */
+  const [rows, menuProducts, ingredients, impact, batch, applied] = await Promise.all([
     listRecipes(),
     db
       .select({ id: products.id, nameAr: products.nameAr })
@@ -74,6 +77,8 @@ export default async function RecipesPage({
       .orderBy(asc(products.nameAr)),
     /* مبيعاتُ ثلاثين يوماً بالصنف — بها يُوزن كلُّ نقص */
     loadSalesImpact(addDays(todayInRiyadh(), -IMPACT_DAYS)),
+    loadRecipeBatch(),
+    loadAppliedBatch(),
   ]);
 
   /*
@@ -185,6 +190,9 @@ export default async function RecipesPage({
             missingCount={missingCount}
           />
 
+          {batch && <ChangedInFoodics batch={batch} />}
+          {!batch && applied && <BatchApplied applied={applied} />}
+
           {coverage.gaps.length > 0 && (
             <Section
               title="ما ينقص، بأثره في المبيعات"
@@ -241,6 +249,69 @@ export default async function RecipesPage({
         </>
       )}
     </PageShell>
+  );
+}
+
+/**
+ * وصفاتٌ تغيّرت في فودكس معاً — خطأٌ صُحّح فيُطبَّق على ما مضى، أم تغييرٌ وقع يومَه؟ لا يعرفه النظام فيسأل،
+ * ويعرض ما حُسب به خطأً قبل أن يُضغط شيء.
+ */
+function ChangedInFoodics({ batch }: { batch: RecipeBatch }) {
+  const swapped = batch.kept.filter((k) => k.reason === "SUBSTITUTION");
+  const counted = batch.kept.length - swapped.length;
+  return (
+    <Section
+      id="changed"
+      title={`${countNoun(batch.recipes.length, RECIPE)} تغيّرت في فودكس يوم ${formatDay(batch.day)}. هل كانت خطأ قبله؟`}
+      icon={History}
+      className="mt-8!"
+      hint="النظام يحسب الوصفة الجديدة من يوم قرأها، فما بيع قبله محسوب بالقديمة. إن كنت صحّحت خطأ في فودكس فطبّقها على ما مضى، وإن تغيّر التحضير ذلك اليوم فاتركها."
+    >
+      <div className="rounded-xl border border-line bg-raised p-4 shadow-raised sm:p-5">
+        <ul className="space-y-3 text-sm leading-relaxed">
+          {batch.ingredients.map((i) => <li key={i.productId}><ChangedIngredient item={i} from={batch.from} /></li>)}
+        </ul>
+        {(swapped.length > 0 || counted > 0) && (
+          <p className="mt-3 text-xs leading-relaxed text-muted">
+            {swapped.length > 0 && <T s="تبقى من يومها {0} استُبدل فيها مكوّن بآخر: {1}." a={[countNoun(swapped.length, RECIPE), swapped.map((k) => k.name).join("، ")]} />}
+            {counted > 0 && <> <T s="وتبقى {0} لأن مكوّنها عُدّ في جرد مقفل." a={[countNoun(counted, RECIPE)]} /></>}
+          </p>
+        )}
+        <div className="mt-4"><RecipeBatchChoice day={batch.day} starts={batch.starts} /></div>
+      </div>
+    </Section>
+  );
+}
+
+function ChangedIngredient({ item: i, from }: { item: BatchIngredient; from: string }) {
+  const name = <strong key="0">{i.name}</strong>;
+  const many = countNounGen(i.recipes, RECIPE);
+  const q = (milli: number) => <span key={`q${milli}`} className="nums">{readableQuantity(milli, i.baseUnit)}</span>;
+  return (
+    <>
+      <span className="block">
+        {i.before === null ? <T s="{0} أُضيف إلى {1}: {2}." a={[name, many, q(i.after ?? 0)]} />
+          : i.after === null ? <T s="{0} أُخرج من {1}." a={[name, many]} />
+            : <T s="{0} في {1}: من {2} إلى {3}." a={[name, many, q(i.before), q(i.after)]} />}
+      </span>
+      {i.overMilli !== 0 && (
+        <span className="block text-xs text-muted">
+          <T
+            s={i.overMilli > 0 ? "حُسب منه {0} زيادة على ما خرج منذ {1}" : "خرج منه {0} ولم يُحسب منذ {1}"}
+            a={[<span key="0" className="nums font-bold text-ink-soft">{readableQuantity(Math.abs(i.overMilli), i.baseUnit)}</span>, formatDay(from)]}
+          />
+          {i.overMinor !== null && <> · <Money minor={Math.abs(i.overMinor)} /></>}
+        </span>
+      )}
+    </>
+  );
+}
+
+function BatchApplied({ applied: a }: { applied: AppliedBatch }) {
+  return (
+    <Callout tone="ok" icon={CircleCheck} className="mt-6" action={<RecipeBatchRestore day={a.day} />} title={`${countNoun(a.recipes, RECIPE)} صُحّحت في فودكس يوم ${formatDay(a.day)}، وتُحسب من ${formatDay(a.from)}`}>
+      الربح والمخزون في الأيام التي قبلها محسوبان بالوصفة المصحّحة.
+    </Callout>
   );
 }
 

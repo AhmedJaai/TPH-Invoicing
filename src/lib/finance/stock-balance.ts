@@ -53,6 +53,8 @@ export interface BalanceItemInput {
   period: RangeFigures;
   before: RangeFigures | null;
   toDate: RangeFigures;
+  /** ما زادته الوصفاتُ القديمة على كمّيّاتها اليوم منذ البداية (`withTodaysQuantities`). */
+  recipeFixMilli?: number;
   toCount: RangeFigures | null;
   count: { day: string; milli: number; source: "OURS" | "FOODICS" } | null;
   /** عدٌّ أحدثُ منه لا يُصدَّق (قفز عن دفتر الصنف بلا شراء) — استُبعد ويُسمّى. */
@@ -76,6 +78,8 @@ export type BalanceNote =
   | "NO_RECIPE"
   /** بِيع منه أكثر ممّا اشتُري — شراءٌ لم يُسجَّل. */
   | "SOLD_MORE_THAN_BOUGHT"
+  /** بدا كذلك بوصفةٍ صُحّحت كمّيّتُها بعده — لا شراءَ ينقص. */
+  | "OLD_RECIPE"
   /** الضائعُ فوق عشرة أضعاف ما بِيع — عدٌّ أو كمّيّةُ شراءٍ أُدخلت خطأً. */
   | "SUSPECT_ENTRY";
 
@@ -83,6 +87,7 @@ export const BALANCE_NOTE_LABEL: Record<BalanceNote, string> = {
   NO_PURCHASES: "لا شراء مسجّل لهذا الصنف، لا في الفواتير المربوطة ولا في فودكس",
   NO_RECIPE: "لا وصفة تستخدم هذا الصنف، فالمباع منه غير معروف",
   SOLD_MORE_THAN_BOUGHT: "المباع منه أكثر من المشتريات المسجّلة، فهناك مشتريات لم تُسجَّل",
+  OLD_RECIPE: "بدا المباع أكثر من المشترى لأن الوصفة القديمة كانت تحسب كمية أكبر، وصُحّحت بعدها",
   SUSPECT_ENTRY: "رقم مشكوك فيه: ربما جرد أو كمية شراء أُدخلت خطأً",
 };
 
@@ -104,6 +109,9 @@ export interface BalanceItem {
   /** المتوقَّع متبقّياً في آخر المدّة — `null` إن جُهل المشترى أو المباع. */
   expectedMilli: number | null;
   expectedMinor: number | null;
+  /** ما بِيع فوق المشترى بكمّيّات الوصفة اليوم (موجب) — صفرٌ لا نقص. وهو ما يُسأل عن فاتورته. */
+  shortMilli: number;
+  shortMinor: number | null;
   count: BalanceItemInput["count"];
   distrusted: { day: string; milli: number } | null;
   /** المتوقَّع يومَ العدّ ناقصاً المعدود. موجبٌ ضاع، سالبٌ وُجد أكثر ممّا سُجّل شراؤه. */
@@ -172,7 +180,9 @@ export function buildBalanceItem(i: BalanceItemInput): BalanceItem {
   const notes: BalanceNote[] = [];
   if (end === null) notes.push("NO_PURCHASES");
   if (i.toDate.soldMilli === null) notes.push("NO_RECIPE");
-  if (expectedMilli !== null && expectedMilli < 0) notes.push("SOLD_MORE_THAN_BOUGHT");
+  const shortMilli = expectedMilli === null ? 0 : Math.max(0, -expectedMilli - Math.max(0, i.recipeFixMilli ?? 0));
+  if (shortMilli > 0) notes.push("SOLD_MORE_THAN_BOUGHT");
+  else if (expectedMilli !== null && expectedMilli < 0) notes.push("OLD_RECIPE");
 
   let lostMilli: number | null = null;
   if (i.count !== null && i.toCount !== null) {
@@ -206,6 +216,7 @@ export function buildBalanceItem(i: BalanceItemInput): BalanceItem {
     soldMilli: i.period.soldMilli, soldMinor: cost(i.period.soldMilli),
     staffMilli: i.period.staffMilli, wasteMilli: i.period.wasteMilli,
     expectedMilli, expectedMinor: cost(expectedMilli),
+    shortMilli, shortMinor: cost(shortMilli),
     count: i.count, lostMilli, lostMinor, notes,
   };
 }
@@ -237,7 +248,7 @@ export function totalBalance(items: readonly BalanceItem[]): BalanceTotals {
     sourcesAgree: items.filter((x) => x.source === "SAME").length,
     soldMinor: sum(items.map((x) => x.soldMinor ?? 0)),
     expectedMinor: sum(items.map((x) => Math.max(0, x.expectedMinor ?? 0))),
-    shortPurchasesMinor: sum(items.map((x) => Math.max(0, -(x.expectedMinor ?? 0)))),
+    shortPurchasesMinor: sum(items.map((x) => x.shortMinor ?? 0)),
     lostMinor: counted.length === 0 ? null : sum(counted.map((x) => Math.max(0, x.lostMinor ?? 0))),
     foundMinor: counted.length === 0 ? null : sum(counted.map((x) => Math.min(0, x.lostMinor ?? 0))),
     counted: counted.length, items: items.length,

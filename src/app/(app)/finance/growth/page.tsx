@@ -14,6 +14,7 @@ import { formatUnits } from "@/lib/finance/format";
 import { formatDuration } from "@/lib/finance/performance";
 import { DAYPARTS, changeBp } from "@/lib/growth/cube";
 import { mainSegments, ticketOf, type Trend, type Window } from "@/lib/growth/trend";
+import { waitSentence } from "@/lib/growth/wait";
 import { causeOf, whereOf } from "@/lib/growth/words";
 import { can } from "@/lib/permissions";
 import { formatDay } from "@/lib/riyadh-time";
@@ -103,6 +104,7 @@ export default async function GrowthPage() {
   const cause = causeOf(t);
   const where = whereOf(t);
   const main = mainSegments(t).length;
+  const slower = waitSentence(t, g.wait);
   const worst = worstScope(t);
   const isBest = t.best.from === t.now.from;
   const ticket = { now: ticketOf(t.now), before: ticketOf(t.before), best: ticketOf(t.best) };
@@ -135,6 +137,7 @@ export default async function GrowthPage() {
           </p>
         )}
         <WhereGrid trend={t} />
+        {slower && <p className="mt-3 text-[13px] leading-relaxed text-ink-soft">{slower}</p>}
         <p className="mt-3 text-xs leading-relaxed text-muted">الأرقام تقول أين ومتى، ولا تقول لماذا. ولا توجد سنة سابقة تُعرف بها المواسم.</p>
       </Section>
 
@@ -167,7 +170,7 @@ export default async function GrowthPage() {
           <KeyFigure icon={ShoppingBag} label="الطلبات في اليوم" value={<span className="nums">{perDay(t.now)}</span>} delta={pct(perDay(t.now), perDay(t.before))} sub={<T s="كانت {0}، وفي أفضل أربعة أسابيع {1}" a={[<span key="0" className="nums">{perDay(t.before)}</span>, <span key="1" className="nums">{perDay(t.best)}</span>]} />} />
           <KeyFigure icon={Receipt} label="متوسط الطلب" value={ticket.now === null ? "غير معروف" : <Money minor={ticket.now} />} delta={pct(ticket.now, ticket.before)} sub={ticket.before !== null && ticket.best !== null ? <T s="كان {0}، وفي أفضل أربعة أسابيع {1}" a={[<Money key="0" minor={ticket.before} />, <Money key="1" minor={ticket.best} />]} /> : undefined} />
           <KeyFigure icon={Layers} label="الأصناف في الطلب" value={<Items milli={v.now.itemsPerOrderMilli} />} delta={pct(v.now.itemsPerOrderMilli, v.before.itemsPerOrderMilli)} sub={<T s="كانت {0}، وفي أفضل أربعة أسابيع {1}" a={[<Items key="0" milli={v.before.itemsPerOrderMilli} />, <Items key="1" milli={v.best.itemsPerOrderMilli} />]} />} />
-          <KeyFigure icon={Timer} label="انتظار أبطأ الطلبات" value={<Wait sec={v.now.slowTenthSec} />} delta={pct(v.now.slowTenthSec, v.before.slowTenthSec)} tone={v.now.slowTenthSec !== null && v.before.slowTenthSec !== null && v.now.slowTenthSec > v.before.slowTenthSec * 1.15 ? "warn" : undefined} sub={<T s="طلب من كل عشرة ينتظر أكثر من هذا. كان {0}، وفي أفضل أربعة أسابيع {1}" a={[<Wait key="0" sec={v.before.slowTenthSec} />, <Wait key="1" sec={v.best.slowTenthSec} />]} />} />
+          <KeyFigure icon={Timer} label="انتظار أبطأ الطلبات" value={<Wait sec={v.now.slowTenthSec} />} delta={pct(v.now.slowTenthSec, v.before.slowTenthSec)} tone={v.now.slowTenthSec !== null && v.before.slowTenthSec !== null && v.now.slowTenthSec > v.before.slowTenthSec * 1.15 ? "warn" : undefined} sub={<><T s="طلب من كل عشرة ينتظر أكثر من هذا. كان {0}، وفي أفضل أربعة أسابيع {1}" a={[<Wait key="0" sec={v.before.slowTenthSec} />, <Wait key="1" sec={v.best.slowTenthSec} />]} />{g.wait.worst && <> · <T s="أكثر ما زاد في وقت {0}: من {1} إلى {2}" a={[g.wait.worst.label, <Wait key="1" sec={g.wait.worst.beforeSec} />, <Wait key="2" sec={g.wait.worst.nowSec} />]} /></>}</>} href="/finance/performance#speed" />
         </StatGrid>
       </Section>
 

@@ -23,7 +23,7 @@ import { loadGrowth } from "./growth.service";
 import { listSoldItems, loadCafeCells, loadItemCells } from "./sales-question.service";
 import type { DeepseekTool } from "@/lib/ai/deepseek";
 import { loadPnl, visibleOpexRows } from "./profit.service";
-import { kpiOf, loadServiceSpeed, loadReturnsWitness } from "./performance.service";
+import { loadKpis, loadServiceSpeed, loadReturnsWitness } from "./performance.service";
 import { loadSalesAnalysis } from "./sales-analysis.service";
 import { loadCashOutlook } from "./cash-outlook.service";
 import { loadBalanceTotals, loadOverdueBalances } from "./supplier-balance.service";
@@ -34,7 +34,6 @@ import { loadFinancePosition } from "./finance-position.service";
 import { loadCashCustody } from "./app-settings.service";
 import { listCounts } from "./inventory.service";
 import { loadWasteBoard } from "./waste-board.service";
-import { loadPnlSeries } from "./profit.service";
 import type { Role } from "@/lib/permissions";
 
 export interface ToolContext {
@@ -65,7 +64,7 @@ export function renderFacts(facts: readonly Fact[]): string {
 
 /** مؤشّراتُ كلّ شهر — تُعطى في الإحاطة وتُطلب أداةً كذلك. */
 export async function monthsOverviewFacts(): Promise<Fact[]> {
-  const series = (await loadPnlSeries()).map(kpiOf).sort((a, b) => a.month.localeCompare(b.month));
+  const series = await loadKpis();
   const f = new FactList();
   for (const k of series) {
     const m = `${formatMonth(k.month)}${k.open ? " (حتى اليوم)" : ""}`;
@@ -309,6 +308,7 @@ const TOOLS = [
       f.count(`زمن التحضير بالثواني — العُشر الأبطأ يتجاوز`, s.p90Sec);
       f.pct(`نسبة الطلبات التي تجاوزت عشر دقائق`, s.slowBp);
       f.count(`طلبات بقيت على الشاشة أكثر من ساعة (منسيّة، خارج الحساب)`, s.forgotten);
+      f.count(`طلبات أُنهيت على الشاشة ثلاثةً فأكثر دفعةً واحدة، فلا يُعرف متى جهز كلٌّ منها (خارج الحساب)`, s.together);
       for (const h of s.byHour) f.count(`الساعة ${String(h.hour).padStart(2, "0")}:00 — الوسيط بالثواني (${countNoun(h.orders, ORDER)})`, h.medianSec);
       f.count(`مرجع عامّ لا من الدفاتر — الوسيط المستهدف في القهوة المختصّة بالثواني، أدناه`, BENCHMARKS.prepMedian.low);
       f.count(`مرجع عامّ لا من الدفاتر — الوسيط المستهدف في القهوة المختصّة بالثواني، أعلاه`, BENCHMARKS.prepMedian.high);

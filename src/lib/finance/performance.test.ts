@@ -52,7 +52,7 @@ describe("الأفضلُ بكثير سؤالٌ لا بشرى", () => {
 
 describe("سرعةُ الخدمة", () => {
   it("الوسيطُ والعُشرُ الأبطأ، وما نُسي على الشاشة يُعَدّ ولا يُحسَب", () => {
-    const samples = [...Array.from({ length: 20 }, (_, i) => ({ hour: 9, seconds: 200 + i * 10 })), { hour: 9, seconds: FORGOTTEN_SEC + 5 }];
+    const samples = [...Array.from({ length: 20 }, (_, i) => ({ hour: 9, seconds: 200 + i * 10, doneAt: i * 300 })), { hour: 9, seconds: FORGOTTEN_SEC + 5, doneAt: 90_000 }];
     const s = serviceSpeed(samples);
     expect(s.measured).toBe(20);
     expect(s.forgotten).toBe(1);
@@ -63,13 +63,30 @@ describe("سرعةُ الخدمة", () => {
   });
 
   it("الساعاتُ بترتيب يوم العمل: منتصفُ الليل بعد الحادية عشرة لا قبل السابعة", () => {
-    const samples = [0, 7, 23].flatMap((hour) => Array.from({ length: 15 }, () => ({ hour, seconds: 300 })));
+    const samples = [0, 7, 23].flatMap((hour) => Array.from({ length: 15 }, (_, i) => ({ hour, seconds: 300, doneAt: hour * 100_000 + i * 300 })));
     expect(serviceSpeed(samples).byHour.map((h) => h.hour)).toEqual([7, 23, 0]);
   });
 
   it("ساعةٌ بعيّنةٍ صغيرة لا يُقال وسيطُها، وبلا قياسٍ لا رقم", () => {
-    expect(serviceSpeed([{ hour: 3, seconds: 120 }]).byHour).toEqual([]);
+    expect(serviceSpeed([{ hour: 3, seconds: 120, doneAt: 0 }]).byHour).toEqual([]);
     expect(serviceSpeed([]).medianSec).toBeNull();
+  });
+
+  it("ثلاثةٌ أُنهيت دفعةً واحدة تُعَدّ ولا تدخل الزمن — واثنان قد يكونان طلبَ رفيقين", () => {
+    const single = Array.from({ length: 20 }, (_, i) => ({ hour: 20, seconds: 240, doneAt: i * 300 }));
+    const swept = [0, 7, 15].map((d) => ({ hour: 8, seconds: 3_000, doneAt: 50_000 + d }));
+    const pair = [0, 5].map((d) => ({ hour: 20, seconds: 240, doneAt: 60_000 + d }));
+    const s = serviceSpeed([...single, ...swept, ...pair]);
+    expect(s.together).toBe(3);
+    expect(s.measured).toBe(22);
+    expect(s.p90Sec).toBe(240);
+  });
+
+  it("ووقتُه من اليوم يُقال حين يكثر فيه وحده", () => {
+    const morning = Array.from({ length: 80 }, (_, i) => ({ hour: 9, seconds: 900, doneAt: Math.floor(i / 4) * 1_000 + (i < 40 ? 0 : i * 30) }));
+    const night = Array.from({ length: 80 }, (_, i) => ({ hour: 22, seconds: 300, doneAt: 1_000_000 + i * 100 }));
+    expect(serviceSpeed([...morning, ...night]).togetherAt?.label).toBe("الصباح");
+    expect(serviceSpeed(night).togetherAt).toBeNull();
   });
 
   it("الزمنُ بكلماتٍ قصيرة", () => {

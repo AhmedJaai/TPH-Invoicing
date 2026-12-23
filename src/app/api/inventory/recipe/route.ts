@@ -13,6 +13,11 @@ import {
   RecipeLockedError, activateRecipeVersion, correctRecipeVersion, deleteRecipe, moveRecipeVersionStart,
   saveRecipeVersion, type IngredientDraft,
 } from "@/services/recipe.service";
+import { backdateRecipeBatch, restoreRecipeBatch } from "@/services/recipe-batch.service";
+import { loadPnl, type PnlView } from "@/services/profit.service";
+import { RECIPE, countNoun } from "@/lib/arabic";
+import { formatRiyalsDisplay } from "@/lib/money";
+import { formatDay, formatMonth } from "@/lib/riyadh-time";
 import { decimalToMilli } from "@/lib/inventory/units";
 import { MAX_PREP_LOSS_BP } from "@/lib/inventory/consumption";
 import { isStoredUnit } from "@/lib/unit-conversion";
@@ -33,10 +38,12 @@ const IngredientBody = z.object({
 type IngredientBody = z.infer<typeof IngredientBody>;
 
 const Body = z.object({
-  action: z.enum(["save", "activate", "correct", "delete", "move-start"]).optional(),
+  action: z.enum(["save", "activate", "correct", "delete", "move-start", "backdate", "backdate-undo"]).optional(),
   versionId: z.string().trim().min(1).max(64).optional(),
   menuProductId: z.string().trim().min(1).max(64).optional(),
   effectiveFrom: z.string().max(10).optional(),
+  /** يومُ دفعة الوصفات التي قُرئت من فودكس. */
+  batchDay: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   yieldQuantity: z.string().max(30).nullable().optional(),
   yieldUnit: z.string().max(10).nullable().optional(),
   note: z.string().max(500).nullable().optional(),
@@ -44,6 +51,13 @@ const Body = z.object({
   ingredients: z.array(IngredientBody).max(200).optional(),
 });
 type Body = z.infer<typeof Body>;
+
+/** أثرُ التطبيق في ربح الشهر — من مصدره نفسِه قبلُ وبعدُ، بالاسم الذي يحمله هناك. */
+function profitMoved(month: string, before: PnlView, after: PnlView): string {
+  const [a, b] = [before.pnl.profitMinor, after.pnl.profitMinor];
+  if (a === null || b === null) return "";
+  return a === b ? `وربح ${formatMonth(month)} لم يتغيّر.` : `وربح ${formatMonth(month)} صار ${formatRiyalsDisplay(b)} ريالاً بعد أن كان ${formatRiyalsDisplay(a)}.`;
+}
 
 export async function POST(request: Request) {
   let user;
@@ -64,6 +78,24 @@ export async function POST(request: Request) {
       if (!body.versionId) return NextResponse.json({ error: "لم تحدّد النسخة" }, { status: 400 });
       await activateRecipeVersion(body.versionId, user.id);
       return NextResponse.json({ ok: true, message: "فُعّلت النسخة، وأُغلقت النسخة السابقة في اليوم الذي قبلها." });
+    }
+
+    if (body.action === "backdate" || body.action === "backdate-undo") {
+      if (!body.batchDay) return NextResponse.json({ error: "لم تحدّد يوم الوصفات" }, { status: 400 });
+      const month = body.batchDay.slice(0, 7);
+      const before = await loadPnl(month);
+      if (body.action === "backdate") {
+        const r = await backdateRecipeBatch({ day: body.batchDay, from: body.effectiveFrom ?? "", actorId: user.id });
+        return NextResponse.json({
+          ok: true, ...r,
+          message: `صارت ${countNoun(r.recipes, RECIPE)} تسري من ${formatDay(body.effectiveFrom ?? "")}. ${profitMoved(month, before, await loadPnl(month))}`,
+        });
+      }
+      const r = await restoreRecipeBatch({ day: body.batchDay, actorId: user.id });
+      return NextResponse.json({
+        ok: true, ...r,
+        message: `رجعت ${countNoun(r.recipes, RECIPE)} إلى ${formatDay(body.batchDay)}. ${profitMoved(month, before, await loadPnl(month))}${r.left > 0 ? ` وبقيت ${countNoun(r.left, RECIPE)} كما هي لأنها تغيّرت بعد التطبيق.` : ""}`,
+      });
     }
 
     if (!body.menuProductId) return NextResponse.json({ error: "لم تحدّد الصنف المباع" }, { status: 400 });

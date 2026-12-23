@@ -13,7 +13,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { INVENTORY_TX_POSTED } from "@/lib/foodics/types";
 import { products } from "@/db/schema";
-import { computeConsumption, type SoldLineInput } from "@/lib/inventory/consumption";
+import { computeConsumption, recipeFix, type SoldLineInput } from "@/lib/inventory/consumption";
 import { summarisePurchases, varianceCostMinor, type PurchaseLineInput } from "@/lib/inventory/purchases";
 import { indexRecipeVersions } from "@/lib/inventory/recipe";
 import { sameUnitFamily, toCanonical } from "@/lib/inventory/units";
@@ -56,6 +56,8 @@ interface Loaded {
   foodics: { sku: string; day: string; milli: number; minor: number }[];
   waste: { productId: string; day: string; canonical: number }[];
   versions: ReturnType<typeof indexRecipeVersions>;
+  /** ما زادته الوصفاتُ القديمة على كمّيّاتها اليوم. */
+  recipeFix: ReadonlyMap<string, number>;
   reached: Set<string>;
   everLinked: Set<string>;
 }
@@ -180,6 +182,7 @@ async function load(to: string, conn: Conn): Promise<Loaded> {
     foodics: foodics.rows.map((r) => ({ sku: r.sku, day: r.day, milli: Number(r.milli), minor: Number(r.minor) })),
     waste: waste.rows.map((w) => ({ productId: w.product_id, day: w.day, canonical: toCanonical(Number(w.quantity_milli), w.unit) })),
     versions: indexRecipeVersions(versions),
+    recipeFix: recipeFix(sold, versions),
     reached: new Set(versions.flatMap((v) => v.ingredients.map((g) => g.productId))),
     everLinked: new Set(linked.rows.map((r) => r.product_id)),
   };
@@ -227,6 +230,7 @@ async function readStockBalance(month: string | null, opts: BalanceOptions, conn
     return buildBalanceItem({
       productId: p.id, name: p.name, baseUnit: p.baseUnit, rateMilliMinor: rates.get(p.id) ?? null,
       period: f(from ?? BEGINNING, to), before: from === null ? null : f(BEGINNING, addDays(from, -1)), toDate: f(BEGINNING, to),
+      recipeFixMilli: data.recipeFix.get(p.id) ?? 0,
       toCount: count === null ? null : f(BEGINNING, count.day),
       count,
       distrusted: shelf?.distrusted ?? null,

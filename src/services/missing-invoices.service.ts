@@ -161,13 +161,13 @@ export async function loadStockLeads(): Promise<StockLead[]> {
   const unlinkedOf = new Map(unlinked.rows.map((r) => [r.supplier_id, Number(r.minor)] as const));
 
   return balance.items
-    .filter((x) => x.notes.includes("SOLD_MORE_THAN_BOUGHT") && !x.notes.includes("SUSPECT_ENTRY") && x.expectedMilli !== null && x.expectedMilli < 0)
+    .filter((x) => x.notes.includes("SOLD_MORE_THAN_BOUGHT") && !x.notes.includes("SUSPECT_ENTRY"))
     .map((x) => {
       const suppliers = sellersOf.get(x.productId) ?? [];
       return {
         productId: x.productId, name: x.name, baseUnit: x.baseUnit,
-        shortMilli: -(x.expectedMilli ?? 0),
-        shortMinor: x.expectedMinor === null ? null : -x.expectedMinor,
+        shortMilli: x.shortMilli,
+        shortMinor: x.shortMinor,
         suppliers,
         suppliersUnlinkedMinor: suppliers.reduce((s, sup) => s + (unlinkedOf.get(sup.id) ?? 0), 0),
       };

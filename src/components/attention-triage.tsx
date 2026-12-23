@@ -2,7 +2,7 @@ import Link from "next/link";
 import {
   Armchair, BellOff,
   PiggyBank, FlaskConical, TrendingDown,
-  Activity, ArrowDown, ArrowLeft, Ban, Banknote, BatteryLow, Boxes, CalendarClock, CalendarX, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, CircleDot, CircleHelp, Clock, Copy, CopyX, FileClock, FileSearch, FileSignature, FileText, FileWarning, FileX, FolderInput, FolderX, HandCoins, Hourglass, Info, Landmark, Lightbulb, Link2, ListChecks, Percent, ReceiptText, RefreshCw, RotateCcw, Scale, ScanLine, ScanSearch, ShieldAlert, Sparkles, Stamp, TrendingUp, TriangleAlert, Undo2, Unlink, Users, Zap, type LucideIcon, FileQuestion, MessageSquareText, Inbox } from "lucide-react";
+  Activity, ArrowDown, ArrowLeft, Ban, Banknote, BatteryLow, Boxes, CalendarClock, CalendarX, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, CircleDot, CircleHelp, Clock, Copy, CopyX, FileClock, FileSearch, FileSignature, FileText, FileWarning, FileX, FolderInput, FolderX, HandCoins, History, Hourglass, Info, Landmark, Lightbulb, Link2, ListChecks, Percent, ReceiptText, RefreshCw, RotateCcw, Scale, ScanLine, ScanSearch, ShieldAlert, Sparkles, Stamp, TrendingUp, TriangleAlert, Undo2, Unlink, Users, Zap, type LucideIcon, FileQuestion, MessageSquareText, Inbox } from "lucide-react";
 import { Money, Prose } from "./money";
 import { SignalControls } from "./signal-controls";
 import { IssueWaive } from "./issue-waive";
@@ -89,6 +89,7 @@ const GLYPH: Record<AttentionId, LucideIcon> = {
   "payroll-payday": HandCoins,
   "stock-links-ready": Link2,
   "stock-links-new": Link2,
+  "recipe-batch": History,
   "stock-gap-shortage": Boxes,
   "stock-gap-over": Boxes,
   "proforma-without-invoice": FileWarning,

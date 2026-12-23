@@ -128,3 +128,32 @@ export function effectiveVersion(
   if (!list) return null;
   return list.find((v) => versionCoversDate(v, businessDate)) ?? null;
 }
+
+/**
+ * الوصفاتُ القديمة بكمّيّات اليوم — «لو كُتبت من الأصل كما هي الآن، كم كان خرج؟».
+ *
+ * لا يُحسَب بها ربحٌ ولا جرد: تُسأل في موضعٍ واحد، قبل أن يقال «بيع أكثر ممّا اشتُري، فأين الفاتورة؟».
+ * غطاءٌ كُتب حبّةً لكلّ كوب وهو خُمسُها (صُحّح ٢٣ ديسمبر ٢٠٢٦) يبدو نقصَ شراءٍ وهو خطأُ وصفة.
+ *
+ * والتصحيحُ في **الكمّيّة وحدها**: مكوّنٌ خرج من الوصفة أو دخلها قد يكون بنّاً استُبدل بغيره، فلا يُردّ
+ * على ما مضى — ولو رُدّ لأخفى فاتورةً ناقصةً حقّاً. ويرجع المصفوفةَ نفسها إن لم يتغيّر شيء.
+ */
+export function withTodaysQuantities(versions: readonly RecipeVersionInput[]): readonly RecipeVersionInput[] {
+  const today = new Map(versions.flatMap((v) => (v.status === "ACTIVE" && v.effectiveTo === null ? [[v.menuProductId, v] as const] : [])));
+  let changed = false;
+  const out = versions.map((v) => {
+    const now = today.get(v.menuProductId);
+    if (!now || now === v || v.status !== "ACTIVE" || now.yieldQuantityMilli !== v.yieldQuantityMilli || now.yieldUnit !== v.yieldUnit) return v;
+    let touched = false;
+    const ingredients = v.ingredients.map((i) => {
+      const same = now.ingredients.find((n) => n.productId === i.productId && (n.modifierExternalId ?? null) === (i.modifierExternalId ?? null));
+      if (!same || (same.quantityMilli === i.quantityMilli && same.unit === i.unit && same.prepLossBp === i.prepLossBp)) return i;
+      touched = true;
+      return same;
+    });
+    if (!touched) return v;
+    changed = true;
+    return { ...v, ingredients };
+  });
+  return changed ? out : versions;
+}

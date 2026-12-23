@@ -19,6 +19,7 @@ import { addDays, hourInRiyadh, todayInRiyadh } from "@/lib/riyadh-time";
 import { businessDayOf } from "@/lib/pulse";
 import { recordAudit } from "@/lib/audit";
 import type { ForecastEventKind } from "@/lib/forecast/events";
+import { CUSTOMER_ORDERS } from "./customer-order";
 
 /* ─────────────────────────── التاريخ للمحرّك ─────────────────────────── */
 
@@ -41,7 +42,7 @@ export async function loadForecastHistory(opts: { events?: boolean } = {}): Prom
       select o.business_date as d,
              extract(hour from coalesce(o.opened_at, o.closed_at) at time zone 'Asia/Riyadh')::int as h,
              coalesce(sum(p.amount_minor) filter (where p.method_type <> 5), 0)::bigint as paid,
-             count(distinct o.id) filter (where o.status = 4 and p.method_type <> 5)::int as orders
+             ${CUSTOMER_ORDERS} as orders
         from foodics_orders o join foodics_order_payments p on p.order_id = o.id
        where o.status in (4, 5) and coalesce(o.opened_at, o.closed_at) is not null
        group by 1, 2 order by 1, 2
@@ -274,7 +275,7 @@ export async function loadForecastView(opts: { day?: string; at?: Date } = {}): 
     db.execute<{ period: string; paid: string; days: number; orders: number }>(sql`
       select substr(o.business_date, 1, 7) as period, ${PAID} as paid,
              count(distinct o.business_date)::int as days,
-             count(distinct o.id) filter (where o.status = 4 and p.method_type <> 5)::int as orders
+             ${CUSTOMER_ORDERS} as orders
         from foodics_orders o join foodics_order_payments p on p.order_id = o.id
        where o.status in (4, 5) and o.business_date < ${today}
        group by 1 order by 1

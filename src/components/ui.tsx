@@ -111,7 +111,7 @@ export function Section({
       <HintScope>
         <div className="ui-section-head mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
           <h2 className="flex items-center gap-2 text-[15px] font-bold leading-tight sm:text-base">
-            {Icon && <Icon className="h-[18px] w-[18px] text-muted" strokeWidth={1.75} aria-hidden />}
+            {Icon && <Icon className="h-[18px] w-[18px] shrink-0 text-muted" strokeWidth={1.75} aria-hidden />}
             {title}
             {/* صفرٌ بجانب «لا شيء هنا» يقول الخبر مرّتين */}
             {count !== undefined && count > 0 && (

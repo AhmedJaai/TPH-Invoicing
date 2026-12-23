@@ -19,6 +19,8 @@ import { checkBalance } from "@/lib/bank/balance-equation";
 import { monthBalances, type BalancePeriod } from "@/lib/month-close";
 import { countNoun, DAY } from "@/lib/arabic";
 import { checkSealedMonths } from "@/services/month-seal.service";
+import { checkFiguresAgree } from "@/services/figures-agree.service";
+import { figureLine } from "@/lib/ops/figures-agree";
 
 /**
  * الهجرات المتوقَّعة تُقرأ من المجلّد لا تُكتَب عدداً.
@@ -302,6 +304,15 @@ async function main() {
           ? `كشوفٌ مؤرشَفة بلا مطابقة: ${stmtEmpty} من ${stmtTotal}`
           : `الكشوف: ${stmtTotal} · الأسطر المطابَقة: ${Number(stmt?.lines ?? 0)}`,
     "طابِق كشفاً واحداً على الأقلّ من /statements",
+  );
+
+  /* ── ٧ مكرّر · الرقمُ الواحد في كلّ شاشةٍ تعرضه ── */
+  const apart = await checkFiguresAgree().catch((e: unknown) => ({ error: e instanceof Error ? e.message : String(e) }));
+  add(
+    "figures_agree",
+    "error" in apart ? "UNKNOWN" : apart.length === 0 ? "PASS" : "FAIL",
+    "error" in apart ? `تعذّر الفحص: ${apart.error}` : apart.length === 0 ? "الطلبات والمبيعات والربح والمستحقّ والرصيد واحدةٌ في كلّ شاشة" : apart.map(figureLine).join(" — "),
+    "شاشةٌ تحسب الرقمَ بقاعدةٍ ثانية: اجعلها تقرأ مصدرَه",
   );
 
   /* ── ٨ · إقفال الشهر ── */

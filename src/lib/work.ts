@@ -149,6 +149,7 @@ const builtAttention = cache(async (): Promise<{ items: AttentionItem[]; desk: P
     financeLastMonthMissing: finance.lastMonthMissing,
     payroll,
     stockLinksReady: finance.readyLinks,
+    recipeBatch: finance.recipeBatch,
     /*
       صيغةٌ اقتُرح أصلُها في «قُرئت أسماؤها بصيغة أخرى» تُحسم هناك بضغطة «هو نفسه» فترث قرارَه — لا تُعدّ
       مرّةً ثانية هنا «لم يدخل الجرد» فيُطلب ربطُها من جديد (زاكوباك ٣٩٣٩: «اتو كات» قيل إنّه ليس مخزوناً).

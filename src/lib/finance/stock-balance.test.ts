@@ -35,6 +35,17 @@ describe("المشترى والمباع والمتوقّع — بلا اشترا
     expect(b.expectedMilli).toBe(-30_000_000);
     expect(b.notes).toEqual(["SOLD_MORE_THAN_BOUGHT"]);
   });
+  it("وصفةٌ قديمة كانت تصرف أكثر ممّا يخرج: يُطرح ما زادته قبل أن يُسأل عن فاتورة", () => {
+    const over = { ...base, toDate: r({ foodicsMilli: 50_000_000 }) };
+    const all = buildBalanceItem({ ...over, recipeFixMilli: 30_000_000 });
+    expect(all.notes).toEqual(["OLD_RECIPE"]);
+    expect(all.shortMilli).toBe(0);
+    const part = buildBalanceItem({ ...over, recipeFixMilli: 10_000_000 });
+    expect(part.notes).toEqual(["SOLD_MORE_THAN_BOUGHT"]);
+    expect(part.shortMilli).toBe(20_000_000);
+    /* والمتوقَّع يبقى كما حُسب: التصحيحُ لا يغيّر الدفتر */
+    expect(part.expectedMilli).toBe(-30_000_000);
+  });
   it("ومتوقّع سالب يوم العدّ لا يقاس عليه ضياع", () => {
     const b = buildBalanceItem({ ...base, toCount: r({ foodicsMilli: 50_000_000 }), count: { day: "d", milli: 5_000_000, source: "FOODICS" } });
     expect(b.lostMilli).toBeNull();

@@ -9,6 +9,8 @@
  * أهلُ الصناعة. تُعرض بجانب الرقم ليُرى بعدُه عن المعتاد، ولا تُكتب حكماً.
  */
 
+import { DAYPARTS, daypartOf } from "@/lib/growth/cube";
+
 export interface KpiInput {
   month: string;
   /** الإيراد بلا ضريبة — `null` لا مبيعات مقروءة. */
@@ -145,6 +147,8 @@ export interface PrepSample {
   /** ساعةُ وصول الطلب إلى الشاشة بتوقيت الرياض. */
   hour: number;
   seconds: number;
+  /** لحظةُ «تمّ» بالثواني — بها تُعرف الطلباتُ التي أُنهيت دفعةً واحدة. */
+  doneAt: number;
 }
 
 export interface ServiceSpeed {
@@ -152,6 +156,14 @@ export interface ServiceSpeed {
   measured: number;
   /** ما تجاوز الساعة — نُسي إنهاؤه على الشاشة غالباً، فيُعَدّ ولا يدخل الوسيط. */
   forgotten: number;
+  /**
+   * أُنهيت معاً: ثلاثةٌ فأكثر ضُغط لها «تمّ» في لحظةٍ واحدة — نُظّفت الشاشةُ ولم تُسلَّم الطلباتُ معاً.
+   * متى جهز كلٌّ منها لا يُعرف، فتُعَدّ ولا تدخل زمناً. كانت خُمسَ الطلبات في ديسمبر ٢٠٢٦ ونصفَ الصباح،
+   * فقالت الصفحةُ إنّ الانتظار زاد ٢٣٪ والزيادةُ الحقيقيّة ١٠٪.
+   */
+  together: number;
+  /** أكثرُ وقتٍ من اليوم يقع فيه ذلك وحصّتُه من طلباته — `null` لا وقتَ يتميّز به. */
+  togetherAt: { label: string; bp: number } | null;
   medianSec: number | null;
   p90Sec: number | null;
   /** نسبةُ ما تجاوز عشر دقائق — بنقاط الأساس. */
@@ -164,20 +176,53 @@ export const FORGOTTEN_SEC = 3600;
 export const SLOW_SEC = 600;
 /** ساعةٌ بأقلّ من هذا لا يُقال وسيطُها — عيّنةٌ لا تكفي. */
 const MIN_HOUR_ORDERS = 15;
+/** «معاً»: ثلاثةُ طلباتٍ فأكثر في عشرين ثانيةً من بعضها — والاثنان قد يكونان طلبَ رفيقين سُلّما معاً. */
+const TOGETHER_SEC = 20;
+const TOGETHER_MIN = 3;
+/** وقتٌ يُقال فيه «أكثرُها» حين يبلغ ربعَ طلباته، وبعيّنةٍ تكفي. */
+const TOGETHER_SAY_BP = 2_500;
+const TOGETHER_MIN_ORDERS = 60;
 
 function percentile(sorted: readonly number[], p: number): number {
   return sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * p))];
 }
 
+/** أيُّ الطلبات أُنهي مع غيره دفعةً واحدة؟ — بترتيب ما أُعطي. */
+export function finishedTogether(samples: readonly PrepSample[]): boolean[] {
+  const order = samples.map((s, i) => ({ at: s.doneAt, i })).sort((a, b) => a.at - b.at);
+  const out = samples.map(() => false);
+  let lo = 0;
+  let hi = 0;
+  for (const x of order) {
+    while (order[lo].at < x.at - TOGETHER_SEC) lo++;
+    while (hi < order.length && order[hi].at <= x.at + TOGETHER_SEC) hi++;
+    out[x.i] = hi - lo >= TOGETHER_MIN;
+  }
+  return out;
+}
+
+function mostTogether(samples: readonly PrepSample[], batched: readonly boolean[]): ServiceSpeed["togetherAt"] {
+  const parts = DAYPARTS.flatMap((p) => {
+    const mine = samples.flatMap((s, i) => (daypartOf(s.hour) === p.id ? [batched[i]] : []));
+    const bp = mine.length < TOGETHER_MIN_ORDERS ? 0 : Math.round((mine.filter(Boolean).length * 10_000) / mine.length);
+    return bp >= TOGETHER_SAY_BP ? [{ label: p.label, bp }] : [];
+  });
+  return parts.sort((a, b) => b.bp - a.bp)[0] ?? null;
+}
+
 export function serviceSpeed(samples: readonly PrepSample[]): ServiceSpeed {
-  const kept = samples.filter((s) => s.seconds >= 0 && s.seconds < FORGOTTEN_SEC);
-  const forgotten = samples.filter((s) => s.seconds >= FORGOTTEN_SEC).length;
+  const batched = finishedTogether(samples);
+  const single = samples.filter((_, i) => !batched[i]);
+  const kept = single.filter((s) => s.seconds >= 0 && s.seconds < FORGOTTEN_SEC);
+  const forgotten = single.filter((s) => s.seconds >= FORGOTTEN_SEC).length;
   const all = kept.map((s) => s.seconds).sort((a, b) => a - b);
   const hours = new Map<number, number[]>();
   for (const s of kept) hours.set(s.hour, [...(hours.get(s.hour) ?? []), s.seconds]);
   return {
     measured: kept.length,
     forgotten,
+    together: samples.length - single.length,
+    togetherAt: mostTogether(samples, batched),
     medianSec: all.length ? percentile(all, 0.5) : null,
     p90Sec: all.length ? percentile(all, 0.9) : null,
     slowBp: all.length ? Math.round((all.filter((x) => x > SLOW_SEC).length * 10_000) / all.length) : null,

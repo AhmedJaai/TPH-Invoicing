@@ -1,7 +1,7 @@
 import type { MonthWarning } from "./finance/course-words";
 import {
   BLOCKER, DAY, DOCUMENT, INVOICE, ITEM, PAYMENT, PAYMENT_RECORD, PRODUCT, SUPPLIER, TRANSACTION, TRANSFER, countNoun, countNounGen, type NounForms, EMPLOYEE, MONTH, COMPLAINT, MESSAGE, ORDER,
-MORNING, ALERT } from "./arabic";
+MORNING, ALERT, RECIPE } from "./arabic";
 import { OVERDUE_DAYS } from "./invoice-filter";
 import type { Capability } from "./permissions";
 import type { StaleFoodicsCost } from "./inventory/foodics-cost";
@@ -308,6 +308,8 @@ export interface AttentionFacts {
     /** تحويلُه لنفسه يومَ الراتب يساوي رواتبَ بعينها بالهللة (`payday-match.ts`). */
     payday?: { count: number; amountMinor: number; people: number } | null;
   };
+  /** وصفاتٌ تغيّرت في فودكس معاً ولم يُقل أخطأٌ صُحّح أم تغييرٌ وقع يومَه (`recipe-batch.service.ts`). */
+  recipeBatch?: { day: string; from: string; recipes: number; grossMinor: number; top: { name: string; minor: number; over: boolean }[] } | null;
   stockLinksReady?: { count: number; valueMinor: number };
   /** صنفٌ جديد (آخر ٤٥ يوماً) من مورّدٍ نشتري منه أصنافَ جرد، ولم يُربَط ولم يُقَل «ليس مخزوناً». */
   stockLinksNew?: { supplierName: string; displayName: string; firstDay: string; invoiceNumber: string; valueMinor: number }[];
@@ -1768,6 +1770,29 @@ export function buildAttention(f: AttentionFacts): AttentionItem[] {
         sub: t.uncounted ? "أُقفل بلا عدّ" : t.varianceMinor < 0 ? "المعدود أقل من المتوقع" : "المعدود أكثر من المتوقع",
         amountMinor: Math.abs(t.varianceMinor),
       })),
+    });
+  }
+
+  /*
+    وصفاتٌ صُحّحت في فودكس: النظامُ يؤرّخها بيوم قراءتها ولا يعرف أكانت خطأً قبله — فيبقى ما قبلها
+    محسوباً بالخطأ حتى يُسأل (٢٣ ديسمبر ٢٠٢٦: كيكةٌ بيعت ٦٦ مرّةً ولم تُخصم من المخزون).
+  */
+  if (f.recipeBatch) {
+    const b = f.recipeBatch;
+    out.push({
+      id: "recipe-batch",
+      about: about(b.day),
+      area: "DATA",
+      severity: "MEDIUM",
+      title: `${countNoun(b.recipes, RECIPE)} تغيّرت في فودكس يوم ${formatDay(b.day)}. هل كانت خطأ قبله؟`,
+      detail: `تُحسب الوصفة الجديدة من يوم قراءتها، فما بيع قبلها محسوب بالقديمة. إن كنت صحّحت خطأ فطبّقها من ${formatDay(b.from)}، فيصح الربح والمخزون، ويمكن إرجاعها. وإن تغيّر التحضير ذلك اليوم فقل ذلك ولن يُسأل عنها ثانية.`,
+      action: "اختر: كانت خطأ من قبل، أو تغيّرت ذلك اليوم.",
+      actionLabel: "افتح الوصفات",
+      href: "/inventory/recipes#changed",
+      count: b.recipes,
+      impact: { kind: "UNATTRIBUTED", amountMinor: b.grossMinor },
+      evidence: b.top.map((t) => ({ label: t.name, sub: t.over ? "حُسب أكثر مما خرج" : "خرج ولم يُحسب", amountMinor: t.minor, href: "/inventory/recipes#changed" })),
+      needs: "recipe:edit",
     });
   }
 

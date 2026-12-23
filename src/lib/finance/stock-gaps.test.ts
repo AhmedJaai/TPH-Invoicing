@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { recurringGaps, type MonthGap } from "./stock-gaps";
+import { afterRecipeFix, recurringGaps, type MonthGap } from "./stock-gaps";
 
 const g = (month: string, oursMinor: number | null, witnessMinor: number | null = null, productId = "guji"): MonthGap => ({ month, productId, name: productId, oursMinor, witnessMinor });
 const MONTHS = ["2026-09", "2026-08", "2026-07"];
@@ -28,5 +28,18 @@ describe("فرق يتكرّر", () => {
   });
   it("شهر غير معروف يقطع السلسلة — المجهول ليس صفراً ولا فرقاً", () => {
     expect(recurringGaps([g("2026-09", 20_000), g("2026-07", 20_000)], MONTHS)).toEqual([]);
+  });
+});
+
+describe("ما فسّره تصحيحُ الوصفة لا يُسأل عنه", () => {
+  it("يقرّب الفرقَ من الصفر ولا يقلبه", () => {
+    expect(afterRecipeFix(-300_00, 200_00)).toBe(-100_00);
+    expect(afterRecipeFix(-300_00, 500_00)).toBe(0);
+    expect(afterRecipeFix(300_00, -500_00)).toBe(0);
+  });
+  it("ولا يزيده، ولا يخترع فرقاً من مجهول", () => {
+    expect(afterRecipeFix(-300_00, -200_00)).toBe(-300_00);
+    expect(afterRecipeFix(300_00, 200_00)).toBe(300_00);
+    expect(afterRecipeFix(null, 200_00)).toBeNull();
   });
 });

@@ -15,14 +15,16 @@ import { businessHourOrder } from "@/lib/finance/performance";
 import { db } from "@/db";
 import { products } from "@/db/schema";
 import { eq } from "drizzle-orm";
+import { recipeLooksShort } from "@/lib/finance/menu";
 import { computeConsumption } from "@/lib/inventory/consumption";
 import { varianceCostMinor } from "@/lib/inventory/purchases";
 import { indexRecipeVersions } from "@/lib/inventory/recipe";
 import { previousMonth } from "@/lib/finance/stock-window";
 import { addDays, monthEndDay, todayInRiyadh } from "@/lib/riyadh-time";
 import { netInsideGross } from "@/lib/vat";
+import { CUSTOMER_ORDERS } from "./customer-order";
 import { loadSoldForReport } from "./inventory.service";
-import { loadRates, loadRevenue, type MonthRevenue } from "./profit.service";
+import { loadPnl, loadRates, loadRevenue, type MonthRevenue } from "./profit.service";
 import { loadRecipeVersions } from "./recipe.service";
 import type { Conn } from "./types";
 import { untilCommit } from "@/lib/until-commit";
@@ -37,8 +39,10 @@ export interface ItemRow {
   salesMinor: number;
   /** كلفةُ مكوّناته من الوصفة — `null` لا وصفةَ أو مكوّنٌ بلا كلفة. */
   costMinor: number | null;
-  /** الهامشُ على السعر بلا ضريبة، بنقاط الأساس. */
+  /** الهامشُ على السعر بلا ضريبة، بنقاط الأساس — `null` لا كلفةَ أو كلفةٌ لا تُصدَّق. */
   marginBp: number | null;
+  /** له وصفةٌ وكلفتُها أقلُّ من أن تُصدَّق (`recipeLooksShort`): لا يُعرض له هامش. */
+  shortRecipe: boolean;
   /** مبيعاتُ الشهر السابق وكمّيّتُه — `null` لم يُبَع فيه. */
   previousSalesMinor: number | null;
   previousQuantityMilli: number | null;
@@ -65,7 +69,11 @@ export interface SalesAnalysis {
     discountMinor: number; discountedOrders: number;
     refundsMinor: number; refundOrders: number;
     voidOrders: number;
-    staffListMinor: number; staffOrders: number; staffCostMinor: number | null;
+    staffListMinor: number; staffOrders: number;
+    /** من قائمة الدخل نفسِها — كانت تُحسب هنا ثانيةً فتقول «غير معروف» ما تقوله هي بالريال. */
+    staffCostMinor: number | null;
+    /** ما شربه الموظّفون ولا كلفةَ له: التكلفةُ لا تقلّ عمّا قيل، وهذا ما ينقصها. */
+    staffUnpriced: string[];
   };
   /** من سجّل الطلبات في فودكس — لمعرفة أيمكن تفصيلٌ بحسب الكاشير. */
   openOrdersUnsynced: boolean;
@@ -96,7 +104,7 @@ async function readSalesAnalysis(month: string, conn: Conn): Promise<SalesAnalys
     loadRevenue(conn),
     conn.execute<{ day: string; paid: string; orders: number }>(sql`
       select o.business_date as day, coalesce(sum(p.amount_minor) filter (where p.method_type <> 5), 0)::bigint as paid,
-             count(distinct o.id) filter (where o.status = 4)::int as orders
+             ${CUSTOMER_ORDERS} as orders
         from foodics_orders o join foodics_order_payments p on p.order_id = o.id
        where o.status in (4, 5) and o.business_date >= ${from} and o.business_date <= ${to}
        group by 1 order by 1
@@ -105,7 +113,7 @@ async function readSalesAnalysis(month: string, conn: Conn): Promise<SalesAnalys
       select extract(hour from o.opened_at at time zone 'Asia/Riyadh')::int as hour,
              extract(dow from o.business_date::date)::int as weekday,
              coalesce(sum(p.amount_minor) filter (where p.method_type <> 5), 0)::bigint as paid,
-             count(distinct o.id)::int as orders, count(distinct o.business_date)::int as days
+             ${CUSTOMER_ORDERS} as orders, count(distinct o.business_date)::int as days
         from foodics_orders o join foodics_order_payments p on p.order_id = o.id
        where o.status = 4 and o.opened_at is not null and o.business_date >= ${from} and o.business_date <= ${to}
        group by 1, 2
@@ -117,7 +125,7 @@ async function readSalesAnalysis(month: string, conn: Conn): Promise<SalesAnalys
        group by 1, 2 order by 3 desc
     `),
     conn.execute<{ type: number; paid: string; orders: number }>(sql`
-      select o.type, coalesce(sum(p.amount_minor) filter (where p.method_type <> 5), 0)::bigint as paid, count(distinct o.id)::int as orders
+      select o.type, coalesce(sum(p.amount_minor) filter (where p.method_type <> 5), 0)::bigint as paid, ${CUSTOMER_ORDERS} as orders
         from foodics_orders o join foodics_order_payments p on p.order_id = o.id
        where o.status = 4 and o.business_date >= ${from} and o.business_date <= ${to}
        group by 1 order by 2 desc
@@ -142,13 +150,14 @@ async function readSalesAnalysis(month: string, conn: Conn): Promise<SalesAnalys
   const baseUnitOf = new Map(stock.map((p) => [p.id, p.baseUnit]));
   const rates = await loadRates(to < today ? to : today, baseUnitOf, conn);
   const index = indexRecipeVersions(versions);
-  const [lines, prevLines] = await Promise.all([
+  const [lines, prevLines, pnl] = await Promise.all([
     loadSoldForReport(from, to, versions, conn),
     /*
       الشهرُ الجاري يُقارَن صنفاً صنفاً بالأيّام نفسها من سابقه لا بكلّه — كما يُقارَن مجموعُه. كان
       المجموعُ «−٦٪» وكلُّ صنفٍ تقريباً «−٢٠ إلى −٤٥٪»: أربعةٌ وعشرون يوماً أمام واحدٍ وثلاثين.
     */
     loadSoldForReport(prevFrom, prevItemsTo, versions, conn),
+    loadPnl(month, conn),
   ]);
 
   /* الصنفُ بمفتاح رمزه في نقاط البيع، وإلّا باسمه */
@@ -167,7 +176,7 @@ async function readSalesAnalysis(month: string, conn: Conn): Promise<SalesAnalys
     const list = groups.get(keyOf(l));
     if (list) list.push(l); else groups.set(keyOf(l), [l]);
   }
-  let staffCostMinor: number | null = 0;
+  const staffUnpriced: string[] = [];
   const items: ItemRow[] = [...groups].map(([key, group]) => {
     const sold = group.filter((l) => !l.isRefund && !l.isComplimentary);
     const staff = group.filter((l) => l.isComplimentary);
@@ -186,15 +195,15 @@ async function readSalesAnalysis(month: string, conn: Conn): Promise<SalesAnalys
     };
     const salesMinor = sold.reduce((s, l) => s + l.lineTotalMinor, 0);
     const costMinor = sold.length === 0 ? null : costOf(sold);
-    const staffCost = costOf(staff);
-    if (staffCostMinor !== null) staffCostMinor = staffCost === null ? null : staffCostMinor + staffCost;
+    if (costOf(staff) === null) staffUnpriced.push(group[0].posProductName);
     const net = netInsideGross(salesMinor);
+    const shortRecipe = recipeLooksShort(net, costMinor);
     const before = previousOf.get(key);
     return {
       key, name: group[0].posProductName,
       quantityMilli: sold.reduce((s, l) => s + l.quantityMilli, 0),
-      salesMinor, costMinor,
-      marginBp: costMinor !== null && net > 0 ? Math.round(((net - costMinor) * 10_000) / net) : null,
+      salesMinor, costMinor, shortRecipe,
+      marginBp: costMinor !== null && net > 0 && !shortRecipe ? Math.round(((net - costMinor) * 10_000) / net) : null,
       previousSalesMinor: before?.sales ?? null, previousQuantityMilli: before?.qty ?? null,
       staffMilli: staff.reduce((s, l) => s + l.quantityMilli, 0),
     };
@@ -227,7 +236,8 @@ async function readSalesAnalysis(month: string, conn: Conn): Promise<SalesAnalys
       discountMinor: mine?.discountMinor ?? 0, discountedOrders: leak?.discounted ?? 0,
       refundsMinor: mine?.refundsMinor ?? 0, refundOrders: leak?.refund_orders ?? 0,
       voidOrders: leak?.void_orders ?? 0,
-      staffListMinor: mine?.staffListMinor ?? 0, staffOrders: leak?.staff_orders ?? 0, staffCostMinor,
+      staffListMinor: mine?.staffListMinor ?? 0, staffOrders: leak?.staff_orders ?? 0,
+      staffCostMinor: pnl.input.cogs.staffMinor, staffUnpriced,
     },
     openOrdersUnsynced: false,
   };

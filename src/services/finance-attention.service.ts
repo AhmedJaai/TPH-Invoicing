@@ -14,11 +14,12 @@ import { eq, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { appSettings } from "@/db/schema";
 import { previousMonth } from "@/lib/finance/stock-window";
-import { recurringGaps, type MonthGap, type RecurringGap } from "@/lib/finance/stock-gaps";
+import { afterRecipeFix, recurringGaps, type MonthGap, type RecurringGap } from "@/lib/finance/stock-gaps";
 import { silencedKeys } from "@/lib/signal-decisions";
 import { addDays, currentMonthRiyadh, todayInRiyadh } from "@/lib/riyadh-time";
 import { foodicsConfigured } from "@/lib/foodics/client";
 import { loadNewUnlinked, loadReadyLinks, type NewUnlinked } from "./stock-link.service";
+import { RECIPE_BATCH_NOTICE_MINOR, loadRecipeBatch } from "./recipe-batch.service";
 import { loadFlowMonths, loadMonthStockFlow } from "./stock-flow.service";
 
 /** فرقُ صندوقٍ فوق هذا يُسأل عنه. أكثرُ فروق المقهى دون عشرين ريالاً (فكّة). */
@@ -47,6 +48,8 @@ export interface FinanceAttentionFacts {
   foodicsLastSync: string | null;
   foodicsLastError: string | null;
   recurring: RecurringGap[];
+  /** وصفاتٌ تغيّرت في فودكس معاً، وأثرُها يستحقّ السؤال — `null` لا شيء، أو قيل فيها. */
+  recipeBatch: { day: string; from: string; recipes: number; grossMinor: number; top: { name: string; minor: number; over: boolean }[] } | null;
 }
 
 /** يحسب الأصنافَ التي تكرّر فرقُها في آخر الأشهر المنتهية ويحفظها — يُستدعى بعد المزامنة ومن النصّ. */
@@ -59,7 +62,8 @@ export async function refreshRecurringGaps(): Promise<RecurringGap[]> {
     /* بلا عدٍّ في الطرفين لا فرق — والشهرُ يقطع السلسلة بحقّ */
     for (const x of flow.items) {
       if (x.unexplainedMinor === null && x.witnessUnexplainedMinor === null) continue;
-      gaps.push({ month, productId: x.productId, name: x.name, oursMinor: x.unexplainedMinor, witnessMinor: x.witnessUnexplainedMinor });
+      const fix = flow.recipeFixMinor.get(x.productId) ?? 0;
+      gaps.push({ month, productId: x.productId, name: x.name, oursMinor: afterRecipeFix(x.unexplainedMinor, fix), witnessMinor: afterRecipeFix(x.witnessUnexplainedMinor, fix) });
     }
   }
   const found = recurringGaps(gaps, months);
@@ -91,7 +95,7 @@ async function loadStoredGaps(): Promise<RecurringGap[]> {
 export async function loadFinanceAttentionFacts(): Promise<FinanceAttentionFacts> {
   const today = todayInRiyadh();
   const lastMonth = previousMonth(currentMonthRiyadh());
-  const [lumps, covered, links, tills, sync, decisions, stored, fresh] = await Promise.all([
+  const [lumps, covered, links, tills, sync, decisions, stored, fresh, batch] = await Promise.all([
     db.execute<{ day: string; amount_minor: number }>(sql`
       select to_char(bt.value_date at time zone 'Asia/Riyadh', 'YYYY-MM-DD') as day, bt.amount_minor
         from bank_transactions bt
@@ -127,6 +131,7 @@ export async function loadFinanceAttentionFacts(): Promise<FinanceAttentionFacts
     db.execute<{ key: string; decision: string }>(sql`select key, decision from alert_resolutions where key like 'foodics-till:%' or key like 'stock-gap:%'`),
     loadStoredGaps(),
     loadNewUnlinked(),
+    loadRecipeBatch(),
   ]);
   const silenced = silencedKeys(decisions.rows, today);
   const c = covered.rows[0];
@@ -137,6 +142,10 @@ export async function loadFinanceAttentionFacts(): Promise<FinanceAttentionFacts
     rentLumps: lumps.rows.map((r) => ({ day: r.day, amountMinor: r.amount_minor })),
     lastMonthMissing: c?.has_sales && (!c.rent || !c.salary) ? { month: lastMonth, rent: !c.rent, salary: !c.salary } : null,
     readyLinks: links,
+    recipeBatch: batch && batch.grossMinor >= RECIPE_BATCH_NOTICE_MINOR ? {
+      day: batch.day, from: batch.from, recipes: batch.recipes.length, grossMinor: batch.grossMinor,
+      top: batch.ingredients.flatMap((i) => (i.overMinor ? [{ name: i.name, minor: Math.abs(i.overMinor), over: i.overMinor > 0 }] : [])).slice(0, 4),
+    } : null,
     newUnlinked: fresh,
     tillGaps: tills.rows
       .filter((t) => !silenced.has(tillSignalKey(t.id)))

@@ -67,6 +67,12 @@ export interface MenuView {
 const POPULAR_SHARE_PCT = 70;
 /** لا صنفَ يُباع وكلفتُه دون ٣٪ من سعره إلّا ووصفتُه ناقصة (الكركديه، أرخصُها، نحو ٥٪). */
 const SUSPECT_MARGIN_BP = 9_700;
+/**
+ * أوصفتُه ناقصة؟ — كلفةٌ لا تُصدَّق أمام ما بيع به. القاعدةُ هنا وحدها، وتُسأل حيث يُعرض هامش: كانت
+ * «القائمة» تقول «وصفتُه ناقصة» و«المبيعات» تعرض للصنف نفسِه هامشاً ٩٧٫٧٪ (٢٣ ديسمبر ٢٠٢٦).
+ */
+export const recipeLooksShort = (netMinor: number, costMinor: number | null): boolean =>
+  costMinor !== null && netMinor > 0 && (netMinor - costMinor) * 10_000 >= netMinor * SUSPECT_MARGIN_BP;
 /** أيّامٌ لا يُحكم قبلها على صنفٍ جديد. */
 export const NEW_ITEM_DAYS = 28;
 
@@ -103,7 +109,7 @@ export function buildMenu(items: readonly MenuItemInput[], newSince: string): Me
       keepMinor, keepUnitMinor: keepMinor === null ? null : perUnit(keepMinor, quantityMilli),
       marginBp: keepMinor === null || net <= 0 ? null : Math.round((keepMinor * 10_000) / net),
       own: [...new Set(list.flatMap((i) => i.ingredients))].filter((g) => users.get(g)?.size === 1),
-      suspect: keepMinor !== null && net > 0 && keepMinor * 10_000 >= net * SUSPECT_MARGIN_BP,
+      suspect: recipeLooksShort(net, costMinor),
       isNew: list.every((i) => i.firstDay >= newSince),
     };
   });

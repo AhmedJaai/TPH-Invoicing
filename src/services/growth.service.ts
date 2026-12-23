@@ -17,7 +17,11 @@ import {
 import { OPENING_DAYS, buildTrend, lastCompleteWeekEnd, type Trend } from "@/lib/growth/trend";
 import { businessDayOf } from "@/lib/pulse";
 import { addDays, daysBetween, hourInRiyadh, todayInRiyadh } from "@/lib/riyadh-time";
+import { serviceSpeed } from "@/lib/finance/performance";
+import { MIN_TIMED, waitView, type DatedSample, type WaitView } from "@/lib/growth/wait";
+import { CUSTOMER_ORDERS } from "./customer-order";
 import { listExperiments, type Experiment } from "./experiment.service";
+import { loadPrepSamples } from "./performance.service";
 import type { Conn } from "./types";
 
 export interface SalesCube {
@@ -34,7 +38,7 @@ async function readCube(now: Date, conn: Conn): Promise<SalesCube | null> {
     conn.execute<{ day: string; hour: number; paid: string; orders: number }>(sql`
       select o.business_date as day, extract(hour from o.opened_at at time zone 'Asia/Riyadh')::int as hour,
              coalesce(sum(p.amount_minor) filter (where p.method_type <> 5), 0)::bigint as paid,
-             count(distinct o.id) filter (where o.status = 4 and p.method_type <> 5 and p.amount_minor > 0)::int as orders
+             ${CUSTOMER_ORDERS} as orders
         from foodics_orders o join foodics_order_payments p on p.order_id = o.id
        where o.status in (4, 5) and o.opened_at is not null
        group by 1, 2 order by 1, 2
@@ -120,35 +124,28 @@ const weekdaySample = (weekday: number) => addDays("2026-01-04", weekday);
 export interface Vitals {
   /** أصنافٌ في الطلب بالمِلّي (٢٫٠٨ ← 2080) — `null` لا أسطرَ مقروءة. */
   itemsPerOrderMilli: number | null;
-  /** تسعةُ أعشار الطلبات تجهز قبله، بالثواني — `null` لا أوقاتَ مقروءة. */
+  /** تسعةُ أعشار الطلبات تجهز قبله، بالثواني — `null` لا أوقاتَ مقروءة. وتعريفُه تعريفُ «الأداء» (`serviceSpeed`). */
   slowTenthSec: number | null;
 }
 
-/** دون هذا من الطلبات المقيسة لا يُقال «أبطأ». */
-const MIN_TIMED = 100;
-
-async function loadVitals(windows: readonly { from: string; to: string }[], conn: Conn): Promise<Vitals[]> {
+async function loadVitals(windows: readonly { from: string; to: string }[], conn: Conn): Promise<(Vitals & { samples: DatedSample[] })[]> {
   return Promise.all(windows.map(async ({ from, to }) => {
-    const [lines, speed] = await Promise.all([
+    const [lines, samples] = await Promise.all([
       conn.execute<{ qty: string | null; orders: number }>(sql`
         select sum(l.quantity)::text as qty, count(distinct s.id)::int as orders
           from sale_lines l join sales s on s.id = l.sale_id
          where s.business_date >= ${from} and s.business_date <= ${to} and not s.is_void
            and not l.is_modifier and not l.is_refund and not l.is_void and not l.is_complimentary
       `),
-      conn.execute<{ p90: number | null; n: number }>(sql`
-        select percentile_disc(0.9) within group (order by extract(epoch from kitchen_done_at - kitchen_received_at)::int) as p90, count(*)::int as n
-          from foodics_orders
-         where status = 4 and kitchen_received_at is not null and kitchen_done_at > kitchen_received_at
-           and business_date >= ${from} and business_date <= ${to}
-      `),
+      loadPrepSamples(from, to, conn),
     ]);
     const qty = decimalToMilli(lines.rows[0]?.qty ?? "");
     const orders = Number(lines.rows[0]?.orders ?? 0);
-    const s = speed.rows[0];
+    const speed = serviceSpeed(samples);
     return {
       itemsPerOrderMilli: qty === null || orders === 0 ? null : Math.round(qty / orders),
-      slowTenthSec: s && Number(s.n) >= MIN_TIMED && s.p90 !== null ? Number(s.p90) : null,
+      slowTenthSec: speed.measured >= MIN_TIMED ? speed.p90Sec : null,
+      samples,
     };
   }));
 }
@@ -233,6 +230,8 @@ export interface GrowthView {
   trend: Trend;
   lastDay: string;
   vitals: { now: Vitals; before: Vitals; best: Vitals };
+  /** الانتظارُ في الأوقات التي تفسّر الفرق، وأين زاد من اليوم. */
+  wait: WaitView;
   experiments: ExperimentView[];
   noticed: NoticedView[];
   newItems: NewItem[];
@@ -252,6 +251,7 @@ export async function loadGrowth(now = new Date(), conn: Conn = db): Promise<Gro
   return {
     trend, lastDay: cube.lastDay,
     vitals: { now: vitals[0], before: vitals[1], best: vitals[2] },
+    wait: waitView(trend, vitals[0].samples, vitals[1].samples),
     experiments: list.map((e) => viewOf(cube, e)),
     noticed: newHours(cube.cells, trend.peakWeekdays, cube.lastDay)
       .filter((h) => !isRecorded(h, list))
