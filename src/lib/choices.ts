@@ -111,7 +111,8 @@ function readableTail(key: string): string[] {
   const month = parts.find((p) => /^\d{4}-\d{2}$/.test(p));
   const ref = key.startsWith("statement-missing:") && parts[1] !== "-" ? decode(parts[1] ?? "") : null;
   const price = key.startsWith("price-rise:") && /^\d+$/.test(parts.at(-1) ?? "") ? `عند ${riyals(Number(parts.at(-1)))} ريال` : null;
-  return [ref, price, day ? formatDay(day) : month ? formatMonth(month) : null].filter((p): p is string => !!p);
+  const item = key.startsWith("item-absent:") ? decode(parts[0] ?? "") : null;
+  return [item, ref, price, day ? formatDay(day) : month ? formatMonth(month) : null].filter((p): p is string => !!p);
 }
 function decode(text: string): string {
   try { return decodeURIComponent(text); } catch { return text; }

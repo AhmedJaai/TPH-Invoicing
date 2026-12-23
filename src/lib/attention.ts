@@ -345,6 +345,8 @@ export interface AttentionFacts {
   lowSalesDay?: { day: string; paidMinor: number; vsBp: number } | null;
   /** مبيعاتُ آخر أربعة أسابيع أقلُّ ولا تجربةَ قائمة (`growth.service.ts`). */
   salesSlide?: Trend | null;
+  /** أصنافٌ تُباع عادةً ولم تُبع يوماً كاملاً أو أكثر (`lib/growth/absence.ts`). */
+  itemsAbsent?: { key: string; name: string; lastDay: string; missedMilli: number }[];
   /** أنزل السوقُ كلُّه أم المقهى وحده (`lib/market/compare.ts`) — `null` لم يُقرأ تقريرُه. */
   market?: MarketCompare | null;
   /** الشهرُ الجاري يتّجه إلى خسارة المقهى (`month-course.service.ts`، محفوظاً بعد المزامنة). */
@@ -1400,6 +1402,32 @@ export function buildAttention(f: AttentionFacts): AttentionItem[] {
       amountMinor,
       impact: { kind: "SLIPPING", amountMinor },
       evidence: falling ? mainSegments(t).map((s) => ({ label: s.label, sub: `${countNoun(s.now.orders, ORDER)} بدل ${s.before.orders}`, amountMinor: Math.abs(s.deltaMinor) })) : [],
+      needs: "amounts:view",
+    });
+  }
+  /*
+    صنفٌ يُطلب كلَّ يومٍ ولم يُبع منذ أيّام: لا يقوله فودكس ولا يلاحظه من لا يقف خلف الطاولة. ولا يُجزم
+    بأنّه نفد — الموقوفُ قصداً يُسكَت بضغطة، ولا يعود إلّا إن بيع ثمّ غاب من جديد.
+  */
+  const absent = f.itemsAbsent ?? [];
+  if (absent.length > 0) {
+    out.push({
+      id: "items-absent",
+      about: about(...absent.map((a) => a.key)),
+      area: "SALES",
+      severity: "MEDIUM",
+      title: absent.length === 1
+        ? `«${absent[0].name}» لم يُبع منذ ${formatDay(absent[0].lastDay)}`
+        : `غاب عن البيع ${countNoun(absent.length, PRODUCT)} منذ أيام`,
+      detail: "مرّت طلبات كان يُنتظر أن يُطلب فيها، ولم يُطلب مرة واحدة. فإما نفد، وإما أُوقف بيعه، ولا يسجّل فودكس أيهما.",
+      action: "اسأل الفريق: أنفد أم أُوقف؟ إن نفد فاطلبه. وإن أُوقف بقرارك فاختر «علمت، لا تظهرها».",
+      actionLabel: "ما غاب عن البيع",
+      href: "/finance/menu#absent",
+      count: absent.length,
+      impact: { kind: "SLIPPING", amountMinor: null },
+      evidence: absent.slice(0, 8).map((a) => ({
+        label: a.name, sub: `آخر بيع ${formatDay(a.lastDay)} · كان يُنتظر بيع نحو ${Math.round(a.missedMilli / 1000)} منه منذ ذلك اليوم`, signalKey: a.key,
+      })),
       needs: "amounts:view",
     });
   }

@@ -16,7 +16,7 @@ import { lineDoubt, reviewLinesOf, type ReviewLine } from "@/lib/extraction/revi
 import { formatRiyals, formatRiyalsDisplay } from "@/lib/money";
 import { NETWORK_ERROR, postJson, readResponse, request } from "@/lib/http-client";
 import { SimilarSuppliers, readSimilar, type SimilarSupplier } from "./similar-suppliers";
-import { FIELD, FILE, countNoun } from "@/lib/arabic";
+import { FIELD, FILE, INVOICE, countNoun, countNounGen } from "@/lib/arabic";
 import { ISSUE } from "@/lib/issue-codes";
 import { documentHref } from "@/lib/document-labels";
 import { buttonClass, fieldClass } from "./ui-tokens";
@@ -33,6 +33,7 @@ import { captureIdOf, onCaptured, tagCapture, takeCaptured } from "@/lib/capture
 import { takeShared } from "@/lib/shared-inbox";
 import { TeamCaptures, type BulkProgress, type TeamCaptureItem, type TeamCaptureStatus } from "./team-captures";
 import { bulkSkipReason } from "@/lib/bulk-approve";
+import { readOwnerPaidHabit } from "@/lib/owner-paid-habit";
 import { T } from "@/components/i18n/t";
 
 interface Finding {
@@ -55,6 +56,8 @@ interface AnalysisResponse {
   evidence?: unknown;
   /** ما تحرّك سعرُه عن آخر توريدٍ من المورّد المطابَق — يحسبه الخادم، ويُقرأ بفحص. */
   priceMoves?: unknown;
+  /** يدفعها صاحبُ المقهى بنفسه عادةً (`owner-paid-habit.ts`) — تُقرأ بفحص، وتُختار له ما لم يختر. */
+  paidHabit?: unknown;
   result: {
     documentKind: string;
     supplier?: { id: string; slug: string; nameAr: string };
@@ -210,6 +213,7 @@ function editedFrom(data: AnalysisResponse): Record<string, string> {
     vat: data.result.vatMinor !== undefined ? formatRiyalsDisplay(data.result.vatMinor) : "",
     discount: data.result.preVatDiscount ? formatRiyalsDisplay(data.result.preVatDiscount.discountMinor) : "",
     fileName: data.result.proposedFileName ?? "",
+    paidByOwner: readOwnerPaidHabit(data.paidHabit)?.choice ?? "",
   };
 }
 
@@ -629,7 +633,7 @@ export function Uploader({
         return;
       }
       const sent = it.edited;
-      const r = await postJson<{ result: AnalysisResponse["result"] }>("/api/analyze/review", {
+      const r = await postJson<{ result: AnalysisResponse["result"]; paidHabit?: unknown }>("/api/analyze/review", {
         sha256: it.data.sha256,
         originalFileName: it.data.originalFileName,
         supplierId: chosenRef.current[id]?.id ?? null,
@@ -648,7 +652,9 @@ export function Uploader({
         const oldName = x.data.result.proposedFileName ?? "";
         /* الاسمُ يتبع الحكمَ ما لم يكتبه صاحبُه بيده */
         const fileName = !x.edited.fileName || x.edited.fileName === oldName ? r.data.result.proposedFileName ?? "" : x.edited.fileName;
-        return { ...x, reviewing: false, data: { ...x.data, result: r.data.result }, edited: { ...x.edited, fileName } };
+        /* والسدادُ يتبع عادةَ المورّد ما لم يختره صاحبُه بيده */
+        const paidByOwner = x.edited.paidChosen ? x.edited.paidByOwner : readOwnerPaidHabit(r.data.paidHabit)?.choice ?? "";
+        return { ...x, reviewing: false, data: { ...x.data, result: r.data.result, paidHabit: r.data.paidHabit }, edited: { ...x.edited, fileName, paidByOwner } };
       }));
     }, 400));
   }, []);
@@ -880,7 +886,8 @@ export function Uploader({
   const editField = useCallback((id: string, key: string, value: string) => {
     setItems((prev) =>
       prev.map((it) =>
-        it.id === id && it.state === "done" ? { ...it, edited: { ...it.edited, [key]: value } } : it,
+        /* ما اختاره بيده لا يغيّره النظامُ بعدها حين يعيد الفحص */
+        it.id === id && it.state === "done" ? { ...it, edited: { ...it.edited, [key]: value, ...(key === "paidByOwner" ? { paidChosen: "1" } : {}) } } : it,
       ),
     );
     /* اسمُ الملفّ ومصدرُ السداد والإقرارُ لا تغيّر الحكم */
@@ -902,7 +909,7 @@ export function Uploader({
    * يؤرشف بطاقةً واحدة — بابٌ واحد لـ«أكّد وأرشف» ولـ«اعتمد المحدَّد». و`bulk`: لا إشعارَ لكلّ
    * واحدة ولا انتقالَ ولا تحديثَ للصفحة (يقع مرّةً في آخر الدفعة).
    */
-  const archiveItem = useCallback(async (it: Extract<Item, { state: "done" }>, bulk = false): Promise<{ ok: true } | { ok: false; error: string }> => {
+  const archiveItem = useCallback(async (it: Extract<Item, { state: "done" }>, bulk = false): Promise<{ ok: true; ownerPaid: boolean } | { ok: false; error: string }> => {
     if (it.archiving) return { ok: false, error: "تُؤرشف الآن" };
     const id = it.id;
     const r = it.data.result;
@@ -999,7 +1006,7 @@ export function Uploader({
         if (!bulk && it.captureId && focusRef.current === it.captureId) advance.current(it.captureId);
         // تحديث أرقام الصفحة: عدد المستندات المؤرشفة وغيرها
         if (!bulk) router.refresh();
-        return { ok: true };
+        return { ok: true, ownerPaid: Boolean(json.ownerPaid) };
       } else {
         setItems((prev) =>
           prev.map((x) =>
@@ -1255,10 +1262,11 @@ export function Uploader({
   */
   const [bulk, setBulk] = useState<BulkProgress | null>(null);
   const approveMany = useCallback(async (caps: TeamCaptureItem[]) => {
-    setBulk({ running: true, done: 0, approved: 0, total: caps.length, skipped: {} });
+    setBulk({ running: true, done: 0, approved: 0, ownerPaid: 0, total: caps.length, skipped: {} });
     for (const cap of caps) {
       let reason: string | null = null;
       let ok = false;
+      let byOwner = false;
       const existing = itemsRef.current.find((x) => x.captureId === cap.id);
       if (existing?.state === "archived") {
         ok = true;
@@ -1297,7 +1305,7 @@ export function Uploader({
           });
           if (!reason) {
             const out = await archiveItem(item, true);
-            if (out.ok) ok = true;
+            if (out.ok) { ok = true; byOwner = out.ownerPaid; }
             else reason = out.error;
           }
         }
@@ -1306,6 +1314,7 @@ export function Uploader({
         ...b,
         done: b.done + 1,
         approved: b.approved + (ok ? 1 : 0),
+        ownerPaid: b.ownerPaid + (byOwner ? 1 : 0),
         skipped: reason ? { ...b.skipped, [cap.id]: reason } : b.skipped,
       }));
     }
@@ -1724,6 +1733,7 @@ function ReviewCard({
   const low = new Set(r.lowConfidenceFields);
   const blocking = r.findings.filter((f) => f.severity === "BLOCKER");
   const needsSupplier = !chosen && !r.supplier;
+  const habit = readOwnerPaidHabit(item.data.paidHabit);
   const isInvoice = r.documentKind === "TAX_INVOICE" || r.documentKind === "SIMPLIFIED_INVOICE";
   const lines = linesOf(item.data);
   /* إجماليٌّ صحيح وتحته صنفٌ خطأ ليس «قُرئ كل شيء بثقة» */
@@ -1985,6 +1995,11 @@ function ReviewCard({
                     ? "تُسجَّل مسدّدة من حسابك، ولا يُخصم شيء من التحويلات: دفعتها من مالك الخاص."
                     : "تبقى مستحقة للمورّد، وتُخصم منها حوالات المقهى له إن وُجدت."}
               </p>
+              {habit && !item.edited.paidChosen && (
+                <p className="mt-1.5 text-[11px] font-bold leading-relaxed text-ink-soft">
+                  <T s="اخترناها لك لأنك دفعت آخر {0} من هذا المورّد بنفسك هكذا. غيّرها إن لم تدفع هذه." a={[countNounGen(habit.run, INVOICE)]} />
+                </p>
+              )}
             </Group>
           )}
 

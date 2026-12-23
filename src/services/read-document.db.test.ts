@@ -6,7 +6,7 @@ import { documents, invoices, supplierProducts } from "@/db/schema";
 import { normalizeItem } from "@/lib/items";
 import { nameLines } from "@/lib/extraction/item-identity";
 import { replaceLines } from "./invoice.service";
-import { loadSupplierMemory, sellerOf } from "./read-document.service";
+import { isOurRegistration, loadSupplierMemory, sellerOf } from "./read-document.service";
 import { mergeSupplierItems, renameSupplierItem } from "./supplier-item-merge.service";
 import type { Tx } from "./types";
 
@@ -20,6 +20,15 @@ async function bill(tx: Tx, supplierId: string, on: string, lines: ReturnType<ty
   const [row] = await tx.select({ documentId: invoices.documentId }).from(invoices).where(eq(invoices.id, id));
   return { id, documentId: row.documentId };
 }
+
+describe("رقمُ البائع", () => {
+  it("سجلُّنا التجاريّ في خانته ليس رقمَه، ولو كُتب بأرقامٍ عربيّة", () => {
+    expect(isOurRegistration("7000000001", "7000000001")).toBe(true);
+    expect(isOurRegistration("٧٠٠٠٠٠٠٠٠١ ", "7000-000001")).toBe(true);
+    expect(isOurRegistration("300000000000003", "7000000001")).toBe(false);
+    expect(isOurRegistration("", "")).toBe(false);
+  });
+});
 
 describe("ما يُستحضَر عن المورّد قبل قراءة فاتورته", () => {
   it("أصنافُه بأسمائها عندنا وما أُقرّ من صيغها — والاسمُ المقروء باهتاً يُكتب باسم صنفه فلا يُنشأ صنفٌ ثانٍ", () =>

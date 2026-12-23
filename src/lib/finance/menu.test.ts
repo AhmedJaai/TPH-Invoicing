@@ -30,6 +30,18 @@ describe("القائمة", () => {
     expect(v).toMatchObject({ قهوة: "STAR", كابتشينو: "QUIET", كوكي: "REVIEW", كولومبيا: "SHOW" });
   });
 
+  it("ما غاب أيّاماً يُحكم عليه بما كان سيُباع لا بما بيع — والمالُ يبقى ممّا بيع وحده", () => {
+    const items = [item("قهوة", 100, 19, 2), item("يمني", 40, 26, 7, { ingredients: ["بن يمني"] }), item("كوكي", 5, 12, 5, { ingredients: ["كوكي جاهز"] })];
+    const [plain, seen] = [buildMenu(items, "2026-12-01")!, buildMenu(items, "2026-12-01", { يمني: 30_000 })!];
+    const yemen = (m: typeof plain) => m.families.find((f) => f.name === "يمني")!;
+    expect(yemen(plain)).toMatchObject({ verdict: "STAR", missedMilli: 0 });
+    const few = [item("قهوة", 100, 19, 2), item("كوكي", 5, 12, 5, { ingredients: ["كوكي جاهز"] })];
+    expect(buildMenu(few, "2026-12-01")!.families.find((f) => f.name === "كوكي")!.verdict).toBe("REVIEW");
+    expect(buildMenu(few, "2026-12-01", { كوكي: 60_000 })!.families.find((f) => f.name === "كوكي")!.verdict).toBe("PRICE");
+    expect(yemen(seen)).toMatchObject({ quantityMilli: 40_000, missedMilli: 30_000, keepMinor: yemen(plain).keepMinor });
+    expect([seen.popularMilli, seen.averageKeepUnitMinor, seen.keepMinor]).toEqual([plain.popularMilli, plain.averageKeepUnitMinor, plain.keepMinor]);
+  });
+
   it("الجديدُ لا يُحكم عليه، وما كلفتُه مجهولة أو لا تُصدَّق لا يدخل المتوسّط", () => {
     const m = buildMenu([item("قهوة", 100, 19, 2), item("كرمبل", 60, 29, 0.42), item("كعكة", 60, 29, null), item("ماتشا", 90, 25, 5, { firstDay: "2026-12-10" })], "2026-12-01")!;
     const by = Object.fromEntries(m.families.map((f) => [f.name, f]));

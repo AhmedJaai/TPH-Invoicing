@@ -142,7 +142,7 @@ export interface FoodicsCronDeps {
   configured: () => boolean;
   run: (o: { actorId: string; budgetMs: number }) => Promise<{ busy: true } | { busy: false; result: SyncResult }>;
   now: () => number;
-  /** بعد مزامنةٍ اكتملت: فحصُ ما تغيّر (`checkCountJumps`). */
+  /** بعد مزامنةٍ اكتملت: فحصُ ما تغيّر (`checkCountJumps` · `checkAbsences`). */
   after?: () => Promise<unknown>;
 }
 
@@ -172,7 +172,7 @@ export async function foodicsCronJob(actor: SystemActor, deps: FoodicsCronDeps):
       return { ok: true, record: true, result: `قُرئت طلبات جديدة (${written})، وبقي جزء يُكمَل في التشغيل القادم` };
     }
   }
-  /* عدٌّ صُحّح في فودكس يزول سؤالُه مع مزامنته — وتعذّرُ الفحص لا يُسقط مزامنةً نجحت */
+  /* عدٌّ صُحّح في فودكس يزول سؤالُه مع مزامنته، وصنفٌ عاد إلى البيع كذلك — وتعذّرُ الفحص لا يُسقط مزامنةً نجحت */
   await deps.after?.().catch(() => undefined);
   return {
     ok: true, record: true,

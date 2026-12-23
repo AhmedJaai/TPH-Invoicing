@@ -338,6 +338,14 @@ export const DAY: NounForms = {
   zero: "لا أيّام",
 };
 
+export const NIGHT: NounForms = {
+  one: "ليلة واحدة",
+  two: "ليلتان",
+  few: "ليالٍ",
+  many: "ليلة",
+  zero: "لا ليالي",
+};
+
 /** مدّةُ الانتظار عند زرٍّ يعمل («منذ ١٢ ثانية») — `BusyStatus`. */
 /** جردٌ أسبوعيّ — «في 11 جرداً» (مع `countNounGen`: «في جردين»). */
 export const STOCK_COUNT: NounForms = {

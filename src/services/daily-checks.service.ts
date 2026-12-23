@@ -15,7 +15,7 @@ import { BEYOND_FRESH_DAYS, BEYOND_NOTICE_MINOR } from "@/lib/inventory/real-use
 import { addDays, todayInRiyadh } from "@/lib/riyadh-time";
 import type { Conn } from "./types";
 
-export type DailyCheckKind = "SEAL_DRIFT" | "AI_BALANCE" | "UNIT_COST" | "COUNT_JUMP";
+export type DailyCheckKind = "SEAL_DRIFT" | "AI_BALANCE" | "UNIT_COST" | "COUNT_JUMP" | "ABSENT";
 
 export async function recordDailyCheck(kind: DailyCheckKind, payload: unknown, conn: Conn = db): Promise<void> {
   await conn.insert(dailyChecks).values({ kind, payload, checkedAt: new Date() });

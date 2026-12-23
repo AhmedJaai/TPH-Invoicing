@@ -909,6 +909,21 @@ describe("صنفٌ يُشترى ولا يصرفه فودكس", () => {
   });
 });
 
+describe("صنفٌ غاب عن البيع", () => {
+  const yemen = { key: "item-absent:V60%20Yemen:2026-12-08", name: "V60 Yemen", lastDay: "2026-12-08", missedMilli: 43_400 };
+  it("يُقال بيوم آخر بيعه وكم كان يُنتظر منه، ويُسكَت صنفاً صنفاً، ولا يُجزم بأنّه نفد", () => {
+    expect(ids({ itemsAbsent: [] })).not.toContain("items-absent");
+    const [item] = buildAttention({ ...quiet, itemsAbsent: [yemen] });
+    expect(item).toMatchObject({ id: "items-absent", href: "/finance/menu#absent", count: 1, needs: "amounts:view", impact: { kind: "SLIPPING", amountMinor: null } });
+    expect(item.title).toContain("V60 Yemen");
+    expect(item.title).not.toContain("نفد");
+    expect(item.evidence?.[0]).toMatchObject({ signalKey: yemen.key });
+    expect(item.evidence?.[0].sub).toContain("نحو 43");
+    const [two] = buildAttention({ ...quiet, itemsAbsent: [yemen, { ...yemen, key: "item-absent:Dolce:2026-12-11", name: "Dolce" }] });
+    expect(two.count).toBe(2);
+  });
+});
+
 describe("تكلفةٌ في فودكس تخالف آخر فاتورة", () => {
   const cups = { productId: "p1", name: "كاسات ١٢ اونص", packUnit: "كرتون", foodicsMinor: 18_750, invoiceMinor: 16_875, monthlyMinor: 12_694, key: "foodics-cost:p1:18750:16875" };
   it("يُقال بالرقمين وأثرِه في الشهر، ويُسكَت صنفاً صنفاً", () => {

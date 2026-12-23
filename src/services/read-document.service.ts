@@ -10,6 +10,7 @@ import { db } from "@/db";
 import { documents, invoiceLines, invoices, supplierItemAliases, supplierProducts } from "@/db/schema";
 import { extractDocument, type ExtractionOutcome } from "@/lib/extraction";
 import { buildSupplierMemory, type SupplierHint, type SupplierMemory } from "@/lib/extraction/supplier-memory";
+import { latinDigits } from "@/lib/digits";
 import { matchSupplier, type SupplierRecord } from "@/lib/supplier-match";
 import { STATEMENT_LINE_ORIGIN } from "./invoice.service";
 import type { Conn } from "./types";
@@ -97,7 +98,7 @@ export interface ReadDocumentInput {
 
 export async function readDocument(input: ReadDocumentInput): Promise<ExtractionOutcome> {
   const suppliers = input.suppliers ?? await loadSupplierRecords();
-  return extractDocument({
+  const read = await extractDocument({
     data: input.data,
     mimeType: input.mimeType,
     companyVat: companyConfig.vatNumber,
@@ -108,4 +109,12 @@ export async function readDocument(input: ReadDocumentInput): Promise<Extraction
       return supplierId ? loadSupplierMemory(supplierId, input.documentId) : null;
     },
   });
+  /* سجلُّنا التجاريّ مطبوعٌ في خانة العميل، ومن لا رقمَ ضريبيّاً له يُقرأ في خانته: سبعُ فواتير هكذا */
+  if (read.ok && isOurRegistration(read.value.sellerVatNumber, companyConfig.crNumber)) read.value.sellerVatNumber = "";
+  return read;
+}
+
+export function isOurRegistration(sellerVat: string, ourCr: string): boolean {
+  const ours = ourCr.replace(/\D/g, "");
+  return ours !== "" && latinDigits(sellerVat).replace(/\D/g, "") === ours;
 }

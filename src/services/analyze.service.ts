@@ -22,6 +22,8 @@ import type { CurrentUser } from "@/lib/session";
 import { priceMovesAtReview, type PriceMove } from "@/lib/price-at-review";
 import { loadPriceLines } from "./price-watch.service";
 import { itemAliases } from "./invoice.service";
+import { asksWhoPaid } from "@/lib/owner-paid-habit";
+import { loadOwnerPaidHabit } from "./owner-paid-habit.service";
 import { parseRiyals } from "@/lib/money";
 import { todayInRiyadh } from "@/lib/riyadh-time";
 import { loadSupplierRecords, numbersForPipeline } from "./upload-review.service";
@@ -141,10 +143,16 @@ export async function analyzeForReview(buffer: Buffer, mimeType: string, fileNam
     }
   }
 
+  /* ما يدفعه صاحبُ المقهى بنفسه عادةً يُختار له في البطاقة — ولمن يعتمد السدادَ وحده، فالأرشفةُ تطلبها */
+  const paidHabit = match.supplier && asksWhoPaid(result.documentKind) && can(user.role, "payment:approve")
+    ? await loadOwnerPaidHabit(match.supplier.id, result.totalMinor ?? null).catch((e) => { console.error("[analyze] تعذّرت قراءة عادة السداد", e); return null; })
+    : null;
+
   return reply({
     originalFileName: fileName,
     sizeBytes: buffer.length,
     priceMoves,
+    paidHabit,
     sha256,
     model: extraction.model,
     provider: extraction.provider,

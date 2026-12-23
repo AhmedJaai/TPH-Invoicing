@@ -21,21 +21,27 @@
  * يعيد قراءةَ ما نقص تفصيلُه الضريبيّ أو بنودُه — قليلاً في كلّ مرّة لأنّ
  * القراءة نداءٌ مدفوع — ويكتب ما يستقيم وحده. ولا يُعاد ما أُعيد في
  * الأيّام السبعة الأخيرة: قراءةٌ لم تستقم لا تستقيم بتكرارها.
+ *
+ * ولا يُستدرَك ما ليس ناقصاً (٢٤ ديسمبر ٢٠٢٦): كان كلُّ ما بلا ضريبةٍ «ينقصه شيء»، فأُعيدت قراءةُ
+ * فواتير مورّدٍ لا يحسب الضريبةَ أصلاً كلَّ أسبوع، وأكثرُها في شهرٍ مقفل تُدفع قراءتُه ثمّ يُردّ حفظُه:
+ * ١٦١ قراءةً في شهرٍ لم تُصلح واحدة. فالناقصُ في `rereadGaps`، وما أتمّ قراءتَه القارئُ نفسُه لا يعيدها.
  */
 import type { DriveClient } from "@/lib/drive";
-import { and, eq, gte, isNotNull, isNull, or, sql } from "drizzle-orm";
+import { and, eq, gte, isNotNull, or, sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
-import { auditLogs, documents, invoiceLines, invoices, suppliers } from "@/db/schema";
+import { auditLogs, documents, invoiceLines, invoices, monthCloses, suppliers } from "@/db/schema";
 import { recordAudit } from "@/lib/audit";
 import { downloadFile, isDriveAuthError } from "@/lib/drive";
 import { fillFromFileName } from "@/lib/extraction/filename-facts";
 import { matchSupplier } from "@/lib/supplier-match";
 import { loadSupplierRecords } from "./upload-review.service";
 import { isSupportedUpload } from "@/lib/extraction";
+import { PROMPT_VERSION } from "@/lib/extraction/versions";
 import { readDocument } from "./read-document.service";
 import { companyConfig } from "@/config/drive";
 import { InvoiceLinesRefused, replaceLines } from "@/services/invoice.service";
 import { assertMonthsOpen } from "@/services/month-guard";
+import type { Conn } from "./types";
 import { reviewConfirmed } from "@/lib/confirm";
 import { TOTAL_ROUNDING_TOLERANCE_MINOR, checkInvoiceTotals, formatRiyalsDisplay, parseRiyals, type PostVatAdjustments } from "@/lib/money";
 import { isoDay } from "@/lib/riyadh-time";
@@ -275,7 +281,7 @@ export async function rereadDocument(opts: {
         before: { invoiceId: doc.invoiceId },
         after: {
           ...read, lines: undefined, linesWritten: written, model: outcome.model,
-          taxStatus: review.taxStatus, problem, auto: opts.auto === true,
+          taxStatus: review.taxStatus, problem, auto: opts.auto === true, reader: PROMPT_VERSION,
         },
       }, t);
     });
@@ -303,24 +309,42 @@ export async function rereadDocument(opts: {
  * يعيد قراءةَ ما نقص تفصيلُه الضريبيّ أو بنودُه — `limit` في كلّ مرّة،
  * ولا يعيد ما أُعيد في الأيّام السبعة الأخيرة.
  */
-export async function autoRereadGaps(actorId: string, drive: DriveClient, limit = 2): Promise<{ reread: number; notes: string[] }> {
-  const recent = db
+/**
+ * ما ينقصه شيءٌ في الورقة نفسها: لم يُحكَم على ضريبتها، أو بلا بنود، أو بلا ضريبةٍ وصاحبُها **مسجَّلٌ فيها**
+ * (له رقمٌ ضريبيّ). ومن لا رقمَ له لا يحسبها، فغيابُها في ورقته تمامُ القراءة لا نقصُها.
+ */
+export const rereadGaps = (): SQL => sql`(
+  ${invoices.taxStatus} = 'UNKNOWN'
+  or not exists (select 1 from ${invoiceLines} l where l.invoice_id = ${invoices}.id)
+  or (${invoices.vatMinor} is null and exists (select 1 from ${suppliers} s where s.id = ${invoices}.supplier_id and s.vat_number is not null))
+)`;
+
+/** المرشّحاتُ للاستدراك الآن — الشهرُ المقفل لا يُحفظ فيه، فلا تُدفع قراءتُه. */
+export async function rereadCandidates(limit: number, conn: Conn = db): Promise<{ documentId: string; fileName: string }[]> {
+  /* حُفظت قراءتُه بهذا القارئ، أو جُرّب قبل أسبوع — والقارئُ الجديد يفتح البابَ من جديد */
+  const tried = conn
     .select({ id: auditLogs.entityId })
     .from(auditLogs)
-    .where(and(eq(auditLogs.action, "DOCUMENT_REREAD"), gte(auditLogs.at, sql`now() - interval '7 days'`)));
-
-  const lineCount = sql<number>`(select count(*) from ${invoiceLines} l where l.invoice_id = ${invoices}.id)`;
-  const candidates = await db
+    .where(and(
+      eq(auditLogs.action, "DOCUMENT_REREAD"),
+      or(gte(auditLogs.at, sql`now() - interval '7 days'`), sql`${auditLogs.after}->>'reader' = ${PROMPT_VERSION}`),
+    ));
+  return conn
     .select({ documentId: documents.id, fileName: documents.fileName })
     .from(invoices)
     .innerJoin(documents, eq(documents.id, invoices.documentId))
     .where(and(
       eq(documents.status, "ARCHIVED"),
       isNotNull(documents.driveFileId),
-      or(eq(invoices.taxStatus, "UNKNOWN"), isNull(invoices.vatMinor), sql`${lineCount} = 0`),
-      sql`${documents.id} not in (${recent})`,
+      rereadGaps(),
+      sql`not exists (select 1 from ${monthCloses} m where m.month = ${invoices}.period_month and m.status = 'CLOSED')`,
+      sql`${documents.id} not in (${tried})`,
     ))
     .limit(limit);
+}
+
+export async function autoRereadGaps(actorId: string, drive: DriveClient, limit = 2): Promise<{ reread: number; notes: string[] }> {
+  const candidates = await rereadCandidates(limit);
 
   const notes: string[] = [];
   let reread = 0;

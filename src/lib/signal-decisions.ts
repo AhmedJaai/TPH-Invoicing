@@ -41,6 +41,7 @@ export const SIGNAL_PREFIXES = [
   "bank-payee",
   "drive-name",
   "recipe-batch",
+  "item-absent",
 ] as const;
 
 export type SignalPrefix = (typeof SIGNAL_PREFIXES)[number];
@@ -76,6 +77,7 @@ export const SIGNAL_LABEL: Record<SignalPrefix, string> = {
   "bank-payee": "مستفيد في الكشف ليس موظفاً",
   "drive-name": "رقم في اسم الملف يخالف رقم الفاتورة",
   "recipe-batch": "وصفات تغيّرت في فودكس",
+  "item-absent": "صنف غاب عن البيع",
 };
 
 /*
@@ -184,6 +186,12 @@ export function driveNameKey(driveFileId: string, inName: string, recorded: stri
 export function recipeBatchKey(day: string): string {
   return `recipe-batch:${day}`;
 }
+
+/** صنفٌ غاب عن البيع — باسمه ليُقرأ في «الاختيارات»، وبيوم آخر بيعٍ له: إن عاد ثمّ غاب ثانيةً فالسؤالُ جديد. */
+export function itemAbsentKey(item: string, lastDay: string): string {
+  return `item-absent:${encodeURIComponent(item).slice(0, 120)}:${lastDay}`;
+}
+
 
 const KEY_RE = /^[a-z-]{3,24}:[^\s]{1,160}$/;
 

@@ -9,11 +9,13 @@ import { WINDOW_DAYS } from "@/lib/growth/cube";
 import { computeConsumption, type SoldLineInput } from "@/lib/inventory/consumption";
 import { varianceCostMinor } from "@/lib/inventory/purchases";
 import { indexRecipeVersions } from "@/lib/inventory/recipe";
+import type { AbsenceView } from "@/lib/growth/absence";
 import { NEW_ITEM_DAYS, buildMenu, type MenuItemInput, type MenuView } from "@/lib/finance/menu";
 import { findPriceEvents, type DaySale, type PriceEvent, type PromoEvent } from "@/lib/finance/price-change";
 import { decimalToMilli } from "@/lib/inventory/units";
 import { addDays } from "@/lib/riyadh-time";
 import { untilCommit } from "@/lib/until-commit";
+import { loadAbsences } from "./absence.service";
 import { loadCube } from "./growth.service";
 import { loadSoldForReport } from "./inventory.service";
 import { loadRates } from "./profit.service";
@@ -26,6 +28,8 @@ export interface MenuPageView {
   weeks: number;
   changes: PriceEvent[];
   promos: PromoEvent[];
+  /** ما غاب عن البيع — `null` لا يُعرف: لم تُقرأ المبيعاتُ من فودكس حديثاً. */
+  absences: AbsenceView | null;
 }
 
 const keyOf = (l: { posProductExternalId: string | null; posProductName: string }) => l.posProductExternalId ?? `NAME:${l.posProductName}`;
@@ -53,10 +57,11 @@ export const loadMenuPage = untilCommit(async (): Promise<MenuPageView | null> =
   if (!cube) return null;
   const to = cube.lastDay;
   const from = addDays(to, -(WINDOW_DAYS - 1));
-  const [versions, stock, days] = await Promise.all([
+  const [versions, stock, days, absences] = await Promise.all([
     loadRecipeVersions(db),
     db.select({ id: products.id, baseUnit: products.baseUnit, name: products.nameAr }).from(products).where(eq(products.isStockItem, true)),
     loadDaySales(),
+    loadAbsences(),
   ]);
   const baseUnitOf = new Map(stock.map((p) => [p.id, p.baseUnit]));
   const [rates, lines] = await Promise.all([loadRates(to, baseUnitOf, db), loadSoldForReport(from, to, versions, db)]);
@@ -102,7 +107,7 @@ export const loadMenuPage = untilCommit(async (): Promise<MenuPageView | null> =
     previousQuantityMilli: seen.get(key)?.before ?? 0,
     ingredients: ingredientsOf(group),
   }));
-  const menu = buildMenu(items, addDays(to, -(NEW_ITEM_DAYS - 1)));
+  const menu = buildMenu(items, addDays(to, -(NEW_ITEM_DAYS - 1)), absences?.missedMilli);
   if (!menu) return null;
 
   /* كلفةُ الواحد اليوم لكلّ ما بيع يوماً — وما لا تُعرف كلفتُه لا يُقاس تغيُّر سعره */
@@ -118,7 +123,7 @@ export const loadMenuPage = untilCommit(async (): Promise<MenuPageView | null> =
     }]);
     if (cost !== null) unitCost.set(key, mine && milli > 0 ? Math.round((cost * 1000) / milli) : cost);
   }
-  return { menu, from, to, weeks: WINDOW_DAYS / 7, ...findPriceEvents(days, unitCost, to) };
+  return { menu, from, to, weeks: WINDOW_DAYS / 7, absences, ...findPriceEvents(days, unitCost, to) };
 }, { maxAgeMs: 15 * 60_000 });
 
 async function loadMenuProducts(): Promise<Map<string, string>> {

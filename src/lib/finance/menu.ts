@@ -38,6 +38,8 @@ export interface MenuFamily {
   /** البارد والحارّ حين يكونان معاً. */
   parts: { name: string; quantityMilli: number }[];
   quantityMilli: number;
+  /** ما كان سيُباع منه في أيّامٍ غاب فيها عن البيع (`lib/growth/absence.ts`) — تقديرٌ لا بيع. */
+  missedMilli: number;
   previousQuantityMilli: number;
   salesMinor: number;
   costMinor: number | null;
@@ -78,12 +80,17 @@ export const NEW_ITEM_DAYS = 28;
 
 const VARIANT = /^(hot|iced)\s+/i;
 export const familyKey = (name: string): string => name.trim().replace(VARIANT, "").replace(/\s+/g, " ").toLowerCase();
-const familyName = (name: string): string => { const n = name.trim().replace(VARIANT, ""); return n.charAt(0).toUpperCase() + n.slice(1); };
+/** اسمُ العائلة بلا «حار» و«بارد» — كما يُعرض. */
+export const familyName = (name: string): string => { const n = name.trim().replace(VARIANT, ""); return n.charAt(0).toUpperCase() + n.slice(1); };
 
 const perUnit = (minor: number, milli: number) => Math.round((minor * 1000) / milli);
 
-/** @param newSince ما بيع أوّلَ مرّةٍ في هذا اليوم أو بعده «جديد». */
-export function buildMenu(items: readonly MenuItemInput[], newSince: string): MenuView | null {
+/**
+ * @param newSince ما بيع أوّلَ مرّةٍ في هذا اليوم أو بعده «جديد».
+ * @param missed ما كان سيُباع من كلّ صنفٍ في غيابه، بمفتاح عائلته. به وبما بيع يُقال «يُباع كثيراً أو قليلاً»:
+ *   قهوةٌ غابت ثمانية أيّامٍ من ثمانيةٍ وعشرين ليست صنفاً لا يُطلب. والمالُ يبقى ممّا بيع وحده.
+ */
+export function buildMenu(items: readonly MenuItemInput[], newSince: string, missed: Readonly<Record<string, number>> = {}): MenuView | null {
   const groups = new Map<string, MenuItemInput[]>();
   for (const i of items) {
     if (i.quantityMilli <= 0) continue;
@@ -104,7 +111,7 @@ export function buildMenu(items: readonly MenuItemInput[], newSince: string): Me
     return {
       key, name: list.length > 1 ? familyName(biggest[0].name) : biggest[0].name,
       parts: list.length > 1 ? biggest.map((i) => ({ name: i.name, quantityMilli: i.quantityMilli })) : [],
-      quantityMilli, previousQuantityMilli: sum((i) => i.previousQuantityMilli), salesMinor, costMinor,
+      quantityMilli, missedMilli: missed[key] ?? 0, previousQuantityMilli: sum((i) => i.previousQuantityMilli), salesMinor, costMinor,
       priceMinor: perUnit(salesMinor, quantityMilli),
       keepMinor, keepUnitMinor: keepMinor === null ? null : perUnit(keepMinor, quantityMilli),
       marginBp: keepMinor === null || net <= 0 ? null : Math.round((keepMinor * 10_000) / net),
@@ -121,7 +128,7 @@ export function buildMenu(items: readonly MenuItemInput[], newSince: string): Me
   const popularMilli = Math.round((sold * POPULAR_SHARE_PCT) / 100 / known.length);
 
   const families = drafts.map(({ isNew, ...d }): MenuFamily => {
-    const popular = d.quantityMilli >= popularMilli;
+    const popular = d.quantityMilli + d.missedMilli >= popularMilli;
     const rich = d.keepUnitMinor !== null && d.keepUnitMinor >= averageKeepUnitMinor;
     const verdict: MenuVerdict = d.keepUnitMinor === null || d.suspect ? "UNKNOWN" : isNew ? "NEW"
       : popular ? (rich ? "STAR" : "PRICE") : rich ? "SHOW" : d.own.length > 0 ? "REVIEW" : "QUIET";

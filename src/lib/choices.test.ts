@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { bankPayeeKey, driveNameKey, foodicsSupplierKey, priceRiseKey, signalPrefix, statementGapKey } from "./signal-decisions";
+import { formatDay } from "./riyadh-time";
+import { bankPayeeKey, driveNameKey, foodicsSupplierKey, itemAbsentKey, priceRiseKey, signalPrefix, statementGapKey } from "./signal-decisions";
 import {
   signalChoiceRows, signalIds, summarizeChoices, vatInvoiceChoiceRows, vatTxChoiceRows, type VatInvoiceChoiceInput, type VatTxChoiceInput,
 } from "./choices";
@@ -116,6 +117,15 @@ describe("ملاحظات قلت إنك علمت بها", () => {
     expect(signalIds(key)).toEqual([key]);
     const [r] = signalChoiceRows([row(key)], new Map([[key, { name: "فلان", amountMinor: null, href: "/payroll/employees" }]]), "2026-12-23");
     expect(r.subject).toBe("مستفيد في الكشف ليس موظفاً — فلان");
+  });
+
+  it("صنفٌ غاب عن البيع يُعاد باسمه ويومِ آخر بيعٍ له", () => {
+    const key = itemAbsentKey("V60 Yemen", "2026-12-08");
+    expect(signalPrefix(key)).toBe("item-absent");
+    expect(signalChoiceRows([row(key)], new Map(), "2026-12-23")[0].subject).toBe(`صنف غاب عن البيع — V60 Yemen — ${formatDay("2026-12-08")}`);
+    /* عاد ثمّ غاب ثانيةً: سؤالٌ جديد */
+    expect(itemAbsentKey("V60 Yemen", "2026-12-20")).not.toBe(key);
+    expect(signalPrefix(itemAbsentKey("كيكة مدريد بالجبنة الكريمية الطويلة الاسم جداً", "2026-12-08"))).toBe("item-absent");
   });
 
   it("ما يكشف راتباً يُحجب عمّن لا يراه", () => {

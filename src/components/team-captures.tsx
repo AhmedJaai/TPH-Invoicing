@@ -7,7 +7,8 @@ import { useRouter } from "next/navigation";
 import { CircleAlert, CircleCheck, Copy, FileText, Link2, Loader2, Play, ScanEye, UsersRound, X } from "lucide-react";
 import { postJson } from "@/lib/http-client";
 import type { ClarityVerdict } from "@/lib/capture-clarity";
-import { INVOICE, countNoun, timeAgo } from "@/lib/arabic";
+import { T } from "@/components/i18n/t";
+import { INVOICE, countNoun, countNounGen, timeAgo } from "@/lib/arabic";
 import { buttonClass } from "./ui-tokens";
 import { toast } from "./ui-client";
 
@@ -29,6 +30,8 @@ export interface BulkProgress {
   running: boolean;
   done: number;
   approved: number;
+  /** ما سُجّل منها مدفوعاً من صاحب المقهى — كعادته مع مورّده، فيُقال ولا يُكتم */
+  ownerPaid: number;
   total: number;
   skipped: Record<string, string>;
 }
@@ -206,6 +209,7 @@ export function TeamCaptures({
               <span className={Object.keys(bulk.skipped).length > 0 ? "text-warn" : "text-ok"}>
                 اعتُمد {bulk.approved} من {bulk.total}
                 {Object.keys(bulk.skipped).length > 0 && <>، وبقي {countNoun(Object.keys(bulk.skipped).length, INVOICE)} تحتاج مراجعتك، وسبب كل واحدة تحتها.</>}
+                {bulk.ownerPaid > 0 && <span className="text-ink-soft"> <T s="وسُجّل أنك دفعت {0} منها بنفسك، كعادتك مع مورّدها." a={[countNounGen(bulk.ownerPaid, INVOICE)]} /></span>}
               </span>
             )}
           </p>

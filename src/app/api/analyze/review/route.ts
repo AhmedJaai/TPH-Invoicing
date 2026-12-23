@@ -6,6 +6,9 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { guard, respondTo } from "@/services/guard";
 import { readJson } from "@/lib/request-body";
+import { asksWhoPaid } from "@/lib/owner-paid-habit";
+import { can } from "@/lib/permissions";
+import { loadOwnerPaidHabit } from "@/services/owner-paid-habit.service";
 import { reviewUpload, UploadReviewMissing } from "@/services/upload-review.service";
 
 export const runtime = "nodejs";
@@ -26,12 +29,16 @@ const Body = z.object({
 
 export async function POST(request: Request) {
   try {
-    await guard("analyze-review", "document:upload");
+    const user = await guard("analyze-review", "document:upload");
     const read = await readJson(request, Body);
     if (!read.ok) return read.response;
     const { sha256, originalFileName, ...edits } = read.body;
     const result = await reviewUpload(sha256, originalFileName, edits);
+    /* المورّدُ تغيّر أو صُحّح المبلغ: عادةُ سداده هو لا عادةُ من قُرئ أوّلاً */
+    const supplierId = edits.supplierId ?? result.supplier?.id;
+    const paidHabit = supplierId && asksWhoPaid(result.documentKind) && can(user.role, "payment:approve") ? await loadOwnerPaidHabit(supplierId, result.totalMinor ?? null) : null;
     return NextResponse.json({
+      paidHabit,
       result: {
         ...result,
         supplier: result.supplier ? { id: result.supplier.id, slug: result.supplier.slug, nameAr: result.supplier.nameAr } : undefined,

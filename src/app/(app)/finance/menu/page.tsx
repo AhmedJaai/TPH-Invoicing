@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { ArrowUpRight, Coffee, HelpCircle, Megaphone, PiggyBank, Scissors, Sparkles, Tag, Tags, Utensils, type LucideIcon } from "lucide-react";
+import { ArrowUpRight, CircleCheck, Coffee, HelpCircle, Megaphone, MoonStar, PackageX, PiggyBank, Scissors, Sparkles, Tag, Tags, Utensils, type LucideIcon } from "lucide-react";
 import { Unknown } from "@/components/finance-bits";
 import { T } from "@/components/i18n/t";
 import { Rough } from "@/components/course-bar";
@@ -7,12 +7,14 @@ import { Money } from "@/components/money";
 import { PageShell } from "@/components/page-shell";
 import { PriceTrialCard, type TrialItem } from "@/components/price-trial";
 import { Badge, Callout, Card, DataTable, EmptyState, KeyFigure, LinkButton, NoAccess, Section, type Column } from "@/components/ui";
-import { DAY, PRODUCT, countNoun, countNounGen } from "@/lib/arabic";
+import { DAY, NIGHT, ORDER, PRODUCT, countNoun, countNounGen } from "@/lib/arabic";
 import { formatShare, formatUnits, formatWholeShare } from "@/lib/finance/format";
 import { priceTrial, type MenuFamily, type MenuVerdict } from "@/lib/finance/menu";
 import type { PriceEvent, PriceVerdict, PromoEvent } from "@/lib/finance/price-change";
+import type { AbsenceItem, AbsenceView } from "@/lib/growth/absence";
 import { can } from "@/lib/permissions";
-import { formatDay, formatRange } from "@/lib/riyadh-time";
+import { formatClock, formatDay, formatRange } from "@/lib/riyadh-time";
+import { WEEKDAY_LABEL } from "@/lib/sales/weekday-habit";
 import { currentUser } from "@/lib/session";
 import { loadMenuPage } from "@/services/menu.service";
 
@@ -65,7 +67,7 @@ export default async function MenuPage({ searchParams }: { searchParams: Promise
   const suspects = unknown.filter((f) => f.suspect);
 
   const columns: Column<MenuFamily>[] = [
-    { key: "name", header: "الصنف", primary: true, cell: (f) => f.name, sortBy: (f) => f.name },
+    { key: "name", header: "الصنف", primary: true, cell: (f) => <>{f.name}<Missed f={f} weekly={weekly} /></>, sortBy: (f) => f.name },
     { key: "verdict", header: "القرار", meta: true, cell: (f) => <Badge tone={VERDICT[f.verdict].tone}>{VERDICT[f.verdict].label}</Badge>, sortBy: (f) => VERDICT[f.verdict].label },
     { key: "qty", header: "يُباع في الأسبوع", numeric: true, cell: (f) => <span className="nums">{formatUnits(roundUnits(weekly(f.quantityMilli)))}</span>, sortBy: (f) => f.quantityMilli },
     { key: "price", header: "سعره", numeric: true, cell: (f) => <Money minor={f.priceMinor} />, sortBy: (f) => f.priceMinor, secondary: true },
@@ -113,6 +115,10 @@ export default async function MenuPage({ searchParams }: { searchParams: Promise
         )}
       </Section>
 
+      <Section id="absent" title="ما غاب عن البيع" icon={PackageX} hint="صنف لم يُبع قد يكون غير موجود لا غير مرغوب، ولا يسجّل فودكس متى نفد. فيُحسب من البيع نفسه: كم مرة كان يُنتظر أن يُطلب في الطلبات التي مرّت، ولم يُطلب ولا مرة. ومشروب الموظف يُعدّ دليلاً أن الصنف موجود.">
+        <Absences view={v.absences} keepOf={(key) => v.menu.families.find((f) => f.key === key && !f.suspect)?.keepUnitMinor ?? null} />
+      </Section>
+
       {(v.changes.length > 0 || v.promos.length > 0) && (
         <Section title="أسعار غيّرتها وعروض قدّمتها" icon={Tags} hint="يُكتشف تغيّر السعر من البيع نفسه. ويُقاس بأربعة أسابيع قبله وبعده، بعد حذف ما زاد أو نقص في باقي القائمة، وبكلفة المكوّنات اليوم.">
           <div className="grid grid-cols-[minmax(0,1fr)] gap-3 lg:grid-cols-2">
@@ -130,6 +136,81 @@ export default async function MenuPage({ searchParams }: { searchParams: Promise
 }
 
 const roundUnits = (milli: number) => Math.round(milli / 1000) * 1000;
+/** فاته من البيع في غيابه ما يستحقّ أن يُقال: عُشرُ ما بيع فأكثر. */
+const missedEnough = (f: MenuFamily) => f.missedMilli * 10 >= f.quantityMilli && f.missedMilli >= 1000;
+
+function Missed({ f, weekly }: { f: MenuFamily; weekly: (v: number) => number }) {
+  if (!missedEnough(f)) return null;
+  return <span className="block text-[11px] font-normal text-muted"><T s="غاب أياماً، ولولاها لبيع منه نحو {0} في الأسبوع" a={[<span key="0" className="nums">{formatUnits(roundUnits(weekly(f.quantityMilli + f.missedMilli)))}</span>]} /></span>;
+}
+
+/** ما قاله متوسّطُ الطلب — خبرٌ عمّا كان لا حكمٌ بأنّ الغياب سببُه. */
+function Ticket({ item: i }: { item: Pick<AbsenceItem, "effect" | "usualTicketMinor" | "absentTicketMinor"> }) {
+  if (i.effect === "UNKNOWN") return null;
+  return i.effect === "LOWER"
+    ? <span className="text-warn"><T s="متوسط الطلب في غيابه {0} بدل {1}" a={[<Money key="0" minor={i.absentTicketMinor} />, <Money key="1" minor={i.usualTicketMinor} />]} /></span>
+    : <>متوسط الطلب في غيابه كالمعتاد</>;
+}
+
+function Absences({ view: a, keepOf }: { view: AbsenceView | null; keepOf: (key: string) => number | null }) {
+  if (!a) return <p className="text-[13px] text-muted">لا يُعرف الآن: لم تُقرأ مبيعات فودكس منذ أكثر من يوم.</p>;
+  return (
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-3 lg:grid-cols-2">
+      <Card padded={false}>
+        <div className="px-4 pb-2 pt-4">
+          <h3 className="flex items-center gap-2 text-sm font-bold">
+            {a.now.length > 0 ? <PackageX className="h-4 w-4 text-warn" strokeWidth={2} aria-hidden /> : <CircleCheck className="h-4 w-4 text-ok" strokeWidth={2} aria-hidden />}
+            {a.now.length > 0 ? <T s="غائب الآن: {0}" a={[countNoun(a.now.length, PRODUCT)]} /> : "لا صنف غائب الآن"}
+          </h3>
+          <p className="mt-1 text-xs leading-relaxed text-muted">{a.items.length > 0 ? "وما غاب يوماً أو أكثر في الأسابيع الأربعة الأخيرة. الرقم ما كان يبقى لك من بيعه لو لم يطلب الزبون غيره." : "ولم يغب صنف يُباع عادةً يوماً كاملاً في الأسابيع الأربعة الأخيرة."}</p>
+        </div>
+        {a.items.length > 0 && (
+          <ul className="divide-y divide-line-soft border-t border-line-soft">
+            {a.items.map((i) => {
+              const missed = i.gaps.reduce((s, g) => s + g.missedMilli, 0);
+              const keep = keepOf(i.key);
+              return (
+                <li key={i.key} className="flex items-baseline justify-between gap-3 px-4 py-2.5 text-[13px]">
+                  <span className="min-w-0">
+                    <span className="flex flex-wrap items-center gap-2 font-bold"><bdi>{i.name}</bdi>{i.gaps[0].backDay === null && <Badge tone="warn">غائب الآن</Badge>}</span>
+                    <span className="mt-0.5 block text-[11px] leading-relaxed text-muted">
+                      {i.gaps.map((g, n) => <span key={g.lastDay}>{n > 0 && " · "}{g.backDay ? <T s="غاب {0}" a={[formatRange(g.lastDay, g.backDay)]} /> : <T s="آخر بيع {0}" a={[formatDay(g.lastDay)]} />}</span>)}
+                    </span>
+                    <span className="block text-[11px] leading-relaxed text-muted"><Ticket item={i} /></span>
+                  </span>
+                  <span className="shrink-0 text-end">
+                    <strong>{keep === null ? <Unknown /> : <Rough minor={Math.round((keep * missed) / 1000)} />}</strong>
+                    <span className="block text-[11px] text-muted"><T s="نحو {0}" a={[<span key="0" className="nums">{formatUnits(roundUnits(missed))}</span>]} /></span>
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </Card>
+      {(a.endsEarly.length > 0 || a.stopped.length > 0) && (
+        <Card>
+          {a.endsEarly.length > 0 && <h3 className="flex items-center gap-2 text-sm font-bold"><MoonStar className="h-4 w-4 text-accent" strokeWidth={2} aria-hidden />ينتهي قبل الإقفال</h3>}
+          {a.endsEarly.map((e) => (
+            <p key={e.key} className="mt-2 text-[13px] leading-relaxed">
+              <T s="{0} لم يُبع بعد {1} تقريباً في {2} من آخر {3} ({4})، ويأتي بعد هذا الوقت نحو {5}." a={[
+                <strong key="0"><bdi>{e.name}</bdi></strong>, <bdi key="1">{formatClock(new Date((e.medianMinute - RIYADH_MINUTES) * 60_000))}</bdi>,
+                <span key="2" className="nums">{e.nights}</span>, countNounGen(e.ofNights, NIGHT), e.weekdays.map((d) => WEEKDAY_LABEL[d]).join(" و"), countNoun(Math.round(e.medianOrdersAfter / 10) * 10, ORDER),
+              ]} />{" "}
+              <span className="text-muted">{e.effect === "LOWER" ? "ومتوسط الطلب بعده أقل من المعتاد في مثل وقته." : e.effect === "SAME" ? "ومتوسط الطلب بعده كالمعتاد في مثل وقته، فلا يظهر أنه ينقصك." : ""}</span>
+            </p>
+          ))}
+          {a.stopped.length > 0 && (
+            <p className={`text-[13px] leading-relaxed text-ink-soft ${a.endsEarly.length > 0 ? "mt-3 border-t border-line-soft pt-3" : ""}`}>
+              <T s="لم يُبع منذ أسبوعين أو أكثر، والأغلب أنه خرج من القائمة: {0}. فإن كان شيء منه ما زال معروضاً فاسأل عنه." a={[<span key="0">{a.stopped.map((s, n) => <span key={s.key}>{n > 0 && "، "}<bdi>{s.name}</bdi> ({formatDay(s.lastDay)})</span>)}</span>]} />
+            </p>
+          )}
+        </Card>
+      )}
+    </div>
+  );
+}
+const RIYADH_MINUTES = 180;
 
 function Group({ icon: Icon, title, why, items, weekly, own = false }: { icon: LucideIcon; title: string; why: string; items: readonly MenuFamily[]; weekly: (v: number) => number; own?: boolean }) {
   const more = items.length - SHOWN;
@@ -147,6 +228,7 @@ function Group({ icon: Icon, title, why, items, weekly, own = false }: { icon: L
                 <span className="block truncate font-bold" title={f.name}><bdi>{f.name}</bdi></span>
                 <span className="block truncate text-[11px] text-muted">
                   <T s="{0} في الأسبوع" a={[<span key="0" className="nums">{formatUnits(roundUnits(weekly(f.quantityMilli)))}</span>]} />
+                  {missedEnough(f) && <> · <T s="ولولا غيابه نحو {0}" a={[<span key="0" className="nums">{formatUnits(roundUnits(weekly(f.quantityMilli + f.missedMilli)))}</span>]} /></>}
                   {own && f.own.length > 0 && <> · <T s="يُشترى له: {0}" a={[<bdi key="0">{f.own.join("، ")}</bdi>]} /></>}
                 </span>
               </span>
