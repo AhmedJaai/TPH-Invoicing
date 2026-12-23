@@ -194,6 +194,45 @@ export async function createPayment(tx: Tx, input: CreatePaymentInput): Promise<
   return row.id;
 }
 
+/**
+ * سدادٌ أخذ تاريخَه من فاتورته يتبعها حين يُصحَّح تاريخُها أو مورّدُها.
+ *
+ * «دفعتها بنفسك» و«نقداً من الصندوق» (`markPaidByOwner`) لا يومَ لهما إلّا يومُ الفاتورة. قُرئت
+ * نادك «٠٣-١٢» ١٢ مارس ثمّ صُحّحت إلى ٣ ديسمبر، وبقي سدادُها في مارس — فلم يُخصم من تحويلات
+ * المالك في ديسمبر، وبدا ربحُه أقلّ (أربعةُ سداداتٍ من ١٠٦، ديسمبر ٢٠٢٦). وما له يومٌ من مصدرٍ آخر
+ * — إيصالٌ، حركةُ بنك، أو سدادٌ على فواتيرَ عدّة — لا يُمسّ.
+ */
+export async function followInvoice(
+  tx: Tx,
+  input: { invoiceId: string; from: Date; to: Date; periodMonth: string; supplierId: string | null },
+): Promise<string[]> {
+  const born = await tx
+    .select({ id: payments.id, paidAt: payments.paidAt, appliesToMonth: payments.appliesToMonth, supplierId: payments.supplierId })
+    .from(payments)
+    .where(and(
+      sql`${payments.method} in ('OWNER_ACCOUNT', 'CASH')`,
+      sql`${payments.documentId} is null`,
+      sql`${payments.status} not in ('REVERSED', 'VOID')`,
+      sql`(${payments.paidAt} at time zone 'UTC')::date = (${input.from.toISOString()}::timestamptz at time zone 'UTC')::date`,
+      sql`exists (select 1 from payment_allocations a where a.payment_id = ${payments}.id and a.invoice_id = ${input.invoiceId})`,
+      sql`not exists (select 1 from payment_allocations a where a.payment_id = ${payments}.id and a.invoice_id <> ${input.invoiceId})`,
+      sql`not exists (select 1 from bank_transactions bt where bt.matched_payment_id = ${payments}.id)`,
+    ))
+    .for("update");
+  const moving = born.filter((p) =>
+    p.paidAt.getTime() !== input.to.getTime() || p.appliesToMonth !== input.periodMonth || p.supplierId !== input.supplierId);
+  if (moving.length === 0) return [];
+  await assertMonthsOpen(tx, [
+    ...moving.map((p) => paymentMonthOf(p.appliesToMonth, p.paidAt)),
+    paymentMonthOf(input.periodMonth, input.to),
+  ]);
+  const ids = moving.map((p) => p.id);
+  await tx.update(payments)
+    .set({ paidAt: input.to, appliesToMonth: input.periodMonth, supplierId: input.supplierId })
+    .where(inArray(payments.id, ids));
+  return ids;
+}
+
 /** قيدٌ يدويّ قريبٌ من الحوالة: بلا مستند ولا حركة بنك، للمورّد والمبلغ نفسيهما. */
 export async function findManualTwin(
   tx: Tx,

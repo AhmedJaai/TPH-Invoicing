@@ -21,6 +21,7 @@ import { checkInvoiceTotals } from "@/lib/money";
 import type { InputVatStatus, TaxStatus } from "@/lib/validation";
 import type { Conn, RawLine, Tx } from "./types";
 import { assertMonthsOpen } from "./month-guard";
+import { followInvoice } from "./payment.service";
 import { monthOf } from "@/lib/filing";
 import { buildSupplierProducts } from "./product.service";
 import { matchLateInvoice } from "./statement-late-match.service";
@@ -93,6 +94,7 @@ async function adoptStatementInvoice(tx: Tx, input: CreateInvoiceInput, periodMo
   if (!twin) return null;
   await assertMonthsOpen(tx, [twin.period_month]);
 
+  await followInvoice(tx, { invoiceId: twin.id, from: new Date(`${twin.day}T00:00:00Z`), to: input.invoiceDate, periodMonth, supplierId: input.supplierId });
   await tx.update(invoices).set({
     documentId: input.documentId,
     invoiceNumber: input.invoiceNumber,

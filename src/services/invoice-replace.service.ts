@@ -22,7 +22,7 @@ import { renumbered } from "@/lib/invoice-number";
 import { amountAgrees } from "@/lib/statement-match";
 import { assertMonthsOpen } from "./month-guard";
 import { postVatOf, replaceLines } from "./invoice.service";
-import { refreshPaymentStatus } from "./payment.service";
+import { followInvoice, refreshPaymentStatus } from "./payment.service";
 import { applySupplierCredit } from "./supplier-credit.service";
 import { refreshStatementFindings } from "./statement-reconcile.service";
 import { SETTLEMENT_FORWARD_DAYS } from "@/lib/allocation";
@@ -117,6 +117,7 @@ export async function replaceWithCorrectedInvoice(tx: Tx, documentId: string, ac
     for (const p of touched) await refreshPaymentStatus(tx, p);
   }
 
+  await followInvoice(tx, { invoiceId: old.id, from: old.date, to: invoiceDate, periodMonth: month, supplierId: doc.supplierId });
   await tx.update(invoices).set({
     documentId: doc.id,
     invoiceDate,

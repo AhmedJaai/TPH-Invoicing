@@ -24,7 +24,7 @@ import { INVOICE_KIND_LABEL, invoiceKindOf, kindColumns, type InvoiceKind } from
 import { assertMonthsOpen } from "./month-guard";
 import { filingMonthFor } from "./invoice.service";
 import { buildSupplierProducts } from "./product.service";
-import { refreshPaymentStatus } from "./payment.service";
+import { followInvoice, refreshPaymentStatus } from "./payment.service";
 import { applySupplierCredit } from "./supplier-credit.service";
 import { reviewConfirmed } from "@/lib/confirm";
 import type { Tx } from "./types";
@@ -136,6 +136,9 @@ export async function correctInvoice(tx: Tx, input: InvoiceCorrection, actorId: 
   /* الشهر المقفل لا يُكتب فيه من أيّ باب — ولا تُنقَل إليه فاتورةٌ ولا منه */
   await assertMonthsOpen(tx, [row.periodMonth, periodMonth]);
 
+  /* سدادٌ لا يومَ له إلّا يومُ الورقة ولا مورّدَ إلّا مورّدُها يتبعها — قبل أن يُحسب سدادَ غيره فيُفكّ */
+  const followed = await followInvoice(tx, { invoiceId: row.id, from: row.invoiceDate, to: date, periodMonth, supplierId });
+
   /* ── سدادُ المورّد السابق يُفكّ عنها ── */
   let released: { paymentId: string; amountMinor: number }[] = [];
   if (supplierChanged) {
@@ -241,6 +244,7 @@ export async function correctInvoice(tx: Tx, input: InvoiceCorrection, actorId: 
       ...next, invoiceDate: isoDay(date), periodMonth, supplierId,
       taxStatus: review.taxStatus, inputVatStatus: review.inputVatStatus,
       ...(released.length > 0 ? { "فكّ عنها سداد المورّد السابق": released } : {}),
+      ...(followed.length > 0 ? { "تبعها سدادها": followed } : {}),
     },
   }, tx);
 

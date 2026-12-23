@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { eq, sql } from "drizzle-orm";
 import { day, makeInvoice, makeSupplier, withRollback } from "@/test/db";
-import { paymentAllocations, users } from "@/db/schema";
+import { paymentAllocations, payments, users } from "@/db/schema";
 import { allocate, createPayment } from "./payment.service";
+import { markPaidByOwner } from "./supplier-credit.service";
 import { correctInvoice, correctInvoiceLine, correctInvoiceLines, InvoiceCorrectionRefused } from "./invoice-correction.service";
 import { replaceLines } from "./invoice.service";
 import type { Tx } from "./types";
@@ -50,6 +51,39 @@ describe("تصحيح مورّد الفاتورة وتاريخها", () => {
         select i.period_month as m, d.period_month as d from invoices i join documents d on d.id = i.document_id where i.id = ${inv}
       `)).rows;
       expect(r).toEqual({ m: "2026-08", d: "2026-08" });
+    }));
+
+  const paidOn = async (tx: Tx, id: string) => {
+    const [p] = await tx.select({ at: payments.paidAt, m: payments.appliesToMonth, s: payments.supplierId }).from(payments).where(eq(payments.id, id));
+    return { day: p.at.toISOString().slice(0, 10), month: p.m, supplier: p.s };
+  };
+
+  it("نادك «٠٣-١٢» قُرئت ١٢ مارس: ما دفعه المالك بنفسه يتبع تاريخ الفاتورة المصحَّح ومورّدها", () =>
+    withRollback(async (tx) => {
+      const s = await makeSupplier(tx);
+      const right = await makeSupplier(tx);
+      const inv = await makeInvoice(tx, s, 156_98, "2026-03-12");
+      const own = await markPaidByOwner(tx, inv, { fromTransfers: true });
+      const actor = await someone(tx);
+      await correctInvoice(tx, { invoiceId: inv, invoiceDate: "2026-12-03" }, actor);
+      expect(await paidOn(tx, own.ownerPaymentId)).toEqual({ day: "2026-12-03", month: "2026-12", supplier: s });
+
+      const out = await correctInvoice(tx, { invoiceId: inv, supplierId: right }, actor);
+      expect(out.releasedMinor).toBe(0);
+      expect((await paidOn(tx, own.ownerPaymentId)).supplier).toBe(right);
+    }));
+
+  it("سدادٌ له يومُه — حوالةٌ، أو نقدٌ في يومٍ آخر — لا يتحرّك مع الفاتورة", () =>
+    withRollback(async (tx) => {
+      const s = await makeSupplier(tx);
+      const inv = await makeInvoice(tx, s, 200_00, "2026-09-02");
+      const bank = await createPayment(tx, { supplierId: s, paidAt: day("2026-09-02"), amountMinor: 100_00, method: "BANK_TRANSFER", acknowledgeTwin: true });
+      await allocate(tx, bank, 100_00, [{ invoiceId: inv, amountMinor: 100_00 }]);
+      const cash = await createPayment(tx, { supplierId: s, paidAt: day("2026-09-05"), amountMinor: 100_00, method: "CASH", acknowledgeTwin: true });
+      await allocate(tx, cash, 100_00, [{ invoiceId: inv, amountMinor: 100_00 }]);
+      await correctInvoice(tx, { invoiceId: inv, invoiceDate: "2026-08-28" }, await someone(tx));
+      expect((await paidOn(tx, bank)).day).toBe("2026-09-02");
+      expect((await paidOn(tx, cash)).day).toBe("2026-09-05");
     }));
 });
 
