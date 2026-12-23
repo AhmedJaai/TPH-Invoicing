@@ -14,7 +14,7 @@ import { formatMonth } from "@/lib/riyadh-time";
 import { deductionMonthOf } from "@/lib/payroll/period";
 import { failWith, guard } from "@/services/guard";
 import {
-  addAdjustment, addViolation, approveOvertime, dismissOvertime, unwaiveMonthLates, waiveMonthLates, clearAttendance, clearLeave, clearWeek, LEAVE_TYPE_LABEL, PayrollRefused, restoreAttendance, setAttendance, setLeave, setPenaltyWaived, setWeek, voidAdjustment, voidViolation,
+  addAdjustment, addSettlement, addViolation, approveOvertime, dismissOvertime, unwaiveMonthLates, waiveMonthLates, clearAttendance, clearLeave, clearWeek, LEAVE_TYPE_LABEL, PayrollRefused, restoreAttendance, setAttendance, setLeave, setPenaltyWaived, setWeek, voidAdjustment, voidViolation,
 } from "@/services/payroll.service";
 
 export const runtime = "nodejs";
@@ -22,6 +22,8 @@ export const runtime = "nodejs";
 const Body = z.discriminatedUnion("action", [
   z.object({ action: z.literal("adjust"), employeeId: Id, month: Month, kind: z.string().refine(isAdjustmentKind, "نوع غير معروف"), amount: Amount, note: Note }).strict(),
   z.object({ action: z.literal("adjust-void"), id: Id }).strict(),
+  /* رصيدُ الإجازة أو مكافأةُ نهاية الخدمة لمن ترك العمل — المبلغُ يحسبه الخادم */
+  z.object({ action: z.literal("settle"), employeeId: Id, part: z.enum(["LEAVE", "EOS_EMPLOYER", "EOS_RESIGNED"]) }).strict(),
   z.object({ action: z.literal("day"), employeeId: Id, day: Day, kind: z.enum(["LATE", "EARLY", "ABSENT", "LEAVE"]), minutes: z.number().int().min(1).max(960).nullable().optional(), disrupted: z.boolean().optional(), note: Note }).strict(),
   z.object({ action: z.literal("violation"), employeeId: Id, day: Day, code: z.string().refine(isViolationCode, "بند غير معروف"), note: Note }).strict(),
   z.object({ action: z.literal("violation-void"), id: Id }).strict(),
@@ -74,6 +76,10 @@ export async function POST(request: Request) {
       case "adjust-void": {
         const done = await voidAdjustment(b.id, user.id);
         return NextResponse.json({ ok: true, message: done ? "سُحب البند" : "سُحب من قبل" });
+      }
+      case "settle": {
+        const r = await addSettlement({ employeeId: b.employeeId, part: b.part }, user.id);
+        return NextResponse.json({ ok: true, message: `أُضيف ${formatRiyalsDisplay(r.amountMinor)} إلى مستحق ${formatMonth(r.month)}` });
       }
       case "day": {
         await setAttendance({ employeeId: b.employeeId, day: b.day, kind: b.kind, minutes: b.minutes ?? null, note: b.note, disrupted: b.disrupted }, user.id);

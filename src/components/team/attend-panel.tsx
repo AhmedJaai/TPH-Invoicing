@@ -7,7 +7,8 @@
  *   ٢. زرٌّ واحدٌ كبير بما يلزمك الآن (حضور أو انصراف)، والآخرُ رابطٌ صغير تحته.
  *   ٣. النتيجةُ بسببها: سُجّل، أو سُجّل ويراجعه المدير (رفضتَ الموقع · بعيدٌ بكذا متراً · لم يُقرأ)،
  *      أو «حضورك مسجّل من قبل»، أو لم يصل (الشبكة) وبجانبه «أعد المحاولة».
- *   ٤. ما سُجّل له هذا الأسبوع يوماً بيوم — أوقاتٌ بلا حكمٍ ولا خصم.
+ *   ٤. ما نسيه: «لم تسجّل انصرافك أمس. متى انصرفت؟» — وجوابُه ضغطةٌ أو وقتٌ يكتبه (`ForgottenTime`).
+ *   ٥. ما سُجّل له هذا الأسبوع يوماً بيوم — أوقاتٌ بلا حكمٍ ولا خصم.
  *
  * التكرارُ لا يُكتب مرّتين في الخادم (`repeatOf`): ضغطتان، أو إعادةُ طلبٍ ضاع ردُّه، أو حضورٌ ثانٍ
  * في يومه — فإعادةُ المحاولة آمنة، ويُعاد الطلبُ مرّةً وحده إن لم يصل.
@@ -23,16 +24,21 @@ import {
 import { postJson } from "@/lib/http-client";
 import { formatRiyalsDisplay } from "@/lib/money";
 import { countNoun, countNounGen, DAY_AGO, HOUR, MINUTE } from "@/lib/arabic";
-import { clock12, isWorkday, lateMinutesAt, nextKind, riyadhClock, trusted } from "@/lib/payroll/attendance";
+import { awaitsReview, clock12, isWorkday, lateMinutesAt, nextKind, riyadhClock, trusted } from "@/lib/payroll/attendance";
 import { addDays } from "@/lib/riyadh-time";
 import type { CheckinVerdict } from "@/db/schema";
+import { ForgottenTime, type ForgottenDay } from "./forgotten-time";
 
-export interface RecentCheckin { id: string; kind: "IN" | "OUT"; at: string; day: string; verdict: CheckinVerdict }
+export interface RecentCheckin { id: string; kind: "IN" | "OUT"; at: string; day: string; verdict: CheckinVerdict; review: "ACCEPTED" | "REJECTED" | null }
 
 export interface AttendPanelProps {
   token: string;
   /** تسجيلاتُه الأخيرة، الأحدثُ أوّلاً — تكفي أسبوعاً. */
   recent: RecentCheckin[];
+  /** نهايةُ دوام آخر حضورٍ بسماحها — بعدها يُقترح «حضور» لا «انصراف». */
+  closesAt: string | null;
+  /** ما نسي تسجيلَه في أسبوعه، الأحدثُ أوّلاً. */
+  gaps: ForgottenDay[];
   /** يومُ الرياض اليوم. */
   today: string;
   /** «4:00 م – 12:00 ص» — `null` لم يُكتب دوامُه. */
@@ -58,8 +64,8 @@ export interface AttendPanelProps {
 type Kind = "IN" | "OUT";
 type Located = { pos: GeolocationPosition; why: null } | { pos: null; why: "denied" | "weak" | "unsupported" };
 type Phase = "locating" | "sending" | "slow" | "retrying";
-type Outcome = { tone: "ok" | "warn" | "danger" | "info"; icon: LucideIcon; title: string; body?: string; retry?: Kind };
-interface AttendResponse { verdict: CheckinVerdict; at: string; distanceM: number | null; lateMinutes: number; earlyMinutes: number; duplicate: boolean; repeat: "DOUBLE_TAP" | "ALREADY_IN" | null }
+type Outcome = { tone: "ok" | "warn" | "danger" | "info"; icon: LucideIcon; title: string; body?: string; retry?: Kind; retryLabel?: string };
+interface AttendResponse { verdict: CheckinVerdict; at: string; distanceM: number | null; lateMinutes: number; earlyMinutes: number; completed: boolean; forgotIn: boolean; confirmed: string | null; duplicate: boolean; repeat: "DOUBLE_TAP" | "ALREADY_IN" | null }
 
 const PHASE_LABEL: Record<Phase, string> = {
   locating: "يقرأ موقعك…",
@@ -107,14 +113,18 @@ function outcomeOf(kind: Kind, d: AttendResponse, loc: Located, shiftStart: stri
   const clock = at12(d.at);
   const what = kind === "IN" ? "حضورك" : "انصرافك";
   if (d.repeat === "ALREADY_IN") {
-    return { tone: "info", icon: Info, title: `حضورك مسجّل من الساعة ${clock}`, body: "لا حاجة لتسجيله مرة أخرى. حين تنتهي سجّل انصرافك." };
+    return { tone: "info", icon: Info, title: `حضورك مسجّل من الساعة ${clock}`, body: trusted(d.verdict) ? "لا حاجة لتسجيله مرة أخرى. حين تنتهي سجّل انصرافك." : "وما زال موقعك غير مقروء، فسيراجعه المدير. لا حاجة لتسجيله مرة أخرى." };
   }
   if (d.repeat === "DOUBLE_TAP") {
-    return { tone: trusted(d.verdict) ? "ok" : "warn", icon: CheckCircle2, title: `سُجّل ${what} الساعة ${clock}`, body: "وصلت ضغطتك الأولى، فلم يُسجَّل مرتين." };
+    return { tone: trusted(d.verdict) ? "ok" : "warn", icon: CheckCircle2, title: `سُجّل ${what} الساعة ${clock}`, body: trusted(d.verdict) ? "وصلت ضغطتك الأولى، فلم يُسجَّل مرتين." : "وما زال موقعك غير مقروء، فسيراجعه المدير." };
+  }
+  if (d.confirmed) {
+    return { tone: "ok", icon: CheckCircle2, title: `وصل موقعك: ${what} مسجّل من الساعة ${at12(d.confirmed)}`, body: "لن يحتاج إلى مراجعة المدير." };
   }
   const notes: string[] = [];
   if (kind === "IN" && shiftStart) notes.push(d.lateMinutes > graceMinutes ? `بعد بداية دوامك بـ${span(d.lateMinutes)}.` : "في الوقت.");
-  if (kind === "OUT" && d.earlyMinutes > 0) notes.push(`قبل نهاية دوامك بـ${span(d.earlyMinutes)}.`);
+  if (kind === "OUT" && d.earlyMinutes > 0) notes.push(d.completed ? `قبل نهاية دوامك بـ${span(d.earlyMinutes)}، وقد أتممت ساعاته.` : `قبل نهاية دوامك بـ${span(d.earlyMinutes)}.`);
+  if (d.forgotIn) notes.push("ولم نجد متى حضرت اليوم: اكتبه في السؤال أدناه.");
   if (trusted(d.verdict)) return { tone: "ok", icon: CheckCircle2, title: `سُجّل ${what} الساعة ${clock}`, body: notes.join(" ") || undefined };
   /* سُجّل ولكن بلا شاهد — يُقال السببُ وما يفعله في المرّة القادمة */
   const why = loc.why === "denied" ? "لم تسمح بقراءة موقعك، فسيراجع المدير تسجيلك. للسماح في المرة القادمة: من إعدادات المتصفح اسمح بالموقع لهذه الصفحة."
@@ -122,10 +132,10 @@ function outcomeOf(kind: Kind, d: AttendResponse, loc: Located, shiftStart: stri
     : loc.why === "weak" ? "لم يُقرأ موقعك هذه المرة (الإشارة ضعيفة)، فسيراجع المدير تسجيلك. شغّل الموقع واتصل بشبكة المقهى."
     : d.distanceM !== null ? `قُرئ موقعك على بعد ${meters(d.distanceM)} من المقهى، فسيراجع المدير تسجيلك. إن كنت في المقهى فاتصل بشبكته.`
     : "موقعك خارج المقهى، فسيراجع المدير تسجيلك.";
-  return { tone: "warn", icon: loc.why ? MapPinOff : MapPin, title: `سُجّل ${what} الساعة ${clock}`, body: [...notes, why].join(" ") };
+  return { tone: "warn", icon: loc.why ? MapPinOff : MapPin, title: `سُجّل ${what} الساعة ${clock}`, body: [...notes, why].join(" "), retry: kind, retryLabel: loc.why ? "أعد المحاولة بموقعك" : undefined };
 }
 
-export function AttendPanel({ token, recent: fromServer, today, shiftRange, shiftStart, graceMinutes, dayOff, daysOff, daysOffLabel, period, week, slip }: AttendPanelProps) {
+export function AttendPanel({ token, recent: fromServer, closesAt, gaps, today, shiftRange, shiftStart, graceMinutes, dayOff, daysOff, daysOffLabel, period, week, slip }: AttendPanelProps) {
   const router = useRouter();
   /* ما سُجّل الآن يظهر فوراً، ثمّ يحلّ محلَّه ما يعيده الخادم بعد التحديث */
   const [optimistic, setOptimistic] = useState<RecentCheckin[]>([]);
@@ -148,10 +158,12 @@ export function AttendPanel({ token, recent: fromServer, today, shiftRange, shif
     ...optimistic.filter((o) => !fromServer.some((r) => r.kind === o.kind && Math.abs(Date.parse(r.at) - Date.parse(o.at)) < 5_000)),
     ...fromServer,
   ].sort((a, b) => b.at.localeCompare(a.at));
-  const last = recent[0] ?? null;
-  const suggested = nextKind(last ? { kind: last.kind, at: new Date(last.at) } : null, now ?? (last ? new Date(last.at) : new Date(0)));
+  /* آخرُ ما سجّله جوالُه — لا ما قاله بعد وقته، ولا ما ردّه المدير */
+  const last = recent.find((r) => r.verdict !== "SAID" && r.review !== "REJECTED") ?? null;
+  const suggested = nextKind(last ? { kind: last.kind, at: new Date(last.at) } : null, now ?? (last ? new Date(last.at) : new Date(0)), closesAt && last && !last.id.startsWith("local-") ? new Date(closesAt) : null);
   const other: Kind = suggested === "IN" ? "OUT" : "IN";
-  const todays = recent.filter((r) => r.day === today);
+  const todays = recent.filter((r) => r.day === today && r.review !== "REJECTED" && !(r.verdict === "SAID" && awaitsReview(r)));
+  const forgotToday = gaps.some((g) => g.day === today && g.kind === "IN");
   const firstInToday = todays.filter((r) => r.kind === "IN").at(-1) ?? null;
 
   async function record(kind: Kind) {
@@ -189,7 +201,7 @@ export function AttendPanel({ token, recent: fromServer, today, shiftRange, shif
       if ("vibrate" in navigator) navigator.vibrate?.(40);
       setSettled(true);
       window.setTimeout(() => setSettled(false), 2_500);
-      setOptimistic((xs) => [{ id: `local-${d.at}`, kind, at: d.at, day: today, verdict: d.verdict }, ...xs]);
+      setOptimistic((xs) => [{ id: `local-${d.at}`, kind, at: d.at, day: today, verdict: d.verdict, review: null }, ...xs]);
     }
     router.refresh();
   }
@@ -204,7 +216,7 @@ export function AttendPanel({ token, recent: fromServer, today, shiftRange, shif
       tone: "ok",
     };
   } else if (last && last.kind === "OUT" && last.day === today) {
-    state = { title: `انصرفت الساعة ${at12(last.at)}`, note: firstInToday ? `حضرت ${at12(firstInToday.at)}` : null, tone: "muted" };
+    state = { title: `انصرفت الساعة ${at12(last.at)}`, note: firstInToday && !forgotToday ? `حضرت ${at12(firstInToday.at)}` : null, tone: "muted" };
   } else if (dayOff) {
     state = { title: "اليوم يوم راحتك", note: "إن جئت للعمل فسجّل حضورك كالمعتاد.", tone: "muted" };
   } else {
@@ -223,9 +235,9 @@ export function AttendPanel({ token, recent: fromServer, today, shiftRange, shif
   /* هذا الأسبوع: سبعةُ أيّامٍ تنتهي اليوم، بأوّل حضورٍ وآخر انصرافٍ في كلٍّ */
   const days = Array.from({ length: 7 }, (_, i) => addDays(today, i - 6)).reverse();
   const byDay = days.map((day) => {
-    const rows = recent.filter((r) => r.day === day);
+    const rows = recent.filter((r) => r.day === day && r.review !== "REJECTED");
     const ins = rows.filter((r) => r.kind === "IN"), outs = rows.filter((r) => r.kind === "OUT");
-    return { day, firstIn: ins.at(-1) ?? null, lastOut: outs[0] ?? null, review: rows.some((r) => !trusted(r.verdict) && !r.id.startsWith("local-")), off: !isWorkday(day, daysOff) };
+    return { day, firstIn: ins.at(-1) ?? null, lastOut: outs[0] ?? null, review: rows.some((r) => awaitsReview(r) && !r.id.startsWith("local-")), off: !isWorkday(day, daysOff) };
   });
   const recordedDays = byDay.filter((d) => d.firstIn || d.lastOut).length;
 
@@ -277,11 +289,13 @@ export function AttendPanel({ token, recent: fromServer, today, shiftRange, shif
           {outcome.retry && (
             <button type="button" onClick={() => void record(outcome.retry!)} disabled={busy !== null}
               className="ms-7 mt-3 inline-flex min-h-11 items-center gap-2 rounded-xl bg-raised px-4 text-sm font-bold text-ink shadow-raised disabled:opacity-60">
-              <RotateCw className="h-4 w-4" aria-hidden />أعد المحاولة
+              <RotateCw className="h-4 w-4" aria-hidden />{outcome.retryLabel ?? "أعد المحاولة"}
             </button>
           )}
         </div>
       )}
+
+      {gaps.length > 0 && <ForgottenTime token={token} gap={gaps[0]} more={gaps.length - 1} today={today} />}
 
       <p className="flex items-start gap-2 text-xs leading-relaxed text-muted">
         <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />

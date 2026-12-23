@@ -178,6 +178,19 @@ export function workedDays(e: { hiredOn: string; leftOn: string | null }, month:
   return { worked: Math.max(0, to - from + 1), of };
 }
 
+/**
+ * أيّامُ الحضور التي تُحسب من راتب الشهر: فترةُ الخصم، وتقف عند آخر يومٍ يُدفع أجرُه لمن ترك العمل.
+ *
+ * خرج موظّفٌ في ٦ ديسمبر ٢٠٢٦ وعليه غيابُ يوم ٧ كُتب قبل أن يُكتب خروجُه: فخُصم منه أجرُ يومٍ لا
+ * يُدفع له أصلاً (١١٦٫٦٧). ومَن خرج بعد ٢٦ تمتدّ فترتُه إلى آخر أيّامه — فغيابُها لا يضيع. وشهرٌ بعد
+ * خروجه لا أيّامَ فيه.
+ */
+export function attendanceWindow(leftOn: string | null, month: string, period: { from: string; to: string }): { from: string; to: string } {
+  if (!leftOn || leftOn.slice(0, 7) > month) return period;
+  if (leftOn.slice(0, 7) < month) return { from: period.from, to: addDays(period.from, -1) };
+  return { from: period.from, to: leftOn >= CYCLE_LEAVERS_FROM ? addDays(leftOn, -1) : leftOn };
+}
+
 /** راتبُ الشهر بأيّامه — كاملٌ إن عمل الشهرَ كلَّه، وفوقه أيّامٌ بعد يوم الصرف لمن خرج بعده. */
 export function proratedSalary(salaryMinor: number | null, days: { worked: number; of: number } | null): number | null {
   if (salaryMinor === null || days === null) return salaryMinor === null ? null : 0;

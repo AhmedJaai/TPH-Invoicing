@@ -43,6 +43,7 @@ export const ATTENTION_IDS = [
   "foodics-till-gap",
   "finance-incomplete",
   "payroll-owed",
+  "payroll-leaver",
   "payroll-checkins",
   "team-messages",
   "team-requests",

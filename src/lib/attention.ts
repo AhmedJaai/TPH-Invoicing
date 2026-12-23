@@ -7,6 +7,7 @@ import type { Capability } from "./permissions";
 import type { StaleFoodicsCost } from "./inventory/foodics-cost";
 import type { PriceMove } from "./purchase-alerts";
 import { formatDay, formatMonth, formatWeekday } from "./riyadh-time";
+import { settlementDeadlines } from "./payroll/settlement";
 import { formatRiyalsDisplay } from "./money";
 import { vatInsideGross } from "./vat";
 import { schemeLabel } from "./bank/pos-watch";
@@ -304,6 +305,8 @@ export interface AttentionFacts {
   payroll?: {
     unlinkedSalary: { count: number; amountMinor: number }; unreviewedCheckins: number; missingRates: string[];
     owed?: { month: string; remainingMinor: number; people: number } | null;
+    /** تركوا العمل وبقي لهم — تُصفّى حقوقُهم في أسبوعٍ أو أسبوعين. */
+    leavers?: { id: string; name: string; leftOn: string; month: string; remainingMinor: number }[];
     /** رسائلُ «TPH Team» لم تُقرأ، ومنها الشكاوى. */
     unreadMessages?: { count: number; complaints: number };
     newest?: { checkins: string | null; messages: string | null; requests: string | null; transfers: string | null };
@@ -1666,14 +1669,37 @@ export function buildAttention(f: AttentionFacts): AttentionItem[] {
       needs: "payroll:view",
     });
   }
+  /* من ترك العمل تُصفّى حقوقُه في أسبوعٍ أو أسبوعين (م ٨٨) — لا ينتظر يومَ الصرف */
+  if (pay?.leavers && pay.leavers.length > 0) {
+    const ls = pay.leavers;
+    const one = ls.length === 1 ? ls[0] : null;
+    const total = ls.reduce((s, l) => s + l.remainingMinor, 0);
+    out.push({
+      id: "payroll-leaver",
+      about: ls.map((l) => ({ k: l.id, a: l.remainingMinor })),
+      area: "PAYMENTS",
+      severity: "HIGH",
+      title: one ? `${one.name} ترك العمل ${formatDay(one.leftOn)} وبقي له ${formatRiyalsDisplay(one.remainingMinor)} ريال` : `${countNoun(ls.length, EMPLOYEE)} تركوا العمل وبقي لهم ${formatRiyalsDisplay(total)} ريال`,
+      detail: one
+        ? `نظام العمل يطلب صرف حقوقه خلال أسبوع إن أنهيت أنت العقد (${formatDay(settlementDeadlines(one.leftOn).employer)})، أو أسبوعين إن استقال (${formatDay(settlementDeadlines(one.leftOn).resigned)}). ولا ينتظر يوم الرواتب.`
+        : "نظام العمل يطلب صرف حقوقهم خلال أسبوع من خروجهم إن أنهيت أنت العقد، أو أسبوعين إن استقالوا. ولا ينتظرون يوم الرواتب.",
+      action: "راجع باقي راتبه ورصيد إجازته في صفحته، ثم حوّلها. وإن كنت حوّلتها فوزّع الحوالة عليه.",
+      actionLabel: "افتح تصفيته",
+      href: `/payroll/employee/${ls[0].id}?month=${ls[0].month}#settle`,
+      count: ls.length,
+      impact: { kind: "OWED", amountMinor: total },
+      evidence: one ? [] : ls.slice(0, 4).map((l) => ({ label: l.name, sub: `ترك العمل ${formatDay(l.leftOn)}`, amountMinor: l.remainingMinor })),
+      needs: "payroll:view",
+    });
+  }
   if (pay && pay.unreviewedCheckins > 0) {
     out.push({
       id: "payroll-checkins",
       about: upTo(pay.newest?.checkins, pay.unreviewedCheckins),
       area: "DATA",
       severity: "MEDIUM",
-      title: pay.unreviewedCheckins === 1 ? "تسجيل حضور من خارج المقهى" : `${pay.unreviewedCheckins} تسجيلات حضور من خارج المقهى أو بلا موقع`,
-      detail: "سجّل الموظف حضوره أو انصرافه وجواله بعيد عن المقهى، أو لم يسمح بقراءة موقعه، ولم يكن على شبكة المقهى.",
+      title: pay.unreviewedCheckins === 1 ? "تسجيل حضور يحتاج حكمك" : `${pay.unreviewedCheckins} تسجيلات حضور تحتاج حكمك`,
+      detail: "سجّل الموظف وجواله بعيد عن المقهى أو بلا موقع ولم يكن على شبكته، أو نسي حضوره فكتب وقته بعدها.",
       action: "اقبله إن كان في المقهى فعلاً، أو ردّه.",
       actionLabel: "راجع الحضور",
       href: "/payroll/attendance#review",

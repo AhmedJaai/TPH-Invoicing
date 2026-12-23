@@ -1,4 +1,4 @@
-import { DAY, DISCIPLINARY, EMPLOYEE, MINUTE, countNoun } from "@/lib/arabic";
+import { DAY, DISCIPLINARY, EMPLOYEE, MINUTE, countNoun, countNounGen } from "@/lib/arabic";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { CalendarClock, CalendarDays, Clock, MapPin, ShieldCheck, Users } from "lucide-react";
@@ -16,7 +16,7 @@ import { T } from "@/components/i18n/t";
 import { addDays, formatDay, formatMonth, todayInRiyadh } from "@/lib/riyadh-time";
 import { deductionMonthOf, deductionPeriod } from "@/lib/payroll/period";
 import {
-  loadAttendanceSettings, loadDayBoard, loadEmployees, loadPayrollMonth, loadUnreviewedCheckins, type CheckinView, type EmployeeView,
+  loadAttendanceSettings, loadDayBoard, loadEmployees, loadPayrollMonth, loadRecordedDays, loadUnreviewedCheckins, teamGaps, type CheckinView, type EmployeeView,
 } from "@/services/payroll.service";
 
 export const dynamic = "force-dynamic";
@@ -50,6 +50,13 @@ export default async function AttendancePage({ searchParams }: { searchParams: P
     loadUnreviewedCheckins(),
     loadPayrollMonth(month),
   ]);
+  /* ما لم يُسجَّل في أسبوعين: من يترك الانصراف، ومن جاء في غير دوامه المكتوب */
+  const since = addDays(today, -13);
+  const active = list.filter((e) => employedOn(e, today));
+  const [gaps, recorded] = await Promise.all([teamGaps(active, since), loadRecordedDays(since, today)]);
+  const noOut = active.map((e) => ({ employee: e, days: gaps.filter((g) => g.employeeId === e.id && g.what === "OUT"), of: recorded.get(e.id) ?? 0 }))
+    .filter((x) => x.days.length > 0).sort((a, b) => b.days.length - a.days.length);
+  const oddDays = gaps.filter((g) => g.what !== "OUT");
   /* من في المقهى يومَها — لروابط TPH Team؛ واللوحُ نفسُه من يُفترض أن يداوم وحده (`day-board.ts`) */
   const working = list.filter((e) => employedOn(e, day));
   const names = new Map(list.map((e) => [e.id, e.name]));
@@ -68,7 +75,7 @@ export default async function AttendancePage({ searchParams }: { searchParams: P
     {
       key: "out", header: "الانصراف",
       cell: (b) => b.outs.length === 0 ? <span className="text-muted">لم يسجّل</span> : (
-        <span className="flex flex-wrap gap-1">{b.outs.map((c) => <Badge key={c.id} tone={trusted(c.verdict) || c.review === "ACCEPTED" ? "ok" : "warn"}><span className="nums" dir="ltr">{riyadhClock(c.at)}</span></Badge>)}</span>
+        <span className="flex flex-wrap gap-1">{b.outs.map((c) => <Badge key={c.id} tone={trusted(c.verdict) || c.review === "ACCEPTED" ? "ok" : c.verdict === "SAID" ? "muted" : "warn"}><span className="nums" dir="ltr">{riyadhClock(c.at)}</span>{c.verdict === "SAID" && ` · ${VERDICT_LABEL.SAID}`}</Badge>)}</span>
       ),
     },
     {
@@ -165,25 +172,48 @@ export default async function AttendancePage({ searchParams }: { searchParams: P
       </Section>
 
       {unreviewed.length > 0 && (
-      <Section id="review" title="تسجيلات تحتاج حكمك" icon={ShieldCheck} count={unreviewed.length} hint="سُجّلت والجوال بعيد عن المقهى، أو بلا موقع، ولم يكن على شبكة المقهى. اقبلها إن كان في المقهى فعلاً، أو ردّها فلا تُحسب ويسقط ما حُسب منها. وإن سجّل وهو خارج المقهى عمداً فهي مخالفة «التلاعب في إثبات الحضور» (البند 2/7).">
+      <Section id="review" title="تسجيلات تحتاج حكمك" icon={ShieldCheck} count={unreviewed.length} hint="سُجّلت والجوال بعيد عن المقهى، أو بلا موقع، ولم يكن على شبكة المقهى. أو نسي حضوره فكتب وقته بعدها. اقبلها إن كان في المقهى فعلاً، أو ردّها فلا تُحسب ويسقط ما حُسب منها. وإن سجّل وهو خارج المقهى عمداً فهي مخالفة «التلاعب في إثبات الحضور» (البند 2/7).">
                   <ul className="divide-y divide-line rounded-xl border border-line bg-raised shadow-raised">
             {unreviewed.map((c) => (
               <li key={c.id} className="flex flex-wrap items-center gap-3 px-4 py-2.5 text-sm">
                 <span className="min-w-0 flex-1 basis-56">
                   <strong>{names.get(c.employeeId) ?? "موظف"}</strong> · {c.kind === "IN" ? "حضور" : "انصراف"} {formatDay(c.day)} <span className="nums" dir="ltr">{riyadhClock(c.at)}</span>
-                  <span className="block text-[11px] text-muted">{VERDICT_LABEL[c.verdict]}{c.distanceM !== null && ` · على بعد ${c.distanceM >= 1000 ? `${Math.round(c.distanceM / 100) / 10} كم` : `${c.distanceM} م`}`}{c.accuracyM !== null && ` · دقة القراءة ${c.accuracyM} م`}</span>
+                  <span className="block text-[11px] text-muted">{c.verdict === "SAID" ? "نسي تسجيله وكتبه بعدها. إن قبلته حُسب تأخيره به، وإن رددته حُسب بأول تسجيل من جواله" : VERDICT_LABEL[c.verdict]}{c.distanceM !== null && ` · على بعد ${c.distanceM >= 1000 ? `${Math.round(c.distanceM / 100) / 10} كم` : `${c.distanceM} م`}`}{c.accuracyM !== null && ` · دقة القراءة ${c.accuracyM} م`}</span>
                 </span>
                 {canEdit && (
                   <span className="flex flex-wrap gap-1">
                     <PostAction url="/api/payroll/attendance" body={{ action: "review", id: c.id, decision: "ACCEPTED" }} variant="secondary" done="قُبل">اقبل</PostAction>
                     <PostAction url="/api/payroll/attendance" body={{ action: "review", id: c.id, decision: "REJECTED" }} variant="danger" done="رُدّ">ردّ</PostAction>
-                    <PostAction url="/api/payroll/attendance" body={{ action: "review", id: c.id, decision: "REJECTED", manipulation: true }} variant="quiet" done="رُدّ وسُجّلت المخالفة">ردّ وسجّل تلاعباً</PostAction>
+                    {c.verdict !== "SAID" && <PostAction url="/api/payroll/attendance" body={{ action: "review", id: c.id, decision: "REJECTED", manipulation: true }} variant="quiet" done="رُدّ وسُجّلت المخالفة">ردّ وسجّل تلاعباً</PostAction>}
                   </span>
                 )}
               </li>
             ))}
           </ul>
       </Section>
+      )}
+
+      {(noOut.length > 0 || oddDays.length > 0) && (
+        <Section id="gaps" title="ما لم يُسجَّل في آخر أسبوعين" icon={Clock} hint="يُسأل الموظف في تطبيقه عمّا نسيه من أسبوعه، ولا يُخصم عليه ما لا يُعرف. ومن لا يسجّل انصرافه لا يُعرف إن خرج قبل نهاية دوامه، ولا يُحسب له عمل إضافي.">
+          <ul className="divide-y divide-line rounded-xl border border-line bg-raised shadow-raised">
+            {noOut.map((x) => (
+              <li key={x.employee.id} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 px-4 py-2.5 text-sm">
+                <Link href={`/payroll/employee/${x.employee.id}`} className="inline-flex min-h-11 items-center font-bold hover:underline sm:min-h-0">{x.employee.name}</Link>
+                <span className="text-ink-soft"><T s="بلا انصراف في {0} من {1}" a={[countNounGen(x.days.length, DAY), String(x.of)]} /></span>
+              </li>
+            ))}
+            {oddDays.map((g) => (
+              <li key={`${g.employeeId}:${g.day}`} className="px-4 py-2.5 text-sm">
+                <Link href={`/payroll/employee/${g.employeeId}#checkin`} className="font-bold hover:underline">{names.get(g.employeeId) ?? "موظف"}</Link>{" · "}{formatDay(g.day)}
+                <span className="block text-xs leading-relaxed text-muted">
+                  {g.what === "SHIFT"
+                    ? <T s="حضر {0} بعد نهاية دوامه المكتوب ({1})، فلم يُحسب عليه تأخير. إن تغيّر دوامه ذلك اليوم فاكتبه في صفحته." a={[g.arrivedAt ? riyadhClock(g.arrivedAt) : "—", dayShiftRange(g.shift) ?? "—"]} />
+                    : "لا يُعرف متى حضر: لم يسجّل إلا عند انصرافه. سُئل في تطبيقه."}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </Section>
       )}
 
       {noShift > 0 && (

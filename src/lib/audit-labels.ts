@@ -226,6 +226,7 @@ export const ACTION_LABEL: Record<AuditAction | LegacyAction, string> = {
   INVENTORY_COUNT_BRANCH_FIXED: "ضمّ جرد الفريق إلى فرع جرود المالك",
   ATTENDANCE_SETTINGS_SET: "ضبط موقع المقهى أو شبكته للحضور",
   ATTENDANCE_CHECKIN_REVIEWED: "قبول أو رد تسجيل حضور",
+  ATTENDANCE_CHECKIN_SAID: "كتب الموظف وقتاً نسي تسجيله",
   FINANCE_DECLARATION_CREATED: "إضافة مصروف خارج الكشف أو توزيعه",
   FINANCE_DECLARATION_VOIDED: "سحب إضافة مالية",
   FINANCE_PNL_FROZEN: "تجميد قائمة دخل شهر",

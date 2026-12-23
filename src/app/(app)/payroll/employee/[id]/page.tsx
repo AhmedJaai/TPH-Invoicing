@@ -26,9 +26,10 @@ import { EmployeeMonthAnswer, MonthHistoryRow } from "@/components/payroll/emplo
 import { ORDINAL, penaltyLabel } from "@/lib/payroll/saudi-rules";
 import { addDays, daysBetween, currentMonthRiyadh, formatDay, formatMonth, monthEndDay, todayInRiyadh } from "@/lib/riyadh-time";
 import { deductionMonthOf, deductionPeriod, PAYDAY } from "@/lib/payroll/period";
+import { settlementDeadlines } from "@/lib/payroll/settlement";
 import { OBLIGATION_KIND_LABEL, isObligationKind } from "@/lib/obligations";
 import {
-  loadCheckins, loadEmployee, loadOvertime, loadEmployeeDocuments, loadEmployeeHistory, loadEmployeeLinks, loadLeave, LEAVE_TYPE_LABEL, loadOpenTransfers, loadPayrollMonth, transfersSince,
+  loadCheckins, loadEmployee, loadOvertime, loadEmployeeDocuments, loadEmployeeHistory, loadEmployeeLinks, loadLeave, LEAVE_TYPE_LABEL, loadOpenTransfers, loadPayrollMonth, loadSettled, transfersSince, witnessed,
 } from "@/services/payroll.service";
 
 export const dynamic = "force-dynamic";
@@ -76,7 +77,7 @@ export default async function EmployeePage({ params, searchParams }: { params: P
   const workMonths = monthsBetween(employee.hiredOn.slice(0, 7), endMonth).reverse();
 
   const leaveFrom = deductionPeriod(deductionMonthOf(today)).from;
-  const [sheet, links, docs, open, checkins, history, leave, allLeave, overtime] = await Promise.all([
+  const [sheet, links, docs, open, checkins, history, leave, allLeave, overtime, settled] = await Promise.all([
     loadPayrollMonth(month),
     loadEmployeeLinks(id),
     loadEmployeeDocuments(id),
@@ -89,6 +90,7 @@ export default async function EmployeePage({ params, searchParams }: { params: P
     loadLeave(id, employee.hiredOn),
     /* العملُ الإضافيّ يُقاس من التسجيل لحظةَ الفتح، ويُكتب حين تُقرّه */
     loadOvertime(id, month),
+    employee.leftOn ? loadSettled(id) : Promise.resolve(new Set<string>()),
   ]);
   /* سجلُّ الدوام من تاريخ: الأحدثُ أوّلاً، والنافذُ اليوم معلَّم */
   const currentPlan = planOn(today, employee.plans);
@@ -110,7 +112,7 @@ export default async function EmployeePage({ params, searchParams }: { params: P
   const windowEnd = addDays(monthEndDay(month), 10);
   const mine = open.filter((o) => o.suggestion?.employeeId === id || (o.viaOwner && o.day >= `${month}-01` && o.day <= windowEnd));
   const myCheckins = checkins.filter((c) => c.employeeId === id);
-  const worked = workedMinutes(myCheckins.map((c) => ({ kind: c.kind, at: c.at, rejected: c.review === "REJECTED" })));
+  const worked = workedMinutes(myCheckins.map((c) => ({ kind: c.kind, at: c.at, rejected: !witnessed(c) })));
   const loanLinks = links.filter((l) => l.purpose === "LOAN");
   const otherLinks = links.filter((l) => l.purpose === "INVOICE" || l.purpose === "EXPENSE" || l.purpose === "PERSONAL");
   const latestRate = rateFor(employee.rates, endMonth);
@@ -127,6 +129,15 @@ export default async function EmployeePage({ params, searchParams }: { params: P
   const unknownMonths = closedMonths.filter((h) => h.slip.dueMinor === null).length;
   const owedGaps = closedMonths.filter((h) => h.slip.dueMinor !== null && h.slip.dueMinor > h.slip.paidMinor)
     .map((h) => ({ month: h.month, diff: (h.slip.dueMinor ?? 0) - h.slip.paidMinor }));
+  /* من ترك العمل: كلُّ ما بقي له من أشهره، ورصيدُ إجازته ومكافأتُه إن لم تُضافا بعد */
+  const leftSheet = employee.leftOn ? history.find((h) => h.month === employee.leftOn!.slice(0, 7)) : undefined;
+  const settlement = employee.leftOn && employee.kind === "MONTHLY" ? {
+    owedMinor: history.reduce((sum, h) => sum + Math.max(0, h.slip.remainingMinor ?? 0), 0),
+    salaryKnown: (leftSheet?.slip.dueMinor ?? null) !== null,
+    deadlines: settlementDeadlines(employee.leftOn),
+    leaveAdded: settled.has("LEAVE"),
+    eosAdded: settled.has("EOS"),
+  } : null;
   const otDays = (overtime?.days ?? []).filter((d) => d.status !== "BELOW_MIN" || d.approvedId !== null);
   const otPending = otDays.filter((d) => d.approvedId === null && d.status === "SUGGESTED" && !d.dismissed);
   const otPendingMinor = otPending.reduce((sum, d) => sum + (d.amountMinor ?? 0), 0);
@@ -180,6 +191,37 @@ export default async function EmployeePage({ params, searchParams }: { params: P
           {pendingMinor > 0 && <span className="mt-1 block font-bold">{owedGaps.length > 0 && <>وفي الكشف حوالات له بـ{formatRiyalsDisplay(pendingMinor)} ريال لم توزَّع بعد. </>}<a className="underline" href="#transfers">وزّعها</a></span>}
           {unknownMonths > 0 && <span className="mt-1 block">{owedGaps.length > 0 || pendingMinor > 0 ? `و${countNoun(unknownMonths, MONTH)} بلا راتب مكتوب لم تدخل الحساب. ` : "فلا يُعرف ما يستحقه فيها. "}<a className="underline" href="#salary">اكتب الراتب</a></span>}
         </Callout>
+      )}
+
+      {settlement && (
+        <Section id="settle" title="تصفية حقوقه" icon={HandCoins}
+          hint={`ترك العمل ${formatDay(employee.leftOn!)}. تُصرف حقوقه قبل ${formatDay(settlement.deadlines.employer)} إن أنهيت أنت العقد، أو قبل ${formatDay(settlement.deadlines.resigned)} إن استقال (نظام العمل، م 88).`}>
+          <Card>
+            <div className="divide-y divide-line/60">
+              <Line label="باقي راتبه" minor={settlement.salaryKnown ? settlement.owedMinor : null} strong
+                note={!settlement.salaryKnown ? "اكتب راتبه أولاً" : settlement.owedMinor === 0 ? "وصله كل ما استحقه" : settlement.leaveAdded || settlement.eosAdded ? "ومعه ما أضفته أدناه" : undefined} />
+              {annual && (annual.valueMinor ?? 0) > 0 && (
+                <Line label={`رصيد إجازته: ${formatLeaveDays(annual.balanceMilliDays)} يوم`} minor={annual.valueMinor} note={settlement.leaveAdded ? "أُضيف إلى مستحقه" : "أيام استحقها ولم يأخذها، تُدفع بأجرها (م 111)"}
+                  action={canEdit && !settlement.leaveAdded && <PostAction url="/api/payroll/entry" body={{ action: "settle", employeeId: id, part: "LEAVE" }} variant="secondary" done="أُضيف">أضفه إلى مستحقه</PostAction>} />
+              )}
+              {row && row.afterLeaving.length > 0 && (
+                <p className="py-2 text-xs text-muted">{row.afterLeaving.length === 1
+                  ? `سُجّل عليه يوم ${formatDay(row.afterLeaving[0].day)}، ولا يُدفع أجره بعد خروجه، فلم يُخصم منه.`
+                  : `سُجّلت عليه ${countNoun(row.afterLeaving.length, DAY)} من ${formatDay(row.afterLeaving[0].day)}، ولا يُدفع أجرها بعد خروجه، فلم تُخصم منه.`}</p>
+              )}
+              {annual && annual.balanceMilliDays < 0 && <p className="py-2 text-xs text-muted">أخذ من الإجازة أكثر مما استحق بـ{formatLeaveDays(-annual.balanceMilliDays)} يوم، فلا رصيد له.</p>}
+              {eos && eos.fullMinor > 0 && (settlement.eosAdded
+                ? <p className="py-2 text-xs text-muted">أُضيفت مكافأة نهاية الخدمة إلى مستحقه.</p>
+                : <>
+                    <Line label="مكافأته إن أنهيت أنت العقد" minor={eos.fullMinor} note="لا تُستحق إن انتهى عقده وهو في فترة التجربة"
+                      action={canEdit && <PostAction url="/api/payroll/entry" body={{ action: "settle", employeeId: id, part: "EOS_EMPLOYER" }} variant="secondary" done="أُضيفت">أضفها إلى مستحقه</PostAction>} />
+                    <Line label="مكافأته إن استقال" minor={eos.resignationMinor} note={eos.resignationMinor === 0 ? "لا مكافأة لمن استقال قبل سنتين" : undefined}
+                      action={canEdit && eos.resignationMinor > 0 && <PostAction url="/api/payroll/entry" body={{ action: "settle", employeeId: id, part: "EOS_RESIGNED" }} variant="secondary" done="أُضيفت">أضفها إلى مستحقه</PostAction>} />
+                  </>)}
+              {row && row.loanMinor > 0 && <Line label="عليه سلف متبقية" minor={row.loanMinor} sign="−" note="لا تُخصم وحدها: اتفق معه على سدادها" />}
+            </div>
+          </Card>
+        </Section>
       )}
 
       {!row ? (
@@ -574,7 +616,7 @@ export default async function EmployeePage({ params, searchParams }: { params: P
         </Section>
       )}
 
-      {eos && (
+      {eos && !settlement && (
         <Section title="مكافأة نهاية الخدمة (تقدير)" icon={HandCoins} hint="بنظام العمل: نصف راتب عن كل سنة من الخمس الأولى، وراتب كامل عن كل سنة بعدها. وفي الاستقالة: لا شيء قبل سنتين، وثلثها حتى خمس، وثلثاها حتى عشر. تقدير على آخر راتب، لا حكم نظامي.">
           <div className="grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-3">
             <Card><p className="text-xs text-muted">مدة الخدمة</p><p className="mt-1 text-lg font-bold">{countNoun(serviceDays, DAY)}</p></Card>

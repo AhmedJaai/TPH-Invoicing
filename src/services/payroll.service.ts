@@ -21,13 +21,13 @@ import {
 import { recordAudit } from "@/lib/audit";
 import { formatRiyalsDisplay } from "@/lib/money";
 import {
-  activeIn, beneficiaryIdOf, EARLY_GRACE_MINUTES, beneficiaryNameOf, hoursPayMinor, loanBalance, PAYS_SALARY, payslip, rateFor, reclassTarget,
+  activeIn, attendanceWindow, beneficiaryIdOf, EARLY_GRACE_MINUTES, beneficiaryNameOf, hoursPayMinor, loanBalance, PAYS_SALARY, payslip, rateFor, reclassTarget,
   suggestedPayMonth, weekMonth, weekStartOf, workedDays, type Payslip, type ReclassTarget,
 } from "@/lib/payroll/calc";
 import {
-  DEFAULT_RADIUS_M, dayForOut, riyadhClock, repeatOf, earlyMinutesAt, judgeCheckin, lateMinutesAt, MAX_SHIFT_MINUTES, riyadhDay, checkinCounts, derivesFromCheckins, CHECKIN_COUNTS_FROM, COUNTS_FROM_START, shiftOn, usualOn, type CafePlace, type ShiftPlan, type ShiftRule,
+  awaitsReview, confirms, DEFAULT_RADIUS_M, dayForIn, dayForOut, riyadhClock, repeatOf, judgeCheckin, riyadhDay, checkinCounts, derivesFromCheckins, shiftOn, trusted, usualOn, type CafePlace, type ShiftPlan, type ShiftRule,
 } from "@/lib/payroll/attendance";
-import { addDays, formatDay, monthEndDay, todayInRiyadh } from "@/lib/riyadh-time";
+import { addDays, daysBetween, formatDay, monthEndDay, todayInRiyadh } from "@/lib/riyadh-time";
 import { bankPayeeKey, silencedKeys } from "@/lib/signal-decisions";
 import { deductionItems } from "@/lib/payroll/deductions";
 import { inPaydayWindow, paydayProposals, type PaydayProposal, type PaydaySheet } from "@/lib/payroll/payday-match";
@@ -38,6 +38,9 @@ import { pgErrorCode } from "@/lib/pg-error";
 import { buildDayBoard, type DayBoard } from "@/lib/payroll/day-board";
 import { measureOvertime, overtimeHourMinor, overtimeMinor, type OvertimeDay } from "@/lib/payroll/overtime";
 import { countNoun, countNounGen, MINUTE } from "@/lib/arabic";
+import { TOUCH_MS } from "@/lib/payroll/day-reading";
+import { SETTLEMENT_NOTE, settlementAmount, settlementKey, type SettlementPart } from "@/lib/payroll/settlement";
+import { loadAttendanceGaps, SaidRefused, settleDay, writeSaid, type AttendanceGap, type DayChange } from "./attendance-day.service";
 import { assertMonthsOpen, closedMonthsAmong } from "./month-guard";
 import { unreadTeamMessages } from "./team.service";
 import { pendingRequestCount } from "./team-requests-count";
@@ -186,6 +189,8 @@ export interface PayrollRow {
   adjustments: { id: string; kind: PayrollAdjustmentKind; amountMinor: number; note: string | null; createdAt: Date; workDay: string | null; minutes: number | null }[];
   attendance: { id: string; day: string; kind: AttendanceKind; minutes: number | null; source: "MANUAL" | "CHECKIN"; note: string | null; disrupted: boolean; penaltyWaived: boolean; leaveType: LeaveType | null;
     waivedAt: Date | null; waivedWageMinor: number | null; waivedPenaltyMinor: number | null }[];
+  /** ما سُجّل بعد آخر يومٍ يُدفع أجرُه لمن ترك العمل — يُعرض ولا يُخصم. */
+  afterLeaving: { day: string; kind: AttendanceKind }[];
   /** مخالفاتُ الشهر بجزائها من جدول اللائحة — من الحضور ومن المسجَّل بيده. */
   violations: (AssessedViolation & { source: "ATTENDANCE" | "MANUAL" })[];
   /** غيابٌ فوق عشرة أيّامٍ متّصلة — المادّة ٨٠، قرارٌ لا مبلغ. */
@@ -248,15 +253,9 @@ async function readPayrollMonths(months: readonly string[], conn: Conn): Promise
       /* مَن خرج من الشهر وبقي له فيه مالٌ مربوط أو بند لا يختفي */
       if (!activeIn(employee, month) && myLinks.length === 0 && myAdj.length === 0) continue;
       const myWeeks = mine(weeksAll).filter((w) => weekMonth(w.weekStart) === month);
-      /*
-        مَن ترك العمل بعد ٢٦ من شهره (٢٧–٣١) يُدفع له عن تلك الأيّام في شهره الأخير، وحضورُها يقع في
-        فترة الشهر التالي — وهو لا يعمل فيه فلا يُقرأ. فكان غيابُ أيّامه الأخيرة لا يُخصم أبداً.
-        فتمتدّ فترةُ شهره الأخير إلى يوم خروجه، ولا يُقرأ ما حتى يومِ خروجه في شهرٍ بعده (لا يُخصم مرّتين).
-      */
-      const left = employee.leftOn;
-      const window = left && left.slice(0, 7) === month && left > period.to ? { from: period.from, to: left }
-        : left && left.slice(0, 7) < month ? { from: addDays(left, 1) > period.from ? addDays(left, 1) : period.from, to: period.to }
-        : period;
+      /* مَن ترك العمل: إلى آخر يومٍ يُدفع أجرُه لا إلى آخر الفترة — ولو كان بعد ٢٦ */
+      const window = attendanceWindow(employee.leftOn, month, period);
+      const afterLeaving = employee.leftOn?.slice(0, 7) === month ? mine(attAll).filter((a) => a.day > window.to) : [];
       const myAtt = mine(attAll).filter((a) => a.day >= window.from && a.day <= window.to);
       const rateMinor = rateFor(employee.rates, month);
       /* دوامُ الفترة لا دوامُ اليوم (106) */
@@ -286,6 +285,7 @@ async function readPayrollMonths(months: readonly string[], conn: Conn): Promise
         adjustments: myAdj.map((a) => ({ id: a.id, kind: a.kind, amountMinor: a.amountMinor, note: a.note, createdAt: a.createdAt, workDay: a.workDay, minutes: a.minutes })),
         attendance: myAtt.map((a) => ({ id: a.id, day: a.day, kind: a.kind, minutes: a.minutes, source: a.source, note: a.note, disrupted: a.disrupted, penaltyWaived: a.penaltyWaived, leaveType: a.leaveType,
           waivedAt: a.waivedAt, waivedWageMinor: a.waivedWageMinor, waivedPenaltyMinor: a.waivedPenaltyMinor })),
+        afterLeaving: afterLeaving.map((a) => ({ day: a.day, kind: a.kind })),
         violations: (regs?.items ?? []).map((v) => ({ ...v, source: manualIds.has(v.id) ? "MANUAL" as const : "ATTENDANCE" as const })),
         article80: regs?.article80 ?? [],
         weeks: myWeeks.map((w) => ({ id: w.id, weekStart: w.weekStart, minutes: w.minutes, amountMinor: w.amountMinor, note: w.note })),
@@ -577,6 +577,40 @@ async function assertEmployee(t: Conn, employeeId: string): Promise<{ id: string
 
 /* ─────────────────────────── الكتابة: بنود الشهر ─────────────────────────── */
 
+/**
+ * يضيف رصيدَ الإجازة أو مكافأةَ نهاية الخدمة إلى مستحقّ من ترك العمل في آخر شهرٍ له — والمبلغُ يحسبه
+ * الخادمُ الآن لا الشاشة. وما أُضيف لا يُضاف ثانيةً، ويُسحب كأيّ بند.
+ */
+export async function addSettlement(input: { employeeId: string; part: SettlementPart }, actorId: string, conn: Conn = db): Promise<{ amountMinor: number; month: string }> {
+  return conn.transaction(async (t) => {
+    const [emp] = await t.select().from(employees).where(eq(employees.id, input.employeeId)).for("update");
+    if (!emp) throw new PayrollRefused("الموظف غير موجود.");
+    if (!emp.leftOn) throw new PayrollRefused("اكتب يوم خروجه أولاً.");
+    if (emp.kind !== "MONTHLY") throw new PayrollRefused("هذا للموظف الشهري.");
+    const month = emp.leftOn.slice(0, 7);
+    const label = SETTLEMENT_NOTE[settlementKey(input.part)];
+    const rates = await t.select().from(employeeRates).where(eq(employeeRates.employeeId, emp.id));
+    const leave = await t.select({ type: payrollAttendance.leaveType }).from(payrollAttendance).where(and(eq(payrollAttendance.employeeId, emp.id), eq(payrollAttendance.kind, "LEAVE"), isNull(payrollAttendance.voidedAt)));
+    const before = await t.select({ note: payrollAdjustments.note }).from(payrollAdjustments).where(and(eq(payrollAdjustments.employeeId, emp.id), eq(payrollAdjustments.kind, "ALLOWANCE"), isNull(payrollAdjustments.voidedAt)));
+    if (before.some((b) => b.note?.startsWith(label))) throw new PayrollRefused("أُضيف من قبل. حدّث الصفحة.");
+    const salaryMinor = rateFor(rates, month);
+    if (salaryMinor === null) throw new PayrollRefused("اكتب راتبه أولاً: منه يُحسب المبلغ.");
+    const due = settlementAmount(input.part, { salaryMinor, serviceDays: daysBetween(emp.hiredOn, emp.leftOn) + 1, annualTakenDays: leave.filter((l) => (l.type ?? "ANNUAL") === "ANNUAL").length });
+    if (!due) throw new PayrollRefused("لا شيء يُضاف له.");
+    const values = { employeeId: emp.id, month, kind: "ALLOWANCE" as const, amountMinor: due.amountMinor, note: due.note };
+    const [row] = await t.insert(payrollAdjustments).values({ ...values, createdById: actorId }).returning({ id: payrollAdjustments.id });
+    await recordAudit({ actorId, action: "PAYROLL_ADJUSTMENT_ADDED", entityType: "payroll_adjustment", entityId: row.id, before: null, after: values }, t);
+    return { amountMinor: due.amountMinor, month };
+  });
+}
+
+/** ما أُضيف من تصفيته قبلُ: `LEAVE` · `EOS`. */
+export async function loadSettled(employeeId: string, conn: Conn = db): Promise<Set<string>> {
+  const rows = await conn.select({ note: payrollAdjustments.note }).from(payrollAdjustments)
+    .where(and(eq(payrollAdjustments.employeeId, employeeId), eq(payrollAdjustments.kind, "ALLOWANCE"), isNull(payrollAdjustments.voidedAt)));
+  return new Set(Object.entries(SETTLEMENT_NOTE).filter(([, label]) => rows.some((r) => r.note?.startsWith(label))).map(([k]) => k));
+}
+
 export async function addAdjustment(input: { employeeId: string; month: string; kind: PayrollAdjustmentKind; amountMinor: number; note: string | null }, actorId: string): Promise<string> {
   if (!(input.amountMinor > 0)) throw new PayrollRefused("اكتب المبلغ رقماً أكبر من صفر.");
   return db.transaction(async (t) => {
@@ -662,7 +696,7 @@ export async function loadOvertime(employeeId: string, month: string, conn: Conn
   const rate = rateFor(rates, month);
   const shiftMinutes = usualOn(period.to, base, rules).shiftMinutes;
   const measured = measureOvertime({
-    checkins: checkins.filter((c) => checkinCounts(c.day, emp.id)).map((c) => ({ kind: c.kind, at: c.at, day: c.day, rejected: c.review === "REJECTED" })),
+    checkins: checkins.filter((c) => checkinCounts(c.day, emp.id)).map((c) => ({ kind: c.kind, at: c.at, day: c.day, rejected: !witnessed(c) })),
     shiftFor: (d) => shiftOn(d, base, rules),
     fromDay: period.from, toDay: period.to,
   });
@@ -950,7 +984,7 @@ const PLAN_REACH_DAYS = 366;
  * (106)، والسماحُ للموظّف كلّه. ما قبل اليوم يبقى بدوامه: أوّلُ تغييرٍ بتاريخ يحفظ الدوامَ السابق
  * سطراً من يوم المباشرة. وصفُّ الموظّف يُساير الدوامَ النافذ اليوم.
  * وتغييرٌ من اليوم أو قبله يُعيد حسابَ ما حُسب من الحضور في فترة الخصم الجارية منذ ذلك اليوم
- * (`recalcFromCheckins`)، ويحسب ما سُجّل ولم يُحسب (`backfillFromCheckins`).
+ * ويحسب ما سُجّل ولم يُحسب (`resettle`).
  */
 export async function saveShift(employeeId: string, input: ShiftInput, actorId: string, today = todayInRiyadh(), conn: Conn = db): Promise<ShiftSaved> {
   const fromDay = input.fromDay ?? today;
@@ -988,48 +1022,42 @@ export async function saveShift(employeeId: string, input: ShiftInput, actorId: 
     }, t);
 
     /* «من اليوم» يشمل ما حُسب اليومَ قبل الحفظ — دخولُ الصباح حُكم عليه بالدوام القديم */
-    const recalculated = fromDay <= today ? await recalcFromCheckins(t, employeeId, fromDay, actorId, today) : 0;
-    const found = fromDay <= today ? await backfillFromCheckins(t, employeeId, today) : { late: 0, early: 0 };
-    return { ...found, recalculated };
+    return fromDay <= today ? await resettle(t, employeeId, fromDay, actorId, today) : { late: 0, early: 0, recalculated: 0 };
   });
 }
 
 /**
- * يُعيد حسابَ ما حُسب من الحضور (لا ما كتبه المالك ولا ما ألغاه) منذ يومٍ بدوامه النافذ فيه —
- * في فترة الخصم الجارية وحدها، فما قبلها صُرف. الدقائقُ تُعدَّل، وما لم يعد تأخيراً يُلغى. ومرّتين = مرّة.
+ * يُعيد قراءةَ أيّام الحضور منذ يومٍ بدوامها النافذ — في فترة الخصم الجارية وحدها، فما قبلها صُرف.
+ * الدقائقُ تُعدَّل، وما لم يعد تأخيراً يُلغى، وما سُجّل ولم يُحسب يُحسب، وكلُّ تغييرٍ بتدقيقه. ومرّتين = مرّة.
  */
-async function recalcFromCheckins(t: Conn, employeeId: string, fromDay: string, actorId: string, today: string): Promise<number> {
+export async function resettle(t: Conn, employeeId: string, fromDay: string, actorId: string | null, today = todayInRiyadh()): Promise<{ late: number; early: number; recalculated: number }> {
+  const done = { late: 0, early: 0, recalculated: 0 };
   const [emp] = await t.select().from(employees).where(eq(employees.id, employeeId)).limit(1);
-  if (!emp || emp.kind !== "MONTHLY") return 0;
+  if (!emp || emp.kind !== "MONTHLY") return done;
   const period = deductionPeriod(deductionMonthOf(today));
-  const from = fromDay > period.from ? fromDay : period.from;
-  if (from > today) return 0;
+  const from = [fromDay, period.from, emp.hiredOn].sort()[2];
+  if (from > today) return done;
   const { base, rules } = await shiftContext(t, emp);
-  const [derived, checks] = await Promise.all([
-    t.select().from(payrollAttendance).where(and(eq(payrollAttendance.employeeId, employeeId), eq(payrollAttendance.source, "CHECKIN"), inArray(payrollAttendance.kind, ["LATE", "EARLY"]),
-      isNull(payrollAttendance.voidedAt), gte(payrollAttendance.day, from), lte(payrollAttendance.day, today))),
-    t.select().from(attendanceCheckins).where(and(eq(attendanceCheckins.employeeId, employeeId), gte(attendanceCheckins.day, from), lte(attendanceCheckins.day, today))).orderBy(attendanceCheckins.at),
-  ]);
-  const counted = checks.filter((c) => c.review !== "REJECTED");
-  let changed = 0;
-  for (const row of derived) {
-    const shift = shiftOn(row.day, base, rules);
-    let minutes = 0;
-    /* من لا يسجّل حضوراً لا يُشتقّ له شيء: ما كُتب عليه يُلغى بتدقيقه */
-    if (derivesFromCheckins(emp) && !shift.off && shift.start) {
-      const ins = counted.filter((c) => c.day === row.day && c.kind === "IN");
-      const outs = counted.filter((c) => c.day === row.day && c.kind === "OUT");
-      if (row.kind === "LATE" && ins.length > 0) minutes = lateMinutesAt(ins[0].at, row.day, shift.start);
-      if (row.kind === "EARLY" && ins.length > 0 && outs.length > 0) minutes = earlyMinutesAt(outs[outs.length - 1].at, row.day, shift.start, shift.minutes);
-      minutes = Math.min(shift.minutes, MAX_SHIFT_MINUTES, minutes);
+  const checked = await t.selectDistinct({ day: attendanceCheckins.day }).from(attendanceCheckins)
+    .where(and(eq(attendanceCheckins.employeeId, employeeId), gte(attendanceCheckins.day, from), lte(attendanceCheckins.day, today)));
+  const derived = await t.selectDistinct({ day: payrollAttendance.day }).from(payrollAttendance)
+    .where(and(eq(payrollAttendance.employeeId, employeeId), eq(payrollAttendance.source, "CHECKIN"), isNull(payrollAttendance.voidedAt), gte(payrollAttendance.day, from), lte(payrollAttendance.day, today)));
+  for (const day of [...new Set([...checked, ...derived].map((r) => r.day))].sort()) {
+    const { changes } = await settleDay(t, emp, day, shiftOn(day, base, rules));
+    for (const c of changes) {
+      if (c.from > 0) done.recalculated++;
+      else if (c.kind === "LATE") done.late++;
+      else done.early++;
     }
-    if (minutes === row.minutes) continue;
-    if (minutes > 0) await t.update(payrollAttendance).set({ minutes }).where(eq(payrollAttendance.id, row.id));
-    else await t.update(payrollAttendance).set({ voidedAt: new Date() }).where(eq(payrollAttendance.id, row.id));
-    await recordAudit({ actorId, action: "PAYROLL_ATTENDANCE_SET", entityType: "payroll_attendance", entityId: row.id, before: { day: row.day, kind: row.kind, minutes: row.minutes }, after: minutes > 0 ? { minutes, why: "تغيّر الدوام من تاريخ" } : null }, t);
-    changed++;
+    await auditChanges(t, changes, actorId, "تغيّر الدوام من تاريخ");
   }
-  return changed;
+  return done;
+}
+
+async function auditChanges(t: Conn, changes: readonly DayChange[], actorId: string | null, why: string): Promise<void> {
+  for (const c of changes) {
+    await recordAudit({ actorId, action: "PAYROLL_ATTENDANCE_SET", entityType: "payroll_attendance", entityId: c.id, before: c.from > 0 ? { day: c.day, kind: c.kind, minutes: c.from } : null, after: c.to > 0 ? { day: c.day, kind: c.kind, minutes: c.to, why } : null }, t);
+  }
 }
 
 /** يُلغي تغييرَ دوامٍ قادماً لم يحلّ يومُه — وما مضى لا يُلغى، يُكتب فوقه تغييرٌ جديد. */
@@ -1126,7 +1154,19 @@ export async function setDayShift(employeeId: string, input: { day: string; off:
       note: input.note, createdById: actorId,
     });
     await recordAudit({ actorId, action: "EMPLOYEE_SHIFT_SAVED", entityType: "employee", entityId: employeeId, before: before.length > 0 ? before : null, after: input }, t);
+    await resettleDay(t, employeeId, input.day, actorId);
   });
+}
+
+/** دوامُ يومٍ مضى تغيّر: يُقرأ حضورُه بدوامه الجديد — كان يبقى محكوماً عليه بالقديم. */
+async function resettleDay(t: Conn, employeeId: string, day: string, actorId: string): Promise<void> {
+  const today = todayInRiyadh();
+  if (day > today || day < deductionPeriod(deductionMonthOf(today)).from) return;
+  const [emp] = await t.select().from(employees).where(eq(employees.id, employeeId)).limit(1);
+  if (!emp) return;
+  const { base, rules } = await shiftContext(t, emp);
+  const { changes } = await settleDay(t, emp, day, shiftOn(day, base, rules));
+  await auditChanges(t, changes, actorId, "تغيّر دوام اليوم");
 }
 
 export async function removeDayShift(employeeId: string, day: string, actorId: string): Promise<boolean> {
@@ -1134,48 +1174,9 @@ export async function removeDayShift(employeeId: string, day: string, actorId: s
     const done = await t.delete(employeeShifts).where(and(eq(employeeShifts.employeeId, employeeId), eq(employeeShifts.day, day))).returning();
     if (done.length === 0) return false;
     await recordAudit({ actorId, action: "EMPLOYEE_SHIFT_SAVED", entityType: "employee", entityId: employeeId, before: done, after: null }, t);
+    await resettleDay(t, employeeId, day, actorId);
     return true;
   });
-}
-
-/**
- * يحسب التأخيرَ والانصرافَ المبكّر من تسجيلات فترة الخصم الجارية — للأيّام التي لم يُكتب لها شيءٌ
- * قطّ من نوعها. ما ألغاه صاحبُ المقهى (بندٌ ملغى) أو كتبه بيده أو ردّه لا يُعاد: يومٌ له أيُّ بندٍ
- * من النوع — قائمٍ أو ملغى — يُترك كما هو. ويُعطي النتيجةَ نفسَها إن شُغِّل مرّتين.
- */
-export async function backfillFromCheckins(t: Conn, employeeId: string, today = todayInRiyadh()): Promise<{ late: number; early: number }> {
-  const [emp] = await t.select().from(employees).where(eq(employees.id, employeeId)).limit(1);
-  if (!emp || !derivesFromCheckins(emp)) return { late: 0, early: 0 };
-  const { base, rules } = await shiftContext(t, emp);
-  const period = deductionPeriod(deductionMonthOf(today));
-  const from = [emp.hiredOn, period.from, COUNTS_FROM_START.has(emp.id) ? period.from : CHECKIN_COUNTS_FROM].sort()[2];
-  const to = today < period.to ? today : period.to;
-  if (from > to) return { late: 0, early: 0 };
-  const [checks, rows] = await Promise.all([
-    t.select().from(attendanceCheckins).where(and(eq(attendanceCheckins.employeeId, employeeId), gte(attendanceCheckins.day, from), lte(attendanceCheckins.day, to))).orderBy(attendanceCheckins.at),
-    t.select({ day: payrollAttendance.day, kind: payrollAttendance.kind, voidedAt: payrollAttendance.voidedAt, source: payrollAttendance.source }).from(payrollAttendance)
-      .where(and(eq(payrollAttendance.employeeId, employeeId), gte(payrollAttendance.day, from), lte(payrollAttendance.day, to))),
-  ]);
-  const touched = new Set(rows.map((r) => `${r.day}:${r.kind}`));
-  const excused = new Set(rows.filter((r) => r.voidedAt === null && (r.kind === "ABSENT" || r.kind === "LEAVE")).map((r) => r.day));
-  const counted = checks.filter((c) => c.review !== "REJECTED");
-  const days = [...new Set(counted.map((c) => c.day))];
-  let late = 0, early = 0;
-  for (const day of days) {
-    const shift = shiftOn(day, base, rules);
-    if (shift.off || !shift.start || excused.has(day)) continue;
-    const ins = counted.filter((c) => c.day === day && c.kind === "IN");
-    const outs = counted.filter((c) => c.day === day && c.kind === "OUT");
-    if (ins.length > 0 && !touched.has(`${day}:LATE`)) {
-      const minutes = lateMinutesAt(ins[0].at, day, shift.start);
-      if (minutes > 0) { await insertDerived(t, employeeId, day, "LATE", minutes, shift.minutes); late++; }
-    }
-    if (outs.length > 0 && ins.length > 0 && !touched.has(`${day}:EARLY`)) {
-      const minutes = earlyMinutesAt(outs[outs.length - 1].at, day, shift.start, shift.minutes);
-      if (minutes > 0) { await insertDerived(t, employeeId, day, "EARLY", minutes, shift.minutes); early++; }
-    }
-  }
-  return { late, early };
 }
 
 /**
@@ -1510,8 +1511,7 @@ export async function setTracksAttendance(employeeId: string, on: boolean, actor
       فيُحسب ما سُجّل. وما قبل الفترة صُرف فلا يُمسّ.
     */
     const today = todayInRiyadh();
-    if (on) await backfillFromCheckins(t, employeeId, today);
-    else await recalcFromCheckins(t, employeeId, deductionPeriod(deductionMonthOf(today)).from, actorId, today);
+    await resettle(t, employeeId, deductionPeriod(deductionMonthOf(today)).from, actorId, today);
     return true;
   });
 }
@@ -1520,6 +1520,7 @@ export interface CheckinEmployee {
   id: string;
   name: string;
   kind: "MONTHLY" | "PART_TIME";
+  tracksAttendance: boolean;
   shiftStart: string | null;
   shiftMinutes: number;
   lateGraceMinutes: number;
@@ -1538,7 +1539,7 @@ export async function resolveCheckinToken(token: string | null | undefined): Pro
   if (row.leftOn && row.leftOn < riyadhDay(new Date())) return null;
   const { base, rules } = await shiftContext(db, row);
   return withPlans({
-    id: row.id, name: row.name, kind: row.kind, shiftStart: row.shiftStart, shiftMinutes: row.shiftMinutes,
+    id: row.id, name: row.name, kind: row.kind, tracksAttendance: row.tracksAttendance, shiftStart: row.shiftStart, shiftMinutes: row.shiftMinutes,
     lateGraceMinutes: row.lateGraceMinutes, daysOff: row.daysOff, receivesInvoices: row.invoicesSince !== null, invoicesSince: row.invoicesSince,
   }, rules, base.plans);
 }
@@ -1616,131 +1617,148 @@ export async function loadDayBoard(day: string, now = new Date(), conn: Conn = d
   return buildDayBoard({ day, today, clock: day === today ? riyadhClock(now) : "24:00", employees: list, checkins, attendance });
 }
 
-/** تسجيلاتٌ بلا شاهدٍ (بعيدة أو بلا موقع) لم يُبَتّ فيها. */
+/** يُحسب به مالٌ يُزاد (عملٌ إضافيّ · ساعاتُ جزئيّ): ما ردّه المالكُ لا، وما قاله الموظّفُ بعد وقته لا حتى يُقبل. */
+export const witnessed = (c: Pick<CheckinView, "verdict" | "review">): boolean => c.review === "ACCEPTED" || (c.review === null && c.verdict !== "SAID");
+
+/** تسجيلاتٌ بلا شاهدٍ (بعيدة أو بلا موقع)، وقولُ من نسي حضورَه — لم يُبَتّ فيها (`awaitsReview`). */
 export async function loadUnreviewedCheckins(conn: Conn = db): Promise<CheckinView[]> {
   const rows = await conn.select().from(attendanceCheckins)
-    .where(and(inArray(attendanceCheckins.verdict, ["FAR", "NO_LOCATION"]), isNull(attendanceCheckins.review)))
-    .orderBy(desc(attendanceCheckins.at)).limit(200);
-  return rows.map(toCheckinView);
+    .where(and(inArray(attendanceCheckins.verdict, ["FAR", "NO_LOCATION", "SAID"]), isNull(attendanceCheckins.review)))
+    .orderBy(desc(attendanceCheckins.at)).limit(400);
+  return rows.map(toCheckinView).filter(awaitsReview);
 }
 
 /**
- * تسجيلُ حضورٍ أو انصراف من رابط الموظّف. يُحفظ دائماً ويُحكم عليه، ثمّ يُحسب منه التأخيرُ
- * (أوّلُ حضورٍ في اليوم) أو الانصرافُ المبكّر (آخرُ انصراف) — ما لم يكتب صاحبُ المقهى اليومَ بيده.
+ * تسجيلُ حضورٍ أو انصراف من رابط الموظّف. يُحفظ دائماً ويُحكم عليه، ثمّ يُقرأ يومُه كلُّه فيُحسب منه
+ * التأخيرُ والانصرافُ المبكّر (`settleDay`) — ما لم يكتب صاحبُ المقهى اليومَ بيده.
  */
 export async function recordCheckin(input: {
-  employee: CheckinEmployee;
+  employee: { id: string };
   kind: "IN" | "OUT";
   position: { latMicro: number; lngMicro: number; accuracyM: number | null } | null;
   ip: string | null;
   userAgent: string | null;
-}): Promise<{
+}, now = new Date(), conn: Conn = db): Promise<{
   id: string; at: Date; day: string; verdict: CheckinVerdict; distanceM: number | null; lateMinutes: number; earlyMinutes: number;
+  /** انصرف قبل النهاية وقد أتمّ ساعاته — لا يُحسب عليه. */
+  completed: boolean;
+  /** لا يُعرف متى حضر اليوم (سجّل الاثنين حين انصرف) — يُسأل. */
+  forgotIn: boolean;
+  /** وصل موقعُه الآن، فشهد لتسجيله الذي قبله بدقائق. */
+  confirmed: Date | null;
   /** تكرارٌ لم يُكتب — أُعيد السابق (`repeatOf`). */
   duplicate: boolean; repeat: "DOUBLE_TAP" | "ALREADY_IN" | null;
 }> {
-  const settings = await loadAttendanceSettings();
-  const now = new Date();
-  return db.transaction(async (t) => {
+  const settings = await loadAttendanceSettings(conn);
+  return conn.transaction(async (t) => {
     /* قفلُ الموظّف: ضغطتان متزامنتان لا تكتبان تسجيلين */
     const [emp] = await t.select().from(employees).where(eq(employees.id, input.employee.id)).for("update");
     if (!emp) throw new PayrollRefused("الرابط لم يعد يعمل.");
-    const [last] = await t.select().from(attendanceCheckins).where(eq(attendanceCheckins.employeeId, emp.id)).orderBy(desc(attendanceCheckins.at)).limit(1);
-    /* ضغطتان، أو إعادةُ طلبٍ ضاع ردُّه، أو حضورٌ ثانٍ في يومه — يُعاد السابق ولا يُكتب */
-    const repeat = last ? repeatOf({ kind: last.kind, at: last.at, day: last.day, rejected: last.review === "REJECTED" }, input.kind, now) : null;
-    if (last && repeat) {
-      return { id: last.id, at: last.at, day: last.day, verdict: last.verdict, distanceM: last.distanceM, lateMinutes: 0, earlyMinutes: 0, duplicate: true, repeat };
-    }
-    let day = riyadhDay(now);
+    const [last] = await t.select().from(attendanceCheckins).where(and(eq(attendanceCheckins.employeeId, emp.id), sql`${attendanceCheckins}.verdict <> 'SAID'`)).orderBy(desc(attendanceCheckins.at)).limit(1);
     const { base, rules } = await shiftContext(t, emp);
     /* له دوامٌ مكتوب في أيّ وقت — من صفّه أو من سطور التاريخ */
     const hasShift = Boolean(emp.shiftStart) || base.plans.some((p) => p.shiftStart);
+    const shiftFor = hasShift ? (d: string) => shiftOn(d, base, rules) : undefined;
+    const onNetwork = settings.networkIp !== null && input.ip !== null && input.ip === settings.networkIp;
+    const { verdict, distanceM } = judgeCheckin({ place: settings.place, position: input.position, onNetwork });
+    const known = last ? trusted(last.verdict) || last.review === "ACCEPTED" : false;
+    let day = dayForIn(now, shiftFor);
+    /* ضغطتان، أو إعادةُ طلبٍ ضاع ردُّه، أو حضورٌ ثانٍ في يومه — يُعاد السابق ولا يُكتب */
+    const repeat = last ? repeatOf({ kind: last.kind, at: last.at, day: last.day, rejected: last.review === "REJECTED", trusted: known }, input.kind, now, { trustedNow: trusted(verdict), day }) : null;
+    if (last && repeat) {
+      return { id: last.id, at: last.at, day: last.day, verdict: last.verdict, distanceM: last.distanceM, lateMinutes: 0, earlyMinutes: 0, completed: false, forgotIn: false, confirmed: null, duplicate: true, repeat };
+    }
     if (input.kind === "OUT") {
       const [lastIn] = await t.select({ at: attendanceCheckins.at, day: attendanceCheckins.day }).from(attendanceCheckins)
         .where(and(eq(attendanceCheckins.employeeId, emp.id), eq(attendanceCheckins.kind, "IN"), sql`coalesce(${attendanceCheckins}.review, '') <> 'REJECTED'`))
         .orderBy(desc(attendanceCheckins.at)).limit(1);
-      day = dayForOut(now, lastIn ?? null, hasShift ? (d) => shiftOn(d, base, rules) : undefined);
+      day = dayForOut(now, lastIn ?? null, shiftFor);
     }
-    const onNetwork = settings.networkIp !== null && input.ip !== null && input.ip === settings.networkIp;
-    const { verdict, distanceM } = judgeCheckin({ place: settings.place, position: input.position, onNetwork });
     const [row] = await t.insert(attendanceCheckins).values({
       employeeId: emp.id, kind: input.kind, at: now, day,
       latMicro: input.position?.latMicro ?? null, lngMicro: input.position?.lngMicro ?? null, accuracyM: input.position?.accuracyM ?? null,
       distanceM, ip: input.ip, verdict, userAgent: input.userAgent?.slice(0, 300) ?? null,
     }).returning({ id: attendanceCheckins.id });
-
-    let lateMinutes = 0, earlyMinutes = 0;
-    const shift = hasShift ? shiftOn(day, base, rules) : ({ off: true } as const);
-    /* من لا يسجّل حضوراً (123) يُكتب تسجيلُه ولا يُحسب منه تأخيرٌ ولا انصرافٌ مبكّر */
-    if (!shift.off && shift.start && derivesFromCheckins(emp) && checkinCounts(day, emp.id)) {
-      const manual = await t.select({ kind: payrollAttendance.kind }).from(payrollAttendance)
-        .where(and(eq(payrollAttendance.employeeId, emp.id), eq(payrollAttendance.day, day), eq(payrollAttendance.source, "MANUAL"), isNull(payrollAttendance.voidedAt)));
-      const manualKinds = new Set(manual.map((m) => m.kind));
-      const handled = manualKinds.has("ABSENT") || manualKinds.has("LEAVE");
-      if (input.kind === "IN") {
-        const [earlier] = await t.select({ id: attendanceCheckins.id }).from(attendanceCheckins)
-          .where(and(eq(attendanceCheckins.employeeId, emp.id), eq(attendanceCheckins.day, day), eq(attendanceCheckins.kind, "IN"), sql`${attendanceCheckins.id} <> ${row.id}`)).limit(1);
-        lateMinutes = lateMinutesAt(now, day, shift.start);
-        if (!earlier && !handled && !manualKinds.has("LATE") && lateMinutes > 0) {
-          await writeDerived(t, emp.id, day, "LATE", lateMinutes, shift.minutes);
-        }
-      } else {
-        /* انصرافٌ بلا حضورٍ في يومه لا يُحسب مبكّراً: لا يُعرف دوامُ أيّ يومٍ كان (نسي أن يسجّل حضوره) */
-        const [hadIn] = await t.select({ id: attendanceCheckins.id }).from(attendanceCheckins)
-          .where(and(eq(attendanceCheckins.employeeId, emp.id), eq(attendanceCheckins.day, day), eq(attendanceCheckins.kind, "IN"), sql`coalesce(${attendanceCheckins}.review, '') <> 'REJECTED'`)).limit(1);
-        earlyMinutes = hadIn ? earlyMinutesAt(now, day, shift.start, shift.minutes) : 0;
-        if (!handled && !manualKinds.has("EARLY")) {
-          await t.update(payrollAttendance).set({ voidedAt: now })
-            .where(and(eq(payrollAttendance.employeeId, emp.id), eq(payrollAttendance.day, day), eq(payrollAttendance.kind, "EARLY"), eq(payrollAttendance.source, "CHECKIN"), isNull(payrollAttendance.voidedAt)));
-          if (earlyMinutes > 0) await writeDerived(t, emp.id, day, "EARLY", earlyMinutes, shift.minutes);
-        }
-      }
+    /* سجّل بلا موقعٍ ثمّ بموقعه في المقهى بعد دقائق: الثاني يشهد للأوّل، ولا يُسأل عنه المالك */
+    let confirmed: Date | null = null;
+    if (last && last.kind === input.kind && last.review === null && last.day === day && confirms({ trusted: known }, trusted(verdict)) && now.getTime() - last.at.getTime() <= TOUCH_MS) {
+      await t.update(attendanceCheckins).set({ review: "ACCEPTED", reviewedAt: now }).where(eq(attendanceCheckins.id, last.id));
+      confirmed = last.at;
     }
-    return { id: row.id, at: now, day, verdict, distanceM, lateMinutes, earlyMinutes, duplicate: false, repeat: null };
+    const { reading } = await settleDay(t, emp, day, shiftFor ? shiftFor(day) : { off: true });
+    return {
+      id: row.id, at: now, day, verdict, distanceM,
+      lateMinutes: input.kind === "IN" ? reading.lateMinutes : 0, earlyMinutes: input.kind === "OUT" ? reading.earlyMinutes + reading.offsetMinutes : 0,
+      completed: input.kind === "OUT" && reading.offsetMinutes > 0 && reading.earlyMinutes === 0,
+      forgotIn: input.kind === "OUT" && reading.missing === "IN" && hasShift && derivesFromCheckins(emp),
+      confirmed, duplicate: false, repeat: null,
+    };
   });
 }
 
-async function writeDerived(t: Conn, employeeId: string, day: string, kind: "LATE" | "EARLY", minutes: number, shiftMinutes: number): Promise<void> {
-  await t.update(payrollAttendance).set({ voidedAt: new Date() })
-    .where(and(eq(payrollAttendance.employeeId, employeeId), eq(payrollAttendance.day, day), eq(payrollAttendance.kind, kind), eq(payrollAttendance.source, "CHECKIN"), isNull(payrollAttendance.voidedAt)));
-  await insertDerived(t, employeeId, day, kind, minutes, shiftMinutes);
+/** يُسأل الموظّفُ عن أسبوعه وحده — أبعدُ منه لا يُتذكَّر. */
+const ASK_DAYS = 7;
+
+/** ما نقص من تسجيل الموظّف في أسبوعه — سؤالٌ في تطبيقه: «متى انصرفت؟». الأحدثُ أوّلاً. */
+export async function myGaps(employee: CheckinEmployee, now = new Date(), conn: Conn = db): Promise<AttendanceGap[]> {
+  if (!derivesFromCheckins(employee)) return [];
+  const today = riyadhDay(now);
+  const gaps = await loadAttendanceGaps({ people: [{ id: employee.id, shiftFor: (d) => shiftOn(d, employee, employee.shiftRules) }], fromDay: addDays(today, -ASK_DAYS), toDay: today, now }, conn);
+  return gaps.filter((g) => g.what !== "SHIFT" && checkinCounts(g.day, employee.id));
+}
+
+/** كم يوماً سجّل فيه كلٌّ حضورَه أو انصرافه بين يومين. */
+export async function loadRecordedDays(fromDay: string, toDay: string, conn: Conn = db): Promise<Map<string, number>> {
+  const rows = await conn.select({ id: attendanceCheckins.employeeId, n: sql<number>`count(distinct ${attendanceCheckins.day})::int` }).from(attendanceCheckins)
+    .where(and(gte(attendanceCheckins.day, fromDay), lte(attendanceCheckins.day, toDay), sql`coalesce(${attendanceCheckins}.review, '') <> 'REJECTED'`)).groupBy(attendanceCheckins.employeeId);
+  return new Map(rows.map((r) => [r.id, r.n]));
+}
+
+/** أيّامُ الفريق الناقصة منذ يوم — لصفحة الحضور عند المالك. */
+export async function teamGaps(list: readonly EmployeeView[], fromDay: string, now = new Date(), conn: Conn = db): Promise<AttendanceGap[]> {
+  const people = list.filter(derivesFromCheckins).map((e) => ({ id: e.id, shiftFor: (d: string) => shiftOn(d, e, e.shiftRules) }));
+  return (await loadAttendanceGaps({ people, fromDay, toDay: riyadhDay(now), now }, conn)).filter((g) => checkinCounts(g.day, g.employeeId));
 }
 
 /**
- * التأخيرُ المحسوب لا يزيد على طول الدوام: من حضر بعد انقضاء دوامه لم يعمل يومَه، وأجرُ تأخيره لا
- * يتجاوز أجرَ اليوم (حضورٌ في ١٨:١٦ لدوامٍ من ٧ إلى ١٧ كان يُحسب ٦٧٦ دقيقة: ١٣١٫٤٤ وأجرُ اليوم ١١٦٫٦٧).
+ * ما قاله الموظّفُ عن وقتٍ نسيه. قولُه «انصرفت» يُحسب به كما لو سجّله، ولا يُكسبه عملاً إضافيّاً؛ وقولُه
+ * «حضرت» يُنتظر به قبولُ المالك لأنّه يُسقط تأخيراً. ويومٌ صُرف راتبُه لا يُزاد عليه.
  */
-async function insertDerived(t: Conn, employeeId: string, day: string, kind: "LATE" | "EARLY", minutes: number, shiftMinutes: number): Promise<void> {
-  const capped = Math.min(shiftMinutes, MAX_SHIFT_MINUTES, minutes);
-  await t.insert(payrollAttendance).values({ employeeId, day, kind, minutes: capped, source: "CHECKIN", note: "من تسجيل الحضور" });
+export async function sayMissing(input: { employee: { id: string }; day: string; kind: "IN" | "OUT"; clock: string }, now = new Date(), conn: Conn = db): Promise<{ id: string; at: Date; waits: boolean }> {
+  return conn.transaction(async (t) => {
+    const [emp] = await t.select().from(employees).where(eq(employees.id, input.employee.id)).for("update");
+    if (!emp || !derivesFromCheckins(emp)) throw new SaidRefused("لا يُسجَّل لك حضور هنا.");
+    const today = riyadhDay(now);
+    if (input.day > today || input.day < addDays(today, -ASK_DAYS)) throw new SaidRefused("مضى على هذا اليوم أكثر من أسبوع. راسل الإدارة من «طلباتي».");
+    const { base, rules } = await shiftContext(t, emp);
+    const said = await writeSaid(t, { emp, day: input.day, kind: input.kind, clock: input.clock, shift: shiftOn(input.day, base, rules), now, lowerOnly: isPaidDay(input.day, today) });
+    await recordAudit({ actorId: null, action: "ATTENDANCE_CHECKIN_SAID", entityType: "attendance_checkin", entityId: said.id, before: null, after: { day: input.day, kind: input.kind, at: said.at.toISOString(), changes: said.changes } }, t);
+    return { id: said.id, at: said.at, waits: input.kind === "IN" };
+  });
 }
 
+/** يومٌ في فترة خصمٍ مضت: صُرف راتبُه. */
+const isPaidDay = (day: string, today = todayInRiyadh()) => day < deductionPeriod(deductionMonthOf(today)).from;
+
 /**
- * قبولُ تسجيلٍ مشكوك أو ردُّه. المردودُ لا يُحسب في ساعات الجزئيّ، ويسقط ما حُسب منه (تأخيرٌ من حضورٍ
- * مردود، أو انصرافٌ مبكّر من انصرافٍ مردود) ما لم يبقَ في اليوم تسجيلٌ آخر من نوعه. و`manipulation`:
+ * قبولُ تسجيلٍ مشكوك أو ردُّه، ثمّ يُقرأ يومُه من جديد: المردودُ يسقط ما حُسب منه، ويُحسب بما بقي
+ * (رُدّ حضورُه البعيد فصار أوّلُ حضوره ما بعده). ويومٌ صُرف راتبُه يُخفَّف ولا يُزاد. و`manipulation`:
  * ردٌّ مع مخالفة «التلاعب في إثبات الحضور والانصراف» (البند ٢/٧).
  */
-export async function reviewCheckin(id: string, decision: "ACCEPTED" | "REJECTED", actorId: string, manipulation = false): Promise<boolean> {
-  return db.transaction(async (t) => {
+export async function reviewCheckin(id: string, decision: "ACCEPTED" | "REJECTED", actorId: string, manipulation = false, conn: Conn = db): Promise<boolean> {
+  return conn.transaction(async (t) => {
     const done = await t.update(attendanceCheckins).set({ review: decision, reviewedById: actorId, reviewedAt: new Date() })
       .where(eq(attendanceCheckins.id, id)).returning({ employeeId: attendanceCheckins.employeeId, at: attendanceCheckins.at, verdict: attendanceCheckins.verdict, kind: attendanceCheckins.kind, day: attendanceCheckins.day });
     if (done.length === 0) return false;
     const c = done[0];
-    if (decision === "REJECTED") {
-      const [other] = await t.select({ id: attendanceCheckins.id }).from(attendanceCheckins)
-        .where(and(eq(attendanceCheckins.employeeId, c.employeeId), eq(attendanceCheckins.day, c.day), eq(attendanceCheckins.kind, c.kind),
-          sql`${attendanceCheckins.id} <> ${id}`, sql`coalesce(${attendanceCheckins.review}, '') <> 'REJECTED'`)).limit(1);
-      if (!other) {
-        await t.update(payrollAttendance).set({ voidedAt: new Date() })
-          .where(and(eq(payrollAttendance.employeeId, c.employeeId), eq(payrollAttendance.day, c.day), eq(payrollAttendance.kind, c.kind === "IN" ? "LATE" : "EARLY"),
-            eq(payrollAttendance.source, "CHECKIN"), isNull(payrollAttendance.voidedAt)));
-      }
-      if (manipulation) {
-        const [v] = await t.insert(payrollViolations).values({ employeeId: c.employeeId, day: c.day, code: "2/7", note: "تسجيل حضور من خارج المقهى ردّه صاحب العمل", createdById: actorId }).returning({ id: payrollViolations.id });
-        await recordAudit({ actorId, action: "PAYROLL_VIOLATION_ADDED", entityType: "payroll_violation", entityId: v.id, before: null, after: { code: "2/7", day: c.day } }, t);
-      }
+    if (decision === "REJECTED" && manipulation) {
+      const [v] = await t.insert(payrollViolations).values({ employeeId: c.employeeId, day: c.day, code: "2/7", note: "تسجيل حضور من خارج المقهى ردّه صاحب العمل", createdById: actorId }).returning({ id: payrollViolations.id });
+      await recordAudit({ actorId, action: "PAYROLL_VIOLATION_ADDED", entityType: "payroll_violation", entityId: v.id, before: null, after: { code: "2/7", day: c.day } }, t);
     }
-    await recordAudit({ actorId, action: "ATTENDANCE_CHECKIN_REVIEWED", entityType: "attendance_checkin", entityId: id, before: { verdict: c.verdict }, after: { decision, manipulation } }, t);
+    const [emp] = await t.select().from(employees).where(eq(employees.id, c.employeeId)).limit(1);
+    const { base, rules } = await shiftContext(t, emp);
+    const { changes } = await settleDay(t, emp, c.day, shiftOn(c.day, base, rules), { lowerOnly: isPaidDay(c.day) });
+    await recordAudit({ actorId, action: "ATTENDANCE_CHECKIN_REVIEWED", entityType: "attendance_checkin", entityId: id, before: { verdict: c.verdict }, after: { decision, manipulation, ...(changes.length > 0 ? { changes } : {}) } }, t);
     return true;
   });
 }
@@ -1759,6 +1777,8 @@ export interface PayrollAttentionFacts {
    * `null`: لا شيء باقٍ.
    */
   owed: { month: string; remainingMinor: number; people: number } | null;
+  /** تركوا العمل في تسعين يوماً وبقي لهم — ولا ينتظرون يومَ الصرف (م ٨٨). الأقدمُ أوّلاً. */
+  leavers: { id: string; name: string; leftOn: string; month: string; remainingMinor: number }[];
   /** رسائلُ من الفريق (TPH Team) لم تُقرأ، ومنها الشكاوى. */
   unreadMessages: { count: number; complaints: number };
   /** طلباتُ الفريق تنتظر قرارك (إجازة · تبديل · تالف · تعديل مرجع). */
@@ -1776,7 +1796,7 @@ export async function loadPayrollAttentionFacts(today: string, conn: Conn = db):
       loadOpenTransfers(addDays(today, -60), conn, addDays(today, -60)),
       conn.execute<{ n: number; newest: string | null; request: string | null }>(sql`
         select count(*)::int as n, max(at)::text as newest, (select max(created_at)::text from team_requests where status = 'PENDING') as request
-          from attendance_checkins where verdict in ('FAR', 'NO_LOCATION') and review is null`),
+          from attendance_checkins where review is null and (verdict in ('FAR', 'NO_LOCATION') or (verdict = 'SAID' and kind = 'IN'))`),
       loadEmployees(conn),
       unreadTeamMessages(conn),
       pendingRequestCount(conn),
@@ -1792,11 +1812,17 @@ export async function loadPayrollAttentionFacts(today: string, conn: Conn = db):
       const remainingMinor = left.reduce((s, r) => s + (r.slip.remainingMinor ?? 0), 0);
       if (remainingMinor > 0) owed = { month: owedMonth, remainingMinor, people: left.length };
     }
+    /* من ترك العمل وشهرُه الأخير خارج ما يُسأل عنه أعلاه — كان لا يُذكَر قبل ٢٧، ولا بعد شهرين */
+    const gone = list.filter((e) => e.leftOn !== null && e.leftOn <= today && e.leftOn >= addDays(today, -90) && !(owed && e.leftOn.slice(0, 7) === owed.month));
+    const lastSheets = new Map(await Promise.all([...new Set(gone.map((e) => e.leftOn!.slice(0, 7)))].map(async (m) => [m, await loadPayrollMonth(m, conn)] as const)));
+    const leavers = gone.map((e) => ({ id: e.id, name: e.name, leftOn: e.leftOn!, month: e.leftOn!.slice(0, 7), remainingMinor: lastSheets.get(e.leftOn!.slice(0, 7))?.rows.find((r) => r.employee.id === e.id)?.slip.remainingMinor ?? 0 }))
+      .filter((l) => l.remainingMinor > 0).sort((a, b) => a.leftOn.localeCompare(b.leftOn));
     return {
       unlinkedSalary: { count: salary.length, amountMinor: salary.reduce((s, o) => s + o.freeMinor, 0) },
       unreviewedCheckins: unreviewed.rows[0]?.n ?? 0,
       missingRates: list.filter((e) => activeIn(e, month) && rateFor(e.rates, month) === null).map((e) => e.name),
       owed,
+      leavers,
       unreadMessages,
       pendingRequests,
       payday: payday.length === 0 ? null : { count: payday.length, amountMinor: payday.reduce((s, p) => s + p.amountMinor, 0), people: payday.reduce((s, p) => s + p.parts.length, 0) },
@@ -1808,7 +1834,7 @@ export async function loadPayrollAttentionFacts(today: string, conn: Conn = db):
   } catch (e) {
     /* جدولٌ لم تُطبَّق هجرتُه بعد لا يُسقط «يحتاج قرارك» */
     if (pgErrorCode(e) === "42P01") {
-      return { unlinkedSalary: { count: 0, amountMinor: 0 }, unreviewedCheckins: 0, missingRates: [], owed: null, unreadMessages: { count: 0, complaints: 0 }, pendingRequests: 0, payday: null, newest: { checkins: null, messages: null, requests: null, transfers: null } };
+      return { unlinkedSalary: { count: 0, amountMinor: 0 }, unreviewedCheckins: 0, missingRates: [], owed: null, leavers: [], unreadMessages: { count: 0, complaints: 0 }, pendingRequests: 0, payday: null, newest: { checkins: null, messages: null, requests: null, transfers: null } };
     }
     throw e;
   }

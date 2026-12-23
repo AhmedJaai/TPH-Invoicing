@@ -150,7 +150,7 @@ export async function buildSlipPdfInput(employeeId: string, month: string, today
     .map((a) => ({ label: ADJUSTMENT_LABEL.ADVANCE, detail: a.note ?? undefined, value: minus(a.amountMinor), tone: "minus" as const }));
 
   /* ── سجلُّ الحضور يوماً بيوم ── */
-  const mine = checkins.filter((c) => c.employeeId === employeeId && c.review !== "REJECTED");
+  const mine = checkins.filter((c) => c.employeeId === employeeId && c.review !== "REJECTED" && !(c.verdict === "SAID" && c.kind === "IN" && c.review === null));
   const end = period.to < today ? period.to : today;
   const cancelledByDay = new Map<string, typeof cancelledList>();
   for (const c of cancelledList) if (c.day && c.attKind) cancelledByDay.set(c.day, [...(cancelledByDay.get(c.day) ?? []), c]);

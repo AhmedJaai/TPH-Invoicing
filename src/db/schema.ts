@@ -2804,7 +2804,8 @@ export const payrollViolations = pgTable("payroll_violations", {
   voidedById: text("voided_by_id").references(() => users.id),
 });
 
-export type CheckinVerdict = "IN_PLACE" | "ON_NETWORK" | "FAR" | "NO_LOCATION";
+/** `SAID` (138): قاله الموظّفُ بعد وقته حين سأله تطبيقُه — لا جوالَ شهد له لحظتَها. */
+export type CheckinVerdict = "IN_PLACE" | "ON_NETWORK" | "FAR" | "NO_LOCATION" | "SAID";
 
 /** تسجيلُ حضورٍ أو انصرافٍ من جوال الموظّف — بموقعه وشبكته والحكمِ عليه. */
 export const attendanceCheckins = pgTable("attendance_checkins", {
@@ -2823,6 +2824,8 @@ export const attendanceCheckins = pgTable("attendance_checkins", {
   review: text("review").$type<"ACCEPTED" | "REJECTED">(),
   reviewedById: text("reviewed_by_id").references(() => users.id),
   reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
+  /** متى قاله (138) — لـ`SAID` وحده، و`at` الوقتُ الذي قاله. */
+  saidAt: timestamp("said_at", { withTimezone: true }),
 });
 
 export type TeamMessageKind = "SUGGESTION" | "COMPLAINT" | "OTHER";

@@ -971,3 +971,21 @@ describe("خرج من الرفّ أكثرُ من المعتاد", () => {
     expect(item(x("a", 8_338)).about).not.toEqual(item(x("a", 8_338, "2026-12-26")).about);
   });
 });
+
+describe("من ترك العمل وبقي له", () => {
+  const pay = { unlinkedSalary: { count: 0, amountMinor: 0 }, unreviewedCheckins: 0, missingRates: [] as string[], owed: null };
+  const one = { id: "e1", name: "موظف", leftOn: "2026-12-06", month: "2026-12", remainingMinor: 891_63 };
+  it("يُقال بمبلغه وموعديه، ويفتح تصفيته في شهر خروجه", () => {
+    const [item] = buildAttention({ ...quiet, payroll: { ...pay, leavers: [one] } }).filter((i) => i.id === "payroll-leaver");
+    expect(item.title).toBe("موظف ترك العمل 6 ديسمبر 2026 وبقي له 891.63 ريال");
+    expect(item.detail).toContain("13 ديسمبر 2026");
+    expect(item.detail).toContain("20 ديسمبر 2026");
+    expect([item.href, item.needs]).toEqual(["/payroll/employee/e1?month=2026-12#settle", "payroll:view"]);
+  });
+  it("واثنان بمجموعهما، ولا بندَ بلا أحد", () => {
+    const [item] = buildAttention({ ...quiet, payroll: { ...pay, leavers: [one, { ...one, id: "e2", remainingMinor: 100_00 }] } }).filter((i) => i.id === "payroll-leaver");
+    expect(item.title).toContain("991.63");
+    expect(item.count).toBe(2);
+    expect(ids({ payroll: { ...pay, leavers: [] } })).not.toContain("payroll-leaver");
+  });
+});

@@ -135,5 +135,6 @@
   "134_alert_about.sql": "6b0147421a95e1bc7b0f44586355d6e9184cd5a09de79a1fe37083fad5b770d3",
   "135_supplier_pack_history.sql": "f7372a42a9fbd84c501dab568c1d120cb342017fbf94e0aa757c9455d8073f16",
   "136_market_weeks.sql": "e751dd62aabae72089fd89477c6f3041e9e74a9cbc62883187454000f8b28814",
-  "137_invoice_number_year.sql": "69cef5c03ce8c19e46d8fe3ab59a603398dd55802cbbeb9f92f4736c94c5c515"
+  "137_invoice_number_year.sql": "69cef5c03ce8c19e46d8fe3ab59a603398dd55802cbbeb9f92f4736c94c5c515",
+  "138_checkin_said.sql": "314ea3f5a84c8b079d260d3bf37b3bb32c3da9386fc7e6831108709217ddc4d4"
 }

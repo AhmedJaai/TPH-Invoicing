@@ -103,6 +103,7 @@ const UNGUARDED: Record<string, string> = {
   "src/app/api/team/push-brief/route.ts": "نصُّ تنبيه TPH Team بلا أسماءٍ ولا مبالغ — برمز رابطه",
   /* ربطُ Claude: مفتاحٌ في الترويسة أنشأه المالك (`resolveConnectorKey`)، والعدُّ لكلّ مفتاح، وأدواتُه كلُّها قراءة */
   "src/app/api/mcp/route.ts": "قراءةُ الدفاتر من Claude — بمفتاح المالك في ترويسة الطلب، ولا أداةَ تكتب",
+  "src/app/api/team/said-time/route.ts": "وقتٌ نسي الموظّفُ تسجيلَه من TPH Team — برمز رابطه، ولا يُكتب إلّا لِما نقص من أسبوعه",
   "src/app/api/team/request/route.ts": "طلبُ الموظّف (إجازة · تبديل · تالف · تعديل مرجع) من TPH Team — برمز رابطه، ولا يُنفَّذ إلّا بإقرار",
 };
 

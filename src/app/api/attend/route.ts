@@ -38,7 +38,7 @@ export async function POST(request: Request) {
       : null;
     const r = await recordCheckin({ employee, kind: b.kind, position, ip: clientIp(request.headers), userAgent: request.headers.get("user-agent") });
     return NextResponse.json({
-      ok: true, verdict: r.verdict, at: r.at.toISOString(), distanceM: r.distanceM, lateMinutes: r.lateMinutes, earlyMinutes: r.earlyMinutes, duplicate: r.duplicate, repeat: r.repeat,
+      ok: true, verdict: r.verdict, at: r.at.toISOString(), distanceM: r.distanceM, lateMinutes: r.lateMinutes, earlyMinutes: r.earlyMinutes, completed: r.completed, forgotIn: r.forgotIn, confirmed: r.confirmed?.toISOString() ?? null, duplicate: r.duplicate, repeat: r.repeat,
     });
   } catch (e) {
     if (e instanceof PayrollRefused) return NextResponse.json({ error: e.message }, { status: 409 });

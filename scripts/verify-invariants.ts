@@ -446,6 +446,10 @@ async function main() {
       `${employee}
        insert into payroll_attendance (id, employee_id, day, kind) values ('t-att', 't-emp', '2026-05-02', 'LATE')`,
       { code: "23514" }),
+    await mustFail("وقتُ حضورٍ قاله الموظّف بلا وقتِ قوله",
+      `${employee}
+       insert into attendance_checkins (id, employee_id, kind, at, day, verdict) values ('t-chk', 't-emp', 'OUT', '2026-05-02T19:00:00Z', '2026-05-02', 'SAID')`,
+      { code: "23514", message: /attendance_checkins_said_check/ }),
   ] : [];
 
   /* أرقامُ الشهر المختومة عند إقفاله تُضاف ولا تُعدَّل ولا تُحذف — إعادةُ الإقفال تكتب ختماً جديداً */

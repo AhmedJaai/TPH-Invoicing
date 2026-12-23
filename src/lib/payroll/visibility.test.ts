@@ -124,7 +124,7 @@ describe("أبوابُ الرواتب محروسة", () => {
 
   it("بنودُ الرواتب في «يحتاج قرارك» تحمل payroll:view", () => {
     const src = readFileSync("src/lib/attention.ts", "utf8");
-    for (const id of ["payroll-owed", "payroll-checkins", "payroll-open", "payroll-payday"]) {
+    for (const id of ["payroll-owed", "payroll-leaver", "payroll-checkins", "payroll-open", "payroll-payday"]) {
       const at = src.indexOf(`id: "${id}"`);
       expect(at, id).toBeGreaterThan(-1);
       /* البندُ كلُّه حتى الذي يليه — لا عددَ حروفٍ يقصر عنه حين يطول */

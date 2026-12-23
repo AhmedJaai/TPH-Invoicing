@@ -27,7 +27,14 @@ export const VERDICT_LABEL: Record<CheckinVerdict, string> = {
   ON_NETWORK: "على شبكة المقهى",
   FAR: "بعيد عن المقهى",
   NO_LOCATION: "بلا موقع",
+  SAID: "قاله بعد وقته",
 };
+
+/** ينتظر حكمَ المالك؟ ما لا شاهدَ له، وقولُ الموظّف «حضرتُ أبكر» (يُسقط تأخيراً). وقولُه «انصرفتُ» لا يُسقط شيئاً. */
+export function awaitsReview(c: { kind: "IN" | "OUT"; verdict: CheckinVerdict; review: "ACCEPTED" | "REJECTED" | null }): boolean {
+  if (c.review !== null) return false;
+  return c.verdict === "SAID" ? c.kind === "IN" : !trusted(c.verdict);
+}
 
 /** شاهدٌ يكفي: موقعُه في المقهى أو جوالُه على شبكته. */
 export function trusted(verdict: CheckinVerdict): boolean {
@@ -147,6 +154,27 @@ export function dayForOut(outAt: Date, lastIn: { at: Date; day: string } | null,
     }
   }
   return today;
+}
+
+/** حضورٌ بعد منتصف الليل قبل دوام اليوم بهذا أو أكثر، ودوامُ الأمس لم ينتهِ: هو لأمس. */
+export const IN_BEFORE_START_MS = 3 * 60 * 60 * 1000;
+
+/**
+ * يومُ الحضور: يومُه بالتقويم، إلّا إن كان دوامُ أمس يعبر منتصف الليل ولم ينتهِ بعد (بنصف ساعةٍ سماحاً)
+ * ودوامُ اليوم بعيد. ضغط «حضور» الساعةَ ٢:٥٨ صباحاً في آخر دوامٍ ينتهي ٣:٠٠ كان يُكتب لليوم الجديد،
+ * فيُحسب انصرافُه بعدها بدقيقة خروجاً قبل النهاية بتسع ساعات.
+ */
+export function dayForIn(at: Date, shiftFor?: (day: string) => DayShift): string {
+  const today = riyadhDay(at);
+  if (!shiftFor) return today;
+  const yesterday = addDays(today, -1);
+  const ys = shiftFor(yesterday);
+  if (ys.off || !ys.start) return today;
+  const end = shiftStartAt(yesterday, ys.start).getTime() + ys.minutes * 60_000;
+  if (end <= shiftStartAt(today, "00:00").getTime() || at.getTime() > end + 30 * 60_000) return today;
+  const ts = shiftFor(today);
+  if (ts.off || !ts.start) return yesterday;
+  return shiftStartAt(today, ts.start).getTime() - at.getTime() >= IN_BEFORE_START_MS ? yesterday : today;
 }
 
 /* ─────────────── الدوام: من الساعة كم إلى كم ─────────────── */
@@ -300,9 +328,14 @@ export function isWorkday(day: string, daysOff: string): boolean {
 
 export const WEEKDAY_LABEL = ["الأحد", "الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"] as const;
 
-/** الزرُّ المقترح: انصرافٌ إن كان آخرُ تسجيلٍ حضوراً قريباً، وإلّا حضور. */
-export function nextKind(last: { kind: "IN" | "OUT"; at: Date } | null, now: Date): "IN" | "OUT" {
-  return last && last.kind === "IN" && now.getTime() - last.at.getTime() < OUT_PAIRS_WITHIN_MS ? "OUT" : "IN";
+/**
+ * الزرُّ المقترح: انصرافٌ إن كان آخرُ تسجيلٍ حضوراً قريباً، وإلّا حضور. و`closesAt` نهايةُ دوام ذلك
+ * الحضور بسماحها: من نسي انصرافَ الليل وجاء صباحاً يُقترح عليه «حضور» لا «انصراف».
+ */
+export function nextKind(last: { kind: "IN" | "OUT"; at: Date } | null, now: Date, closesAt: Date | null = null): "IN" | "OUT" {
+  if (!last || last.kind !== "IN") return "IN";
+  const until = closesAt && closesAt > last.at ? closesAt.getTime() : last.at.getTime() + OUT_PAIRS_WITHIN_MS;
+  return now.getTime() < until ? "OUT" : "IN";
 }
 
 /** ضغطتان متتاليتان على الزرّ نفسه في هذه المدّة تسجيلٌ واحد — ويكفي لإعادة المحاولة على شبكةٍ بطيئة. */
@@ -314,17 +347,25 @@ export const DOUBLE_TAP_MS = 2 * 60 * 1000;
  *   `ALREADY_IN`: حضورٌ بعد حضورٍ في اليوم نفسه بلا انصرافٍ بينهما — التأخيرُ من أوّل حضورٍ
  *   على كلّ حال، فالثاني لا يضيف شيئاً ويوهم الموظّفَ أنّه «سجّل الآن».
  * والانصرافُ بعد انصرافٍ يُكتب: آخرُ انصرافٍ هو المحسوب (بقي يعمل ثمّ ضغط ثانية).
- * والمرفوضُ بحكم المدير لا يُعدّ سابقاً.
+ * والمرفوضُ بحكم المدير لا يُعدّ سابقاً. **ومن سجّل بلا موقعٍ ثمّ عاد بموقعه في المقهى يُكتب له**
+ * (`confirms`): كان يُردّ «حضورك مسجّل»، فيضغط «انصراف» ثمّ «حضور» ليصل موقعُه — فيُحسب منصرفاً.
  */
 export function repeatOf(
-  last: { kind: "IN" | "OUT"; at: Date; day: string; rejected?: boolean } | null,
+  last: { kind: "IN" | "OUT"; at: Date; day: string; rejected?: boolean; trusted?: boolean } | null,
   kind: "IN" | "OUT",
   now: Date,
+  { trustedNow = false, day = riyadhDay(now) }: { trustedNow?: boolean; day?: string } = {},
 ): "DOUBLE_TAP" | "ALREADY_IN" | null {
   if (!last || last.rejected || last.kind !== kind) return null;
+  if (confirms(last, trustedNow)) return null;
   if (now.getTime() - last.at.getTime() < DOUBLE_TAP_MS) return "DOUBLE_TAP";
-  if (kind === "IN" && last.day === riyadhDay(now)) return "ALREADY_IN";
+  if (kind === "IN" && last.day === day) return "ALREADY_IN";
   return null;
+}
+
+/** التسجيلُ الجديد يشهد لسابقه: الأوّلُ بلا شاهدٍ والثاني في المقهى. */
+export function confirms(last: { trusted?: boolean }, trustedNow: boolean): boolean {
+  return last.trusted === false && trustedNow;
 }
 
 /**

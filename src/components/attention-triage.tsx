@@ -83,6 +83,7 @@ const GLYPH: Record<AttentionId, LucideIcon> = {
   "foodics-till-gap": Banknote,
   "finance-incomplete": HandCoins,
   "payroll-owed": HandCoins,
+  "payroll-leaver": HandCoins,
   "payroll-checkins": CalendarClock,
   "team-messages": MessageSquareText,
   "team-requests": Inbox,

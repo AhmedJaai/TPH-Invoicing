@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  endOfService, loanBalance, proratedSalary, workedDays,
+  attendanceWindow, endOfService, loanBalance, proratedSalary, workedDays,
   absenceDeductionMinor, beneficiaryIdOf, beneficiaryNameOf, divRound, hoursPayMinor, parseHours,
   payrollTotals, payslip, rateFor, suggestedPayMonth, unitValues, weekMonth, weekStartOf, weeksOfMonth,
   type PayslipInput,
@@ -320,5 +320,22 @@ describe("سطر الأيام التي لم تُعمل", () => {
     expect(absenceLineLabel({ absentDays: 0, unpaidLeaveDays: 7 })).toBe("أجر أيام الإجازة بلا أجر (7 أيّام)");
     expect(absenceLineLabel({ absentDays: 2, unpaidLeaveDays: 0 })).toMatch(/^أجر أيام الغياب \([^،]+\)$/);
     expect(absenceLineLabel({ absentDays: 1, unpaidLeaveDays: 3 })).toMatch(/^أجر أيام الغياب والإجازة بلا أجر \(غياب .+، إجازة بلا أجر .+\)$/);
+  });
+});
+
+describe("attendanceWindow — لا يُخصم يومٌ لا يُدفع", () => {
+  const dec = { from: "2026-11-27", to: "2026-12-26" };
+  it("من يعمل: الفترةُ كاملة. ومن خرج: إلى اليوم الذي قبل خروجه، ولو بعد ٢٦", () => {
+    expect(attendanceWindow(null, "2026-12", dec)).toEqual(dec);
+    expect(attendanceWindow("2027-01-03", "2026-12", dec)).toEqual(dec);
+    expect(attendanceWindow("2026-12-06", "2026-12", dec)).toEqual({ from: "2026-11-27", to: "2026-12-05" });
+    expect(attendanceWindow("2026-12-30", "2026-12", dec)).toEqual({ from: "2026-11-27", to: "2026-12-29" });
+  });
+  it("وشهرٌ بعد خروجه لا يومَ فيه", () => {
+    const w = attendanceWindow("2026-11-28", "2026-12", dec);
+    expect(w.to < w.from).toBe(true);
+  });
+  it("ومن خرج قبل نوفمبر ٢٠٢٦ يُدفع له يومُ خروجه، فيُحسب", () => {
+    expect(attendanceWindow("2026-10-10", "2026-10", { from: "2026-09-27", to: "2026-10-26" }).to).toBe("2026-10-10");
   });
 });
