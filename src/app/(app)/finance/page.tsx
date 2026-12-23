@@ -89,7 +89,7 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
   const [stored, unitCosts, outstanding, course] = await Promise.all([
     loadStoredReading(month, view), loadUnitCostFindings().catch(() => null),
     /* الشهرُ المقفل ثابت؛ والمفتوحُ يُقال ما بقي عليه — والتعذّرُ لا يُسقط الصفحة */
-    view.closed ? Promise.resolve(null) : loadOutstanding(month, view.pnl.profitMinor, view.input.salaryAccrual?.accruedMinor ?? 0).catch(() => null),
+    view.closed ? Promise.resolve(null) : loadOutstanding(month, view.pnl.profitMinor, { accruedMinor: view.input.salaryAccrual?.accruedMinor, fixedHeldMinor: view.input.fixedAccrual?.heldMinor }).catch(() => null),
     view.input.open ? loadMonthCourse(month).catch(() => null) : Promise.resolve(null),
   ]);
   const p = view.pnl;

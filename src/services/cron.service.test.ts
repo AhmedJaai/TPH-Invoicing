@@ -271,6 +271,22 @@ describe("لقطةُ اليوم", () => {
     expect(r.result).not.toContain("ينفد");
   });
 
+  it("إنفاقُ السوق وفروقُ الكشوف: ما أُضيف يُقال، وتعذّرُ أيّهما يُقال ولا يُسقط اليوم", async () => {
+    const good = await dailyCronJob({
+      ...quietDeps, refreshGaps: async () => 3,
+      refreshMarket: async () => ({ added: 4, stillMissing: 0, lastWeekEnd: "2026-10-24", problems: ["العناوين لم تُقرأ (r.pdf)"] }),
+    });
+    expect(good.ok).toBe(true);
+    expect(good.result).toContain("إنفاق السوق: أُضيف 4 أسابيع حتى 2026-10-24");
+    expect(good.result).toContain("تقرير سوق لم يُفهم");
+    const bad = await dailyCronJob({
+      ...quietDeps, refreshGaps: async () => { throw new Error("انقطع"); }, refreshMarket: async () => { throw new Error("موقع البنك المركزي ردّ بـ503"); },
+    });
+    expect(bad.ok).toBe(true);
+    expect(bad.result).toContain("تعذّرت قراءة إنفاق السوق");
+    expect(bad.result).toContain("تعذّرت مراجعة فروق كشوف المورّدين: انقطع");
+  });
+
   it("ما تغيّر يُسمّى شهرُه، وما خُتم لأوّل مرّة يُقال، والرصيدُ القليل «ينفد»", async () => {
     const r = await dailyCronJob({
       ...quietDeps,

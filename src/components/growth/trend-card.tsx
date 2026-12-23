@@ -5,7 +5,7 @@ import { Money } from "@/components/money";
 import { Delta } from "@/components/ui";
 import { T } from "@/components/i18n/t";
 import { ORDER, countNoun, countNounGen } from "@/lib/arabic";
-import { causeOf, headline, moodOf, whereOf, type Mood } from "@/lib/growth/words";
+import { causeOf, headline, latestLine, moodOf, whereOf, type Mood } from "@/lib/growth/words";
 import type { Trend, Window } from "@/lib/growth/trend";
 import { formatRiyalsDisplay } from "@/lib/money";
 import { formatRange } from "@/lib/riyadh-time";
@@ -73,8 +73,10 @@ export function Versus({ label, minor, bp, window: w }: { label: string; minor: 
 }
 
 /** بطاقةُ الرئيسيّة: كلُّها رابطٌ إلى «النموّ». */
-export function TrendCard({ trend: t }: { trend: Trend }) {
+/** `market` جملةُ السوق (`marketVerdict`) — أنزل الناسُ كلُّهم أم المقهى وحده؛ بلاها لا تُقال. */
+export function TrendCard({ trend: t, market = null }: { trend: Trend; market?: string | null }) {
   const where = whereOf(t);
+  const latest = latestLine(t);
   const cause = causeOf(t);
   return (
     <section aria-label="حال المبيعات" className="mt-3 rounded-2xl border border-line bg-raised p-4 shadow-raised sm:mt-4 sm:p-5">
@@ -93,6 +95,8 @@ export function TrendCard({ trend: t }: { trend: Trend }) {
             />
             {cause && <> {cause}</>}
           </p>
+          {latest && <p className="mt-2.5 text-[13px] font-bold leading-relaxed text-ink">{latest}</p>}
+          {market && <p className="mt-2.5 text-[13px] leading-relaxed text-ink-soft">{market}</p>}
           {where && (
             <p className="mt-2.5 text-[13px] leading-relaxed text-ink-soft">
               <T s="{0}: {1}." a={[<span key="0" className="font-bold text-ink">{t.deltaMinor < 0 ? "أكثر النقص" : "أكثر الزيادة"}</span>, where]} />

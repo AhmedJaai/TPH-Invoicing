@@ -133,5 +133,6 @@
   "132_profit_distributions.sql": "017bf8a30f5f6c73a69d19a2275221b9824510a526088b640d25e3a7e8ed2d63",
   "133_distribution_sent.sql": "59f1fa016461bf1966f57affc7eab695b987759a4bca5f5c89853d887aa1f9ff",
   "134_alert_about.sql": "6b0147421a95e1bc7b0f44586355d6e9184cd5a09de79a1fe37083fad5b770d3",
-  "135_supplier_pack_history.sql": "f7372a42a9fbd84c501dab568c1d120cb342017fbf94e0aa757c9455d8073f16"
+  "135_supplier_pack_history.sql": "f7372a42a9fbd84c501dab568c1d120cb342017fbf94e0aa757c9455d8073f16",
+  "136_market_weeks.sql": "e751dd62aabae72089fd89477c6f3041e9e74a9cbc62883187454000f8b28814"
 }

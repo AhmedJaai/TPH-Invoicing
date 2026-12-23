@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DayMoves, shelfAt, type CountPoint, type ShelfHistory } from "./shelf";
+import { DayMoves, shelfAt, shelfPair, type CountPoint, type ShelfHistory } from "./shelf";
 
 const KG = 1_000_000;
 /** بنٌّ بـ١٥٠ ريالاً للكيلو. */
@@ -74,5 +74,28 @@ describe("حركة الأيام", () => {
     expect(m.net("p", "2026-12-01", "2026-12-02")).toBe(3);
     expect(m.net("p", "2026-12-01", "2026-12-03")).toBeNull();
     expect(m.net("q", "2026-12-01", "2026-12-03")).toBe(0);
+  });
+});
+
+describe("وصل ولم يُعدّ بعد", () => {
+  const came = (days: string[], moves: [string, number | null][], over: Partial<ShelfHistory> = {}) =>
+    history([], moves, { seenBefore: false, firstPurchase: days[0] ?? null, purchaseDays: days, ...over });
+
+  it("شراءٌ واحد قريب بلا عدّ: ما وصل ناقصاً ما صُرف، لا كأنه بيع يوم وصوله", () => {
+    const h = came(["2026-12-19"], [["2026-12-19", 3 * KG], ["2026-12-21", -KG]]);
+    expect(shelfAt("2026-12-22", h, valueOf)).toMatchObject({ milli: 2 * KG, basis: "ARRIVED", countDay: null });
+    expect(shelfAt("2026-12-18", h, valueOf)).toMatchObject({ milli: 0, basis: "NOT_YET" });
+  });
+
+  it("وما يتكرّر شراؤه يُستهلك وإن لم يُعدّ، وما عُرف قبل المدّة مجهول", () => {
+    expect(shelfAt("2026-12-22", came(["2026-12-05", "2026-12-19"], [["2026-12-05", KG], ["2026-12-19", KG]]), valueOf)).toBeNull();
+    expect(shelfAt("2026-12-22", came(["2026-12-19"], [["2026-12-19", KG]], { seenBefore: true }), valueOf)).toBeNull();
+  });
+
+  it("ومن كان على الرف أول الشهر ثم لم يُعدّ قطّ يخرج ثمنه، فلا يضيع بين شهرين", () => {
+    const h = came(["2026-11-28"], [["2026-11-28", 3 * KG]]);
+    const [opening, closing] = shelfPair("2026-11-30", "2027-01-10", h, valueOf, valueOf);
+    expect(opening).toMatchObject({ milli: 3 * KG, basis: "ARRIVED" });
+    expect(closing).toMatchObject({ milli: 0, basis: "UNCOUNTED" });
   });
 });

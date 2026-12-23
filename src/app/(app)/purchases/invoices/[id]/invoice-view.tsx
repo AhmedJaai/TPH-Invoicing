@@ -23,6 +23,7 @@ import {
   type TimelineItem, type Tone, Fold,
 } from "@/components/ui";
 import { MarkInvoicePaid } from "@/components/mark-invoice-paid";
+import { VoidHandPayment } from "@/components/void-hand-payment";
 import { InvoiceFix } from "@/components/invoice-fix";
 import { InvoiceLineQty } from "@/components/invoice-line-qty";
 import { groupSameLines, trimQty } from "@/lib/invoice-lines-view";
@@ -223,6 +224,7 @@ export async function InvoiceView({
           ) : (
             <span className="text-muted">لا تظهر في كشف البنك</span>
           )}
+          {!undone && !a.bankTxId && !a.documentId && canPay && !monthClosed && <VoidHandPayment paymentId={a.paymentId} />}
         </span>
       ),
     };

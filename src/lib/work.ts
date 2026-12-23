@@ -30,6 +30,7 @@ import { lateWeeklyCount } from "@/lib/inventory/count-due";
 import { lowSalesDay } from "@/lib/pulse";
 import { loadPulseOnce } from "@/services/pulse.service";
 import { loadGrowthAttention } from "@/services/growth.service";
+import { loadMarketOnce } from "@/services/market.service";
 import { loadEquipmentQuestions } from "@/services/non-stock.service";
 import { cache } from "react";
 import { databaseSnapshot } from "./until-commit";
@@ -73,7 +74,7 @@ const builtAttention = cache(async (): Promise<{ items: AttentionItem[]; desk: P
   /* حارسُ الآيبان وقائعُه مستقلّة — تُطلَب مع البقيّة لا بعدها */
   /* تُبدأ الآن وتُنتظر مع البقيّة — لا رحلةٌ بعد رحلة */
   const watchPromise = loadOpenIbanWatch();
-  const [facts, iban, missingSettlements, recurringAnomalies, dueDocs, foodics, proformas, finance, repeats, handDups, payroll, drift, aiLow, dueTasks, backup, unitCosts, budgets, countRows, pulse, growth, equipmentQuestions, countJumps, beyond, silent, cronRuns, staleCosts, hasReceiver, alertStates, noFile, settledPaper, monthWarning, dividends] = await Promise.all([
+  const [facts, iban, missingSettlements, recurringAnomalies, dueDocs, foodics, proformas, finance, repeats, handDups, payroll, drift, aiLow, dueTasks, backup, unitCosts, budgets, countRows, pulse, growth, market, equipmentQuestions, countJumps, beyond, silent, cronRuns, staleCosts, hasReceiver, alertStates, noFile, settledPaper, monthWarning, dividends] = await Promise.all([
     gatherAttentionFacts(), watchPromise.then((w) => w.alerts), loadMissingSettlementFacts(), loadRecurringAnomalies(), loadDueObligations(),
     loadFoodicsAttentionFacts(), loadOrphanProformas(), loadFinanceAttentionFacts(), loadRepeatDeliveries(), loadDuplicateHandPayments(),
     loadPayrollAttentionFacts(todayInRiyadh()),
@@ -94,6 +95,8 @@ const builtAttention = cache(async (): Promise<{ items: AttentionItem[]; desk: P
     loadPulseOnce().catch(() => null),
     /* أربعةُ أسابيع بأربعة، والتجاربُ التي ظهرت نتائجُها — تعذّرُها لا يُسقط الطابور */
     loadGrowthAttention().catch(() => null),
+    /* والسوقُ معها: صفوفٌ قليلة، وتعذّرُها لا يُسقط شيئاً */
+    loadMarketOnce().catch(() => null),
     /* ثلاجةٌ ولوحةٌ في تكلفة المبيعات — يُسأل عنها مرّةً */
     loadEquipmentQuestions(),
     /* عدٌّ قفز عن دفتر صنفه — آخرُ ما وجدته المزامنةُ أو الصباح (128) */
@@ -196,6 +199,7 @@ const builtAttention = cache(async (): Promise<{ items: AttentionItem[]; desk: P
     }] : [])),
     lowSalesDay: lowSalesDay(pulse),
     salesSlide: growth?.slide ?? null,
+    market: market?.compare ?? null,
     monthWarning,
     dividendMissing: dividends ? sentButMissing(dividends, facts.bankLastDay ?? null).flatMap((d) => (d.sentOn ? [{ sentOn: d.sentOn, leftMinor: d.leftMinor }] : [])) : [],
     dividendSuspects: (dividends?.suspects ?? []).map((t) => ({ day: t.day, amountMinor: t.amountMinor })),

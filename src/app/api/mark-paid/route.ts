@@ -28,6 +28,7 @@ import { recordAudit } from "@/lib/audit";
 import { PaymentTwinError, allocate, createPayment } from "@/services/payment.service";
 import { distributePartial, planHandPayments, type MarkPaidRest } from "@/lib/mark-paid-plan";
 import { CreditError, drawBankCredit, markPaidByOwner, previewOwnerPaid } from "@/services/supplier-credit.service";
+import { refreshLedgerGaps } from "@/services/statement-reconcile.service";
 import { INVOICE, countNoun, countNounGen } from "@/lib/arabic";
 import { formatRiyalsDisplay, parseRiyals } from "@/lib/money";
 import { SETTLED_TOLERANCE_MINOR } from "@/lib/supplier-balances";
@@ -49,6 +50,8 @@ const Body = z.object({
    * فلا يُحسب المبلغ مصروفاً ومشتريات معاً (083). للمالك وحده؛ ولا معنى له مع النقد.
    */
   fromTransfers: z.boolean().optional(),
+  /** المسدَّدةُ جزئياً بحوالة: دفع صاحبُها كلَّها لا الباقي — فتنتقل الحوالةُ إلى غيرها. */
+  wholeInvoice: z.boolean().optional(),
   /** يُعرض ما سيقع ولا يُكتب شيء — للسداد من حساب المالك. */
   preview: z.boolean().optional(),
   /** أُقِرّ أنّ سداداً بالمورّد واليوم والمبلغ نفسها واقعةٌ أخرى (ردُّ 409 `twin`). */
@@ -95,7 +98,7 @@ async function handle(request: Request) {
 
     try {
       if (body.preview) {
-        const plan = await previewOwnerPaid(db, invoiceId);
+        const plan = await previewOwnerPaid(db, invoiceId, body.wholeInvoice ? "WHOLE" : undefined);
         return NextResponse.json({ ok: true, preview: plan });
       }
 
@@ -104,6 +107,7 @@ async function handle(request: Request) {
         const out = await markPaidByOwner(tx, invoiceId, {
           method: till ? "CASH" : "OWNER_ACCOUNT",
           fromTransfers: !till && body.fromTransfers === true,
+          scope: body.wholeInvoice ? "WHOLE" : undefined,
         });
         await recordAudit({
           actorId: user.id,
@@ -113,6 +117,7 @@ async function handle(request: Request) {
           after: {
             الفاتورة: out.invoiceNumber,
             سداد_المالك_بالهللات: out.ownerPaymentMinor,
+            النطاق: out.scope === "REST" ? "الباقي وحده" : "الفاتورة كلها",
             فُكّ_عنها: out.freed,
             خُصم_من: out.reapplied,
             بقي_لك_عنده_بالهللات: out.creditLeftMinor,
@@ -124,6 +129,7 @@ async function handle(request: Request) {
                 : "إقرار المالك: من ماله الخاصّ",
           },
         }, tx);
+        await refreshLedgerGaps(tx, out.supplierId);
         return out;
       });
 

@@ -5,7 +5,7 @@
  */
 import { hourLabel } from "@/lib/finance/sales-heatmap";
 import { WEEKDAY_LABEL } from "@/lib/sales/weekday-habit";
-import { mainSegments, type Trend } from "./trend";
+import { SLIDE_BP, TREND_BP, mainSegments, type Trend } from "./trend";
 import type { Scope, Verdict } from "./experiment";
 
 /** «16٪» — نسبةٌ صحيحة بلا كسرٍ ولا إشارة؛ الجملةُ تقول الجهة. */
@@ -23,6 +23,15 @@ export function headline(t: Trend): string {
   if (t.direction === "RISING") return `المبيعات ترتفع ${pct(t.deltaBp ?? 0)}`;
   if (t.slide) return `المبيعات ثابتة، لكنها أقل من أفضل مستوى بلغته بـ${pct(t.vsBestBp ?? 0)}`;
   return "المبيعات ثابتة";
+}
+
+/** ما يُخفيه متوسّطُ أربعة أسابيع: انكسارٌ أو تحسّنٌ في آخر أسبوعين. `null` هما كما يقول العنوان. */
+export function latestLine(t: Trend): string | null {
+  if (t.latestBp === null) return null;
+  const said = t.direction === "STEADY" ? 0 : t.deltaBp ?? 0;
+  if (t.latestBp <= -SLIDE_BP && t.latestBp <= said - TREND_BP) return `والنزول أشد في آخر أسبوعين: أقل بـ${pct(t.latestBp)} من الأسابيع الأربعة قبلهما.`;
+  if (said < 0 && t.latestBp >= TREND_BP) return `وفي آخر أسبوعين تحسنت: أعلى بـ${pct(t.latestBp)} من الأسابيع الأربعة قبلهما.`;
+  return null;
 }
 
 /** زبائنُ أقلّ أم طلباتٌ أصغر؟ — `null` لا فرقَ يُفسَّر. */

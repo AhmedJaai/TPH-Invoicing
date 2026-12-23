@@ -12,6 +12,8 @@ import { z } from "zod";
 import { db } from "@/db";
 import { appSettings } from "@/db/schema";
 import { monthWarning, type MonthWarning } from "@/lib/finance/course-words";
+import { isTxCategory } from "@/lib/bank/rules";
+import { opexLabel } from "@/lib/finance/pnl";
 import { byDay } from "@/lib/growth/cube";
 import { buildMonthCourse, type CourseCost, type MonthCourse, type WhatIfBase } from "@/lib/finance/month-course";
 import { currentBusinessDay } from "@/lib/pulse";
@@ -49,9 +51,12 @@ function usualVariableBp(settled: readonly PnlView[]): number | null {
 async function costsOf(view: PnlView, settled: readonly PnlView[]): Promise<CourseCost[]> {
   /* الشهرُ كلُّه هنا: رواتبُه الباقية سطرٌ واحد كامل، فيُخرَج ما دخل الربحَ منها نصيباً لما مضى */
   const accruedMinor = view.input.salaryAccrual?.accruedMinor ?? 0;
-  const known: CourseCost[] = view.pnl.opexByCategory
+  /* والإيجارُ كاملٌ كذلك: يُردّ إليه ما أُخِّر لأيّامٍ لم تأتِ */
+  const held = new Map(Object.entries(view.input.fixedAccrual?.heldByCategory ?? {}));
+  const known: CourseCost[] = [...view.pnl.opexByCategory, ...[...held.keys()].filter((k) => !view.pnl.opexByCategory.some((c) => c.category === k))
+    .flatMap((category) => (isTxCategory(category) ? [{ category, label: opexLabel(category), amountMinor: 0 }] : []))]
     .filter((c) => !VARIABLE.has(c.category) && c.category !== OWNER)
-    .map((c): CourseCost => ({ id: c.category, label: c.label, amountMinor: c.amountMinor - (c.category === "SALARY" ? accruedMinor : 0), kind: "KNOWN" }))
+    .map((c): CourseCost => ({ id: c.category, label: c.label, amountMinor: c.amountMinor + (held.get(c.category) ?? 0) - (c.category === "SALARY" ? accruedMinor : 0), kind: "KNOWN" }))
     .filter((c) => c.amountMinor !== 0);
   if (view.closed) return known;
 
@@ -59,7 +64,7 @@ async function costsOf(view: PnlView, settled: readonly PnlView[]): Promise<Cour
     id: l.id, label: l.label, amountMinor: l.amountMinor, kind: l.estimate ? "ESTIMATE" : "DUE",
   }));
   const estimates: CourseCost[] = [];
-  const has = (category: string) => amountOf(view, (c) => c === category);
+  const has = (category: string) => amountOf(view, (c) => c === category) + (held.get(category) ?? 0);
   const usual = (pick: (c: string) => boolean, from = settled) => average(from.map((v) => amountOf(v, pick)));
 
   /* فواتيرُ المرافق تُدفع بعد شهرها: ما نقص عن معتادها يُقدَّر */
@@ -74,7 +79,8 @@ async function costsOf(view: PnlView, settled: readonly PnlView[]): Promise<Cour
     if (amountMinor > 0) estimates.push({ id: `usual-${category}`, label, amountMinor, kind: "ESTIMATE" });
   }
   if (view.input.open) {
-    const missing = usual(isMisc) - amountOf(view, isMisc) - due.filter((d) => d.id !== "payroll").reduce((s, d) => s + d.amountMinor, 0);
+    const heldMisc = [...held].filter(([c]) => isMisc(c)).reduce((s, [, v]) => s + v, 0);
+    const missing = usual(isMisc) - amountOf(view, isMisc) - heldMisc - due.filter((d) => d.id !== "payroll").reduce((s, d) => s + d.amountMinor, 0);
     if (missing > 0) estimates.push({ id: "usual-misc", label: "مصاريف متفرقة معتادة لم تظهر بعد", amountMinor: missing, kind: "ESTIMATE" });
   }
   return [...known, ...due, ...estimates];

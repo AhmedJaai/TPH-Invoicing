@@ -258,7 +258,20 @@ export interface OwnerPaidPlan {
   reapplied: { invoiceId: string; invoiceNumber: string; amountMinor: number }[];
   /** ما يبقى لنا عند المورّد بعدها. */
   creditLeftMinor: number;
+  /** الباقي وحده، أم الفاتورةُ كلُّها وتنتقل حوالاتُها. */
+  scope: OwnerPaidScope;
+  /** ما سدّدته حوالاتُ المقهى منها قبل هذا — به يُسأل صاحبُه: الباقي أم كلُّها؟ */
+  coveredMinor: number;
 }
+
+/**
+ * `REST`: دفع صاحبُها **الباقي** وحده، وما سدّدته حوالاتُ المقهى يبقى لها.
+ * `WHOLE`: دفعها **كلَّها**، فلم تكن الحوالةُ لها — تُفكّ وتنتقل إلى فواتير المورّد الأخرى.
+ *
+ * كان `WHOLE` وحده: نصفُ ريالٍ بقي على فاتورةٍ بـ٢٥٣ قُيّد ٢٥٣، وانتقلت الحوالةُ إلى ما بعدها — فخالف
+ * حسابُنا كشفَ المورّد بها ونقص بها الربح (٢٣ ديسمبر ٢٠٢٦). فالمسدَّدةُ جزئياً باقيها، ولا يُختار كلُّها إلّا صراحةً.
+ */
+export type OwnerPaidScope = "REST" | "WHOLE";
 
 async function loadInvoiceForOwner(executor: Executor, invoiceId: string) {
   const [inv] = (
@@ -285,7 +298,7 @@ async function loadInvoiceForOwner(executor: Executor, invoiceId: string) {
 }
 
 /** المعاينة — لا تكتب شيئاً. */
-export async function previewOwnerPaid(executor: Executor, invoiceId: string): Promise<OwnerPaidPlan> {
+export async function previewOwnerPaid(executor: Executor, invoiceId: string, asked?: OwnerPaidScope): Promise<OwnerPaidPlan> {
   const { inv, allocs } = await loadInvoiceForOwner(executor, invoiceId);
   const supplierId = inv.supplier_id!;
 
@@ -296,6 +309,17 @@ export async function previewOwnerPaid(executor: Executor, invoiceId: string): P
 
   if (ownerPaymentMinor <= SETTLED_TOLERANCE_MINOR) {
     throw new CreditError("هذه الفاتورة مسجّلة أصلاً مسدّدة من خارج حساب المقهى");
+  }
+
+  const coveredMinor = freedRows.reduce((s, a) => s + Number(a.amount_minor), 0);
+  const restMinor = ownerPaymentMinor - coveredMinor;
+  /* المغطّاةُ كلُّها بحوالةٍ لا باقيَ لها: قولُه «دفعتُها أنا» يعني أنّ الحوالة لم تكن لها */
+  const scope: OwnerPaidScope = coveredMinor === 0 || restMinor <= SETTLED_TOLERANCE_MINOR ? "WHOLE" : asked ?? "REST";
+  if (scope === "REST") {
+    return {
+      invoiceId, invoiceNumber: inv.invoice_number, supplierId, invoiceTotalMinor: inv.total_minor,
+      ownerPaymentMinor: restMinor, freed: [], reapplied: [], creditLeftMinor: 0, scope, coveredMinor,
+    };
   }
 
   /* المحاكاة: الحوالات بعد الفكّ، وفواتير المورّد الأخرى */
@@ -347,6 +371,8 @@ export async function previewOwnerPaid(executor: Executor, invoiceId: string): P
       amountMinor,
     })),
     creditLeftMinor: plan.creditLeftMinor,
+    scope,
+    coveredMinor,
   };
 }
 
@@ -369,8 +395,8 @@ export interface OwnerPaidOutcome extends OwnerPaidPlan {
  * كلاهما خارج كشف المقهى فيُعامَلان هنا معاملةً واحدة، لكنّ نقد الصندوق يُطرح من «أين ذهب نقدُ فودكس»
  * (أحمد، ٢٣ نوفمبر ٢٠٢٦: «في اشياء تدفع نقدا من الصندوق»).
  */
-export async function markPaidByOwner(tx: Tx, invoiceId: string, opts: { fromTransfers?: boolean; method?: "OWNER_ACCOUNT" | "CASH" } = {}): Promise<OwnerPaidOutcome> {
-  const plan = await previewOwnerPaid(tx, invoiceId);
+export async function markPaidByOwner(tx: Tx, invoiceId: string, opts: { fromTransfers?: boolean; method?: "OWNER_ACCOUNT" | "CASH"; scope?: OwnerPaidScope } = {}): Promise<OwnerPaidOutcome> {
+  const plan = await previewOwnerPaid(tx, invoiceId, opts.scope);
   const { inv } = await loadInvoiceForOwner(tx, invoiceId);
 
   const freedIds = plan.freed.map((f) => f.paymentId);

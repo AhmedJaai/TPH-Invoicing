@@ -2,7 +2,7 @@
 
 الحَكَم هو `src/db/schema.ts` ومجلّد `drizzle/sql/`. **اقرأ هذا** قبل أن تكتب هجرة.
 
-## الجداول — ١١٨
+## الجداول — ١١٩
 
 `users` `accounts` `sessions` `verification_tokens` · `documents` `invoices` `invoice_lines` `issues`
 `suppliers` `supplier_aliases` `supplier_products` `supplier_pack_history` `supplier_item_aliases` `supplier_merges` · `payments` `payment_allocations` `payment_hold_overrides`
@@ -21,7 +21,7 @@
 `capture_links` `captures` `connector_keys`
 `employees` `employee_rates` `payroll_adjustments` `payroll_attendance` `payroll_weeks` `payroll_links` `attendance_checkins` `payroll_violations`
 `advisor_threads` `advisor_messages` `advisor_plan_items` · `tasks` · `team_messages` · `employee_shifts` `employee_shift_plans` · `team_board` `team_requests` `team_push_subscriptions` `purchase_alert_states` · `server_errors`
-`forecast_runs` `forecast_points` `forecast_day_context` `forecast_backtests` `forecast_events` `forecast_periods`
+`forecast_runs` `forecast_points` `forecast_day_context` `forecast_backtests` `forecast_events` `forecast_periods` · `market_weeks`
 
 التعريف في `src/db/schema.ts`.
 
@@ -184,6 +184,7 @@
 | `133_distribution_sent.sql` | `profit_distributions.sent_on` — يومُ حوّل المالكُ باقي التوزيع قبل أن يصل كشفُه، لا قبل يوم إعلانه. إضافةُ عمودٍ وقيدٍ وحدهما. |
 | `134_alert_about.sql` | `alert_resolutions.about` — عمَّ كان البندُ حين أُجِّل أو أُسكت، بأسمائه لا بعدده. إضافةُ عمودٍ وحدها، والفارغُ قرارٌ قبلها. |
 | `135_supplier_pack_history.sql` | `supplier_pack_history` — كم كان في الوحدة قبل يومٍ بعينه: بندٌ قبله يُقرأ بالعبوة القديمة وما بعده بعبوة `supplier_products`. جدولٌ جديد فارغ لا يغيّر رقماً. |
+| `136_market_weeks.sql` | `market_weeks` — إنفاقُ المطاعم والمقاهي في المملكة وكلُّ ما دُفع بالبطاقات في جدّة، أسبوعاً بأسبوع من تقرير البنك المركزيّ. أرقامٌ عامّة لا تدخل دفتراً. جدولٌ جديد فارغ لا يغيّر رقماً. |
 
 والمشغّل لا يعيد هجرةً مطبَّقة تغيّر ملفّها إلّا بـ`--reapply <الاسم>`، وبقفلٍ استشاريّ ضدّ تشغيلين.
 

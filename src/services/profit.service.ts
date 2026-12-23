@@ -36,8 +36,9 @@ import {
   type ExcludedRow, type OpexRow, type Pnl, type PnlInput, type StockCogs, type PnlMemo,
 } from "@/lib/finance/pnl";
 import { isOperatingKind } from "@/lib/finance/invoice-kind";
+import { accrueFixed } from "@/lib/finance/fixed-accrual";
 import { accrueSalaries, accruesSalaries, type SalaryAccrual } from "@/lib/finance/salary-accrual";
-import { DayMoves, SHELF_REACH_DAYS, shelfAt, type Shelf, type ShelfBasis, type ShelfHistory } from "@/lib/finance/shelf";
+import { DayMoves, SHELF_REACH_DAYS, shelfPair, type ShelfBasis, type ShelfHistory } from "@/lib/finance/shelf";
 import { billAccount, pendingUtilityAccounts, suggestServiceMonths, type CoveredBill } from "@/lib/finance/service-month";
 import { previousMonth, runningWindow, stockWindow, type StockWindow } from "@/lib/finance/stock-window";
 import { addDays, currentMonthRiyadh, daysBetween, daysInMonth, monthEndDay, todayInRiyadh } from "@/lib/riyadh-time";
@@ -480,12 +481,12 @@ async function loadShelves(
   const seen = new Set(earlier.rows.map((r) => r.id));
   /* الحركةُ بيومها لكلّ صنف: شراءٌ داخل، وصرفٌ وهدرٌ خارجان */
   const moves = new DayMoves();
-  const firstPurchase = new Map<string, string>();
+  const purchaseDays = new Map<string, Set<string>>();
   const byDay = new Map<string, typeof bought.inPeriod>();
   for (const line of bought.inPeriod) {
     const list = byDay.get(line.invoiceDate);
     if (list) list.push(line); else byDay.set(line.invoiceDate, [line]);
-    if (line.productId && (firstPurchase.get(line.productId) ?? "9") > line.invoiceDate) firstPurchase.set(line.productId, line.invoiceDate);
+    if (line.productId) purchaseDays.set(line.productId, (purchaseDays.get(line.productId) ?? new Set()).add(line.invoiceDate));
   }
   for (const [day, lines] of byDay) {
     const sum = summarisePurchases(lines, (id) => basics.baseUnitOf.get(id) ?? null);
@@ -498,13 +499,17 @@ async function loadShelves(
   return new Map([...basics.baseUnitOf.keys()].map((id): [string, ShelfHistory] => [id, {
     counts: counts.byProduct.get(id) ?? [],
     seenBefore: seen.has(id),
-    firstPurchase: firstPurchase.get(id) ?? null,
+    firstPurchase: [...(purchaseDays.get(id) ?? [])].sort()[0] ?? null,
+    purchaseDays: [...(purchaseDays.get(id) ?? [])],
     netMove: (a, b) => moves.net(id, a, b),
   }]));
 }
 
 /** بمَ يُقوَّم طرفٌ من طرفَي الشهر: المعدودُ بسعره، وما صُرف بين يوم العدّ وحدّ الشهر بالسعر نفسِه. */
 interface Pricing { rates: ReadonlyMap<string, number>; theoretical: ReadonlyMap<string, DayCost> }
+
+/** طرفٌ لم يُعدّ في يومه: من عدٍّ قبله، أو ممّا وصل ولم يُعدّ بعد. */
+const isEstimate = (x: StockCogsDetail["items"][number]) => [x.openingBasis, x.closingBasis].some((b) => b === "ROLLED" || b === "ARRIVED" || b === "UNCOUNTED");
 
 async function stockCogs(
   month: string, asOf: string, window: StockWindow, basics: StockBasics, opened: Pricing, closed: Pricing,
@@ -526,7 +531,7 @@ async function stockCogs(
     const valueAt = (p: Pricing) => (milli: number) => varianceCostMinor(milli, p.rates.get(productId) ?? null, base);
     const [openedValue, closedValue] = [valueAt(opened), valueAt(closed)];
     const name = basics.nameOf.get(productId) ?? productId;
-    const [opening, closing]: [Shelf | null, Shelf | null] = [shelfAt(openingCountDay, history, openedValue), shelfAt(closingCountDay, history, closedValue)];
+    const [opening, closing] = shelfPair(openingCountDay, closingCountDay, history, openedValue, closedValue);
     /* عدٌّ لا يُصدَّق وقع في هذه النافذة: يُستعاض عنه بدفتر الصنف ويُسمّى ليُصحَّح */
     if ([opening, closing].some((s) => s?.distrusted && s.distrusted.day >= openingCountDay)) suspectItems.push(name);
     if (!opening || !closing) continue;
@@ -565,8 +570,9 @@ async function stockCogs(
       minor,
       openingDay: window.openingCountDay, closingDay: window.closingCountDay,
       adjustedDays: Math.abs(daysBetween(eve, window.openingCountDay)) + Math.abs(daysBetween(monthEnd, window.closingCountDay)),
-      countedItems: items.filter((x) => x.openingBasis !== "ROLLED" && x.closingBasis !== "ROLLED").length,
-      estimatedItems: items.filter((x) => x.openingBasis === "ROLLED" || x.closingBasis === "ROLLED").length,
+      countedItems: items.filter((x) => !isEstimate(x)).length,
+      estimatedItems: items.filter(isEstimate).length,
+      arrivedMinor: items.reduce((s, x) => s + (x.closingBasis === "ARRIVED" ? x.closingMinor : 0) - (x.openingBasis === "ARRIVED" ? x.openingMinor : 0), 0),
       openingValueMinor, closingValueMinor, suspectItems,
       repricedMinor: openedMinor - rollTo(eve, openingCountDay, openingAtCloseMinor, closed),
       items: items.sort((a, b) => Math.abs(b.openingMinor - b.closingMinor) - Math.abs(a.openingMinor - a.closingMinor)),
@@ -891,13 +897,19 @@ async function computePnl(month: string, shared: Shared, conn: Conn): Promise<Fr
     loadNonStockMinor(monthStart, open ? today : monthEnd, conn),
     salariesSoFar(month, today, shared.closed.has(month), conn),
   ]);
+  /* إيجارُ الشهر الجاري واشتراكاتُه بأيّامه كرواتبه — وباقيها يُقال في «بعد كل ما عليك» */
+  const spans = new Map(shared.declarations.flatMap((d) => (d.fromDay && d.toDay ? [[d.id, { fromDay: d.fromDay, toDay: d.toDay }] as const] : [])));
+  const fixed = shared.closed.has(month) ? null : accrueFixed(opexData.opex, month, today,
+    (r) => (r.declarationId ? spans.get(r.declarationId) ?? null : null),
+    (r, days, monthDays) => ({ ...r, label: `${r.label} — نصيب ${countNoun(days, DAY)} من ${monthDays}` }));
+  const recorded = fixed ? fixed.rows.filter((r) => r.amountMinor !== 0) : opexData.opex;
   const opex: ExpenseRowView[] = salaryAccrual && salaryAccrual.accruedMinor > 0
-    ? [...opexData.opex, {
+    ? [...recorded, {
       id: `payroll-accrued-${month}`, category: "SALARY", source: "PAYROLL", amountMinor: salaryAccrual.accruedMinor,
       label: salaryAccrual.days < salaryAccrual.monthDays ? `رواتب ما مضى من الشهر (${countNoun(salaryAccrual.days, DAY)} من ${salaryAccrual.monthDays})` : "رواتب الشهر التي لم تُدفع بعد",
       occurredOn: null, bankTransactionId: null, declarationId: null,
     }]
-    : opexData.opex;
+    : recorded;
   const pricedAt = (r: ReadonlyMap<string, number>): Pricing => ({ rates: r, theoretical: dailyTheoretical(soldLines, shared.versions, r, shared.basics.baseUnitOf) });
   const closed = pricedAt(rates);
   const { theoretical } = closed;
@@ -923,7 +935,8 @@ async function computePnl(month: string, shared: Shared, conn: Conn): Promise<Fr
       purchasesInvoices: inMonth.reduce((s, p) => s + p.invoices, 0),
       purchasesGrossOnly: inMonth.reduce((s, p) => s + p.grossOnly, 0),
       theoreticalMinor: hasSales ? sumDays(theoretical, monthStart, monthEnd, (v) => v.minor) : null,
-      nonStockMinor, stock: stock.cogs, stockMissing: stock.missing,
+      /* ما وصل ولم يُعدّ صار على الرفّ أعلاه، فليس من «ما لا يقيسه الجرد» */
+      nonStockMinor: Math.max(0, nonStockMinor - (stock.cogs?.arrivedMinor ?? 0)), stock: stock.cogs, stockMissing: stock.missing,
       /* شاهدُ فودكس يُقال للشهر الذي قُرئ صرفُه كلُّه وحده — `cost_micro` جزءٌ من مئة ألف من الريال */
       foodicsMinor: foodics.rows[0]?.cost != null && Number(foodics.rows[0].days) >= expected && expected > 0
         ? microToMinor(Number(foodics.rows[0].cost)) : null,
@@ -933,7 +946,7 @@ async function computePnl(month: string, shared: Shared, conn: Conn): Promise<Fr
     },
     opex, excluded: opexData.excluded, declaredNone: opexData.declaredNone, memos: opexData.memos,
     pendingUtilities: pendingUtilityAccounts(month, shared.utilityCovered),
-    salaryAccrual,
+    salaryAccrual, fixedAccrual: fixed?.accrual ?? null,
     bankGapDays: coverage[0]?.gapDays ?? null,
   };
   return {

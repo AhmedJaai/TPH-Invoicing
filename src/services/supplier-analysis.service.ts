@@ -388,7 +388,7 @@ export async function decideFinding(input: {
 
   if (input.decision === "preview") {
     if (finding.action?.type === "OWNER_PAID") {
-      return { decision: "preview", preview: await previewOwnerPaid(db, finding.action.invoiceId) };
+      return { decision: "preview", preview: await previewOwnerPaid(db, finding.action.invoiceId, "WHOLE") };
     }
     return { decision: "preview", preview: null };
   }
@@ -418,7 +418,7 @@ export async function decideFinding(input: {
       if (locked?.status !== "OPEN") throw new FindingDecisionError("قُرّر في هذا الاقتراح من قبل. حدّث الصفحة");
 
       if (finding.action?.type === "OWNER_PAID") {
-        const outcome = await markPaidByOwner(tx, finding.action.invoiceId);
+        const outcome = await markPaidByOwner(tx, finding.action.invoiceId, { scope: "WHOLE" });
         message = `سُجّلت فاتورة ${outcome.invoiceNumber} مسدّدة من حسابك`
           + (outcome.appliedMinor > 0 ? `، وانتقلت حوالات المقهى إلى فواتيره الأخرى` : "");
         detail = {

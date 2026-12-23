@@ -446,6 +446,13 @@ export const COMPLAINT: NounForms = {
   many: "شكوى",
 };
 
+export const WEEK: NounForms = {
+  one: "أسبوع واحد",
+  two: "أسبوعان",
+  few: "أسابيع",
+  many: "أسبوعاً",
+};
+
 export const MINUTE: NounForms = {
   one: "دقيقة",
   two: "دقيقتين",

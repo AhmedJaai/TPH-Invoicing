@@ -3,7 +3,7 @@ import { addDays } from "@/lib/riyadh-time";
 import { DAYPARTS, WINDOW_DAYS, daypartOf, eachDay, weekdayOf, type Cell } from "./cube";
 import { MIN_AFTER_DAYS, experimentProblem, inScope, measure, newHours, scopeWeeks, staying, type Scope } from "./experiment";
 import { OPENING_DAYS, buildTrend, lastCompleteWeekEnd, mainSegments } from "./trend";
-import { causeOf, headline, moodOf, scopeLabel, whereOf } from "./words";
+import { causeOf, headline, latestLine, moodOf, scopeLabel, whereOf } from "./words";
 
 /** الأحد ٤ يناير ٢٠٢٦ — وكلُّ ما بعده أسابيعُ كاملة. */
 const START = "2026-01-04";
@@ -54,6 +54,18 @@ describe("اتّجاه المبيعات", () => {
     const t = buildTrend(cafe((c) => ({ orders: c.orders, ticket: c.day >= lastFour ? 2_400 : 3_000 })), LAST)!;
     expect(t.direction).toBe("FALLING");
     expect(causeOf(t)).toContain("حجم الطلب");
+  });
+
+  it("انكسارٌ في آخر أسبوعين لا يُخفيه متوسّطُ الأربعة، والتحسّنُ بعد نزولٍ يُقال، والثابتُ لا يُقال فيه شيء", () => {
+    const lastTwo = addDays(LAST, -13);
+    const broke = buildTrend(cafe((c) => ({ orders: c.day >= lastTwo ? Math.round(c.orders * 0.65) : c.orders })), LAST)!;
+    expect(broke.latestBp).toBeLessThan(-3_000);
+    expect(latestLine(broke)).toContain("النزول أشد في آخر أسبوعين");
+    const back = buildTrend(cafe((c) => ({ orders: c.day >= lastTwo ? Math.round(c.orders * 0.85) : c.day >= lastFour ? Math.round(c.orders * 0.5) : c.orders })), LAST)!;
+    expect(latestLine(back)).toContain("في آخر أسبوعين تحسنت");
+    expect(latestLine(buildTrend(cafe(), LAST)!)).toBeNull();
+    /* يومٌ مغلق في الأسابيع الستّة: لا حكم على أسبوعٍ ناقص */
+    expect(buildTrend(cafe((c) => ({ orders: c.day === lastTwo ? 0 : c.orders })), LAST)!.latestBp).toBeNull();
   });
 
   it("الانزلاقُ البطيء يُقال وإن ثبت الشهرُ الأخير", () => {

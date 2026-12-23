@@ -14,6 +14,7 @@ import { Sheet, toast } from "./ui-client";
 import { StatementCreditAction } from "./statement-credit-action";
 import { buttonClass } from "./ui-tokens";
 import { T } from "@/components/i18n/t";
+import { invoiceHref } from "@/lib/invoice-profile";
 
 export interface ArchivedStatement {
   id: string;
@@ -534,22 +535,39 @@ function RecordMissing({ statementId, count, minor }: { statementId: string; cou
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  async function run() {
+  /* قد تكون بديلةً عن فاتورةٍ عندنا — يُسأل قبل أن يُحسب الشراءُ مرّتين */
+  const [asked, setAsked] = useState<{ oldInvoiceId: string; oldNumber: string; text: string }[]>([]);
+  async function run(acceptReissued = false) {
     setBusy(true);
     setError(null);
-    const r = await postJson<{ message: string }>("/api/statement-invoices", { statementId });
+    const r = await postJson<{ message: string; created: number; reissued?: { oldInvoiceId: string; oldNumber: string; text: string }[] }>(
+      "/api/statement-invoices", { statementId, ...(acceptReissued ? { acceptReissued } : {}) });
     setBusy(false);
     if (!r.ok) { setError(r.error); return; }
-    toast({ tone: "ok", title: "سُجّلت الفواتير الناقصة من الكشف", body: r.data.message });
-    router.refresh();
+    setAsked(r.data.reissued ?? []);
+    if (r.data.message) toast({ tone: "ok", title: r.data.created > 0 ? "سُجّلت الفواتير الناقصة من الكشف" : "لم تُسجَّل فاتورة جديدة", body: r.data.message });
+    if (r.data.created > 0 || !r.data.reissued?.length) router.refresh();
   }
   return (
     <span className="relative z-10 flex max-w-64 flex-col items-end gap-1 text-end">
       <span className="text-[11px] text-warn">
         <T s="{0} في الكشف ليس لها ملف ({1})" a={[count === 1 ? "فاتورة" : countNoun(count, INVOICE), <Money key="1" minor={minor} />]} /></span>
-      <button type="button" onClick={run} disabled={busy} aria-busy={busy} className={`${buttonClass("secondary", "sm")} whitespace-nowrap`}>
-        {busy ? "يسجّل…" : "سجّلها من الكشف"}
-      </button>
+      {asked.length > 0 ? (
+        <span className="flex flex-col items-end gap-1.5" role="alert">
+          {asked.map((a) => (
+            <span key={a.oldInvoiceId} className="text-[11px] leading-relaxed text-ink-soft">
+              {a.text} <Link href={invoiceHref(a.oldInvoiceId)} className="font-bold text-accent hover:underline"><T s="افتح {0}" a={[<bdi key="0" className="nums">{a.oldNumber}</bdi>]} /></Link>
+            </span>
+          ))}
+          <button type="button" onClick={() => void run(true)} disabled={busy} aria-busy={busy} className={`${buttonClass("secondary", "sm")} whitespace-nowrap`}>
+            {busy ? "يسجّل…" : "شراء آخر، سجّلها"}
+          </button>
+        </span>
+      ) : (
+        <button type="button" onClick={() => void run()} disabled={busy} aria-busy={busy} className={`${buttonClass("secondary", "sm")} whitespace-nowrap`}>
+          {busy ? "يسجّل…" : "سجّلها من الكشف"}
+        </button>
+      )}
       {error && <span role="alert" className="text-[11px] text-danger">{error}</span>}
     </span>
   );

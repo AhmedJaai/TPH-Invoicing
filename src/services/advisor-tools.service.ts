@@ -16,10 +16,13 @@ import { BENCHMARKS, verdictOf, type BenchmarkKey } from "@/lib/finance/performa
 import { opexLabel } from "@/lib/finance/pnl";
 import { DAY, INVOICE, ORDER, PAYMENT, SUPPLIER, countNoun, countNounGen } from "@/lib/arabic";
 import { addDays, currentMonthRiyadh, formatDay, formatMonth, formatRange, isoDay, todayInRiyadh } from "@/lib/riyadh-time";
-import { VERDICT_LABEL, causeOf, headline, scopeLabel } from "@/lib/growth/words";
+import { VERDICT_LABEL, causeOf, headline, latestLine, scopeLabel } from "@/lib/growth/words";
+import { marketVerdict, sinceBestLine } from "@/lib/market/words";
+import { hourLabel } from "@/lib/finance/sales-heatmap";
 import { GROUPS, groupSales, matchSoldItems } from "@/lib/sales/item-question";
 import { isRealDay } from "@/lib/tasks";
 import { loadGrowth } from "./growth.service";
+import { loadMarketOnce } from "./market.service";
 import { listSoldItems, loadCafeCells, loadItemCells } from "./sales-question.service";
 import type { DeepseekTool } from "@/lib/ai/deepseek";
 import { loadPnl, visibleOpexRows } from "./profit.service";
@@ -100,6 +103,20 @@ export async function monthsOverviewFacts(): Promise<Fact[]> {
 /** أكثرُ أسطرٍ تُعطى لسؤالٍ واحد — أحدثُها. */
 const MAX_ROWS = 40;
 
+/** السوقُ كلُّه من تقرير البنك المركزيّ — ليُعرف أنزل المقهى معه أم وحده، وماذا ينتظره. */
+async function marketFacts(f: FactList): Promise<void> {
+  const m = await loadMarketOnce();
+  if (!m?.compare) { f.note("إنفاق السوق (المطاعم والمقاهي في المملكة)", "غير معروف: لم يُقرأ تقرير البنك المركزي بعد"); return; }
+  const c = m.compare;
+  f.note("المقهى والسوق", [marketVerdict(c), sinceBestLine(c)].filter(Boolean).join(" "));
+  f.pct(`إنفاق المطاعم والمقاهي في المملكة، آخر أربعة أسابيع (${formatRange(c.from, c.to)}) عن الأربعة قبلها`, c.marketBp);
+  f.sar("من فرق المبيعات: ما سببه السوق", c.marketEffectMinor);
+  f.sar("من فرق المبيعات: ما هو من عند المقهى", c.ownEffectMinor);
+  for (const r of c.rows.slice(-8)) f.sar(`نصيب المقهى من كل مليون ريال صُرفت في مطاعم المملكة ومقاهيها، ${formatRange(r.weekStart, r.weekEnd)}`, r.perMillionMinor);
+  for (const w of m.ahead) f.pct(`السوق في الأسبوع المقابل من العام الماضي لأسبوع ${formatRange(w.weekStart, w.weekEnd)}، عن معتاده وقتها`, w.bp);
+  if (m.ramadan) f.pct(`السوق في أول أسبوعين كاملين من رمضان الماضي عن الأسابيع الأربعة قبله (رمضان القادم نحو ${formatDay(m.ramadan.startsOn)})`, m.ramadan.bp);
+}
+
 /** حالُ المبيعات وأوقاتُها وتجاربُها — من `loadGrowth` كما تعرضها صفحةُ «النموّ». */
 export async function growthFacts(): Promise<Fact[]> {
   const f = new FactList();
@@ -126,7 +143,10 @@ export async function growthFacts(): Promise<Fact[]> {
     else f.note(name, "لم يُقس أثرها بعد");
     if (e.staying) f.sar(`${name} — الزيادة في آخر أسبوعين كل أسبوع`, e.staying.lastMinor);
   }
-  f.note("ما لا تقوله الأرقام", "لا تعرف سبب النقص (موسم، منافس، طقس): لا سنة سابقة للمقارنة. قل ذلك ولا تجزم بسبب.");
+  const latest = latestLine(t);
+  if (latest) f.note("آخر أسبوعين", latest);
+  await marketFacts(f);
+  f.note("ما لا تقوله الأرقام", "لا تعرف سبب النقص داخل المقهى (منافس قريب، طقس، خدمة، صنف توقّف): قل ذلك ولا تجزم بسبب. أمّا السوق فأعلاه إن كان معروفاً.");
   return f.facts;
 }
 
@@ -211,7 +231,7 @@ const TOOLS = [
       const days = [...a.days].sort((x, y) => y.paidMinor - x.paidMinor);
       for (const d of days.slice(0, 3)) f.sar(`${m} — من أعلى الأيّام: ${d.day} (${countNoun(d.orders, ORDER)})`, d.paidMinor);
       for (const d of days.slice(-3)) f.sar(`${m} — من أدنى الأيّام: ${d.day} (${countNoun(d.orders, ORDER)})`, d.paidMinor);
-      for (const h of a.hours) if (h.orders > 0) f.sar(`${m} — مبيعات الساعة ${String(h.hour).padStart(2, "0")}:00 (${countNoun(h.orders, ORDER)})`, h.paidMinor);
+      for (const h of a.hours) if (h.orders > 0) f.sar(`${m} — مبيعات الساعة من ${hourLabel(h.hour)} إلى ${hourLabel((h.hour + 1) % 24)} (${countNoun(h.orders, ORDER)})`, h.paidMinor);
       for (const w of a.weekdays) if (w.days > 0) f.sar(`${m} — متوسّط يوم ${WEEKDAYS[w.weekday] ?? w.weekday}`, Math.round(w.paidMinor / w.days));
       for (const p of a.methods) f.sar(`${m} — الدفع بـ${p.name} (${countNoun(p.payments, PAYMENT)})`, p.amountMinor);
       for (const t of a.types) f.sar(`${m} — طلبات «${t.label}» (${countNoun(t.orders, ORDER)})`, t.paidMinor);

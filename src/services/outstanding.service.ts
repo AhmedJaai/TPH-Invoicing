@@ -9,8 +9,11 @@ import { todayInRiyadh } from "@/lib/riyadh-time";
 import { loadPayrollDues } from "./payroll-dues.service";
 import { loadRecurringWatch } from "./recurring-watch.service";
 
-/** `accruedMinor`: ما في `profitMinor` من رواتبٍ لم تُدفع (`PnlInput.salaryAccrual`) — فلا تُطرح مرّتين. */
-export async function loadOutstanding(month: string, profitMinor: number | null, accruedMinor = 0): Promise<OutstandingView> {
+/**
+ * `accruedMinor`: ما في `profitMinor` من رواتبٍ لم تُدفع (`PnlInput.salaryAccrual`) — فلا تُطرح مرّتين.
+ * و`fixedHeldMinor`: ما أُخِّر عنه من الإيجار والاشتراكات (`PnlInput.fixedAccrual`) — فيُطرح هنا.
+ */
+export async function loadOutstanding(month: string, profitMinor: number | null, { accruedMinor = 0, fixedHeldMinor = 0 } = {}): Promise<OutstandingView> {
   const [dues, watch, facts] = await Promise.all([
     loadPayrollDues([month]),
     loadRecurringWatch(),
@@ -23,6 +26,7 @@ export async function loadOutstanding(month: string, profitMinor: number | null,
     today: todayInRiyadh(),
     profitMinor,
     payroll: due ? { owedMinor: due.amountMinor, people: due.people, unknownPeople: due.unknownPeople, undistributedMinor: due.undistributedMinor ?? 0, accruedMinor } : null,
+    fixedHeldMinor,
     recurring: watch.series.map((s) => ({
       key: s.key, label: s.registered?.label ?? s.label, category: s.category, usualMinor: s.usualMinor,
       lastDay: s.lastDay, dayOfMonth: s.dayOfMonth, chargeDays: s.charges.map((c) => c.day),

@@ -41,6 +41,8 @@ import { TodayAnswers } from "./today-answers";
 import { TrendCard } from "@/components/growth/trend-card";
 import { moodOf } from "@/lib/growth/words";
 import { loadTrendOnce } from "@/services/growth.service";
+import { marketVerdict } from "@/lib/market/words";
+import { loadMarketOnce } from "@/services/market.service";
 import { dividendDues } from "@/lib/dividends";
 import { loadDividends } from "@/services/dividend.service";
 import { loadMonthCourse } from "@/services/month-course.service";
@@ -139,10 +141,10 @@ export default async function HomePage() {
     «هل أبيع أكثر أم أقلّ؟» تُقال حين يكون فيها ما يُقال: نزولٌ أو صعود. والثابتةُ لا بطاقةَ لها.
     وبطاقتُها هي بندُ «sales-slide» نفسُه، فلا يُكرَّر بين الثلاثة — ويبقى في العدد وفي الطابور.
   */
-  const trend = start.knowsNothing ? null : await loadTrendOnce().catch(() => null);
+  const [trend, market] = start.knowsNothing ? [null, null] : await Promise.all([loadTrendOnce().catch(() => null), loadMarketOnce().catch(() => null)]);
   /* أجّله صاحبُه أو قال «علمت» في الطابور: لا تعيده الرئيسيّة */
   const slideSnoozed = (await snoozedAttention(user.role)).some((s) => s.item.id === "sales-slide");
-  const trendCard = trend && moodOf(trend) !== "calm" && !slideSnoozed ? <TrendCard trend={trend} /> : null;
+  const trendCard = trend && moodOf(trend) !== "calm" && !slideSnoozed ? <TrendCard trend={trend} market={market?.compare ? marketVerdict(market.compare) : null} /> : null;
   const { top } = prioritize(trendCard ? attention.filter((i) => i.id !== "sales-slide") : attention, SHOWN);
 
   const name = user.name && user.name !== "وضع التجربة" ? user.name.split(" ")[0] : null;

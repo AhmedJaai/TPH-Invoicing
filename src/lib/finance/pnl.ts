@@ -23,6 +23,7 @@ import { recognizePos } from "@/lib/bank/pos";
 import { CATEGORY_LABEL, isTxCategory, type TxCategory } from "@/lib/bank/rules";
 import { INVOICE_KIND_LABEL, isOperatingKind, type OperatingKind } from "./invoice-kind";
 import type { SalaryAccrual } from "./salary-accrual";
+import type { FixedAccrual } from "./fixed-accrual";
 import { formatDay } from "@/lib/riyadh-time";
 
 /** أبوابُ المصروف في قائمة الدخل: تصنيفُ حركة البنك، وما جاء بفاتورة (تسويق · ديكور · خدمة — ١٢٧). */
@@ -123,6 +124,8 @@ export interface StockCogs {
   countedItems: number;
   /** وأصنافٌ فاتها أحدُ العدَّين فقُدّر طرفُها من عدٍّ أسبق (`shelf.ts`) — غائبٌ في لقطةٍ أقدم. */
   estimatedItems?: number;
+  /** ثمنُ ما وصل ولم يُعدّ بعد: ما على الرفّ منه آخرَ المدّة ناقصاً ما كان منه أوّلَها — غائبٌ في لقطةٍ أقدم. */
+  arrivedMinor?: number;
   /** بسعر آخر الشهر السابق — فهو مخزونُ آخره بالهللة. */
   openingValueMinor: number;
   closingValueMinor: number;
@@ -197,6 +200,8 @@ export interface PnlInput {
    * `PAYROLL`، وهذا بيانُه. غائبٌ لشهرٍ خرجت رواتبُه أو جُمّد.
    */
   salaryAccrual?: SalaryAccrual | null;
+  /** ما أُخِّر من إيجار الشهر الجاري واشتراكاته لأيّامه الباقية (`fixed-accrual.ts`). غائبٌ لشهرٍ انتهى. */
+  fixedAccrual?: FixedAccrual | null;
 }
 
 export type PnlGapId = "NO_REVENUE" | "SALES_DAYS" | "OPEN" | "COGS_IS_PURCHASES" | "RENT" | "SALARY" | "RENT_LUMP" | "UTILITY_PENDING" | "BANK_DAYS" | "NO_BANK";
@@ -332,8 +337,9 @@ export function buildPnl(input: PnlInput): Pnl {
   const opexMinor = opexByCategory.reduce((s, x) => s + x.amountMinor, 0);
 
   const accrual = input.salaryAccrual ?? null;
+  const held = (category: OpexCategory) => input.fixedAccrual?.heldByCategory[category] ?? 0;
   /* رواتبُ أوّلِ يومٍ من الشهر معروفةٌ وإن لم يمضِ منها شيء */
-  const has = (category: TxCategory) => (byCategory.get(category)?.amountMinor ?? 0) > 0 || input.declaredNone.includes(category) || (category === "SALARY" && accrual !== null);
+  const has = (category: TxCategory) => (byCategory.get(category)?.amountMinor ?? 0) > 0 || input.declaredNone.includes(category) || held(category) > 0 || (category === "SALARY" && accrual !== null);
   const essentials: { category: TxCategory; id: PnlGapId; name: string }[] = [
     { category: "RENT", id: "RENT", name: "الإيجار" },
     { category: "SALARY", id: "SALARY", name: "الرواتب" },
@@ -369,7 +375,8 @@ export function buildPnl(input: PnlInput): Pnl {
   for (const x of opexByCategory) {
     lines.push({
       id: `op-${x.category}`, label: x.label, amountMinor: x.amountMinor, kind: "item", negative: true,
-      note: x.sources.some((s) => s === "SPREAD" || s === "OFF_BOOK") ? "تشمل ما أضفته بنفسك"
+      note: input.fixedAccrual && held(x.category) > 0 ? fixedNote(input.fixedAccrual)
+        : x.sources.some((s) => s === "SPREAD" || s === "OFF_BOOK") ? "تشمل ما أضفته بنفسك"
         : x.sources.includes("PAYROLL") && accrual ? accrualNote(accrual) : undefined,
     });
   }
@@ -437,6 +444,11 @@ export function accrualNote(a: SalaryAccrual): string {
   return a.days < a.monthDays
     ? `منها رواتب ما مضى من الشهر (${countNoun(a.days, DAY)} من ${a.monthDays})، ولم تُدفع بعد`
     : "منها رواتب الشهر التي لم تُدفع بعد";
+}
+
+/** «نصيب 22 يوماً من 31» — لماذا الإيجارُ هنا أقلُّ من إيجار الشهر. */
+export function fixedNote(a: FixedAccrual): string {
+  return `نصيب ما مضى من الشهر (${countNoun(a.days, DAY)} من ${a.monthDays})، وباقيه مع أيامه`;
 }
 
 /** أشهرُ إقرارٍ من `from` إلى `to` شاملةً. */

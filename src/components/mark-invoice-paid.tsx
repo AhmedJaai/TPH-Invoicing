@@ -44,6 +44,8 @@ interface Preview {
   freed: { paymentId: string; paidAt: string; amountMinor: number }[];
   reapplied: { invoiceId: string; invoiceNumber: string; amountMinor: number }[];
   creditLeftMinor: number;
+  scope: "REST" | "WHOLE";
+  coveredMinor: number;
 }
 
 type State = "idle" | "choose" | "previewing" | "confirm-owner" | "confirm-bank" | "busy" | "done";
@@ -68,6 +70,7 @@ const OUTSIDE_LABEL: Record<Outside, string> = {
 function describePreview(p: Preview, invoiceDay?: string, from: Outside = "OWNER"): string[] {
   /* اليومُ يومُ الفاتورة (`markPaidByOwner`: دفعها صاحبُها عند الشراء) — يُقال قبل الحفظ، فيومُها يحدّد شهرَها */
   const parts = [`ستُسجَّل دفعة ${OUTSIDE_LABEL[from]} بمبلغ ${formatRiyalsDisplay(p.ownerPaymentMinor)}${invoiceDay ? ` بتاريخ الفاتورة ${formatDay(invoiceDay)}` : ""}`];
+  if (p.scope === "REST") parts.push(`وهو الباقي على الفاتورة، وتبقى لها حوالة المقهى بمبلغ ${formatRiyalsDisplay(p.coveredMinor)}`);
   const freed = p.freed.reduce((s, f) => s + f.amountMinor, 0);
   if (freed > 0) {
     const moved = p.reapplied
@@ -122,12 +125,12 @@ export function MarkInvoicePaid({
     setState(back);
   }
 
-  async function loadOwnerPreview(from: Outside = "OWNER") {
+  async function loadOwnerPreview(from: Outside = "OWNER", wholeInvoice = false) {
     setOutside(from);
     setState("previewing");
     setMessage(null);
-    const r = await post({ invoiceIds: [invoiceId], source: "OWNER", preview: true });
-    if (!r.ok) return fail(r, "choose");
+    const r = await post({ invoiceIds: [invoiceId], source: "OWNER", preview: true, ...(wholeInvoice ? { wholeInvoice } : {}) });
+    if (!r.ok) return fail(r, wholeInvoice ? "confirm-owner" : "choose");
     setPreview(r.data.preview as Preview);
     setState("confirm-owner");
   }
@@ -141,6 +144,8 @@ export function MarkInvoicePaid({
             invoiceIds: [invoiceId],
             source: source === "TILL" ? "TILL" : "OWNER",
             ...(source === "TRANSFERS" ? { fromTransfers: true } : {}),
+            /* ما عُرض هو ما يُكتب: كلُّها لا تُرسَل إلّا وقد عُرضت كلُّها */
+            ...(preview?.scope === "WHOLE" && preview.coveredMinor > 0 ? { wholeInvoice: true } : {}),
           }
         : { invoiceIds: [invoiceId], source, paidOn, ...(acknowledgeTwin ? { acknowledgeTwin: true } : {}) },
     );
@@ -283,6 +288,11 @@ export function MarkInvoicePaid({
             <button aria-busy={state === "busy"} type="button" disabled={state === "busy"} onClick={() => run(outside)} className={buttonClass("primary", "sm")}>
               {outside === "TILL" ? "سجّلها مدفوعة نقداً من الصندوق" : outside === "TRANSFERS" ? "سجّلها مدفوعة من حوالات المقهى لي" : "سجّلها مدفوعة من مالي الخاص"}
             </button>
+            {preview.scope === "REST" && (
+              <button type="button" disabled={state === "busy"} onClick={() => void loadOwnerPreview(outside, true)} className={buttonClass("secondary", "sm")}>
+                دفعت الفاتورة كلها لا الباقي
+              </button>
+            )}
             <button type="button" onClick={back("choose")} className={buttonClass("quiet", "sm")}>إلغاء</button>
           </div>
         </div>

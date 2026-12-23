@@ -100,6 +100,8 @@ export interface InvoiceProfile {
     method: string;
     status: string;
     bankTxId: string | null;
+    /** إيصالُها إن كان — ما له إيصالٌ لا يُلغى بيد */
+    documentId: string | null;
   }[];
   paidMinor: number;
   remainingMinor: number;
@@ -188,6 +190,7 @@ export async function loadInvoiceProfile(id: string): Promise<InvoiceProfile | n
         paymentAmountMinor: payments.amountMinor,
         method: payments.method,
         status: payments.status,
+        documentId: payments.documentId,
         bankTxId: sql<string | null>`(
           select bt.id from bank_transactions bt where bt.matched_payment_id = ${payments}.id limit 1
         )`,

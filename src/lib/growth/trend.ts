@@ -53,6 +53,11 @@ export interface Trend {
   segments: Segment[];
   /** أسابيعُ كاملةٌ تنتهي بآخر يومٍ مكتمل — الأقدمُ أوّلاً. */
   weeks: Window[];
+  /**
+   * متوسّطُ آخر أسبوعين مقابل متوسّط الأربعة التي قبلهما. أربعةُ أسابيع بأربعةٍ تُخفي انكساراً في وسطها:
+   * نزلت المبيعاتُ ٢٧٪ في أسبوعين (ديسمبر ٢٠٢٦) والعنوانُ يقول «١٤٪». `null` لا ستّةَ أسابيع كاملة.
+   */
+  latestBp: number | null;
 }
 
 /** ما دونه تذبذبٌ لا اتّجاه. */
@@ -157,8 +162,15 @@ export function buildTrend(cells: readonly Cell[], lastDay: string): Trend | nul
     now, before, best, deltaMinor, deltaBp, vsBestMinor, vsBestBp, weeksBelow, direction,
     slide: vsBestBp !== null && vsBestBp <= -SLIDE_BP,
     ordersEffectMinor, ticketEffectMinor: deltaMinor - ordersEffectMinor,
-    peakWeekdays, segments: list, weeks,
+    peakWeekdays, segments: list, weeks, latestBp: latestOf(weeks),
   };
+}
+
+function latestOf(weeks: readonly Window[]): number | null {
+  const six = weeks.slice(-6);
+  if (six.length < 6 || six.some((w) => w.openDays < 7)) return null;
+  const paid = (list: readonly Window[]) => list.reduce((s, w) => s + w.paidMinor, 0);
+  return changeBp(paid(six.slice(4)) * 2, paid(six.slice(0, 4)));
 }
 
 /**

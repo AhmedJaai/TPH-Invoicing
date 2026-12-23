@@ -16,6 +16,7 @@ import { HALALA_TOLERANCE_MINOR, TOTAL_ROUNDING_TOLERANCE_MINOR, formatRiyalsDis
 import { amountAgrees, misnumberedMatches, reconcileStatement, refsNameInvoices, STATEMENT_DATE_WINDOW_DAYS, type OurInvoice, type StatementLineInput } from "@/lib/statement-match";
 import type { Conn, Tx } from "./types";
 import { MS_PER_DAY, isoDay } from "@/lib/riyadh-time";
+import { explainGap, type GapCause } from "@/lib/statement-why";
 
 /**
  * سطرُ الكشف (بالاسم المستعار `alias`) له عندنا فاتورةٌ من مورّده باليوم والمبلغ نفسيهما لم
@@ -346,6 +347,22 @@ export async function refreshStatementFindings(tx: Tx, statementId: string): Pro
 }
 
 /**
+ * الفرقُ المحفوظ على كشوف المورّد يُعاد حسابُه بعد كلّ سدادٍ يُسجَّل أو يُلغى بيد — وكلَّ صباح (`supplierId` غائب)
+ * لما تغيّر من بابٍ آخر. كان يبقى كما كُتب يوم الكشف: صُحّح حسابُ لوريفا وتنبيهُ «ينقصنا ٢٥٣٫٠٤» يمنع إقفالَ شهره.
+ */
+export async function refreshLedgerGaps(tx: Tx, supplierId?: string): Promise<number> {
+  const rows = (await tx.execute<{ id: string }>(sql`
+    select st.id from statements st
+     where ${supplierId === undefined ? sql`true` : sql`st.supplier_id = ${supplierId}`}
+       and (exists (select 1 from issues i where i.entity_type = 'statement' and i.entity_id = st.id
+                      and i.code = ${ISSUE.STATEMENT_LEDGER_GAP} and i.status = 'OPEN')
+            or st.id in (select distinct on (x.supplier_id) x.id from statements x
+                          where x.closing_balance_minor is not null and x.period_end is not null order by x.supplier_id, x.period_end desc))`)).rows;
+  for (const r of rows) await refreshStatementFindings(tx, r.id);
+  return rows.length;
+}
+
+/**
  * أسطرُ كشفٍ كما حُفظت، وما طُوبق منها لفاتورةٍ رقمُها غيرُ رقمه يُقرأ «غير مطابَق» (`misnumberedMatches`).
  * بابٌ واحد للفرق مع الدفتر ولتفصيله — فلا يقول أحدُهما «ينقصنا» والآخرُ «كلُّه مطابَق».
  */
@@ -423,6 +440,38 @@ export interface SupplierLedgerGap {
   theirsMinor: number;
   oursMinor: number;
   gapMinor: number;
+  /** القيدُ الواحد الذي يساوي الفرق (`lib/statement-why.ts`) — أو لا شيء يساويه وحده */
+  cause: GapCause | null;
+}
+
+/** ما يُسأل عنه لتفسير فرق كشف: دفعاتُنا وفواتيرُنا إلى يومه، بما ذكرته كشوفُ المورّد منها. */
+async function causeOfGap(conn: Conn, supplierId: string, endDay: string, gapMinor: number): Promise<GapCause | null> {
+  if (gapMinor < 0) {
+    const paid = (await conn.execute<{ id: string; d: string; amount: number; method: string; bank: boolean; on: { invoiceId: string; invoiceNumber: string }[] | null }>(sql`
+      select p.id, to_char(p.paid_at at time zone 'Asia/Riyadh', 'YYYY-MM-DD') as d, p.amount_minor as amount, p.method::text as method,
+             exists (select 1 from bank_transactions b where b.matched_payment_id = p.id) as bank,
+             (select json_agg(json_build_object('invoiceId', i.id, 'invoiceNumber', i.invoice_number))
+                from payment_allocations a join invoices i on i.id = a.invoice_id where a.payment_id = p.id) as on
+        from payments p
+       where p.supplier_id = ${supplierId} and p.status not in ('VOID', 'REVERSED') and p.paid_at::date <= ${endDay}::date
+         and p.amount_minor between ${-gapMinor - TOTAL_ROUNDING_TOLERANCE_MINOR} and ${-gapMinor + TOTAL_ROUNDING_TOLERANCE_MINOR}`)).rows;
+    return explainGap(gapMinor, paid.map((p) => ({ paymentId: p.id, day: p.d, amountMinor: Number(p.amount), method: p.method, inBank: p.bank, invoices: p.on ?? [] })), []);
+  }
+  return explainGap(gapMinor, [], await invoicesAgainstStatements(conn, supplierId, endDay));
+}
+
+/** فواتيرُ المورّد في ستّين يوماً إلى يوم الكشف: أذكرها كشفٌ من كشوفه؟ وما عليها من إشعارٍ دائن. */
+export async function invoicesAgainstStatements(conn: Conn, supplierId: string, endDay: string) {
+  return (await conn.execute<{ id: string; num: string; d: string; total: number; credited: string | number; listed: boolean }>(sql`
+    select i.id, i.invoice_number as num, i.invoice_date::date::text as d, i.total_minor as total,
+           (select coalesce(sum(a.amount_minor), 0) from payment_allocations a join payments p on p.id = a.payment_id
+             where a.invoice_id = i.id and p.method = 'CREDIT_NOTE' and p.status not in ('VOID', 'REVERSED')) as credited,
+           exists (select 1 from statement_lines sl join statements st on st.id = sl.statement_id
+                    where st.supplier_id = ${supplierId} and sl.matched_invoice_id = i.id) as listed
+      from invoices i join documents d on d.id = i.document_id
+     where i.supplier_id = ${supplierId} and d.status <> 'REJECTED'
+       and i.invoice_date::date between ${endDay}::date - 60 and ${endDay}::date`)).rows
+    .map((i) => ({ invoiceId: i.id, invoiceNumber: i.num, day: i.d, totalMinor: Number(i.total), creditedMinor: Number(i.credited), inStatement: i.listed }));
 }
 
 /**
@@ -443,7 +492,10 @@ export async function latestStatementGaps(conn: Conn = db): Promise<SupplierLedg
   const found = await Promise.all(latest.map(async (l) => {
     const end = new Date(l.pe);
     const f = await storedLedgerGap(conn, l.id, l.supplier_id, end, Number(l.cb));
-    return f ? [{ supplierName: l.name_ar, slug: l.slug, day: isoDay(end), theirsMinor: Number(l.cb), oursMinor: f.owedMinor, gapMinor: f.gapMinor }] : [];
+    return f ? [{
+      supplierName: l.name_ar, slug: l.slug, day: isoDay(end), theirsMinor: Number(l.cb), oursMinor: f.owedMinor, gapMinor: f.gapMinor,
+      cause: await causeOfGap(conn, l.supplier_id, isoDay(end), f.gapMinor),
+    }] : [];
   }));
   const out: SupplierLedgerGap[] = found.flat();
   return out.sort((a, b) => Math.abs(b.gapMinor) - Math.abs(a.gapMinor));
@@ -460,6 +512,8 @@ export interface StatementDiscrepancies {
   priceDiffs: { ref: string | null; day: string; theirsMinor: number; oursMinor: number; invoiceId: string; invoiceNumber: string }[];
   /** عندنا في مدّته وليست في كشفه — فاتورةٌ لم يحسبها، أو ليست منه */
   notInStatement: { invoiceId: string; invoiceNumber: string; day: string; amountMinor: number }[];
+  /** القيدُ الواحد الذي يساوي الفرقَ كلَّه — وحين تطابق الأسطرُ كلُّها فهو السببُ الذي لا تقوله */
+  cause: GapCause | null;
 }
 
 /**
@@ -473,8 +527,8 @@ export interface StatementDiscrepancies {
  * طابقه إنسانٌ أو القيدُ من الكشف (الفاتورةُ الجامعة) يبقى كما حُفظ.
  */
 export async function latestStatementDiscrepancies(supplierId: string, conn: Conn = db): Promise<StatementDiscrepancies | null> {
-  const [st] = (await conn.execute<{ id: string; ps: string; pe: string }>(sql`
-    select st.id, st.period_start::date::text as ps, st.period_end::date::text as pe
+  const [st] = (await conn.execute<{ id: string; ps: string; pe: string; cb: number | null }>(sql`
+    select st.id, st.period_start::date::text as ps, st.period_end::date::text as pe, st.closing_balance_minor as cb
       from statements st
      where st.supplier_id = ${supplierId} and st.period_end is not null
        and exists (select 1 from statement_lines sl where sl.statement_id = st.id)
@@ -521,10 +575,12 @@ export async function latestStatementDiscrepancies(supplierId: string, conn: Con
   ];
   const groups = pairs.reduce((m, p) => m.set(p.inv, [...(m.get(p.inv) ?? []), p]), new Map<string, typeof pairs>());
   const claimed = new Set(groups.keys());
+  const gap = st.cb === null ? null : await storedLedgerGap(conn, st.id, supplierId, to, Number(st.cb));
 
   return {
     statementId: st.id,
     periodEnd: st.pe,
+    cause: gap ? await causeOfGap(conn, supplierId, st.pe, gap.gapMinor) : null,
     missing: live.missingFromArchive.map((l) => ({ ref: l.line.ref ?? null, day: day(l.line.date), amountMinor: l.line.debitMinor, unclear: Boolean(l.refFlag) })),
     ambiguous: live.ambiguous.map((l) => ({
       ref: l.line.ref ?? null, day: day(l.line.date), amountMinor: l.line.debitMinor,

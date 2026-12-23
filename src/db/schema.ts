@@ -3074,3 +3074,14 @@ export const forecastPeriods = pgTable("forecast_periods", {
   p90: bigint("p90", { mode: "number" }).notNull(),
   meta: jsonb("meta").notNull().default({}),
 }, (t) => [primaryKey({ columns: [t.runId, t.period, t.metric] })]);
+
+/** إنفاقُ السوق أسبوعاً بأسبوع من تقرير البنك المركزيّ (هجرة 136) — رقمٌ عامّ لا مالَ للمقهى فيه. */
+export const marketWeeks = pgTable("market_weeks", {
+  weekStart: date("week_start", { mode: "string" }).primaryKey(),
+  cafesMinor: bigint("cafes_minor", { mode: "number" }).notNull(),
+  cafesTransactions: bigint("cafes_transactions", { mode: "number" }).notNull(),
+  cityMinor: bigint("city_minor", { mode: "number" }).notNull(),
+  cityTransactions: bigint("city_transactions", { mode: "number" }).notNull(),
+  reportUrl: text("report_url").notNull(),
+  readAt: timestamp("read_at", { withTimezone: true }).notNull().defaultNow(),
+});

@@ -23,7 +23,8 @@ import { monthOf } from "@/lib/filing";
 import { createInvoice, STATEMENT_LINE_ORIGIN } from "./invoice.service";
 import { applySupplierCredit } from "./supplier-credit.service";
 import { firstClosedMonth } from "./month-guard";
-import { lineReversedBySupplier, refreshStatementFindings } from "./statement-reconcile.service";
+import { reissueOf } from "@/lib/statement-why";
+import { invoicesAgainstStatements, lineReversedBySupplier, refreshStatementFindings } from "./statement-reconcile.service";
 import type { Tx } from "./types";
 import { MS_PER_DAY, isoDay } from "@/lib/riyadh-time";
 import { amountAgrees, MISREAD_REF_EVIDENCE, STATEMENT_DATE_WINDOW_DAYS } from "@/lib/statement-match";
@@ -56,6 +57,11 @@ export interface StatementInvoicesOutcome {
   ambiguous: { ref: string; date: string; amountMinor: number; candidates: string[] }[];
   /** مرجعُه حروفٌ ملتصقةٌ بأرقام — مرجعٌ مقروءٌ ملتبس، لا يُقيَّد رقماً */
   unclear: { ref: string; date: string; amountMinor: number }[];
+  /**
+   * عندنا فاتورةٌ قبلها بأيّامٍ بمبلغها (أو بما بقي بعد إشعارٍ دائن) لم يذكرها كشفٌ قطّ: قد تكون هذه بديلتَها.
+   * لا تُقيَّد حتى يُقال «شراءٌ آخر» — قُيّدت بديلةُ أفال وبقيت الأصل، فصار الشراءُ الواحد مرّتين (٨٥٧٫٠٤).
+   */
+  reissued: { ref: string; date: string; amountMinor: number; oldInvoiceId: string; oldNumber: string; oldDate: string }[];
   /** رقمُه عندنا من قبل — طوبق أو سيُطابَق، لا يُقيَّد ثانية */
   alreadyRecorded: number;
   /** في شهرٍ مقفل — يُفتح أوّلاً */
@@ -66,6 +72,7 @@ export async function recordStatementOnlyInvoices(
   tx: Tx,
   statementId: string,
   actorId: string,
+  opts: { acceptReissued?: boolean } = {},
 ): Promise<StatementInvoicesOutcome> {
   const [st] = await tx
     .select({ id: statements.id, supplierId: statements.supplierId, fileName: documents.fileName, slug: suppliers.slug })
@@ -89,7 +96,7 @@ export async function recordStatementOnlyInvoices(
       sql`not ${lineReversedBySupplier("statement_lines")}`,
     ))
     .orderBy(statementLines.date);
-  const empty = (): StatementInvoicesOutcome => ({ created: [], matchedByAmount: [], ambiguous: [], unclear: [], alreadyRecorded: 0, closedMonth: [] });
+  const empty = (): StatementInvoicesOutcome => ({ created: [], matchedByAmount: [], ambiguous: [], unclear: [], reissued: [], alreadyRecorded: 0, closedMonth: [] });
   if (lines.length === 0) return empty();
 
   const ours = await tx.select({
@@ -146,6 +153,9 @@ export async function recordStatementOnlyInvoices(
     for (const o of c) contested.set(o.id, (contested.get(o.id) ?? 0) + 1);
   }
 
+  const lastDay = isoDay(new Date(Math.max(...span)));
+  const compared = opts.acceptReissued ? [] : await invoicesAgainstStatements(tx, st.supplierId, lastDay);
+
   const out = empty();
   for (const l of lines) {
     const number = statementRefNumber(l.ref!);
@@ -182,6 +192,12 @@ export async function recordStatementOnlyInvoices(
     /* فاتورةٌ عندنا باليوم والمبلغ نفسيهما لم يطابقها سطر — قد تكون هي برقمٍ آخر: لا يُخمَّن */
     const sameDayAmount = ours.some((o) => o.total === l.debitMinor && Math.abs(o.date.getTime() - l.date.getTime()) <= SAME_AMOUNT_WINDOW_DAYS * MS_PER_DAY);
     if (sameDayAmount && !matchedByNumber) { out.alreadyRecorded++; continue; }
+    const line = { invoiceId: `line:${l.id}`, invoiceNumber: number, day: isoDay(l.date), totalMinor: l.debitMinor, creditedMinor: 0, inStatement: true };
+    const old = compared.find((o) => reissueOf(o, [line]) !== null);
+    if (old) {
+      out.reissued.push({ ref: number, date: line.day, amountMinor: l.debitMinor, oldInvoiceId: old.invoiceId, oldNumber: old.invoiceNumber, oldDate: old.day });
+      continue;
+    }
     const month = monthOf(l.date);
     if (await firstClosedMonth(tx, [month])) { out.closedMonth.push({ number, month }); continue; }
 

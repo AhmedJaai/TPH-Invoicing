@@ -67,6 +67,7 @@ import { txHref } from "@/lib/inspector";
 import { latestStatementDiscrepancies, loadMisnumberedLines, withoutMisnumbered } from "@/services/statement-reconcile.service";
 import { loadSettlementComparisons } from "@/services/statement-payments.service";
 import { PAYMENT_METHOD_LABEL } from "@/lib/statement-payments";
+import { gapCauseLine } from "@/lib/statement-why";
 import { T } from "@/components/i18n/t";
 
 
@@ -624,9 +625,19 @@ export async function SupplierView({
                 {paidAfterStatement > 0 && <> <T s=" · ودفعت له بعد تاريخ كشفه {0}" a={[<Money key="0" minor={paidAfterStatement} />]} /></>}
                 {account.allocatedAfterStatementMinor ? <> <T s=" · وخُصّص بعده على فواتير أقدم من الكشف {0}" a={[<Money key="0" minor={account.allocatedAfterStatementMinor} />]} /></> : null}
               </p>
-              {why && (why.missing.length + why.ambiguous.length + why.priceDiffs.length + why.notInStatement.length + paidNotCredited.length + creditedUnknown.length + creditSuggested.length > 0) && (
+              {why && (Number(why.cause !== null) + why.missing.length + why.ambiguous.length + why.priceDiffs.length + why.notInStatement.length + paidNotCredited.length + creditedUnknown.length + creditSuggested.length > 0) && (
                 <div className="mt-3 space-y-2.5 border-t border-line-soft pt-3 text-xs">
                   <p className="font-bold"><T s="أسباب الفرق، من كشفه حتى {0}" a={[formatDay(why.periodEnd)]} /></p>
+                  {why.cause && (
+                    <div className="space-y-1">
+                      <p className="leading-relaxed text-warn">{gapCauseLine(why.cause)}</p>
+                      <p className="flex flex-wrap gap-x-3 gap-y-1">
+                        {(why.cause.kind === "PAYMENT" ? why.cause.payment.invoices : [why.cause.invoice, ...(why.cause.reissuedAs ? [why.cause.reissuedAs] : [])]).map((i) => (
+                          <Link key={i.invoiceId} href={invoiceHref(i.invoiceId)} className="inline-flex min-h-11 items-center font-bold text-accent hover:underline sm:min-h-0"><T s="افتح {0}" a={[<bdi key="0" className="nums">{i.invoiceNumber}</bdi>]} /></Link>
+                        ))}
+                      </p>
+                    </div>
+                  )}
                   {why.missing.length > 0 && (
                     <div>
                       <p className="text-warn">فواتير في كشفه ليست عندنا، اطلبها منه:</p>

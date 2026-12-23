@@ -77,8 +77,8 @@ export function ProfitAfterCard({ pnl: p, outstanding: o, course, soldDays, mont
               {soldDays !== null && soldDays > 0 && (
                 <span className="block text-[11px] font-normal text-muted">
                   {ownerMinor > 0
-                    ? <T s="طُرحت رواتب الشهر كله وتحويلاتك ({0})، مقابل بيع {1} فقط" a={[<Money key="0" minor={ownerMinor} />, countNoun(soldDays, DAY)]} />
-                    : <T s="طُرحت رواتب الشهر كله، مقابل بيع {0} فقط" a={[countNoun(soldDays, DAY)]} />}
+                    ? <T s="طُرحت رواتب الشهر وإيجاره كاملين وتحويلاتك ({0})، مقابل بيع {1} فقط" a={[<Money key="0" minor={ownerMinor} />, countNoun(soldDays, DAY)]} />
+                    : <T s="طُرحت رواتب الشهر وإيجاره كاملين، مقابل بيع {0} فقط" a={[countNoun(soldDays, DAY)]} />}
                 </span>
               )}
             </span>

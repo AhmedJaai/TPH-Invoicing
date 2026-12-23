@@ -65,6 +65,24 @@ describe("الشهر المقفل لا يوقف الخصم من رصيد الم�
       expect(await paidOn(tx, old)).toBe(0);
     }));
 
+  it("المسدَّدةُ جزئياً بحوالة: «سُدّدت من حسابي» يقيّد الباقي وحده والحوالةُ تبقى لها — وكلُّها إن قالها", () =>
+    withRollback(async (tx) => {
+      const s = await makeSupplier(tx);
+      const target = await makeInvoice(tx, s, 253_00, "2099-07-05");
+      const next = await makeInvoice(tx, s, 379_50, "2099-07-08");
+      const pay = await createPayment(tx, { supplierId: s, paidAt: day("2099-07-07"), amountMinor: 252_50, method: "BANK_TRANSFER" });
+      await allocate(tx, pay, [{ invoiceId: target, amountMinor: 252_50 }]);
+
+      const whole = await previewOwnerPaid(tx, target, "WHOLE");
+      expect(whole).toMatchObject({ scope: "WHOLE", ownerPaymentMinor: 253_00, coveredMinor: 252_50 });
+      expect(whole.reapplied).toEqual([expect.objectContaining({ invoiceId: next, amountMinor: 252_50 })]);
+
+      const out = await markPaidByOwner(tx, target, { fromTransfers: true });
+      expect(out).toMatchObject({ scope: "REST", ownerPaymentMinor: 50, freed: [], reapplied: [], appliedMinor: 0 });
+      expect(await paidOn(tx, target)).toBe(253_00);
+      expect(await paidOn(tx, next)).toBe(0);
+    }));
+
   it("«سداد على حساب المورّد» يوزّع على المفتوح ويتخطّى المقفل", () =>
     withRollback(async (tx) => {
       const [u] = await tx.insert(users).values({ email: `closed-${Math.random()}@test.local` }).returning({ id: users.id });

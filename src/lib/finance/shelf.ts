@@ -9,6 +9,9 @@
  *   ‏COUNTED — عُدّ في ذلك اليوم.
  *   ‏ROLLED  — لم يُعدّ فيه، وعُدّ قبله بأسابيع قليلة: عدُّه ذاك + ما دخل − ما صُرف. تقديرٌ يُقال إنّه تقدير.
  *   ‏NOT_YET — لم يُشترَ ولم يُعدّ إلى ذلك اليوم قطّ: صفرٌ **بدليل**، لا مجهولٌ كُتب صفراً.
+ *   ‏ARRIVED — وصل بشراءٍ واحدٍ قريب ولم يُعدّ بعد: ما وصل ناقصاً ما صُرف. كان ثمنُ اثني عشر شراباً جديداً
+ *             (٣٬٣٩٩ ريالاً، ١٩ ديسمبر ٢٠٢٦) يُحسب كأنّه بِيع يومَ وصوله وهو مغلقٌ على الرفّ.
+ *   ‏UNCOUNTED — كان ARRIVED ومضى زمنُه ولم يُعدّ: يُحسب مستهلَكاً، فلا يبقى ثمنُه خارج كلّ شهر.
  *   ‏`null`  — لا نعرف. يبقى الصنفُ خارج فرق المخزون كما كان.
  *
  * وجُرّب على ٧٨٩ عدّاً حقيقيّاً (أُخفي العدُّ ثمّ قورن): خطأُ «ROLLED» أقلُّ من إخراج الصنف بالخُمس،
@@ -20,7 +23,7 @@ import { addDays } from "@/lib/riyadh-time";
 /** أقدمُ عدٍّ يُبنى عليه التقدير. أطولُ غيابٍ معتادٍ أربعةُ أسابيع. */
 export const SHELF_REACH_DAYS = 35;
 
-export type ShelfBasis = "COUNTED" | "ROLLED" | "NOT_YET";
+export type ShelfBasis = "COUNTED" | "ROLLED" | "NOT_YET" | "ARRIVED" | "UNCOUNTED";
 
 export interface CountPoint { day: string; milli: number }
 
@@ -31,6 +34,8 @@ export interface ShelfHistory {
   seenBefore: boolean;
   /** أوّلُ يومِ شراءٍ له في المدّة المحمَّلة. */
   firstPurchase: string | null;
+  /** أيّامُ شرائه كلُّها في المدّة — صنفٌ يتكرّر شراؤه يُستهلك وإن لم يُعدّ، فلا يُقال إنّه على الرفّ. */
+  purchaseDays?: readonly string[];
   /** ما دخل وما خرج بين يومين (شاملَين) بالمِلّي — `null` شراءٌ لا تُعرف كمّيّتُه أو وحدةٌ لا تتحوّل. */
   netMove: (from: string, to: string) => number | null;
 }
@@ -85,11 +90,25 @@ export function shelfAt(day: string, h: ShelfHistory, valueOf: (milli: number) =
     }
     trusted = c; isCount = true; pending = null;
   }
-  if (!trusted || !isCount) return null;
+  if (!trusted) return null;
+  if (!isCount) {
+    const came = (h.purchaseDays ?? []).filter((d) => d <= day);
+    if (distrusted || came.length !== 1 || came[0] < addDays(day, -SHELF_REACH_DAYS)) return null;
+    const milli = rolled(trusted, day, h);
+    return milli === null ? null : { milli, basis: "ARRIVED", countDay: null, countedMilli: null, distrusted: null };
+  }
   if (trusted.day === day) return { milli: trusted.milli, basis: "COUNTED", countDay: day, countedMilli: trusted.milli, distrusted };
   if (trusted.day < addDays(day, -SHELF_REACH_DAYS)) return null;
   const milli = rolled(trusted, day, h);
   return milli === null ? null : { milli, basis: "ROLLED", countDay: trusted.day, countedMilli: trusted.milli, distrusted };
+}
+
+/** طرفا المدّة معاً: ما كان على الرفّ لأنّه وصل ولم يُعدّ، ثمّ لم يُعرف، خرج — وإلّا ضاع ثمنُه من الشهرين. */
+export function shelfPair(openingDay: string, closingDay: string, h: ShelfHistory, openedValue: (milli: number) => number | null, closedValue: (milli: number) => number | null): [Shelf | null, Shelf | null] {
+  const opening = shelfAt(openingDay, h, openedValue);
+  const closing = shelfAt(closingDay, h, closedValue);
+  if (opening?.basis !== "ARRIVED" || closing) return [opening, closing];
+  return [opening, { milli: 0, basis: "UNCOUNTED", countDay: null, countedMilli: null, distrusted: null }];
 }
 
 /** حركةُ صنفٍ في يومٍ واحد: ما دخل موجبٌ وما خرج سالب — و`null` ما لا يُقاس. */

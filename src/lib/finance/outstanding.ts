@@ -8,6 +8,7 @@
  *
  * - **رواتبُ الشهر الباقية** من المسيّر (`loadPayrollDues`) — بعد خصم ما دخل الربحَ منها: نصيبُ ما مضى،
  *   وحوالاتُ رواتبٍ خرجت ولم توزَّع. ومن لا راتبَ مكتوبٌ له يُقال ولا يُحسب.
+ * - **باقي إيجار الشهر الجاري واشتراكاته** — دخل الربحَ منها نصيبُ ما مضى (`fixed-accrual.ts`).
  * - **خصمٌ شهريّ معتاد لم يأتِ بعد** في الشهر الجاري وحده، بمبلغه المعتاد — **تقديرٌ** يُسمّى كذلك.
  *   والرواتبُ والإيجارُ خارجه: الأولى من المسيّر، والثاني محسوبٌ في الربح كلَّ شهر.
  *
@@ -37,6 +38,8 @@ export interface OutstandingInput {
   profitMinor: number | null;
   /** `null`: المسيّرُ لم يُقرأ — فلا يُقال عن الرواتب شيء. */
   payroll: { owedMinor: number; people: number; unknownPeople: number; undistributedMinor: number; /** ما دخل الربحَ من الباقي نصيباً لما مضى — لا يُطرح ثانيةً. */ accruedMinor?: number } | null;
+  /** ما بقي من إيجار الشهر واشتراكاته لأيّامه القادمة. */
+  fixedHeldMinor?: number;
   recurring: readonly OutstandingSeries[];
   unpaidInvoices: { count: number; openMinor: number };
 }
@@ -70,6 +73,10 @@ export function buildOutstanding(i: OutstandingInput): OutstandingView {
       amountMinor: i.payroll.owedMinor - accruedMinor,
       estimate: false,
     });
+  }
+
+  if ((i.fixedHeldMinor ?? 0) > 0) {
+    lines.push({ id: "fixed", label: "إيجار باقي أيام الشهر واشتراكاته", note: null, amountMinor: i.fixedHeldMinor ?? 0, estimate: false });
   }
 
   const monthStart = `${i.month}-01`;

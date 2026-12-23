@@ -181,6 +181,8 @@ export default async function FinanceRowsPage({ searchParams }: { searchParams: 
 function ShelfName({ row }: { row: StockCogsDetail["items"][number] }) {
   const notes = [
     row.openingBasis === "NOT_YET" ? "دخل المقهى بعد جرد أول الشهر" : null,
+    row.closingBasis === "ARRIVED" ? "وصل حديثاً ولم يُجرد بعد، فحُسب كله على الرف" : null,
+    row.closingBasis === "UNCOUNTED" ? "لم يُجرد منذ وصوله، فحُسب كأنه استُهلك" : null,
     row.openingBasis === "ROLLED" && row.openingCountDay ? `أوله مقدَّر من عدّ ${formatDay(row.openingCountDay)}` : null,
     row.closingBasis === "ROLLED" && row.closingCountDay ? `آخره مقدَّر من عدّ ${formatDay(row.closingCountDay)}` : null,
   ].filter((n): n is string => n !== null);

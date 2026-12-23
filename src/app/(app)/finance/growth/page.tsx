@@ -3,6 +3,7 @@ import { FlaskConical, Layers, Receipt, ShoppingBag, Timer, TrendingUp } from "l
 import { ColumnChart } from "@/components/column-chart";
 import { ExperimentCard, NoticedCard } from "@/components/growth/experiment-card";
 import { ExperimentForm } from "@/components/growth/experiment-form";
+import { MarketSection } from "@/components/growth/market-section";
 import { TrendHeadline, Versus, weekPoints } from "@/components/growth/trend-card";
 import { WhereGrid } from "@/components/growth/where-grid";
 import { T } from "@/components/i18n/t";
@@ -15,11 +16,12 @@ import { formatDuration } from "@/lib/finance/performance";
 import { DAYPARTS, changeBp } from "@/lib/growth/cube";
 import { mainSegments, ticketOf, type Trend, type Window } from "@/lib/growth/trend";
 import { waitSentence } from "@/lib/growth/wait";
-import { causeOf, whereOf } from "@/lib/growth/words";
+import { causeOf, latestLine, whereOf } from "@/lib/growth/words";
 import { can } from "@/lib/permissions";
 import { formatDay } from "@/lib/riyadh-time";
 import { currentUser } from "@/lib/session";
 import { loadGrowth, type ItemMove, type NewItem } from "@/services/growth.service";
+import { MARKET_SOURCE_URL, loadMarketOnce } from "@/services/market.service";
 
 export const dynamic = "force-dynamic";
 
@@ -90,7 +92,7 @@ export default async function GrowthPage() {
   if (!can(user.role, "amounts:view")) {
     return <PageShell user={user} title="النموّ"><NoAccess what="تحليل المبيعات" /></PageShell>;
   }
-  const g = await loadGrowth();
+  const [g, market] = await Promise.all([loadGrowth(), loadMarketOnce()]);
   if (!g) {
     return (
       <PageShell user={user} title="النموّ" intro="هل تبيع أكثر أم أقل، وأين الفرق، وهل نفع ما جرّبته.">
@@ -102,6 +104,7 @@ export default async function GrowthPage() {
   const { trend: t, vitals: v } = g;
   const canEdit = can(user.role, "growth:edit");
   const cause = causeOf(t);
+  const latest = latestLine(t);
   const where = whereOf(t);
   const main = mainSegments(t).length;
   const slower = waitSentence(t, g.wait);
@@ -115,6 +118,7 @@ export default async function GrowthPage() {
         <div className="flex flex-wrap items-start justify-between gap-x-10 gap-y-5">
           <div className="min-w-0 max-w-xl flex-1 basis-72">
             <TrendHeadline trend={t} />
+            {latest && <p className="mt-3 text-[13px] font-bold leading-relaxed">{latest}</p>}
             {cause && <p className="mt-3 text-[13px] leading-relaxed text-ink-soft">{cause}</p>}
           </div>
           <dl className="grid flex-1 basis-80 grid-cols-1 gap-x-8 gap-y-4 @container sm:grid-cols-2">
@@ -138,8 +142,10 @@ export default async function GrowthPage() {
         )}
         <WhereGrid trend={t} />
         {slower && <p className="mt-3 text-[13px] leading-relaxed text-ink-soft">{slower}</p>}
-        <p className="mt-3 text-xs leading-relaxed text-muted">الأرقام تقول أين ومتى، ولا تقول لماذا. ولا توجد سنة سابقة تُعرف بها المواسم.</p>
+        <p className="mt-3 text-xs leading-relaxed text-muted">الأرقام تقول أين ومتى، ولا تقول لماذا.</p>
       </Section>
+
+      {market && <MarketSection view={market} sourceUrl={MARKET_SOURCE_URL} />}
 
       <Section
         id="experiments"

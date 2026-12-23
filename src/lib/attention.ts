@@ -12,10 +12,14 @@ import { vatInsideGross } from "./vat";
 import { schemeLabel } from "./bank/pos-watch";
 import type { BankOverCause, UnusualScheme } from "./foodics/takings";
 import { txHref } from "@/lib/inspector";
+import { invoiceHref } from "./invoice-profile";
 import { driftLine, driftMagnitude } from "./month-seal";
 import { mainSegments, type Trend } from "./growth/trend";
 import type { Measured } from "./growth/experiment";
-import { VERDICT_LABEL, causeOf, headline } from "./growth/words";
+import { VERDICT_LABEL, causeOf, headline, latestLine } from "./growth/words";
+import type { MarketCompare } from "./market/compare";
+import { marketVerdict } from "./market/words";
+import { gapCauseLine, type GapCause } from "./statement-why";
 
 /** «رقم» لما تغيّر من أرقام الشهر المقفل. */
 const FIGURE: NounForms = { one: "رقم واحد", two: "رقمان", few: "أرقام", many: "رقماً" };
@@ -209,7 +213,7 @@ export interface AttentionFacts {
   heldBankRows: number;
 
   /** مورّدون يخالف آخرُ كشفٍ منهم دفترَنا (`latestStatementGaps`) — ما يطالبوننا به غيرُ ما ندين به */
-  statementGaps?: { supplierName: string; slug: string; day: string; theirsMinor: number; oursMinor: number; gapMinor: number; key?: string }[];
+  statementGaps?: { supplierName: string; slug: string; day: string; theirsMinor: number; oursMinor: number; gapMinor: number; cause?: GapCause | null; key?: string }[];
   /** فواتيرُ في آخر كشف المورّد ليست عندنا — ولو لم يُقرأ رصيدُه الختاميّ. */
   statementMissing?: { supplierName: string; slug: string; ref: string | null; day: string; amountMinor: number; unclear: boolean; key?: string }[];
   /** سدادٌ قيّدناه في مدّة آخر كشفٍ للمورّد ولم يرد فيه (`lib/statement-payments.ts`). الغائبُ: لم يُسأل. */
@@ -338,6 +342,8 @@ export interface AttentionFacts {
   lowSalesDay?: { day: string; paidMinor: number; vsBp: number } | null;
   /** مبيعاتُ آخر أربعة أسابيع أقلُّ ولا تجربةَ قائمة (`growth.service.ts`). */
   salesSlide?: Trend | null;
+  /** أنزل السوقُ كلُّه أم المقهى وحده (`lib/market/compare.ts`) — `null` لم يُقرأ تقريرُه. */
+  market?: MarketCompare | null;
   /** الشهرُ الجاري يتّجه إلى خسارة المقهى (`month-course.service.ts`، محفوظاً بعد المزامنة). */
   monthWarning?: MonthWarning | null;
   /** حوالاتٌ إلى المالك تشبه ما بقي من توزيع أرباحٍ أعلنه، وهي الآن مطروحةٌ من الربح (`dividends.ts`). */
@@ -457,6 +463,11 @@ const RANK: Record<AttentionSeverity, number> = {
   CRITICAL: 0, HIGH: 1, MEDIUM: 2, OPPORTUNITY: 3,
 };
 
+/** الفاتورةُ التي يُسأل عنها سببُ الفرق — حيث تُلغى الدفعةُ أو يُحذف القيد. */
+const causeHref = (c: GapCause | null | undefined): string | null => {
+  const id = c?.kind === "PAYMENT" ? c.payment.invoices[0]?.invoiceId : c?.invoice.invoiceId;
+  return id ? invoiceHref(id) : null;
+};
 const riyals = (m: number) => formatRiyalsDisplay(Math.abs(m));
 
 export function buildAttention(f: AttentionFacts): AttentionItem[] {
@@ -1350,7 +1361,9 @@ export function buildAttention(f: AttentionFacts): AttentionItem[] {
       title: headline(t),
       detail: [
         falling ? `آخر أربعة أسابيع مقابل الأربعة التي قبلها.` : `آخر أربعة أسابيع مقابل أفضل أربعة أسابيع بلغها المقهى.`,
+        falling ? latestLine(t) : null,
         causeOf(t),
+        f.market ? marketVerdict(f.market) : null,
       ].filter(Boolean).join(" "),
       action: "افتح «النموّ» لترى أي وقت نقص أكثر. غيّر فيه شيئاً واحداً وسجّله تجربة، ويقيس النظام أثره.",
       actionLabel: "افتح النموّ",
@@ -2026,18 +2039,23 @@ export function buildAttention(f: AttentionFacts): AttentionItem[] {
       title: gaps.length === 1
         ? `كشف ${gaps[0].supplierName} يختلف عن سجلاتنا بـ${formatRiyalsDisplay(total)}`
         : `${countNoun(gaps.length, SUPPLIER)} يختلف كشفهم عن سجلاتنا`,
-      detail: "ما يطالبك به المورّد في آخر كشفه يختلف عما تدين له به في سجلاتك: فاتورة في كشفه لم تصلك، أو سداد سجّلته ولم يصله.",
-      action: "افتح الكشف. استخدم «سجّلها من الكشف» للفواتير التي ليس لها ملف، أو اطلب من المورّد ما ينقص.",
-      actionLabel: "افتح الكشف",
-      href: gaps.length === 1 ? `/statements?supplier=${encodeURIComponent(gaps[0].slug)}` : "/statements",
+      /* السببُ إن سُمّي قيل بنفسه، وبابُه الفاتورةُ لا الكشف: الكشفُ أسطرُه مطابَقةٌ كلُّها */
+      detail: gaps.length === 1 && gaps[0].cause
+        ? gapCauseLine(gaps[0].cause)
+        : "ما يطالبك به المورّد في آخر كشفه يختلف عما تدين له به في سجلاتك: فاتورة في كشفه لم تصلك، أو سداد سجّلته ولم يصله.",
+      action: gaps.length === 1 && gaps[0].cause
+        ? "افتح الفاتورة وتأكد من القيد."
+        : "افتح الكشف. استخدم «سجّلها من الكشف» للفواتير التي ليس لها ملف، أو اطلب من المورّد ما ينقص.",
+      actionLabel: gaps.length === 1 && causeHref(gaps[0].cause) ? "افتح الفاتورة" : "افتح الكشف",
+      href: gaps.length === 1 ? causeHref(gaps[0].cause) ?? `/statements?supplier=${encodeURIComponent(gaps[0].slug)}` : "/statements",
       count: gaps.length,
       amountMinor: total,
       impact: { kind: "UNATTRIBUTED", amountMinor: total },
       evidence: gaps.map((g) => ({
         label: g.supplierName,
-        sub: `في كشفه ${formatRiyalsDisplay(g.theirsMinor)} يوم ${formatDay(g.day)} · وفي سجلاتنا ${g.oursMinor >= 0 ? formatRiyalsDisplay(g.oursMinor) : `رصيد لنا عنده ${formatRiyalsDisplay(-g.oursMinor)}`}`,
+        sub: `في كشفه ${formatRiyalsDisplay(g.theirsMinor)} يوم ${formatDay(g.day)} · وفي سجلاتنا ${g.oursMinor >= 0 ? formatRiyalsDisplay(g.oursMinor) : `رصيد لنا عنده ${formatRiyalsDisplay(-g.oursMinor)}`}${g.cause && gaps.length > 1 ? ` · ${gapCauseLine(g.cause)}` : ""}`,
         amountMinor: Math.abs(g.gapMinor),
-        href: `/statements?supplier=${encodeURIComponent(g.slug)}`,
+        href: causeHref(g.cause) ?? `/statements?supplier=${encodeURIComponent(g.slug)}`,
         signalKey: g.key,
       })),
     });

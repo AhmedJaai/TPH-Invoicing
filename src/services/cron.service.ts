@@ -12,7 +12,7 @@
  * و`runBacklogSweep` — فإن تداخل تشغيلان ردّ العقدُ القائمُ الثاني `busy` فلا يعمل.
  * والأثرُ صفٌّ في `job_state` (`cron:<job>`) تقرؤه حالُ الدرايف وفودكس، وتتنحّى به القشرة.
  */
-import { DEVICE, FILE, countNoun, countNounGen } from "@/lib/arabic";
+import { DEVICE, FILE, WEEK, countNoun, countNounGen } from "@/lib/arabic";
 import { NextResponse } from "next/server";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
@@ -304,6 +304,10 @@ export interface DailyCronDeps {
   refreshCatalog?: () => Promise<{ written: number; skippedHuman: number; unchanged: number; blocked: number }>;
   /** قراءةُ شهرٍ منتهٍ تغيّرت أرقامُه تُعاد (`refreshStaleReadings`) — تعذُّرها يُقال ولا يُسقط اليوم. */
   refreshReadings?: () => Promise<{ refreshed: string[]; failed: { month: string; reason: string }[] }>;
+  /** فروقُ كشوف المورّدين المحفوظة تُعاد على سجلّات اليوم (`refreshLedgerGaps`) — وإلّا منعت إقفالاً بفرقٍ زال. */
+  refreshGaps?: () => Promise<number>;
+  /** إنفاقُ السوق من تقرير البنك المركزيّ (`syncMarketWeeks`، 136) — موقعٌ عامّ: تعذُّره يُقال ولا يُسقط اليوم. */
+  refreshMarket?: () => Promise<{ added: number; stillMissing: number; lastWeekEnd: string | null; problems: string[] }>;
 }
 
 function snapshotLine(day: string, written: boolean, figures: DayFigures): string {
@@ -388,6 +392,20 @@ export async function dailyCronJob(deps: DailyCronDeps): Promise<CronOutcome> {
       parts.push(`تعذّر فحص الميزانية: ${over.message.split("\n")[0].slice(0, 160)}`);
     } else if (over.length > 0) {
       parts.push(`تجاوز الميزانية: ${over.map((f) => f.label).join("، ")}`);
+    }
+  }
+
+  if (deps.refreshGaps) {
+    const g = await deps.refreshGaps().catch((e: unknown) => (e instanceof Error ? e : new Error(String(e))));
+    if (g instanceof Error) parts.push(`تعذّرت مراجعة فروق كشوف المورّدين: ${g.message.split("\n")[0].slice(0, 160)}`);
+  }
+
+  if (deps.refreshMarket) {
+    const m = await deps.refreshMarket().catch((e: unknown) => (e instanceof Error ? e : new Error(String(e))));
+    if (m instanceof Error) parts.push(`تعذّرت قراءة إنفاق السوق من البنك المركزي: ${m.message.split("\n")[0].slice(0, 160)}`);
+    else {
+      if (m.added > 0) parts.push(`إنفاق السوق: أُضيف ${countNoun(m.added, WEEK)} حتى ${m.lastWeekEnd}`);
+      for (const p of m.problems.slice(0, 3)) parts.push(`تقرير سوق لم يُفهم: ${p.slice(0, 160)}`);
     }
   }
 
