@@ -311,8 +311,8 @@ export default async function ItemsAndPricesPage({
                   cell: (i) => <span className="whitespace-nowrap text-xs text-ink-soft">{formatDay(i.priceChange!.currentDate)}</span>,
                 },
                 {
-                  /* ما ارتفع يُسأل عنه مورّدُه — برسالةٍ فيها السعران وتاريخاهما، تُعدَّل قبل الإرسال */
-                  key: "ask", header: "", align: "end", reveal: true,
+                  /* ما ارتفع يُسأل عنه مورّدُه — برسالةٍ فيها السعران وتاريخاهما، تُعدَّل قبل الإرسال. وظاهرٌ دائماً: «تغيّر الحجم؟» مخفيّاً لا يُكتشف */
+                  key: "ask", header: "", align: "end",
                   cell: (i) => i.priceChange!.direction === "up" ? (
                     <span className="flex flex-wrap items-center justify-end gap-1">
                     {packControl(i)}
